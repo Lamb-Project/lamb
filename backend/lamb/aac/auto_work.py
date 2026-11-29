@@ -224,6 +224,46 @@ class AutoWork:
             steps.append(entry)
         return await self._finish_proposal(payload, extend, current, title, steps, calls, writes)
 
+    async def check_case(self, command, args, steps):
+        """A test run in a plan names a test that exists, or the test an earlier step saves, by its id (#578).
+
+        Seen on 29 November 2026: plans that ran `--case @add_case.case_id` or `--case office-hours` (the
+        title of the test the plan saved) were approved, the step failed, and LEGATUS asked for a second
+        and a third approval to recover. Caught here, the plan is corrected before the teacher sees it."""
+        tokens = shlex.split(command)
+        value = None
+        for index, token in enumerate(tokens):
+            if token in ('--case', '--scenario', '-s') and index + 1 < len(tokens):
+                value = tokens[index + 1]
+            elif token.startswith(('--case=', '--scenario=')):
+                value = token.split('=', 1)[1]
+        if value is None:
+            return
+        savers = {}
+        for step in steps:
+            try:
+                step_key, step_args, step_kwargs, _ = prepare_command(substitute(step['command'], steps, preview=True))
+            except ValueError:
+                continue
+            if step_key == 'test.add':
+                titles = {str(t) for t in (step_args[1] if len(step_args) > 1 else None, step_kwargs.get('title')) if t}
+                savers[step['id']] = titles
+        reference = REF.fullmatch(value)
+        if reference:
+            name, path = reference.groups()
+            if name in savers and path != '.id':
+                raise ValueError(f'the test that step {name} saves is referred to as @{name}.id, not @{name}{path}')
+            return
+        reader = getattr(self.agent.shell, 'test_case_ids', None)
+        known = await reader(args[0]) if reader and args else None
+        if known is None or value in known:
+            return  # cannot be checked here, or it exists
+        named = next((name for name, titles in savers.items() if value in titles), None)
+        if named:
+            raise ValueError(f"'{value}' is the title of the test that step {named} saves; run it with --case @{named}.id")
+        hint = f' To run the test a step of this plan saves, use --case @{next(iter(savers))}.id.' if savers else ''
+        raise ValueError(f"assistant {args[0]} has no saved test '{value}'; list its tests with lamb test cases {args[0]}.{hint}")
+
     async def _step(self, item, steps):
         """Validate one step against the installed contracts. Returns its saved form; raises on the first problem."""
         if not isinstance(item, dict) or set(item) - {'id', 'title', 'command', 'after', 'when'}:
@@ -246,6 +286,8 @@ class AutoWork:
             raise ValueError(f'{key} cannot be a plan step')
         if key == 'test.run' and not any(k in kwargs for k in ('case', 'scenario', 's')):
             raise ValueError('Plan test runs need --case ID or --case @earlier_step.id; list cases first. This freezes the selected set.')
+        if key == 'test.run':
+            await self.check_case(command, args, steps)
         command = await self.normalize(command)
         key, args, kwargs, _ = prepare_command(substitute(command, steps, preview=True))
         entry = {**item, 'command': command, 'title': str(item.get('title', identifier))[:250],

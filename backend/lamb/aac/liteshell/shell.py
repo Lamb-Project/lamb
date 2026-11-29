@@ -315,6 +315,22 @@ class LiteShell:
             await self._http_client.close()
             self._http_client = None
 
+    async def test_case_ids(self, identifier) -> set | None:
+        """The identifiers of an assistant's saved tests, to check a plan before it is approved (#578).
+        A read with the user's own access; not a command. None when they cannot be read."""
+        from lamb.aac.resource_names import resolve
+        try:
+            http = self._get_http()
+            data = await http.get(f"/creator/assistant/{await resolve(http, 'assistant', str(identifier))}/tests/scenarios")
+        except Exception:
+            return None
+        if isinstance(data, dict) and 'data' in data and len(data) <= 3:
+            data = data['data']
+        items = data.get('scenarios', data.get('items')) if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            return None
+        return {str(item['id']) for item in items if isinstance(item, dict) and item.get('id') is not None}
+
     async def assistant_name(self, identifier) -> str | None:
         """The name of an assistant the user can read, for the text of an approval card (#588).
         A read with the user's own access. It is not a command: nothing is executed, recorded

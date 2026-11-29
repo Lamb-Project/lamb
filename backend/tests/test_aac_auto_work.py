@@ -450,3 +450,41 @@ def test_debug_is_the_name_of_the_option_and_bypass_still_works():
         key, args, kwargs, _ = prepare_command(f'lamb test run 7 --case case_1 {flag}')
         assert key == 'test.run' and call_count(key, kwargs) == 0
     assert call_count(*prepare_command('lamb test run 7 --case case_1')[::2]) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('run,words', [
+    ('lamb test run 7 --case @create.case_id', 'referred to as @create.id'),
+    ('lamb test run 7 --case Normal', "'Normal' is the title of the test that step create saves; run it with --case @create.id"),
+    ('lamb test run 7 --case office-hours', "assistant 7 has no saved test 'office-hours'"),
+])
+async def test_a_plan_cannot_run_a_test_it_names_wrongly(run, words):
+    """Seen on 29 November 2026 (#578): plans that ran the test they saved by a wrong field or by its title
+    were approved, the step failed, and recovering took a second and a third approval."""
+    a, h, _ = agent()
+    payload = proposal()
+    payload['steps'][1]['command'] = run
+    result = await prepare(a, payload)
+    assert not result.get('awaiting_user_confirmation') and not a.pending_action, result
+    assert words in str(result.get('error')) and 'Step run' in str(result.get('error'))
+    assert not h.cases and not h.runs   # nothing was saved or run
+
+
+@pytest.mark.asyncio
+async def test_a_plan_runs_an_existing_test_or_the_one_it_saves():
+    a, h, _ = agent()
+    h.cases.append({'id': 'case_existing', 'assistant_id': 7, 'title': 'Earlier'})
+    assert (await prepare(a, proposal()))['awaiting_user_confirmation']        # @create.id
+    a.pending_action = None
+    existing = proposal(steps=[{'id': 'run', 'title': 'Run it', 'command': 'lamb test run 7 --case case_existing'}])
+    assert (await prepare(a, existing))['awaiting_user_confirmation']
+
+
+@pytest.mark.asyncio
+async def test_a_plan_is_not_blocked_when_the_tests_cannot_be_read():
+    a, h, _ = agent()
+    async def unreadable(identifier):
+        return None
+    a.shell.test_case_ids = unreadable
+    payload = proposal(steps=[{'id': 'run', 'title': 'Run it', 'command': 'lamb test run 7 --case anything'}])
+    assert (await prepare(a, payload))['awaiting_user_confirmation']
