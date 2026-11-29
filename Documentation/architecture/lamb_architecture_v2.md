@@ -591,6 +591,15 @@ POST /v1/chat/completions
                                           Stream/Return Response
 ```
 
+### 6.1a The system prompt of a conversation and prompt filters (0.9)
+
+Since 0.9 (#553, #555) an assistant's system prompt is settled once per conversation, before the RAG processor and the prompt processor run, and reused on every later message. Teachers' guide: [Give each conversation its own values with prompt filters](https://lamb-project.org/en/guides/0.9/prompt-filters/).
+
+- **Definition.** Filters are stored in the assistant's metadata as `prompt_filters`: `{"version": 1, "items": [{"id", "type", "enabled", "target", "run_on", "options"}]}`, at most 20 items, each with a stable id. In 0.9 the only type is `random` (`{{RANDOM:min-max}}`, inclusive whole numbers from `secrets.randbelow`, at most 100 markers, bounds within ±10^12, system prompt up to 100,000 characters), with target `system_prompt` and run_on `conversation_start`. The definition is validated when an assistant is saved (`lamb_classes.py`, `creator_interface/assistant_router.py`); an enabled filter with a marker it cannot read refuses the save.
+- **Applying them.** `backend/lamb/completions/prompt_filters.py` holds the registry (`REGISTRY`) and runs the enabled items in order on the system prompt (`run_filters`). It knows nothing about the conversation: it receives the text and the item's options.
+- **Keeping the result.** `backend/lamb/completions/conversation_state.py` (`prepare_assistant`, `resolve`) stores the settled system prompt in `prompt_filter_states`, keyed by conversation and assistant, and checks the owner on every message. Three sources of conversations: the student chat of Open WebUI (the table lives in Open WebUI's database, with triggers for deletion, copies and shares; the conversation is identified through Open WebUI's inlet hook, `backend/main.py`, `conversation_inlet`, which seals user, chat and assistant into `lamb_conversation`, `completions/conversation_bridge.py`), LAMB's own conversations (`lamb_chats`, `conversation_id`), and API callers that hold the settled prompt themselves (`return_prompt_context`, `prompt_context`). A continuation with no stored prompt is refused (409); values are never drawn again in the middle of a conversation. Test runs and debug calls settle a fresh prompt each time.
+- **Adding a filter type.** Add a function `(text, options) -> text` to `REGISTRY`, its validation in `validate_definition`, its interface in the assistant form (`frontend/svelte-app/src/lib/components/assistants/`, locale keys `assistants.form.filters`), and its flags in the CLI (`lamb-cli/src/lamb_cli/prompt_filters.py`) and the LEGATUS shell (`backend/lamb/aac/liteshell/prompt_filters.py`). A filter that needs the conversation or the student (the Notepad of #581, the discussion in #582) needs `run_filters` to receive that context first.
+
 ### 6.2 Plugin Processing Stages
 
 | Stage | Plugin Type | Purpose |
