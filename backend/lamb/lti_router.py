@@ -33,7 +33,7 @@ from lamb.lti13 import is_scoped
 from lamb.lti13.store import Store
 from lamb.lti13.protocol import browser_response, validate_launch
 from lamb.lti13.router import router as lti13_router
-from lamb import lti_onboarding, activity_access
+from lamb import lti_onboarding, activity_access, lti_problem
 
 logger = get_logger(__name__, component="LTI_UNIFIED")
 
@@ -166,10 +166,11 @@ async def lti_launch(request: Request):
             expected_key, _ = manager.get_lti_credentials()
             if not expected_key:
                 logger.error("No LTI credentials configured")
-                raise HTTPException(status_code=500, detail="LTI not configured")
+                return lti_problem.page(request, post_data, "not_configured", 500)
             if consumer_key != expected_key:
                 logger.error(f"Consumer key mismatch: got '{consumer_key}', expected '{expected_key}'")
-                raise HTTPException(status_code=401, detail="Invalid consumer key")
+                # A page that says what to do, not a line of JSON for a teacher (#586).
+                return lti_problem.page(request, post_data, "wrong_key", 401)
 
             # Extract and log lis_outcome_service_url for grade passback
             lis_outcome_service_url = post_data.get("lis_outcome_service_url", "")
@@ -178,7 +179,7 @@ async def lti_launch(request: Request):
 
             base_url = manager.build_base_url(request)
             if not manager.validate_oauth_signature(post_data, "POST", base_url):
-                raise HTTPException(status_code=401, detail="Invalid OAuth signature")
+                return lti_problem.page(request, post_data, "wrong_secret", 401)
 
             resource_link_id = post_data.get("resource_link_id")
             if not resource_link_id:

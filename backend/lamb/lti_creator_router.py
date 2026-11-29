@@ -118,7 +118,8 @@ async def lti_creator_launch(request: Request):
         org = db_manager.get_organization_by_lti_consumer_key(oauth_consumer_key)
         if not org:
             logger.error(f"No organization found for consumer key: {oauth_consumer_key}")
-            raise HTTPException(status_code=401, detail="Invalid consumer key")
+            from lamb import lti_problem
+            return lti_problem.page(request, post_data, "creator_key", 401)
         
         # Reject system org
         if org.get('is_system'):
@@ -147,7 +148,8 @@ async def lti_creator_launch(request: Request):
         
         if computed_signature != received_signature:
             logger.error(f"OAuth signature mismatch. Computed: {computed_signature}, Received: {received_signature}")
-            raise HTTPException(status_code=401, detail="Invalid OAuth signature")
+            from lamb import lti_problem
+            return lti_problem.page(request, post_data, "creator_secret", 401)
         
         logger.debug("OAuth signature validated successfully")
         from lamb import lti_access

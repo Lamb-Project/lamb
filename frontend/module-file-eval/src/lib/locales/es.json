@@ -123,7 +123,17 @@
 			"aiEvaluation": "Evaluación Automática",
 			"selectAll": "Seleccionar todas para evaluar automáticamente",
 			"submissionsFound": "{count} entregas encontradas",
-			"noStudentNote": "Sin nota"
+			"noStudentNote": "Sin nota",
+			"syncProblems": {
+				"no_grade_service": "El LMS no ha indicado a LAMB adónde enviar las calificaciones de esta actividad. En el LMS, permite que esta actividad envíe calificaciones y ábrela una vez desde el LMS.",
+				"no_targets": "Ningún estudiante calificado tiene todavía un lugar para la calificación. Cada estudiante debe abrir la actividad desde el LMS después de permitir las calificaciones.",
+				"lti_not_configured": "LAMB no tiene configurados la clave y el secreto LTI. Consulta al administrador de LAMB.",
+				"lms_unreachable": "El servidor de LAMB no ha podido llegar al LMS. El LMS necesita una dirección a la que el servidor de LAMB pueda llegar. Consulta a tus administradores.",
+				"lms_refused_signature": "El LMS ha rechazado la calificación. Si la herramienta LAMB se cambió a LTI 1.3 en el LMS, cada estudiante debe abrir de nuevo la actividad. Si no, el secreto del LMS no es el de LAMB.",
+				"student_must_reopen": "El LMS todavía no tiene un lugar para la calificación de este estudiante. El estudiante debe abrir la actividad desde el LMS.",
+				"grades_not_enabled": "El LMS no permite que esta actividad envíe calificaciones. Permítelo en el LMS y abre la actividad una vez desde el LMS.",
+				"detail": "Detalle"
+			}
 		},
 		"status": {
 			"pending": "Pendiente",

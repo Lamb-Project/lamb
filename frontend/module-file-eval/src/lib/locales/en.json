@@ -123,7 +123,17 @@
 			"aiEvaluation": "AI Evaluation",
 			"selectAll": "Select all for automatic evaluation",
 			"submissionsFound": "{count} submissions found",
-			"noStudentNote": "No note"
+			"noStudentNote": "No note",
+			"syncProblems": {
+				"no_grade_service": "The LMS has not told LAMB where to send grades for this activity. In the LMS, allow this activity to send grades, then open it once from the LMS.",
+				"no_targets": "No graded student has a place for the grade yet. Each student must open the activity from the LMS after grades are allowed.",
+				"lti_not_configured": "LAMB has no LTI key and secret configured. Ask your LAMB administrator.",
+				"lms_unreachable": "LAMB's server could not reach the LMS. The LMS needs an address that LAMB's server can reach. Ask your administrators.",
+				"lms_refused_signature": "The LMS refused the grade. If the LAMB tool was changed to LTI 1.3 in the LMS, each student must open the activity again. Otherwise the secret in the LMS is not LAMB's.",
+				"student_must_reopen": "The LMS has no place for this student's grade yet. The student must open the activity from the LMS.",
+				"grades_not_enabled": "The LMS does not let this activity send grades. Allow grades for it in the LMS, then open it once from the LMS.",
+				"detail": "Detail"
+			}
 		},
 		"status": {
 			"pending": "Pending",

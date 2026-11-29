@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LAMB</title>
+    <style>
+        body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f9fafb; color: #111827; margin: 0;
+               min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
+        main { background: #fff; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.08); max-width: 34rem; width: 100%; padding: 28px; }
+        h1 { font-size: 1.25rem; margin: 0 0 12px; }
+        p { margin: 0 0 12px; line-height: 1.5; }
+        ul { margin: 0 0 12px; padding-left: 1.2rem; line-height: 1.5; }
+        li { margin-bottom: 8px; }
+        .anyone { color: #4b5563; font-size: .92rem; margin: 0; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>{{ title }}</h1>
+        <p>{{ what }}</p>
+        <ul>{% for step in steps %}<li>{{ step }}</li>{% endfor %}</ul>
+        <p class="anyone">{{ anyone }}</p>
+    </main>
+</body>
+</html>

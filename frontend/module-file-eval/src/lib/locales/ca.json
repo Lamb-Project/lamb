@@ -123,7 +123,17 @@
 			"aiEvaluation": "Avaluació Automàtica",
 			"selectAll": "Seleccionar totes per avaluar automàticament",
 			"submissionsFound": "{count} lliuraments trobats",
-			"noStudentNote": "Sense nota"
+			"noStudentNote": "Sense nota",
+			"syncProblems": {
+				"no_grade_service": "L’LMS no ha indicat a LAMB on enviar les qualificacions d’aquesta activitat. A l’LMS, permet que aquesta activitat enviï qualificacions i obre-la una vegada des de l’LMS.",
+				"no_targets": "Cap estudiant qualificat té encara un lloc per a la qualificació. Cada estudiant ha d’obrir l’activitat des de l’LMS després de permetre les qualificacions.",
+				"lti_not_configured": "LAMB no té configurats la clau i el secret LTI. Consulta l’administrador de LAMB.",
+				"lms_unreachable": "El servidor de LAMB no ha pogut arribar a l’LMS. L’LMS necessita una adreça on el servidor de LAMB pugui arribar. Consulta els teus administradors.",
+				"lms_refused_signature": "L’LMS ha rebutjat la qualificació. Si l’eina LAMB es va canviar a LTI 1.3 a l’LMS, cada estudiant ha de tornar a obrir l’activitat. Si no, el secret de l’LMS no és el de LAMB.",
+				"student_must_reopen": "L’LMS encara no té un lloc per a la qualificació d’aquest estudiant. L’estudiant ha d’obrir l’activitat des de l’LMS.",
+				"grades_not_enabled": "L’LMS no permet que aquesta activitat enviï qualificacions. Permet-ho a l’LMS i obre l’activitat una vegada des de l’LMS.",
+				"detail": "Detall"
+			}
 		},
 		"status": {
 			"pending": "Pendent",

@@ -183,3 +183,32 @@ def test_a_submission_handed_in_on_lti13_gets_its_basic_outcomes_target_from_a_l
     service.remember_grade_target(1, "student-2", "  ")  # a launch without one changes nothing
     result = LTIGradePassback.send_activity_grades(1)
     assert result["success"] and result["sent"] == 1 and sent == ["student-1"]
+
+
+def test_a_failed_delivery_carries_a_code_the_page_can_translate(delivery):
+    """#586: the teacher's page says what to do in its language; the message stays as the detail."""
+    attempted = []
+
+    def send(student):
+        attempted.append(student)
+        if len(attempted) == 2:
+            return {"success": False, "status_code": None, "error_message": "Connection error: unreachable"}
+        return {"success": True, "status_code": 200}
+
+    delivery.transport(send)
+    result = LTIGradePassback.send_activity_grades(1)
+    assert result["success"] is False and result["error_code"] == "lms_unreachable"
+    assert [r["error_code"] for r in result["results"]] == [None, "lms_unreachable", None]
+
+
+def test_an_activity_the_lms_gave_no_grade_address_for_says_so_with_a_code(delivery, request):
+    if request.node.callspec.params["delivery"] != "lti11":
+        pytest.skip("Basic Outcomes only")
+    conn = delivery.connect()
+    try:
+        with conn:
+            conn.execute("UPDATE T_lti_activities SET lis_outcome_service_url=NULL")
+    finally:
+        conn.close()
+    result = LTIGradePassback.send_activity_grades(1)
+    assert result["error"] == "No lis_outcome_service_url on activity" and result["error_code"] == "no_grade_service"

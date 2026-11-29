@@ -361,7 +361,10 @@
 						.map((r) => `${r.student_id}: ${r.error || '?'}`)
 						.join(' · ')) ||
 					'Sync failed';
-				error = detail;
+				// A known problem is said in the teacher's language, with what to do (#586); the raw message stays as the detail.
+				const code = result.error_code || result.results?.find((r) => !r.success)?.error_code;
+				const known = code && code !== 'other' ? $_(`fileEval.grading.syncProblems.${code}`, { default: '' }) : '';
+				error = known ? `${known} ${$_('fileEval.grading.syncProblems.detail')}: ${detail}` : detail;
 			}
 			await refresh();
 		} catch (e) {

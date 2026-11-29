@@ -123,7 +123,17 @@
 			"aiEvaluation": "Ebaluazio Automatikoa",
 			"selectAll": "Guztiak hautatu ebaluazio automatikorako",
 			"submissionsFound": "{count} bidalketa aurkitu",
-			"noStudentNote": "Oharrik gabe"
+			"noStudentNote": "Oharrik gabe",
+			"syncProblems": {
+				"no_grade_service": "LMSak ez dio LAMBi esan nora bidali jarduera honen kalifikazioak. LMSan, baimendu jarduera honek kalifikazioak bidaltzea, eta ireki behin LMStik.",
+				"no_targets": "Kalifikatutako ikasle batek ere ez du oraindik kalifikaziorako lekurik. Ikasle bakoitzak LMStik ireki behar du jarduera, kalifikazioak baimendu ondoren.",
+				"lti_not_configured": "LAMBek ez ditu LTI gakoa eta sekretua konfiguratuta. Galdetu LAMBen administratzaileari.",
+				"lms_unreachable": "LAMBen zerbitzaria ezin izan da LMSra iritsi. LMSak LAMBen zerbitzaria irits daitekeen helbide bat behar du. Galdetu zure administratzaileei.",
+				"lms_refused_signature": "LMSak kalifikazioa baztertu du. LAMB tresna LMSan LTI 1.3ra aldatu bazen, ikasle bakoitzak berriro ireki behar du jarduera. Bestela, LMSko sekretua ez da LAMBena.",
+				"student_must_reopen": "LMSak oraindik ez du ikasle honen kalifikaziorako lekurik. Ikasleak LMStik ireki behar du jarduera.",
+				"grades_not_enabled": "LMSak ez dio jarduera honi kalifikazioak bidaltzen uzten. Baimendu LMSan, eta ireki jarduera behin LMStik.",
+				"detail": "Xehetasuna"
+			}
 		},
 		"status": {
 			"pending": "Zain",

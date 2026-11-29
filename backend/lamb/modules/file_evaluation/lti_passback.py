@@ -13,7 +13,7 @@ import urllib.parse
 import uuid
 import requests
 from xml.sax.saxutils import escape
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 from lamb.logging_config import get_logger
 
 logger = get_logger(__name__, component="FILE_EVAL")
@@ -155,15 +155,31 @@ class LTIGradePassback:
             msg = f"Connection error: {exc}"
             url_l = (lis_outcome_service_url or "").lower()
             if "localhost" in url_l or "127.0.0.1" in lis_outcome_service_url:
-                msg += (
-                    " | Moodle envió lis_outcome_service_url con localhost: desde Docker (o otro host), "
-                    "'localhost' es la propia máquina del backend, no tu PC. "
-                    "Configura Moodle con una URL pública del LMS (p. ej. https://moodle.tudominio/...) "
-                    "o usa host.docker.internal / la IP del host en lugar de localhost en la URL base del sitio."
-                )
+                # The pages translate the advice from the code `lms_unreachable` (#586).
+                msg += " | The LMS announced an address on localhost, which the LAMB server cannot reach."
             return {"success": False, "status_code": None, "error_message": msg}
         except Exception as exc:
             return {"success": False, "status_code": None, "error_message": f"Unexpected error: {exc}"}
+
+    # ── What went wrong, as a code the pages translate (#586) ─────────────
+
+    @staticmethod
+    def problem_code(message: Optional[str]) -> str:
+        """A grade that did not reach the LMS, named so that the teacher's page can say what to
+        do in its own language. The message itself stays in the result for the detail."""
+        text = (message or "").lower()
+        for code, marks in (
+            ("no_grade_service", ("no lis_outcome_service_url",)),
+            ("lti_not_configured", ("lti credentials not configured",)),
+            ("no_targets", ("no graded submissions",)),
+            ("lms_unreachable", ("connection error",)),
+            ("lms_refused_signature", ("signature",)),
+            ("student_must_reopen", ("relaunch from the lms", "no validated lti 1.3 grade target")),
+            ("grades_not_enabled", ("did not grant", "supplied no grade column")),
+        ):
+            if any(mark in text for mark in marks):
+                return code
+        return "other"
 
     # ── Bulk send for an activity ─────────────────────────────────────────
 
@@ -215,10 +231,12 @@ class LTIGradePassback:
             elif not lis_outcome_url:
                 basic_outcomes_error = "No lis_outcome_service_url on activity"
             if basic_outcomes_error and not any(row["lti13"] for row in rows):
-                return {"success": False, "error": basic_outcomes_error, "sent": 0, "failed": 0}
+                return {"success": False, "error": basic_outcomes_error, "sent": 0, "failed": 0,
+                        "error_code": LTIGradePassback.problem_code(basic_outcomes_error)}
 
             if not rows:
-                return {"success": False, "error": "No graded submissions with a grade-return target", "sent": 0, "failed": 0}
+                return {"success": False, "error": "No graded submissions with a grade-return target", "sent": 0, "failed": 0,
+                        "error_code": "no_targets"}
 
             sent, failed, results = 0, 0, []
             for row in rows:
@@ -242,6 +260,7 @@ class LTIGradePassback:
                     "student_id": row["student_id"],
                     "success": res["success"],
                     "error": err_detail,
+                    "error_code": None if res["success"] else LTIGradePassback.problem_code(err_detail),
                     "status_code": res.get("status_code"),
                 })
                 if res["success"]:
@@ -265,11 +284,13 @@ class LTIGradePassback:
 
             all_ok = failed == 0
             summary_error = None
+            summary_code = None
             if not all_ok:
                 bad = [r for r in results if not r.get("success")]
                 if bad:
                     first = bad[0]
                     summary_error = f"{first.get('student_id', '?')}: {first.get('error') or 'unknown'}"
+                    summary_code = first.get("error_code")
                     if len(bad) > 1:
                         summary_error += f" (+{len(bad) - 1} more)"
 
@@ -278,6 +299,7 @@ class LTIGradePassback:
                 "sent": sent,
                 "failed": failed,
                 "error": summary_error,
+                "error_code": summary_code,
                 "results": results,
             }
 
