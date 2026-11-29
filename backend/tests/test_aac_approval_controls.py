@@ -127,3 +127,85 @@ def test_an_extended_plan_shows_only_the_steps_that_have_not_run():
     fresh = {**plan, 'steps': [step('first', 'pending'), step('second', 'pending')]}
     text = render_details({'command': 'lamb plan prepare', 'plan': fresh}, 'en', False)
     assert 'Earlier steps' not in text and '1. Step first' in text and '2. Step second' in text
+
+
+# -- the card of a test names the assistant and the test (#588) -------------------------------
+
+def test_a_test_card_names_the_assistant_and_never_shows_a_bare_list_of_arguments():
+    add = {'command': 'lamb test add 2 "Transports of MCP" --message "Which transports does the slide list?" --expected "STDIO, SSE and Streamable HTTP"',
+           'subject': {'assistant': 'guia_mcp_rag'}}
+    card_text = render_details(add, 'en', False)
+    assert '**Save a test**' in card_text and '**Assistant:** guia\\_mcp\\_rag' in card_text
+    assert '**Test:** Transports of MCP' in card_text and '**Question:** Which transports does the slide list?' in card_text
+    assert '**Expected answer:** STDIO, SSE and Streamable HTTP' in card_text
+    assert 'Identifier' not in card_text and '**1:**' not in card_text
+    run = {'command': 'lamb test run 2 --case 7', 'subject': {'assistant': 'guia_mcp_rag'},
+           'batch_snapshot': [{'id': 7, 'title': 'Transports of MCP'}]}
+    card_text = render_details(run, 'en', False)
+    assert '**Run tests**' in card_text and '**Test:** Transports of MCP' in card_text and 'Identifier' not in card_text
+    assert '**Test:** All saved tests' in render_details({'command': 'lamb test run 2'}, 'en', False)
+    assert '**Without calling the model:** yes' in render_details({'command': 'lamb test run 2 --debug'}, 'en', False)
+    # Without the name (the assistant could not be read) the card still says what the number is.
+    assert '**Assistant:** number 2' in render_details({'command': 'lamb test run 2'}, 'en', False)
+    assert '**Assistant:** stats\\_tutor' in render_details({'command': 'lamb test run stats_tutor'}, 'en', False)
+
+
+@pytest.mark.parametrize('command,assistant', [
+    ('lamb test evaluate 31 2 good', '2'), ('lamb test evaluate 31 good 2', '2'), ('lamb test evaluate 31 good --assistant 2', '2')])
+def test_the_card_of_an_evaluation_finds_the_assistant_in_both_argument_orders(command, assistant):
+    from lamb.aac.approvals import action_values, assistant_argument
+    parsed = action_values({'command': command})
+    assert assistant_argument(parsed['action'], parsed['arguments'], parsed['values']) == assistant
+    card_text = render_details({'command': command, 'subject': {'assistant': 'Stats Tutor'}}, 'en', False)
+    assert '**Assistant:** Stats Tutor' in card_text and '**Test run:** number 31' in card_text and '**Verdict:** good' in card_text
+
+
+@pytest.mark.parametrize('language,heading', [('en', 'Save a test'), ('es', 'Guardar una prueba'), ('ca', 'Desar una prova'), ('eu', 'Proba bat gorde')])
+def test_a_test_card_speaks_the_four_languages(language, heading):
+    assert f'**{heading}**' in render_details({'command': 'lamb test add 2 "T" --message "Q"'}, language, False)
+
+
+def test_other_cards_show_one_argument_as_itself_and_the_advanced_card_names_the_assistant():
+    assert '**Identifier:** 9' in render_details({'command': 'lamb rubric delete 9'}, 'en', False)
+    advanced = render_details({'command': 'lamb test run 2 --case 7', 'subject': {'assistant': 'Stats Tutor'}}, 'en', True)
+    assert '**Assistant:** Stats Tutor' in advanced and 'lamb test run 2 --case 7' in advanced
+
+
+def test_queuing_a_test_reads_the_assistants_name_for_the_card_and_runs_no_command():
+    async def run():
+        a, _, shell = agent([message('', [tool('lamb test add 2 "T" --message "Q"')]), message('Waiting.')])
+        a.required_skill = lambda *args: None
+        asked = []
+        async def assistant_name(identifier):
+            asked.append(identifier)
+            return '133_guia_mcp_rag'
+        shell.assistant_name = assistant_name
+        await a.chat('Save this test')
+        assert asked == ['2'] and a.pending_action['subject'] == {'assistant': 'guia_mcp_rag'}
+        shell.execute.assert_not_awaited()   # asking for approval runs no command
+        # A name that cannot be read leaves the card without it, and the approval still waits.
+        b, _, other = agent([message('', [tool('lamb test add 2 "T" --message "Q"')]), message('Waiting.')])
+        b.required_skill = lambda *args: None
+        async def failing(identifier):
+            raise RuntimeError('no access')
+        other.assistant_name = failing
+        await b.chat('Save this test')
+        assert b.pending_action and 'subject' not in b.pending_action
+        other.execute.assert_not_awaited()
+    asyncio.run(run())
+
+
+def test_the_shell_reads_a_name_without_executing_a_command():
+    from lamb.aac.liteshell.shell import LiteShell
+    class Http:
+        async def get(self, path, **kwargs):
+            assert path == '/creator/assistant/get_assistant/2'
+            return {'id': 2, 'name': ' 133_guia_mcp_rag '}
+    shell = LiteShell.__new__(LiteShell)
+    shell._get_http = lambda: Http()
+    assert asyncio.run(shell.assistant_name(2)) == '133_guia_mcp_rag'
+    class Broken:
+        async def get(self, path, **kwargs):
+            raise RuntimeError('not yours')
+    shell._get_http = lambda: Broken()
+    assert asyncio.run(shell.assistant_name(2)) is None

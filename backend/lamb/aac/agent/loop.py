@@ -764,6 +764,25 @@ class AgentLoop(SkillRouting):
                 {"step": p.get("step"), "field": p.get("field")} for p in problems]})
         return rejection(problems, attempt=work.rejections, limit=PLAN_ATTEMPTS)
 
+    async def _test_subject(self, action_key, args, kwargs):
+        """The name of the assistant a test command works on, for its approval card (#588). It is
+        read with the teacher's own access and is not a command: nothing runs before the approval.
+        No name is shown when it cannot be read."""
+        from lamb.aac.approvals import assistant_argument
+        import re
+        assistant = assistant_argument(action_key, list(args or []), dict(kwargs or {}))
+        reader = getattr(self.shell, 'assistant_name', None)
+        if not assistant or len(str(assistant)) > 200 or reader is None:
+            return None
+        try:
+            name = await reader(assistant)
+        except Exception:
+            return None
+        if not isinstance(name, str) or not name.strip():
+            return None
+        # Stored names carry the owner's number in front ("133_stats_tutor"); teachers do not see it elsewhere.
+        return {'assistant': re.sub(r'^\d+_', '', name.strip())[:200]}
+
     async def _execute_tool(self, tool_call: Any) -> dict:
         """Execute a tool call, checking authorization policy."""
         if tool_call.function.name == "prepare_plan":
@@ -911,6 +930,11 @@ class AgentLoop(SkillRouting):
                 self.pending_action['call_limit'] = call_limit
             if batch_snapshot is not None:
                 self.pending_action['batch_snapshot'] = batch_snapshot
+            if action_key.startswith('test.'):
+                # The card names the assistant, not its number (#588).
+                subject = await self._test_subject(action_key, parsed_args, parsed_kwargs)
+                if subject:
+                    self.pending_action['subject'] = subject
             if action_key == 'change.restore' and self.auto_work:
                 entry = next((e for e in self.auto_work.state['journal'] if e['id'] == parsed_args[0]), None)
                 if entry:

@@ -315,6 +315,22 @@ class LiteShell:
             await self._http_client.close()
             self._http_client = None
 
+    async def assistant_name(self, identifier) -> str | None:
+        """The name of an assistant the user can read, for the text of an approval card (#588).
+        A read with the user's own access. It is not a command: nothing is executed, recorded
+        in the history or audited, so asking for approval still runs no command."""
+        from lamb.aac.resource_names import resolve
+        try:
+            http = self._get_http()
+            data = await http.get(f"/creator/assistant/get_assistant/{await resolve(http, 'assistant', str(identifier))}")
+        except Exception:
+            return None
+        if isinstance(data, dict) and 'data' in data and len(data) <= 3:   # the API's envelope, as the commands unwrap it
+            data = data['data']
+        record = data.get('assistant') if isinstance(data, dict) and isinstance(data.get('assistant'), dict) else data
+        name = record.get('name') if isinstance(record, dict) else None
+        return name.strip() if isinstance(name, str) and name.strip() else None
+
     async def execute(self, command_str: str, *, confirmed: bool = False, review: dict | None = None) -> ShellResult:
         """Parse and execute a CLI-like command string.
 

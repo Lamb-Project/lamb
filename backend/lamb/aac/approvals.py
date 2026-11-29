@@ -90,6 +90,11 @@ def block(text):
     return f'{fence}text\n{text}\n{fence}'
 
 
+def one_or_all(arguments):
+    """A single argument is shown as itself, not as item 1 of a list."""
+    return arguments[0] if isinstance(arguments, (list, tuple)) and len(arguments) == 1 else arguments
+
+
 def human_values(values, depth=0):
     """Readable fields, retaining exact proposed values without displaying JSON."""
     lines = []
@@ -113,10 +118,79 @@ FIELD_LABELS = {
 }
 
 
+# The card of a test names the assistant and the test in the teacher's words (#588). Before, it
+# showed the arguments of the command under "Identifier", so a teacher read "Identifier: 1: 2".
+TEST_LABELS = {
+    'en': ({'add': 'Save a test', 'update': 'Change a test', 'run': 'Run tests', 'evaluate': 'Save an evaluation of a test run',
+            'delete-case': 'Delete a test', 'delete-scenario': 'Delete a test'},
+           'Test', 'Question', 'Expected answer', 'Test run', 'Verdict', 'Without calling the model', 'number', 'yes', 'All saved tests'),
+    'es': ({'add': 'Guardar una prueba', 'update': 'Cambiar una prueba', 'run': 'Ejecutar pruebas', 'evaluate': 'Guardar la evaluación de una ejecución',
+            'delete-case': 'Eliminar una prueba', 'delete-scenario': 'Eliminar una prueba'},
+           'Prueba', 'Pregunta', 'Respuesta esperada', 'Ejecución', 'Veredicto', 'Sin llamar al modelo', 'número', 'sí', 'Todas las pruebas guardadas'),
+    'ca': ({'add': 'Desar una prova', 'update': 'Canviar una prova', 'run': 'Executar proves', 'evaluate': 'Desar l’avaluació d’una execució',
+            'delete-case': 'Eliminar una prova', 'delete-scenario': 'Eliminar una prova'},
+           'Prova', 'Pregunta', 'Resposta esperada', 'Execució', 'Veredicte', 'Sense cridar el model', 'número', 'sí', 'Totes les proves desades'),
+    'eu': ({'add': 'Proba bat gorde', 'update': 'Proba bat aldatu', 'run': 'Probak exekutatu', 'evaluate': 'Exekuzio baten ebaluazioa gorde',
+            'delete-case': 'Proba bat ezabatu', 'delete-scenario': 'Proba bat ezabatu'},
+           'Proba', 'Galdera', 'Espero den erantzuna', 'Exekuzioa', 'Epaia', 'Eredua deitu gabe', 'zenbakia', 'bai', 'Gordetako proba guztiak'),
+}
+
+
+def assistant_argument(key, args, values):
+    """Which argument of a test command is the assistant: the first, except in `test evaluate`,
+    whose order is RUN ASSISTANT VERDICT (and, in older conversations, RUN VERDICT ASSISTANT)."""
+    if key != 'test.evaluate':
+        return args[0] if args else None
+    verdicts = ('good', 'bad', 'mixed')
+    if len(args) == 3 and args[2] in verdicts:
+        return args[1]
+    return args[2] if len(args) > 2 else values.get('assistant', values.get('a'))
+
+
+def card_of_a_test(action, key, args, values, language, labels):
+    verbs, test, question, expected, run, verdict, debug, number, yes, every = TEST_LABELS.get(language, TEST_LABELS['en'])
+    operation = key.split('.', 1)[1]
+    named = lambda value: f'{number} {value}'
+    titles = {str(case.get('id')): case.get('title') for case in action.get('batch_snapshot') or [] if isinstance(case, dict)}
+    seen = set()
+    def take(*names):
+        for name in names:
+            if name in values:
+                seen.update(names)
+                return values[name]
+        return None
+    assistant = assistant_argument(key, args, values)
+    shown = (named(assistant) if str(assistant).isdigit() else assistant) if assistant else None
+    fields = {labels[2]: (action.get('subject') or {}).get('assistant') or shown}
+    case = None
+    if operation == 'add':
+        fields[test] = args[1] if len(args) > 1 else take('title')
+    elif operation == 'evaluate':
+        fields[run] = named(args[0]) if args else None
+        fields[verdict] = next((a for a in args[1:] if a in ('good', 'bad', 'mixed')), None)
+        take('assistant', 'a')
+    elif operation == 'run':
+        case = take('case', 'scenario', 's')
+        fields[test] = (titles.get(str(case)) or named(case)) if case else every
+        if take('debug', 'bypass', 'b') in (True, 'true'):
+            fields[debug] = yes
+    elif len(args) > 1:
+        fields[test] = titles.get(str(args[1])) or named(args[1])
+    if operation in ('add', 'update'):
+        fields[test] = fields.get(test) or take('title')
+        fields[question] = take('message', 'm')
+        fields[expected] = take('expected', 'e')
+    # Whatever else the command carries stays visible: nothing is approved unseen.
+    fields.update({k: v for k, v in values.items() if k not in seen})
+    return '\n'.join([f'**{plain(verbs.get(operation, operation))}**', *human_values(fields)])
+
+
 def basic_values(action, language):
     parsed = action_values(action)
     key, args, values = parsed['action'], parsed.get('arguments', []), parsed.get('values', {})
     labels = FIELD_LABELS.get(language, FIELD_LABELS['en'])
+    if key.startswith('test.'):
+        return card_of_a_test(action, key, args, values, language, labels)
     if key.startswith(('assistant.', 'kb.')):
         verbs = {
             'en': {'create':'Create', 'update':'Update', 'delete':'Delete', 'delete-file':'Delete file', 'publish':'Publish', 'unpublish':'Unpublish', 'share':'Change sharing', 'ingest':'Ingest content'},
@@ -149,7 +223,7 @@ def basic_values(action, language):
         return '\n'.join(lines)
     # Published message bodies, grades, rubric criteria and scenario text must
     # remain visible even if the auxiliary summarizer is unavailable.
-    return '\n'.join(human_values({'identifier': args, **values}))
+    return '\n'.join(human_values({'identifier': one_or_all(args), **values}))
 
 
 def render_details(action, language, advanced):
@@ -213,7 +287,9 @@ def render_details(action, language, advanced):
     elif advanced:
         values = action_values(action)
         values['action'] = values['action'].replace('.', ' ')
-        fields = {'action': values['action'], 'identifier': values.get('arguments'), **values.get('values', {})}
+        fields = {'action': values['action'], 'identifier': one_or_all(values.get('arguments')), **values.get('values', {})}
+        if (action.get('subject') or {}).get('assistant'):
+            fields = {'assistant': action['subject']['assistant'], **fields}
         parts.append('\n'.join(human_values(fields)))
     else:
         parts.append(basic_values(action, language))
