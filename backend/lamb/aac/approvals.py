@@ -123,16 +123,20 @@ FIELD_LABELS = {
 TEST_LABELS = {
     'en': ({'add': 'Save a test', 'update': 'Change a test', 'run': 'Run tests', 'evaluate': 'Save an evaluation of a test run',
             'delete-case': 'Delete a test', 'delete-scenario': 'Delete a test'},
-           'Test', 'Question', 'Expected answer', 'Test run', 'Verdict', 'Without calling the model', 'number', 'yes', 'All saved tests'),
+           'Test', 'Question', 'Expected answer', 'Test run', 'Verdict', 'Without calling the model', 'number', 'yes', 'All saved tests',
+           'the test saved in step {n}', {'success': 'Only if step {n} succeeds', 'failure': 'Only if step {n} fails', 'always': 'After step {n}, whatever its result'}),
     'es': ({'add': 'Guardar una prueba', 'update': 'Cambiar una prueba', 'run': 'Ejecutar pruebas', 'evaluate': 'Guardar la evaluación de una ejecución',
             'delete-case': 'Eliminar una prueba', 'delete-scenario': 'Eliminar una prueba'},
-           'Prueba', 'Pregunta', 'Respuesta esperada', 'Ejecución', 'Veredicto', 'Sin llamar al modelo', 'número', 'sí', 'Todas las pruebas guardadas'),
+           'Prueba', 'Pregunta', 'Respuesta esperada', 'Ejecución', 'Veredicto', 'Sin llamar al modelo', 'número', 'sí', 'Todas las pruebas guardadas',
+           'la prueba guardada en el paso {n}', {'success': 'Solo si el paso {n} termina bien', 'failure': 'Solo si el paso {n} falla', 'always': 'Después del paso {n}, sea cual sea su resultado'}),
     'ca': ({'add': 'Desar una prova', 'update': 'Canviar una prova', 'run': 'Executar proves', 'evaluate': 'Desar l’avaluació d’una execució',
             'delete-case': 'Eliminar una prova', 'delete-scenario': 'Eliminar una prova'},
-           'Prova', 'Pregunta', 'Resposta esperada', 'Execució', 'Veredicte', 'Sense cridar el model', 'número', 'sí', 'Totes les proves desades'),
+           'Prova', 'Pregunta', 'Resposta esperada', 'Execució', 'Veredicte', 'Sense cridar el model', 'número', 'sí', 'Totes les proves desades',
+           'la prova desada al pas {n}', {'success': 'Només si el pas {n} acaba bé', 'failure': 'Només si el pas {n} falla', 'always': 'Després del pas {n}, sigui quin sigui el resultat'}),
     'eu': ({'add': 'Proba bat gorde', 'update': 'Proba bat aldatu', 'run': 'Probak exekutatu', 'evaluate': 'Exekuzio baten ebaluazioa gorde',
             'delete-case': 'Proba bat ezabatu', 'delete-scenario': 'Proba bat ezabatu'},
-           'Proba', 'Galdera', 'Espero den erantzuna', 'Exekuzioa', 'Epaia', 'Eredua deitu gabe', 'zenbakia', 'bai', 'Gordetako proba guztiak'),
+           'Proba', 'Galdera', 'Espero den erantzuna', 'Exekuzioa', 'Epaia', 'Eredua deitu gabe', 'zenbakia', 'bai', 'Gordetako proba guztiak',
+           '{n}. urratsean gordetako proba', {'success': '{n}. urratsa ondo amaitzen bada bakarrik', 'failure': '{n}. urratsak huts egiten badu bakarrik', 'always': '{n}. urratsaren ondoren, emaitza edozein dela ere'}),
 }
 
 
@@ -147,8 +151,13 @@ def assistant_argument(key, args, values):
     return args[2] if len(args) > 2 else values.get('assistant', values.get('a'))
 
 
-def card_of_a_test(action, key, args, values, language, labels):
-    verbs, test, question, expected, run, verdict, debug, number, yes, every = TEST_LABELS.get(language, TEST_LABELS['en'])
+def card_of_a_test(action, key, args, values, language, labels, steps=None):
+    verbs, test, question, expected, run, verdict, debug, number, yes, every, earlier, _ = TEST_LABELS.get(language, TEST_LABELS['en'])
+    steps = steps or {}
+    def from_step(value):
+        # In a plan, "@step.id" is what an earlier step will return: here, the test it saves.
+        step = str(value)[1:].split('.')[0] if str(value).startswith('@') else None
+        return earlier.format(n=steps[step]) if step in steps else None
     operation = key.split('.', 1)[1]
     named = lambda value: f'{number} {value}'
     titles = {str(case.get('id')): case.get('title') for case in action.get('batch_snapshot') or [] if isinstance(case, dict)}
@@ -161,7 +170,8 @@ def card_of_a_test(action, key, args, values, language, labels):
         return None
     assistant = assistant_argument(key, args, values)
     shown = (named(assistant) if str(assistant).isdigit() else assistant) if assistant else None
-    fields = {labels[2]: (action.get('subject') or {}).get('assistant') or shown}
+    known = (action.get('subject') or {}).get('assistant') or (action.get('subjects') or {}).get(str(assistant))
+    fields = {labels[2]: known or shown}
     case = None
     if operation == 'add':
         fields[test] = args[1] if len(args) > 1 else take('title')
@@ -171,11 +181,11 @@ def card_of_a_test(action, key, args, values, language, labels):
         take('assistant', 'a')
     elif operation == 'run':
         case = take('case', 'scenario', 's')
-        fields[test] = (titles.get(str(case)) or named(case)) if case else every
+        fields[test] = (from_step(case) or titles.get(str(case)) or named(case)) if case else every
         if take('debug', 'bypass', 'b') in (True, 'true'):
             fields[debug] = yes
     elif len(args) > 1:
-        fields[test] = titles.get(str(args[1])) or named(args[1])
+        fields[test] = from_step(args[1]) or titles.get(str(args[1])) or named(args[1])
     if operation in ('add', 'update'):
         fields[test] = fields.get(test) or take('title')
         fields[question] = take('message', 'm')
@@ -247,15 +257,24 @@ def render_details(action, language, advanced):
                        'ca': 'Passos anteriors, ja acabats i que no es tornen a executar',
                        'eu': 'Aurreko urratsak, amaituta daude eta ez dira berriro exekutatuko'}[language]
             rows.append(f'{earlier}: {finished}')
+        numbers = {step.get('id'): n for n, step in enumerate(plan['steps'], 1)}
+        test_labels = TEST_LABELS.get(language, TEST_LABELS['en'])
         for n, step in enumerate(plan['steps'], 1):
             if step.get('status') in {'completed', 'failed', 'skipped'}:
                 continue
             rows.append(f'{n}. {plain(step["title"])}')
             # Exact values are reviewable even in basic mode; never approve a hidden mutation.
             key = action_values({'command': step['command']})
-            rows.extend(human_values({'action': key.get('action'), 'arguments': key.get('arguments'), 'values': key.get('values')}))
+            if str(key.get('action', '')).startswith('test.') and not advanced:
+                # A test step reads as a test card does: the assistant by its name, the test by its
+                # title, nothing left out (#588).
+                rows.append(card_of_a_test({'subjects': action.get('subjects')}, key['action'], key.get('arguments', []),
+                                           key.get('values', {}), language, FIELD_LABELS.get(language, FIELD_LABELS['en']), numbers))
+            else:
+                rows.extend(human_values({'action': key.get('action'), 'arguments': key.get('arguments'), 'values': key.get('values')}))
             if step.get('after'):
-                rows.append(plain(f'{step["when"]}: {step["after"]}'))
+                condition = test_labels[11].get(step.get('when')) if step['after'] in numbers and not advanced else None
+                rows.append(plain(condition.format(n=numbers[step['after']]) if condition else f'{step["when"]}: {step["after"]}'))
             if step.get('review'):
                 rows.append(render_details({'command': step['command'], 'moodle_review': step['review']}, language, advanced))
         rows.extend([f'{labels[1]}: {plan["tool_estimate"]}', f'{labels[2]}: {plan["assistant_calls"]}'])

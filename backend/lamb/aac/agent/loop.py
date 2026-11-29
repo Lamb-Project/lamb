@@ -926,6 +926,23 @@ class AgentLoop(SkillRouting):
             }
             if prepared_plan:
                 self.pending_action['plan'] = prepared_plan
+                # The plan card names the assistants of its test steps (#588).
+                subjects = {}
+                for step in prepared_plan.get('steps', []):
+                    try:
+                        step_key, step_args, step_kwargs, _ = prepare_command(step['command'])
+                    except Exception:
+                        continue
+                    if not step_key.startswith('test.'):
+                        continue
+                    from lamb.aac.approvals import assistant_argument
+                    assistant = assistant_argument(step_key, list(step_args or []), dict(step_kwargs or {}))
+                    if assistant and str(assistant) not in subjects and len(subjects) < 20:
+                        subject = await self._test_subject(step_key, step_args, step_kwargs)
+                        if subject:
+                            subjects[str(assistant)] = subject['assistant']
+                if subjects:
+                    self.pending_action['subjects'] = subjects
             if call_limit is not None:
                 self.pending_action['call_limit'] = call_limit
             if batch_snapshot is not None:

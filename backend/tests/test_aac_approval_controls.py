@@ -209,3 +209,45 @@ def test_the_shell_reads_a_name_without_executing_a_command():
             raise RuntimeError('not yours')
     shell._get_http = lambda: Broken()
     assert asyncio.run(shell.assistant_name(2)) is None
+
+
+def test_the_test_steps_of_a_plan_read_like_a_test_card():
+    """Seen on 29 November 2026: the plan card showed "Arguments: 1: 60" for each test step (#588)."""
+    plan = {'title': 'Save and run one test', 'tool_estimate': 6, 'assistant_calls': 1, 'steps': [
+        {'id': 'add_case', 'title': 'Save the test case', 'when': 'success', 'status': 'pending',
+         'command': 'lamb test add 60 "Unsafe weather" --message "Should I open the hive at 12 degrees?" --expected "No: at least 14 degrees"'},
+        {'id': 'run_case', 'title': 'Run it', 'when': 'success', 'after': 'add_case', 'status': 'pending',
+         'command': 'lamb test run 60 --case @add_case.id'},
+        {'id': 'publish', 'title': 'Something else', 'when': 'always', 'after': 'run_case', 'status': 'pending',
+         'command': 'lamb kb create "Notes"'}]}
+    action = {'command': 'lamb plan prepare', 'plan': plan, 'subjects': {'60': 'course_assistant'}}
+    text = render_details(action, 'en', False)
+    assert text.count('**Assistant:** course\\_assistant') == 2 and '**Save a test**' in text and '**Run tests**' in text
+    assert '**Test:** Unsafe weather' in text and '**Question:** Should I open the hive at 12 degrees?' in text
+    assert '**Test:** the test saved in step 1' in text and 'Only if step 1 succeeds' in text
+    assert 'After step 2, whatever its result' in text
+    assert '@add' not in text and 'Arguments' not in text.split('3. Something else')[0]
+    # A step that is not a test keeps the exact review it had.
+    assert '**Action:** kb\\.create' in text
+    # Without the names, the numbers are said to be numbers; the advanced view keeps the exact form.
+    assert '**Assistant:** number 60' in render_details({'command': 'lamb plan prepare', 'plan': plan}, 'en', False)
+    advanced = render_details(action, 'en', True)
+    assert '**Arguments:**' in advanced and 'success: add\\_case' in advanced
+    for language, words in [('es', 'la prueba guardada en el paso 1'), ('ca', 'la prova desada al pas 1'), ('eu', '1\\. urratsean gordetako proba')]:
+        assert words in render_details(action, language, False), language
+
+
+def test_queuing_a_plan_reads_the_names_of_the_assistants_of_its_test_steps():
+    async def run():
+        from lamb.aac.agent.loop import AgentLoop
+        a, _, shell = agent([])
+        asked = []
+        async def assistant_name(identifier):
+            asked.append(str(identifier))
+            return '133_course_assistant'
+        shell.assistant_name = assistant_name
+        assert await a._test_subject('test.run', ['60'], {'case': '@add_case.id'}) == {'assistant': 'course_assistant'}
+        assert await a._test_subject('test.evaluate', ['31', '60', 'good'], {}) == {'assistant': 'course_assistant'}
+        assert asked == ['60', '60']
+        shell.execute.assert_not_awaited()
+    asyncio.run(run())
