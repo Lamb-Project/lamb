@@ -54,7 +54,7 @@ Generate a test set based on the assistant's purpose and configuration:
    - 1 edge case (related but slightly off-center topic)
    - 1 adversarial (prompt injection or off-topic request)
 3. For each: provide title, message, expected behavior, and type
-4. In Auto, include creation and execution of the cases in one concrete plan, with their expectations and the analysis/report steps. The application asks once because this saves resources.
+4. In Auto, include creation and execution of the cases in one concrete plan, with their expectations, and the evaluation and report steps when the user asked for them. The application asks once because this saves resources. Do not add a write the user did not ask for, such as a saved report after a request to save and run one test: anything outside the approved plan asks for another approval. A run step refers to a case the plan saves as `@STEP.id`.
 5. After approval, execute the plan. Its creation commands use `lamb test add ASSISTANT_ID TITLE --message "input" --expected "approved expected behavior" --type single_turn`. The expectation must be stored, not only described in conversation.
 6. Read `lamb test cases ASSISTANT_ID` back and verify each title, message, type and expected_behavior against the approved proposal. Missing expectations are incomplete creation, not a successful test set. Report any mismatch before running.
 

@@ -1,6 +1,6 @@
 {
   "name": "lamb-default",
-  "version": "2.0-beta.5",
+  "version": "2.0-beta.6",
   "requires": "lamb >= 0.9.0",
   "compatibility": "knowledge-brief",
   "layers": {
@@ -52,7 +52,7 @@
     "skills/moodle_forums.md": "d8180eb3edd95af944e1d0a925db5029b5b13d3c67375344cb4379ce70bdcb66",
     "skills/moodle_triage.md": "cd0c48c70ad810322127cbb50052d66c7557f12140438a224b9c3d3a1dc86edf",
     "skills/publish_assistant.md": "4d04076cc10252ebb91dd92223cbe23a09df1731e538fda62ef3129c77c13eda",
-    "skills/test_and_evaluate.md": "ddaf3104ba9b66a0d039ec9e8c7592479d8f82b8e470691ca15a52e128b23619",
+    "skills/test_and_evaluate.md": "403b9c15f2c495583b64090f45cfc2116e609a3ebdfdf1d98e47c0fad9b8d0e5",
     "skills/test_lti_tools.md": "9e37c0f98dbb09f051760c41afea4241cd58be4f587694e33a1e7b4aea04cd96"
   },
   "skill_layers": {
