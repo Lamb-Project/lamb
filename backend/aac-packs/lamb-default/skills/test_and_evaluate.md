@@ -22,7 +22,8 @@ evaluate → improve.
    - Propose a correction before testing when needed; preserve fields outside the approved change.
    - Inspect custom prompt processors before assuming these semantics.
 3. Check if test cases already exist for this assistant
-4. Adapt your approach based on what you find (see sections below)
+4. When a test is about the content of the assistant's knowledge base or of a document, read that material before you write the test: `lamb document list kb KB_ID`, then `lamb document open SOURCE_REF` and `lamb document read READ_ID`, or `lamb kb query KB_ID "question"` for one fact. Take the expected answer from what the material says and name the document it comes from. Saved test cases, the assistant's instructions and your general knowledge are not the material. If you cannot read it, say so and do not write the test.
+5. Adapt your approach based on what you find (see sections below)
 
 ## One-off diagnosis (no saved tests required)
 
@@ -47,7 +48,7 @@ case, what was retrieved and what the model would receive.
 
 Generate a test set based on the assistant's purpose and configuration:
 
-1. Analyze the system prompt, RAG setup, and intended audience
+1. Analyze the system prompt, RAG setup, and intended audience; for an assistant with a knowledge base, read the material the cases are about (step 4 above)
 2. Propose 5 test cases:
    - 3 normal (core use case questions a student would ask)
    - 1 edge case (related but slightly off-center topic)
@@ -126,7 +127,7 @@ For saved multi-turn assistant chat, use `lamb assistant chat ID --message TEXT 
 
 ## Command sequence and result checks
 
-Use a verified ASSISTANT_ID. Derive and disclose reasonable expectations from the purpose and instructions. Ask only if a missing pedagogical decision materially changes what success means. After the user approves the test cases:
+Use a verified ASSISTANT_ID. Derive and disclose reasonable expectations from the purpose and instructions; for a case about the content of a knowledge base or a document, from that material, read first. An expected answer that only repeats its question tests nothing. Ask only if a missing pedagogical decision materially changes what success means. After the user approves the test cases:
 ```aac-command
 lamb assistant get ASSISTANT_ID
 lamb test cases ASSISTANT_ID
