@@ -133,7 +133,11 @@
 				"student_must_reopen": "LMSak oraindik ez du ikasle honen kalifikaziorako lekurik. Ikasleak LMStik ireki behar du jarduera.",
 				"grades_not_enabled": "LMSak ez dio jarduera honi kalifikazioak bidaltzen uzten. Baimendu LMSan, eta ireki jarduera behin LMStik.",
 				"detail": "Xehetasuna"
-			}
+			},
+			"assignmentPlacement": "Non irakurtzen duen ebaluatzaileak deskribapena",
+			"placementSystemPrompt": "Ebaluatzailearen jarraibideetan (gomendatua)",
+			"placementSubmission": "Entrega bakoitzaren aurretik",
+			"placementNone": "Ez da bidaltzen: ebaluatzailearen jarraibideek dagoeneko deskribatzen dute zeregina"
 		},
 		"status": {
 			"pending": "Zain",

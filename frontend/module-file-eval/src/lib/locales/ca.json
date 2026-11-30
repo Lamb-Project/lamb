@@ -133,7 +133,11 @@
 				"student_must_reopen": "L’LMS encara no té un lloc per a la qualificació d’aquest estudiant. L’estudiant ha d’obrir l’activitat des de l’LMS.",
 				"grades_not_enabled": "L’LMS no permet que aquesta activitat enviï qualificacions. Permet-ho a l’LMS i obre l’activitat una vegada des de l’LMS.",
 				"detail": "Detall"
-			}
+			},
+			"assignmentPlacement": "On llegeix l’avaluador la descripció",
+			"placementSystemPrompt": "A les instruccions de l’avaluador (recomanat)",
+			"placementSubmission": "Abans de cada lliurament",
+			"placementNone": "No s’envia: les instruccions de l’avaluador ja descriuen la tasca"
 		},
 		"status": {
 			"pending": "Pendent",

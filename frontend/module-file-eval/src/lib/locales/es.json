@@ -133,7 +133,11 @@
 				"student_must_reopen": "El LMS todavía no tiene un lugar para la calificación de este estudiante. El estudiante debe abrir la actividad desde el LMS.",
 				"grades_not_enabled": "El LMS no permite que esta actividad envíe calificaciones. Permítelo en el LMS y abre la actividad una vez desde el LMS.",
 				"detail": "Detalle"
-			}
+			},
+			"assignmentPlacement": "Dónde lee el evaluador la descripción",
+			"placementSystemPrompt": "En las instrucciones del evaluador (recomendado)",
+			"placementSubmission": "Antes de cada entrega",
+			"placementNone": "No se envía: las instrucciones del evaluador ya describen la tarea"
 		},
 		"status": {
 			"pending": "Pendiente",

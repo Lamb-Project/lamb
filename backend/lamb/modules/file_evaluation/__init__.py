@@ -94,6 +94,17 @@ class FileEvalModule(ActivityModule):
                 required=True,
             ),
             SetupField(
+                name="assignment_to_evaluator",
+                label="Where the evaluator reads the description",
+                field_type="radio",
+                required=True,
+                options=[
+                    {"value": "system_prompt", "label": "In the evaluator's instructions (recommended)"},
+                    {"value": "submission", "label": "Before each submission"},
+                    {"value": "none", "label": "Not sent: the evaluator's instructions already describe the assignment"},
+                ],
+            ),
+            SetupField(
                 name="submission_type",
                 label="Submission type",
                 field_type="radio",
@@ -145,6 +156,8 @@ class FileEvalModule(ActivityModule):
             "title": title_val,
             "evaluator_id": ev,
             "description": setup_data.get("description"),
+            "assignment_to_evaluator": setup_data.get("assignment_to_evaluator")
+                if setup_data.get("assignment_to_evaluator") in ("system_prompt", "submission", "none") else "system_prompt",
             "submission_type": setup_data.get("submission_type", "individual"),
             "max_group_size": setup_data.get("max_group_size"),
             "deadline": setup_data.get("deadline"),

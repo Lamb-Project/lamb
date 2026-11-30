@@ -55,6 +55,7 @@
 
 	let editingConfig = $state(false);
 	let editDescription = $state('');
+	let editPlacement = $state('none');
 	let editDeadlineDate = $state('');
 	let editDeadlineTime = $state('');
 
@@ -157,6 +158,7 @@
 	function startEditConfig() {
 		editingConfig = true;
 		editDescription = data?.activity_info?.description || '';
+		editPlacement = data?.setup_config?.assignment_to_evaluator || 'none';
 		const dl = parseDeadline(data?.activity_info?.deadline);
 		if (dl) {
 			editDeadlineDate = dl.toISOString().split('T')[0];
@@ -180,6 +182,7 @@
 			}
 			await updateActivityConfig(activityId, {
 				description: editDescription,
+				assignment_to_evaluator: editPlacement,
 				deadline: deadline
 			});
 			await refresh();
@@ -473,6 +476,14 @@
 									placeholder={$_('fileEval.grading.descriptionPlaceholder')}
 								></textarea>
 							</div>
+							<div>
+								<label class="block text-sm font-medium text-gray-700 mb-1" for="assignment-placement">{$_('fileEval.grading.assignmentPlacement')}</label>
+								<select id="assignment-placement" class="w-full rounded-lg border border-gray-300 bg-white p-2 text-sm" bind:value={editPlacement}>
+									<option value="system_prompt">{$_('fileEval.grading.placementSystemPrompt')}</option>
+									<option value="submission">{$_('fileEval.grading.placementSubmission')}</option>
+									<option value="none">{$_('fileEval.grading.placementNone')}</option>
+								</select>
+							</div>
 							<div class="flex gap-4">
 								<div class="flex-1">
 									<label class="block text-sm font-medium text-gray-700 mb-1">{$_('fileEval.grading.deadlineDate')}</label>
@@ -491,6 +502,10 @@
 							{:else}
 								<p class="italic text-gray-400">{$_('fileEval.grading.noDescription')}</p>
 							{/if}
+							<p>
+								<span class="font-medium">{$_('fileEval.grading.assignmentPlacement')}:</span>
+								{$_({system_prompt: 'fileEval.grading.placementSystemPrompt', submission: 'fileEval.grading.placementSubmission'}[data?.setup_config?.assignment_to_evaluator] || 'fileEval.grading.placementNone')}
+							</p>
 							{#if data.activity_info.deadline}
 								<p class="flex items-center gap-2">
 									<span class="font-medium">{$_('fileEval.grading.deadline')}:</span>

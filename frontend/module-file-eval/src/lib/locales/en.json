@@ -133,7 +133,11 @@
 				"student_must_reopen": "The LMS has no place for this student's grade yet. The student must open the activity from the LMS.",
 				"grades_not_enabled": "The LMS does not let this activity send grades. Allow grades for it in the LMS, then open it once from the LMS.",
 				"detail": "Detail"
-			}
+			},
+			"assignmentPlacement": "Where the evaluator reads the description",
+			"placementSystemPrompt": "In the evaluator's instructions (recommended)",
+			"placementSubmission": "Before each submission",
+			"placementNone": "Not sent: the evaluator's instructions already describe the assignment"
 		},
 		"status": {
 			"pending": "Pending",

@@ -61,25 +61,53 @@ def _unwrap_run_lamb_assistant_result(result: Any) -> Dict[str, Any]:
     return {"ok": False, "error": f"Unexpected assistant result type: {type(result).__name__}"}
 
 
+# Where the evaluator reads what the students were asked to do (#585). The teacher chooses it in the
+# activity; a new activity starts with the instructions, the place LAMB LEGATUS uses too (Marc, 30 November
+# 2026). An activity created before has no choice saved and keeps the earlier behaviour: not sent.
+PLACEMENTS = ("system_prompt", "submission", "none")
+ASSIGNMENT_HEADING = "ASSIGNMENT (what the students were asked to do):"
+
+
+def placement_of(setup_config: Dict[str, Any]) -> str:
+    value = (setup_config or {}).get("assignment_to_evaluator")
+    return value if value in PLACEMENTS else "none"
+
+
 class EvaluatorClient:
     """Evaluate text using a LAMB assistant and extract a numeric score."""
 
     @staticmethod
-    async def evaluate_text(text: str, evaluator_id: int) -> Dict[str, Any]:
+    async def evaluate_text(text: str, evaluator_id: int, assignment: str = "", placement: str = "none") -> Dict[str, Any]:
         """Send *text* to the LAMB assistant identified by *evaluator_id*.
+
+        `assignment` is the activity's description. With placement "system_prompt" it is added after the
+        evaluator's own instructions, so that the rubric and the grade line still come last (#577); with
+        "submission" it comes before the submission in the user message; with "none" it is not sent.
 
         Returns ``{"success": bool, "response": dict | None, "error": str | None}``.
         """
         from lamb.completions.main import run_lamb_assistant
 
+        assignment = (assignment or "").strip()
+        content, prompt_context = text, None
+        if assignment and placement == "submission":
+            content = f"{ASSIGNMENT_HEADING}\n{assignment}\n\nSUBMISSION:\n{text}"
         request_body = {
             "model": f"lamb_assistant.{evaluator_id}",
-            "messages": [{"role": "user", "content": text}],
+            "messages": [{"role": "user", "content": content}],
             "stream": False,
         }
 
         try:
-            raw = await run_lamb_assistant(request=request_body, assistant=int(evaluator_id))
+            if assignment and placement == "system_prompt":
+                from lamb.completions.main import get_assistant_details, parse_plugin_config, resolve_completion_config
+                from lamb.completions.conversation_state import PromptContext
+                details = get_assistant_details(int(evaluator_id))
+                config = resolve_completion_config(details, parse_plugin_config(details))
+                base = PromptContext().prepare(details, config).system_prompt or ""   # prompt filters applied
+                prompt_context = PromptContext(f"{base}\n\n{ASSIGNMENT_HEADING}\n{assignment}".strip(),
+                                               details.id, details.organization_id)
+            raw = await run_lamb_assistant(request=request_body, assistant=int(evaluator_id), prompt_context=prompt_context)
             unwrapped = _unwrap_run_lamb_assistant_result(raw)
             if not unwrapped.get("ok"):
                 return {

@@ -142,6 +142,11 @@ class EvaluationService:
 
         grade_svc = GradeService()
         results: Dict[str, Any] = {"created": 0, "updated": 0, "errors": []}
+        # What the students were asked to do, and where the evaluator reads it (#585).
+        from .evaluator_client import placement_of
+        from .service import FileEvalService
+        setup = FileEvalService().get_setup_config(activity_id)
+        assignment, placement = str(setup.get("description") or ""), placement_of(setup)
 
         for fsid in file_submission_ids:
             conn = self.db.get_connection()
@@ -180,7 +185,7 @@ class EvaluationService:
 
             # Call evaluator
             try:
-                eval_result = await EvaluatorClient.evaluate_text(text, int(evaluator_id))
+                eval_result = await EvaluatorClient.evaluate_text(text, int(evaluator_id), assignment, placement)
             except Exception as exc:
                 self._mark_error(fsid, f"Evaluator: {exc}")
                 results["errors"].append({"id": fsid, "error": str(exc)})

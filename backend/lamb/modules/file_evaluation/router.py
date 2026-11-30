@@ -142,8 +142,11 @@ async def update_setup_config(
         activity_access.validate_assistants(_service.db, activity, creator, [body['evaluator_id']], evaluator=True)
 
     # Allowed fields to update
-    allowed_fields = {"evaluator_id", "description", "deadline", "submission_type", "max_group_size", "language"}
+    allowed_fields = {"evaluator_id", "description", "deadline", "submission_type", "max_group_size", "language",
+                      "assignment_to_evaluator"}
     updates = {k: v for k, v in body.items() if k in allowed_fields}
+    if "assignment_to_evaluator" in updates and updates["assignment_to_evaluator"] not in ("system_prompt", "submission", "none"):
+        raise HTTPException(status_code=400, detail="assignment_to_evaluator must be system_prompt, submission or none")
 
     if not updates:
         raise HTTPException(status_code=400, detail="No valid fields to update")
