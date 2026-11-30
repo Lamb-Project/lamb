@@ -79,6 +79,7 @@
                 </label>
             {/each}
             <p class="mt-3 text-xs text-gray-600">Manual registration; core resource launches and AGS grade return. Content selection, roster access and dynamic registration are not included.</p>
+            <p class="mt-2 text-xs text-gray-600">The same tool opens the organization's LAMB Creator or one published assistant when the activity in the LMS has custom parameters: <code>lamb_tool=creator</code> and <code>organization=</code> the organization's short name, or <code>lamb_tool=assistant</code> and <code>assistant=</code> the LTI key shown when the assistant was published. The organization must be listed below.</p>
         </div>
     {/if}
     <div class="mt-5 overflow-x-auto">

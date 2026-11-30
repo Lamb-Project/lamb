@@ -1,0 +1,91 @@
+"""The organization's Creator link and one published assistant on LTI 1.3 (#590), through the unified
+launch with custom parameters: the same accounts and conversations as on LTI 1.1."""
+from types import SimpleNamespace
+
+import pytest
+from fastapi.responses import JSONResponse
+
+from lamb import auth as lamb_auth, lti13_entries, lti_creator_router, lti_users_router
+from tests.test_lti_one_installation import lms  # noqa: F401  (the fixture)
+from tests.test_lti_onboarding import ORG_A, ORG_B
+
+
+@pytest.fixture
+def entries(lms, monkeypatch):
+    monkeypatch.setattr(lti13_entries, 'db_manager', lms.db)
+    monkeypatch.setattr(lti_creator_router, 'db_manager', lms.db)
+    lms.db.get_published_assistant_by_oauth_consumer = lambda key: {'assistant_id': 5} if key in ('pub-alpha', 'pub-beta') else None
+    monkeypatch.setattr(lti_users_router, '_published_organization',
+                        lambda key: lms.db.get_organization_by_id({'pub-alpha': ORG_A, 'pub-beta': ORG_B}[key]))
+    opened = []
+
+    async def open_published_assistant(username, key):
+        opened.append((username, key))
+        return JSONResponse({'opened': key})
+    monkeypatch.setattr(lti_users_router, 'open_published_assistant', open_published_assistant)
+    return SimpleNamespace(lms=lms, opened=opened)
+
+
+def token_of(response):
+    return lamb_auth.decode_token(response.headers['location'].split('token=')[1])
+
+
+def test_a_teacher_opens_lamb_creator_in_the_organization_and_keeps_the_lti11_account(entries):
+    lms = entries.lms
+    # The account the organization's LTI 1.1 Creator tool made for LMS user 42.
+    earlier = lms.db.create_lti_creator_user(ORG_A, '42', 'lti_creator_alpha_42@lamb-lti.local', 'Ana')
+    response = lms.on13('creator-link', teacher=True, custom={'lamb_tool': 'creator', 'organization': 'alpha'})
+    assert response.status_code == 303 and '/assistants?token=' in response.headers['location']
+    claims = token_of(response)
+    assert claims['sub'] == str(earlier) and claims['lti_identity']['lms_user_id'] == '42'
+    assert claims['lti13_registration_id'] == lms.school['id']      # the session belongs to the registration
+    assert lms.db.count('Creator_users') == 1
+    # A teacher with no account yet gets one, as on LTI 1.1.
+    fresh = lms.on13('creator-link', user='43', login='ben', teacher=True, custom={'lamb_tool': 'creator', 'organization': 'alpha'})
+    assert fresh.status_code == 303 and lms.db.count('Creator_users') == 2
+    assert lms.db._one("SELECT user_email FROM T_Creator_users WHERE lti_user_id='43'")['user_email'] == 'lti_creator_alpha_43@lamb-lti.local'
+
+
+@pytest.mark.parametrize('custom,status,words', [
+    ({'lamb_tool': 'creator', 'organization': 'beta'}, 404, 'which this LAMB does not have or which this LMS may not use'),
+    ({'lamb_tool': 'creator', 'organization': 'lamb'}, 404, 'which this LAMB does not have or which this LMS may not use'),
+    ({'lamb_tool': 'creator'}, 404, 'organization'),
+    ({'lamb_tool': 'paint'}, 400, 'which does not exist'),
+])
+def test_an_organization_the_registration_does_not_list_or_an_unknown_tool_gets_a_page(entries, custom, status, words):
+    response = entries.lms.on13('creator-link', teacher=True, custom=custom)
+    assert response.status_code == status and words in response.text and entries.lms.db.count('Creator_users') == 0
+
+
+def test_a_student_cannot_open_lamb_creator(entries):
+    response = entries.lms.on13('creator-link', teacher=False, custom={'lamb_tool': 'creator', 'organization': 'alpha'})
+    assert response.status_code == 403 and 'for teachers only' in response.text and entries.lms.db.count('Creator_users') == 0
+
+
+def test_a_student_opens_one_published_assistant_as_on_lti11(entries):
+    response = entries.lms.on13('assistant-link', login='ana', custom={'lamb_tool': 'assistant', 'assistant': 'pub-alpha'})
+    assert response.json() == {'opened': 'pub-alpha'} and entries.opened == [('ana', 'pub-alpha')]
+    # Without a login name the LMS user id is the name, as on LTI 1.1.
+    entries.lms.on13('assistant-link', user='77', login='', custom={'lamb_tool': 'assistant', 'assistant': 'pub-alpha'})
+    assert entries.opened[-1] == ('77', 'pub-alpha')
+
+
+@pytest.mark.parametrize('key', ['pub-beta', 'nothing-published', ''])
+def test_an_assistant_of_another_organization_or_not_published_gets_a_page(entries, key):
+    response = entries.lms.on13('assistant-link', custom={'lamb_tool': 'assistant', 'assistant': key})
+    assert response.status_code == 404 and 'published assistant' in response.text and not entries.opened
+
+
+def test_without_custom_parameters_the_launch_is_an_activity_as_before(entries):
+    entries.lms.activity('57', '["1.1", "moodle.school.example"]')
+    assert entries.lms.on13('57').json()['activity'] == '57'
+
+
+@pytest.mark.asyncio
+async def test_one_published_assistant_signs_in_the_same_student_on_both_versions(monkeypatch):
+    monkeypatch.setattr(lti_users_router.db_manager, 'get_lti_user_by_email', lambda email: {'user_email': email})
+    seen = []
+    monkeypatch.setattr(lti_users_router.owi_user_manager, 'get_auth_token', lambda email, name: seen.append((email, name)) or 'chat-token')
+    response = await lti_users_router.open_published_assistant('ana', 'pub-alpha')
+    assert seen == [('ana-pub-alpha@lamb-project.org', 'ana')]
+    assert response.status_code == 303 and response.headers['location'].endswith('/api/v1/auths/complete?token=chat-token')

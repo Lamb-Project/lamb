@@ -199,6 +199,11 @@ def validate_launch(form, store=None):
     if not isinstance(platform, dict):
         raise ValueError('Invalid LTI platform claim')
     guid = text(platform.get('guid'), 'platform identifier', 255, required=False).strip()
+    custom = claims.get(CLAIM + 'custom', {})
+    if not isinstance(custom, dict) or len(custom) > 50:
+        raise ValueError('Invalid custom parameters')
+    # Custom parameters set in the LMS tool choose the LAMB entry of a launch (#590). Text only, bounded.
+    custom = {str(k)[:64]: v[:1024] for k, v in custom.items() if isinstance(k, str) and isinstance(v, str)}
     extensions = claims.get(CLAIM + 'ext', {})
     # The login name, where the LMS shares it as it does on LTI 1.1 (ext_user_username).
     login = text(extensions.get('user_username'), 'login name', 255, required=False) if isinstance(extensions, dict) else ''
@@ -232,4 +237,4 @@ def validate_launch(form, store=None):
             'lms_email': email, 'display_name': name, 'roles': ','.join(roles),
             'is_instructor': instructor, 'context_id': context_id, 'context_title': context_title,
             'lti_version': '1.3.0', 'registration_id': reg['id'], 'deployment_id': deployment,
-            'grade_endpoint': endpoint}
+            'grade_endpoint': endpoint, 'custom': custom}

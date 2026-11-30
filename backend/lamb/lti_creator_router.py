@@ -84,6 +84,48 @@ def sanitize_lti_user_id(lti_user_id: str, max_length: int = 120) -> str:
     return sanitized[:max_length]
 
 
+def creator_redirect(request: Request, org: dict, lti_user_id: str, user_name: str, lms_email: str, lms_instance: str):
+    """The LTI creator account of this LMS user in this organization, created on the first launch, and the
+    way into LAMB Creator with it. Shared by the LTI 1.1 Creator tool and an LTI 1.3 launch of the unified
+    tool with lamb_tool=creator (#590): the LMS user is the same on both versions (#579), so is the account."""
+    sanitized_lti_user_id = sanitize_lti_user_id(lti_user_id)
+    user_email = f"lti_creator_{org['slug']}_{sanitized_lti_user_id}@lamb-lti.local"
+    creator_user = db_manager.get_creator_user_by_lti(org['id'], lti_user_id)
+    if not creator_user:
+        logger.info(f"Creating new LTI creator user for {lti_user_id} in org {org['slug']}")
+        user_id = db_manager.create_lti_creator_user(
+            organization_id=org['id'], lti_user_id=lti_user_id, user_email=user_email, user_name=user_name)
+        if not user_id:
+            logger.error(f"Failed to create LTI creator user for {lti_user_id}")
+            raise HTTPException(status_code=500, detail="Failed to create user")
+        creator_user = db_manager.get_creator_user_by_lti(org['id'], lti_user_id)
+    else:
+        user_email = creator_user['email']
+    if not creator_user.get('enabled', True):
+        logger.warning(f"Disabled LTI creator user attempted login: {user_email}")
+        raise HTTPException(status_code=403, detail="Account has been disabled")
+    from lamb import auth as lamb_auth
+    import time as _time
+    auth_token = lamb_auth.create_token({
+        "sub": str(creator_user['id']),
+        "email": user_email,
+        "role": creator_user.get('role', 'user'),
+        # An LTI creator of this tool may switch among their own organizations in Creator (#562)
+        "lti_identity": {"lms_user_id": lti_user_id,
+                         "lms_email": (lms_email or "").strip().lower(),
+                         "lms_instance": lms_instance,
+                         "launched_at": int(_time.time())},
+    })
+    if not auth_token:
+        raise HTTPException(status_code=500, detail="Failed to generate authentication token")
+    proto = request.headers.get("X-Forwarded-Proto", request.url.scheme)
+    host = request.headers.get("Host", request.url.hostname)
+    prefix = request.headers.get('X-Forwarded-Prefix', '')
+    public_base_url = os.getenv("LAMB_PUBLIC_BASE_URL") or f"{proto}://{host}{prefix}"
+    logger.info(f"LTI creator login successful for {user_email}")
+    return RedirectResponse(url=f"{public_base_url}/assistants?token={auth_token}", status_code=303)
+
+
 @router.post("/launch")
 async def lti_creator_launch(request: Request):
     """
@@ -173,71 +215,9 @@ async def lti_creator_launch(request: Request):
             "LTI User"
         )
         
-        # Generate email for this LTI creator user
-        # Format: lti_creator_{org_slug}_{user_id}@lamb-lti.local
-        sanitized_lti_user_id = sanitize_lti_user_id(lti_user_id)
-        user_email = f"lti_creator_{org['slug']}_{sanitized_lti_user_id}@lamb-lti.local"
-        
-        logger.info(f"LTI creator user: {user_email}, name: {user_name}, org: {org['slug']}")
-        
-        # Get or create LTI creator user
-        creator_user = db_manager.get_creator_user_by_lti(org['id'], lti_user_id)
-        
-        if not creator_user:
-            logger.info(f"Creating new LTI creator user for {lti_user_id} in org {org['slug']}")
-            user_id = db_manager.create_lti_creator_user(
-                organization_id=org['id'],
-                lti_user_id=lti_user_id,
-                user_email=user_email,
-                user_name=user_name
-            )
-            
-            if not user_id:
-                logger.error(f"Failed to create LTI creator user for {lti_user_id}")
-                raise HTTPException(status_code=500, detail="Failed to create user")
-            
-            creator_user = db_manager.get_creator_user_by_lti(org['id'], lti_user_id)
-        else:
-            logger.info(f"Found existing LTI creator user: {creator_user['email']}")
-            user_email = creator_user['email']
-        
-        # Check if user is enabled
-        if not creator_user.get('enabled', True):
-            logger.warning(f"Disabled LTI creator user attempted login: {user_email}")
-            raise HTTPException(status_code=403, detail="Account has been disabled")
-        
-        # Generate LAMB JWT for creator interface
-        from lamb import auth as lamb_auth
-        import time as _time
-        auth_token = lamb_auth.create_token({
-            "sub": str(creator_user['id']),
-            "email": user_email,
-            "role": creator_user.get('role', 'user'),
-            # An LTI creator of this tool may switch among their own organizations in Creator (#562)
-            "lti_identity": {"lms_user_id": lti_user_id,
-                             "lms_email": (post_data.get("lis_person_contact_email_primary") or "").strip().lower(),
-                             "lms_instance": lms_instance,
-                             "launched_at": int(_time.time())},
-        })
-        if not auth_token:
-            logger.error(f"Failed to generate LAMB JWT for LTI creator user: {user_email}")
-            raise HTTPException(status_code=500, detail="Failed to generate authentication token")
-        
-        logger.info(f"LTI creator login successful for {user_email}")
-        
-        # Get the public base URL for redirect
-        # Use LAMB_PUBLIC_BASE_URL if set, otherwise construct from request
-        public_base_url = os.getenv("LAMB_PUBLIC_BASE_URL")
-        if not public_base_url:
-            public_base_url = f"{proto}://{host}{prefix}"
-        
-        # Redirect to Creator UI with token
-        # The frontend will store this token and use it for API calls
-        redirect_url = f"{public_base_url}/assistants?token={auth_token}"
-        
-        logger.debug(f"Redirecting to Creator UI: {redirect_url}")
-        return RedirectResponse(url=redirect_url, status_code=303)
-        
+        return creator_redirect(request, org, lti_user_id, user_name,
+                                post_data.get("lis_person_contact_email_primary") or "", lms_instance)
+
     except HTTPException:
         raise
     except Exception as e:

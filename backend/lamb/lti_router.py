@@ -151,6 +151,11 @@ async def lti_launch(request: Request):
                 ctx = LTIContext(**verified)
             except ValueError as exc:
                 raise HTTPException(401, str(exc)) from exc
+            # The organization's Creator link or one published assistant, named by custom parameters (#590).
+            from lamb import lti13_entries
+            entry = lti13_entries.entry_of(verified)
+            if entry:
+                return await lti13_entries.open_entry(request, verified, entry)
             resource_link_id, lms_user_id = ctx.resource_link_id, ctx.lms_user_id
             lms_email, username, display_name = ctx.lms_email, ctx.username, ctx.display_name
             roles, context_id, context_title = ctx.roles, ctx.context_id, ctx.context_title

@@ -324,6 +324,31 @@ def _published_organization(consumer_key):
         return None
 
 
+async def open_published_assistant(username: str, oauth_consumer_name: str):
+    """Sign an LMS user into the chat of one published assistant. The student is
+    username-consumer@lamb-project.org, the same on the LTI 1.1 publication and on an LTI 1.3 launch of
+    the unified tool with lamb_tool=assistant (#590): the login name is the same on both versions (#579)."""
+    email = f"{username}-{oauth_consumer_name}@lamb-project.org"
+    logger.info(f"LTI connection attempt for email: {email}, username: {username}, oauth_consumer_key: {oauth_consumer_name}")
+    owi_public_base_url = os.getenv("OWI_PUBLIC_BASE_URL") or os.getenv("OWI_BASE_URL") or config.OWI_PUBLIC_BASE_URL
+    if db_manager.get_lti_user_by_email(email):
+        user_token = await run_in_threadpool(owi_user_manager.get_auth_token, email, username)
+        if not user_token:
+            logger.error(f"Failed to get token for existing user: {email}")
+            raise HTTPException(status_code=500, detail="Failed to get user token")
+    else:
+        lti_user_data = {"email": email, "username": username, "oauth_consumer_name": oauth_consumer_name}
+
+        class MockRequest:
+            async def json(self):
+                return lti_user_data
+
+        user_token = (await sign_in_lti_user(MockRequest(), "admin")).get("token")
+    redirect_url = f"{owi_public_base_url}/api/v1/auths/complete?token={user_token}"
+    logger.info(f"Redirecting to: {redirect_url}")
+    return RedirectResponse(url=redirect_url, status_code=303)
+
+
 @router.post("/lti")
 async def process_lti_connection(request: Request):
     """
@@ -394,86 +419,8 @@ async def process_lti_connection(request: Request):
         except ValueError as exc:
             raise HTTPException(403, str(exc)) from exc
 
-        # Extract relevant LTI parameters
-        #email = post_data.get("lis_person_contact_email_primary", "")
-        # URL decode the email if needed
-        #email = unquote(email) if email else ""
-
-        username = post_data.get("ext_user_username", "")
-        if not username:
-            # Fallback to user_id if ext_user_username is not provided
-            username = post_data.get("user_id", "")
-
-
-        # Use oauth_consumer_key instead of context_id for oauth_consumer_name
-        oauth_consumer_name = post_data.get("oauth_consumer_key", "")
-        email = f"{username}-{oauth_consumer_name}@lamb-project.org"
-
-        logger.info(
-            f"LTI connection attempt for email: {email}, username: {username}, oauth_consumer_key: {oauth_consumer_name}")
-
-        # Check if user already exists
-        existing_user = db_manager.get_lti_user_by_email(email)
-
-        if existing_user:
-            logger.info(
-                f"User with email {email} already exists, getting token directly")
-            # User exists, just get the token
-            user_token = await run_in_threadpool(owi_user_manager.get_auth_token, email, username)
-            if not user_token:
-                logger.error(
-                    f"Failed to get token for existing user: {email}")
-                raise HTTPException(
-                    status_code=500, detail="Failed to get user token")
-
-            logger.info(
-                f"Successfully retrieved token for existing user: {email}")
-
-            # Get the OWI PUBLIC base URL for browser redirects (falls back to internal URL if not set)
-            owi_public_base_url = os.getenv("OWI_PUBLIC_BASE_URL") or os.getenv("OWI_BASE_URL") or config.OWI_PUBLIC_BASE_URL
-            owi_public_api_base_url = f"{owi_public_base_url}/api/v1"
-
-            # Redirect to the completion URL with the token
-            redirect_url = f"{owi_public_api_base_url}/auths/complete?token={user_token}"
-            logger.info(f"Redirecting to: {redirect_url}")
-            return RedirectResponse(url=redirect_url, status_code=303)
-        else:
-            logger.info(
-                f"User with email {email} does not exist, creating new user")
-            # User doesn't exist, proceed with normal flow
-            # Prepare data for sign_in_lti_user
-            lti_user_data = {
-                "email": email,
-                "username": username,
-                "oauth_consumer_name": oauth_consumer_name
-            }
-
-            # Create a JSON-compatible request for sign_in_lti_user
-            class MockRequest:
-                async def json(self):
-                    return lti_user_data
-
-            mock_request = MockRequest()
-
-            # Get the current user (admin for this case)
-            current_user = "admin"  # Default admin user for LTI connections
-
-            # Call the sign_in_lti_user function
-            logger.info(f"Calling sign_in_lti_user for new user: {email}")
-            result = await sign_in_lti_user(mock_request, current_user)
-
-            token = result.get("token")
-            logger.info(
-                f"Successfully created new user and retrieved token: {email}")
-
-            # Get the OWI PUBLIC base URL for browser redirects (falls back to internal URL if not set)
-            owi_public_base_url = os.getenv("OWI_PUBLIC_BASE_URL") or os.getenv("OWI_BASE_URL") or config.OWI_PUBLIC_BASE_URL
-            owi_public_api_base_url = f"{owi_public_base_url}/api/v1"
-
-            # Redirect to the completion URL with the token
-            redirect_url = f"{owi_public_api_base_url}/auths/complete?token={token}"
-            logger.info(f"Redirecting to: {redirect_url}")
-            return RedirectResponse(url=redirect_url, status_code=303)
+        username = post_data.get("ext_user_username", "") or post_data.get("user_id", "")
+        return await open_published_assistant(username, post_data.get("oauth_consumer_key", ""))
 
     except HTTPException:
         raise

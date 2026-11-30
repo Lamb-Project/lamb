@@ -73,9 +73,11 @@ def lms(tmp_path, monkeypatch):
     school = register('https://platform.example')
     env = SimpleNamespace(store=store, reg=school, keys=keys)
 
-    def on13(resource, user='42', login='ana', teacher=False, guid=SCHOOL, registration=None):
+    def on13(resource, user='42', login='ana', teacher=False, guid=SCHOOL, registration=None, custom=None):
         changes = {'sub': user, CLAIM + 'resource_link': {'id': resource}, CLAIM + 'context': {'id': '7', 'title': 'Databases'},
                    CLAIM + 'tool_platform': {'guid': guid}, CLAIM + 'ext': {'user_username': login}}
+        if custom is not None:
+            changes[CLAIM + 'custom'] = custom
         if teacher:
             changes[CLAIM + 'roles'] = [TEACHER]
         return client.post('/lamb/v1/lti/launch', data=launch13(env, changes, registration=registration), follow_redirects=False)

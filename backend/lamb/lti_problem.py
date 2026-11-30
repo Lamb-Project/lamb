@@ -28,6 +28,18 @@ TEXTS = {
                            "Organization administrator: the secret of the LAMB Creator tool is in your organization's settings in LAMB."),
         "not_configured": ("This LAMB has no key and secret for LMS activities yet.", "",
                            "LAMB administrator: set them in Admin → LTI Settings."),
+        "unknown_organization": ('The LMS asked for LAMB Creator in the organization “{key}”, which this LAMB does not have or which this LMS may not use.',
+                'LMS administrator: in the custom parameters of the tool, write organization= followed by the short name of the organization in LAMB.',
+                "LAMB administrator: the short name is in the organization's settings, and the LTI 1.3 registration of this LMS must list the organization."),
+        "unknown_assistant": ('The LMS asked for the published assistant “{key}”, which this LAMB does not have or which this LMS may not use.',
+                'LMS administrator: in the custom parameters of the tool, write assistant= followed by the LTI key shown when the assistant was published.',
+                'Teacher: check that the assistant is still published. Its organization must be listed in the LTI 1.3 registration of this LMS.'),
+        "unknown_entry": ('The LMS asked for the LAMB tool “{key}”, which does not exist.',
+                'LMS administrator: the custom parameter lamb_tool takes creator or assistant. Leave it out for LAMB activities.',
+                ''),
+        "not_instructor": ("LAMB Creator opens from the LMS for teachers only, and your role in this course is not a teacher's.",
+                '',
+                'Teacher: open the link with your teacher role in the course.'),
     },
     "es": {
         "title": "LAMB no ha podido abrir esta actividad",
@@ -46,6 +58,18 @@ TEXTS = {
                            "Administrador de la organización: el secreto de la herramienta LAMB Creator está en los ajustes de tu organización en LAMB."),
         "not_configured": ("Este LAMB todavía no tiene clave ni secreto para las actividades del LMS.", "",
                            "Administrador de LAMB: defínelos en Admin → LTI Settings."),
+        "unknown_organization": ('El LMS ha pedido LAMB Creator en la organización «{key}», que este LAMB no tiene o que este LMS no puede usar.',
+                'Administrador del LMS: en los parámetros personalizados de la herramienta, escribe organization= seguido del nombre corto de la organización en LAMB.',
+                'Administrador de LAMB: el nombre corto está en los ajustes de la organización, y el registro LTI 1.3 de este LMS debe incluir la organización.'),
+        "unknown_assistant": ('El LMS ha pedido el asistente publicado «{key}», que este LAMB no tiene o que este LMS no puede usar.',
+                'Administrador del LMS: en los parámetros personalizados de la herramienta, escribe assistant= seguido de la clave LTI que se mostró al publicar el asistente.',
+                'Docente: comprueba que el asistente sigue publicado. Su organización debe estar incluida en el registro LTI 1.3 de este LMS.'),
+        "unknown_entry": ('El LMS ha pedido la herramienta de LAMB «{key}», que no existe.',
+                'Administrador del LMS: el parámetro personalizado lamb_tool admite creator o assistant. Para las actividades de LAMB, no lo pongas.',
+                ''),
+        "not_instructor": ('LAMB Creator solo se abre desde el LMS para docentes, y tu papel en este curso no es el de docente.',
+                '',
+                'Docente: abre el enlace con tu papel de docente en el curso.'),
     },
     "ca": {
         "title": "LAMB no ha pogut obrir aquesta activitat",
@@ -64,6 +88,18 @@ TEXTS = {
                            "Administrador de l’organització: el secret de l’eina LAMB Creator és a la configuració de la teva organització a LAMB."),
         "not_configured": ("Aquest LAMB encara no té clau ni secret per a les activitats de l’LMS.", "",
                            "Administrador de LAMB: defineix-los a Admin → LTI Settings."),
+        "unknown_organization": ('L’LMS ha demanat LAMB Creator a l’organització «{key}», que aquest LAMB no té o que aquest LMS no pot fer servir.',
+                'Administrador de l’LMS: als paràmetres personalitzats de l’eina, escriu organization= seguit del nom curt de l’organització a LAMB.',
+                'Administrador de LAMB: el nom curt és a la configuració de l’organització, i el registre LTI 1.3 d’aquest LMS ha d’incloure l’organització.'),
+        "unknown_assistant": ('L’LMS ha demanat l’assistent publicat «{key}», que aquest LAMB no té o que aquest LMS no pot fer servir.',
+                'Administrador de l’LMS: als paràmetres personalitzats de l’eina, escriu assistant= seguit de la clau LTI que es va mostrar en publicar l’assistent.',
+                'Docent: comprova que l’assistent continua publicat. La seva organització ha de ser al registre LTI 1.3 d’aquest LMS.'),
+        "unknown_entry": ('L’LMS ha demanat l’eina de LAMB «{key}», que no existeix.',
+                'Administrador de l’LMS: el paràmetre personalitzat lamb_tool admet creator o assistant. Per a les activitats de LAMB, no el posis.',
+                ''),
+        "not_instructor": ('LAMB Creator només s’obre des de l’LMS per als docents, i el teu paper en aquest curs no és el de docent.',
+                '',
+                'Docent: obre l’enllaç amb el teu paper de docent al curs.'),
     },
     "eu": {
         "title": "LAMBek ezin izan du jarduera hau ireki",
@@ -82,6 +118,18 @@ TEXTS = {
                            "Erakundearen administratzailea: LAMB Creator tresnaren sekretua zure erakundearen ezarpenetan dago LAMBen."),
         "not_configured": ("LAMB honek oraindik ez du gakorik eta sekreturik LMSko jardueretarako.", "",
                            "LAMBen administratzailea: ezarri Admin → LTI Settings atalean."),
+        "unknown_organization": ('LMSak LAMB Creator eskatu du «{key}» erakundean, baina LAMB honek ez du erakunde hori, edo LMS honek ezin du erabili.',
+                'LMSaren administratzailea: tresnaren parametro pertsonalizatuetan, idatzi organization= eta ondoren erakundearen izen laburra LAMBen.',
+                'LAMBen administratzailea: izen laburra erakundearen ezarpenetan dago, eta LMS honen LTI 1.3 erregistroak erakundea izan behar du.'),
+        "unknown_assistant": ('LMSak «{key}» laguntzaile argitaratua eskatu du, baina LAMB honek ez du, edo LMS honek ezin du erabili.',
+                'LMSaren administratzailea: tresnaren parametro pertsonalizatuetan, idatzi assistant= eta ondoren laguntzailea argitaratzean erakutsi zen LTI gakoa.',
+                'Irakaslea: egiaztatu laguntzailea argitaratuta dagoela oraindik. Bere erakundeak LMS honen LTI 1.3 erregistroan egon behar du.'),
+        "unknown_entry": ('LMSak «{key}» LAMB tresna eskatu du, eta ez dago.',
+                'LMSaren administratzailea: lamb_tool parametro pertsonalizatuak creator edo assistant onartzen ditu. LAMB jardueretarako, ez jarri.',
+                ''),
+        "not_instructor": ('LAMB Creator LMStik irakasleentzat bakarrik irekitzen da, eta ikastaro honetan zure rola ez da irakaslearena.',
+                '',
+                'Irakaslea: ireki esteka ikastaroko irakasle-rolarekin.'),
     },
 }
 
@@ -97,11 +145,12 @@ def language(request, post_data) -> str:
     return "en"
 
 
-def page(request, post_data, problem: str, status_code: int):
-    """The page for one of the problems in TEXTS, with the HTTP status the launch had before."""
+def page(request, post_data, problem: str, status_code: int, value: str = None):
+    """The page for one of the problems in TEXTS, with the HTTP status the launch had before. `value` is what
+    the launch named (a key, an organization, an assistant); by default the key of an LTI 1.1 launch."""
     code = language(request, post_data)
     what, lms, lamb = TEXTS[code][problem]
-    key = str((post_data or {}).get("oauth_consumer_key") or "")[:80]
+    key = str(value if value is not None else (post_data or {}).get("oauth_consumer_key") or "")[:80]
     return templates.TemplateResponse("lti_launch_problem.html", {
         "request": request, "lang": code, "title": TEXTS[code]["title"], "what": what.format(key=key),
         "steps": [line for line in (lms, lamb) if line], "anyone": TEXTS[code]["anyone"],
