@@ -20,6 +20,15 @@ from lamb.aac.pack_loader import (load_pack, packs_root, installed_lines, select
 from lamb.aac.preferences import validate_settings
 
 
+
+def _versions_above_the_stable():
+    """Versions to start, written above whatever stable is installed: the tests outlive a promotion."""
+    major = int(installed_lines()['stable'].split('.')[0])
+    return f'{major + 1}.0', f'{major + 1}.1', f'{major + 2}.0'
+
+
+V1, V2, V3 = _versions_above_the_stable()
+
 @pytest.fixture
 def packs(tmp_path, monkeypatch):
     """A private copy of the installed packs, so that a test may start, bump and promote."""
@@ -52,17 +61,19 @@ def test_versions_order_beta_before_rc_before_stable():
 
 
 def test_an_organization_follows_a_line_and_needs_development_mode_for_rc_and_beta(packs):
-    pack_build.start('2.0', packs)
+    pack_build.start(V1, packs)
     stable, beta = installed_lines()['stable'], installed_lines()['beta']
-    assert beta == '2.0-beta.1'
+    assert beta == f'{V1}-beta.1'
     assert load_pack().version == load_pack({}).version == load_pack({'pack_line': 'stable'}).version == stable
     assert load_pack({'pack_line': 'beta', 'pack_dev_mode': True}).version == beta
     # Without development mode the rc and beta lines are not followed, whatever was stored.
     assert load_pack({'pack_line': 'beta'}).version == stable
     assert load_pack({'pack_line': 'beta', 'pack_dev_mode': False}).version == stable
-    # An empty line follows stable: there is no release candidate and no legacy pack yet.
-    assert load_pack({'pack_line': 'rc', 'pack_dev_mode': True}).version == stable
-    assert load_pack({'pack_line': 'legacy-1'}).version == load_pack({'pack_line': 'legacy-2'}).version == stable
+    # A line follows its pack, and an empty line follows stable.
+    lines = installed_lines()
+    assert load_pack({'pack_line': 'rc', 'pack_dev_mode': True}).version == (lines['rc'] or stable)
+    for line in ('legacy-1', 'legacy-2'):
+        assert load_pack({'pack_line': line}).version == (lines[line] or stable)
 
 
 def test_settings_saved_before_the_lines_existed_are_read_as_a_line():
@@ -91,31 +102,33 @@ def test_what_an_administrator_may_save():
 def test_a_new_beta_replaces_the_previous_one_and_a_candidate_is_a_frozen_copy(packs):
     releases = packs / 'releases' / 'lamb-default'
     stable = installed_lines()['stable']
+    kept = {d.name for d in releases.iterdir()}   # the stable pack and any legacy ones
     with pytest.raises(ValueError, match='above the stable'):
         pack_build.start('1.0', packs)
-    assert pack_build.start('2.0', packs)['beta'] == '2.0-beta.1'
-    assert pack_build.bump(packs)['beta'] == '2.0-beta.2'
+    assert pack_build.start(V1, packs)['beta'] == f'{V1}-beta.1'
+    assert pack_build.bump(packs)['beta'] == f'{V1}-beta.2'
     with pytest.raises(ValueError, match='not installed'):
-        load_pack(version='2.0-beta.1')
-    assert {d.name for d in releases.iterdir()} == {stable}, 'a beta is the workspace, never a kept release'
+        load_pack(version=f'{V1}-beta.1')
+    assert {d.name for d in releases.iterdir()} == kept, 'a beta is the workspace, never a kept release'
 
-    assert pack_build.promote('rc', packs)['rc'] == '2.0-rc.1'
+    assert pack_build.promote('rc', packs)['rc'] == f'{V1}-rc.1'
     candidate = load_pack({'pack_line': 'rc', 'pack_dev_mode': True})
-    assert candidate.version == '2.0-rc.1' and candidate.path == releases / '2.0-rc.1'
+    assert candidate.version == f'{V1}-rc.1' and candidate.path == releases / f'{V1}-rc.1'
     # Work goes on in the beta without touching the candidate.
     (packs / 'lamb-default' / 'compass.md').write_text((packs / 'lamb-default' / 'compass.md').read_text() + '\nMore.\n')
     pack_build.bump(packs)
     pack_build.rehash(packs)
-    assert load_pack(version='2.0-rc.1').text('compass.md') != load_pack(version='2.0-beta.3').text('compass.md')
-    assert pack_build.promote('rc', packs)['rc'] == '2.0-rc.2'
-    assert {d.name for d in releases.iterdir()} == {stable, '2.0-rc.2'}, 'only the last candidate is kept'
+    assert load_pack(version=f'{V1}-rc.1').text('compass.md') != load_pack(version=f'{V1}-beta.3').text('compass.md')
+    assert pack_build.promote('rc', packs)['rc'] == f'{V1}-rc.2'
+    assert {d.name for d in releases.iterdir()} == kept | {f'{V1}-rc.2'}, 'only the last candidate is kept'
 
 
 def test_promotion_to_stable_keeps_two_legacy_packs_and_forgets_the_rest(packs):
     releases = packs / 'releases' / 'lamb-default'
-    first = installed_lines()['stable']
-    history = [first]
-    for version in ['2.0', '2.1', '3.0']:
+    installed = installed_lines()
+    first = installed['stable']
+    history = [first] + [v for v in (installed['legacy-1'], installed['legacy-2']) if v]
+    for version in [V1, V2, V3]:
         pack_build.start(version, packs)
         pack_build.promote('rc', packs)
         lines = pack_build.promote('stable', packs)
@@ -124,17 +137,17 @@ def test_promotion_to_stable_keeps_two_legacy_packs_and_forgets_the_rest(packs):
         assert [lines['legacy-1'], lines['legacy-2']] == (history[1:3] + [None, None])[:2]
         assert {d.name for d in releases.iterdir()} == set(history[:3])
         pack_build.check_installed(packs)
-    assert load_pack({'pack_line': 'legacy-1'}).version == '2.1' and load_pack({'pack_line': 'legacy-2'}).version == '2.0'
+    assert load_pack({'pack_line': 'legacy-1'}).version == V2 and load_pack({'pack_line': 'legacy-2'}).version == V1
     with pytest.raises(ValueError, match='not installed'):
         load_pack(version=first)
     # A pack that no line names is refused, so the tree cannot grow back to forty-eight versions.
-    shutil.copytree(releases / '3.0', releases / '2.5')
+    shutil.copytree(releases / V3, releases / '2.5')
     with pytest.raises(ValueError, match="unexpected \\['2.5'\\]"):
         pack_build.check_installed(packs)
 
 
 def test_a_pack_without_its_document_or_with_a_stale_guide_list_is_refused(packs):
-    pack_build.start('2.0', packs)
+    pack_build.start(V1, packs)
     document = packs / 'lamb-default' / 'ABOUT.md'
     good = document.read_text()
     for broken, message in [(good.replace('## What changed', '## Changes'), 'What changed'),
@@ -144,13 +157,13 @@ def test_a_pack_without_its_document_or_with_a_stale_guide_list_is_refused(packs
         with pytest.raises(ValueError, match=message):
             pack_build.promote('rc', packs)
     document.write_text(good)
-    assert pack_build.promote('rc', packs)['rc'] == '2.0-rc.1'
+    assert pack_build.promote('rc', packs)['rc'] == f'{V1}-rc.1'
 
 
 def test_the_settings_screen_gets_each_line_with_its_summary_document_and_the_tools_of_this_lamb(packs):
     from creator_interface import organization_router as r
     from tests.aac_knowledge_fixtures import CONFIG
-    pack_build.start('2.0', packs)
+    pack_build.start(V1, packs)
     config = copy.deepcopy(CONFIG)
     config['setups']['default']['aac'] = {'pack_channel': 'stable', 'pack_version': '1.0.0'}
     auth = N(user={'id': 1, 'email': 'admin@school.example', 'name': 'Admin'}, is_system_admin=False, is_org_admin=True,
@@ -165,8 +178,8 @@ def test_the_settings_screen_gets_each_line_with_its_summary_document_and_the_to
         rows = {row['line']: row for row in data['pack_lines']}
         assert list(rows) == list(LINES)
         assert rows['stable']['version'] == installed_lines()['stable'] and rows['stable']['summary'] and '## What changed' in rows['stable']['about']
-        assert rows['beta']['version'] == '2.0-beta.1' and rows['beta']['development'] and not rows['stable']['development']
-        assert rows['rc']['version'] is None and rows['legacy-1']['version'] is None
+        assert rows['beta']['version'] == f'{V1}-beta.1' and rows['beta']['development'] and not rows['stable']['development']
+        assert rows['rc']['version'] is None and rows['legacy-1']['version'] == installed_lines()['legacy-1']
         assert data['settings']['pack_line'] == 'stable' and data['settings']['pack_dev_mode'] is False
         assert 'pack_version' not in data['settings'] and 'pack_channel' not in data['settings']
         # The exact version saved earlier is named once, so the administrator knows it is no longer followed.
