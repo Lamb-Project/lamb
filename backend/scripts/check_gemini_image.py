@@ -3,7 +3,7 @@
 Test script for Gemini image generation using Google Gen AI.
 
 Usage:
-    python test_gemini_image.py "a beautiful sunset over mountains"
+    python scripts/check_gemini_image.py "a beautiful sunset over mountains"
 
 Environment variables (from .env file or environment):
     GOOGLE_API_KEY: Google Gen AI API key (required)
@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 def main():
     # Check for prompt argument
     if len(sys.argv) < 2:
-        print("Usage: python test_gemini_image.py \"your prompt here\"")
+        print("Usage: python scripts/check_gemini_image.py \"your prompt here\"")
         sys.exit(1)
     
     prompt = sys.argv[1]

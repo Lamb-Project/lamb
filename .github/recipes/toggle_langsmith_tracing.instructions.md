@@ -21,7 +21,7 @@ Use these instructions when the user asks to enable or disable LangSmith tracing
 
 3. **Verify Status**:
    - Run the verification script inside the container:
-     `docker compose exec backend python test_langsmith.py`
+     `docker compose exec backend python scripts/check_langsmith.py`
    - Check the output for `Tracing Enabled: True` or `False`.
 
 ## Key Rules
