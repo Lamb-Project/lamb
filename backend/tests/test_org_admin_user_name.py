@@ -65,3 +65,8 @@ def test_database_method_writes_the_name():
         assert db.update_creator_user_name(5, "Ana Ruiz") is True
         assert db.update_creator_user_name(99, "Nobody") is False
     assert conn.execute("SELECT user_name FROM T_Creator_users WHERE id = 5").fetchone()[0] == "Ana Ruiz"
+
+
+def test_no_always_true_rubric_access_check_remains():
+    # #598: a placeholder that answered True for any rubric and any user, called by nothing.
+    assert not hasattr(LambDatabaseManager, "user_can_access_rubric")

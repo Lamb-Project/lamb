@@ -7203,24 +7203,6 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def user_can_access_rubric(self, rubric_id: str, user_id: int) -> bool:
-        """
-        Check if user has access to a rubric
-
-        Args:
-            rubric_id: ID of the rubric
-            user_id: ID of the user
-
-        Returns:
-            True if user has access, False otherwise
-
-        Note: This is a placeholder implementation.
-              Proper rubric sharing should be implemented when adding
-              sharing permission checks to KB/template/rubric sharing.
-        """
-        # Always True and never called: do not use it as an access check (#598).
-        return True
-
     def get_published_assistant_by_id(self, assistant_id: int) -> Optional[Dict[str, Any]]:
         """Alias for get_publication_by_assistant_id for consistency"""
         return self.get_publication_by_assistant_id(assistant_id)
