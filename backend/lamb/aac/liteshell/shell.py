@@ -123,7 +123,7 @@ COMMAND_CONTRACTS = {
 
 # User-local paths are unavailable in frontend AAC, even if a staged server path exists.
 FILESYSTEM_COMMANDS = {"aac.attach", "kb.upload", "library.upload", "library.import",
-                       "rubric.import", "user.bulk-import"}
+                       "rubric.import"}
 FILESYSTEM_OPTIONS = {
     "assistant.create": {"system_prompt_file", "file_path"},
     "assistant.update": {"file_path"},

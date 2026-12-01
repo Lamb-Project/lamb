@@ -172,7 +172,6 @@ lamb
     enable <user-id>       Enable a user
     disable <user-id>      Disable a user
     reset-password <uid> <pw>  Reset a user's password
-    bulk-import <file>     Bulk import users from JSON
 
   rubric
     list                   List your rubrics

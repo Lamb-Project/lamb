@@ -3950,63 +3950,6 @@
         }
       ]
     },
-    "user.bulk-import": {
-      "params": [
-        {
-          "name": "file",
-          "kind": "TyperArgument",
-          "opts": [
-            "file"
-          ],
-          "secondary_opts": [],
-          "required": true,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "dry_run",
-          "kind": "TyperOption",
-          "opts": [
-            "--dry-run"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "False",
-          "type": "BOOL",
-          "nargs": 1,
-          "is_flag": true
-        },
-        {
-          "name": "org",
-          "kind": "TyperOption",
-          "opts": [
-            "--org"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "output",
-          "kind": "TyperOption",
-          "opts": [
-            "-o",
-            "--output"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        }
-      ]
-    },
     "rubric.list": {
       "params": [
         {
@@ -8454,7 +8397,6 @@
     "test.runs": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "test.scenario-detail": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "test.scenarios": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
-    "user.bulk-import": "intentional-filesystem-exclusion: frontend UI required; explicit liteshell boundary error",
     "user.create": "not exposed: account/organization administration",
     "user.delete": "not exposed: account/organization administration",
     "user.disable": "not exposed: account/organization administration",
