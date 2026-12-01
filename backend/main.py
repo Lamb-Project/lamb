@@ -14,7 +14,6 @@ from utils.pipelines.auth import bearer_security, get_current_user
 from utils.pipelines.main import get_last_user_message, stream_message_template
 from utils.pipelines.misc import convert_to_raw_url
 
-from utils.lamb.util import print_form_data, print_request, print_api_key
 from utils.main_helpers import completions_get_form_data, helper_get_assistant_id, helper_get_all_assistants
 
 
@@ -858,8 +857,6 @@ async def generate_openai_chat_completion(request: Request):
     multimodal_logger.debug(f"Content-Type: {content_type}")
     multimodal_logger.debug(f"Content-Length: {request.headers.get('content-length', 'N/A')}")
     multimodal_logger.debug(f"User-Agent: {request.headers.get('user-agent', 'N/A')}")
-    multimodal_logger.debug(f"Authorization: Bearer {request.headers.get('authorization', '').replace('Bearer ', '')[:10]}...")
-    multimodal_logger.debug(f"All Headers: {dict(request.headers)}")
 
     # Handle both JSON and multipart form data
     if "multipart/form-data" in content_type:
