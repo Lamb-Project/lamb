@@ -1,8 +1,5 @@
 """Issue #593: real connector/SDK, synthetic org, no network.
 
-Run with --runxfail to see the unresolved failures before fixing the application.
-The strict xfails keep them visible in the ordinary backend suite; an unexpected
-pass fails the suite until the corresponding marker is removed with the fix.
 Completion checks substitute organization lookup and the provider HTTP transport.
 Settings checks separately substitute authorization and provider discovery.
 """
@@ -10,7 +7,7 @@ Settings checks separately substitute authorization and provider discovery.
 import copy
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -118,8 +115,6 @@ async def assert_completion(resolver, requests, stream, expected_url):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stream", [False, True], ids=["json", "stream"])
 @pytest.mark.parametrize("base_url", [MISSING, "", None], ids=["omitted", "empty", "null"])
-@pytest.mark.xfail(strict=True, raises=ValueError,
-                   reason="#593: #566 rejects the supported default OpenAI endpoint")
 async def test_default_endpoint_completes_with_saved_key(monkeypatch, provider_http, base_url, stream):
     org, resolver = organization(monkeypatch, base_url)
     before = copy.deepcopy(org)
@@ -139,7 +134,7 @@ async def test_explicit_endpoint_completes(monkeypatch, provider_http, base_url,
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("changes, message", [
-    ({"api_key": ""}, "credentials or endpoint missing"),
+    ({"api_key": ""}, "API key missing"),
     ({"enabled": False}, "not enabled"),
 ], ids=["cleared-key", "disabled-provider"])
 async def test_credentials_and_disables_never_use_deployment_key(
@@ -153,10 +148,7 @@ async def test_credentials_and_disables_never_use_deployment_key(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("missing_provider", [
     None,
-    pytest.param("openai", marks=pytest.mark.xfail(strict=True, raises=HTTPException,
-                 reason="#593: API settings dict shadows config.OPENAI_BASE_URL")),
-    pytest.param("ollama", marks=pytest.mark.xfail(strict=True, raises=HTTPException,
-                 reason="#593: API settings dict shadows config.OLLAMA_BASE_URL")),
+    "openai", "ollama",
 ], ids=["explicit-urls", "default-openai", "default-ollama"])
 async def test_settings_read_accepts_default_urls(monkeypatch, provider_http, missing_provider):
     from creator_interface import api_status_checker, organization_router
@@ -176,3 +168,58 @@ async def test_settings_read_accepts_default_urls(monkeypatch, provider_http, mi
     assert settings["openai_api_key_set"] is True
     assert settings["selected_models"]["openai"] == ["test-model"]
     assert org == before
+
+
+@pytest.mark.parametrize("base_url", [MISSING, "", None, "  "], ids=["omitted", "empty", "null", "whitespace"])
+def test_deployment_default_is_resolved_without_changing_credentials(monkeypatch, base_url):
+    from lamb.completions.provider_config import effective_openai_config
+    monkeypatch.setattr(config, "OPENAI_BASE_URL", CUSTOM_URL + "/")
+    saved = {"api_key": "", "enabled": False, "models": []}
+    if base_url is not MISSING:
+        saved["base_url"] = base_url
+    before = copy.deepcopy(saved)
+    resolved = effective_openai_config(saved)
+    assert resolved == {**saved, "base_url": CUSTOM_URL}
+    assert saved == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changes", [{"api_key": ""}, {"enabled": False}])
+async def test_status_checker_refuses_cleared_key_or_disabled_provider(monkeypatch, changes):
+    from creator_interface import api_status_checker
+    session = Mock(side_effect=AssertionError("must not contact a provider"))
+    monkeypatch.setattr(api_status_checker.aiohttp, "ClientSession", session)
+    status = await api_status_checker.APIStatusChecker({})._check_openai(
+        {"api_key": "synthetic-org-key", **changes})
+    assert status["status"] == "not_configured"
+    session.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [MISSING, "", None, "  ", "  " + DEFAULT_URL + "/  "],
+                         ids=["omitted-preserves", "empty-resets", "null-resets", "whitespace-resets", "custom-saves"])
+async def test_settings_save_read_roundtrip_preserves_key_models_and_disable(monkeypatch, provider_http, value):
+    from creator_interface import api_status_checker, organization_router
+    org, _ = organization(monkeypatch, CUSTOM_URL, enabled=False)
+    before = copy.deepcopy(org["config"])
+    monkeypatch.setattr(organization_router, "verify_organization_admin_access",
+                        AsyncMock(return_value={"organization": org, "organization_id": org["id"]}))
+    save = Mock(return_value=True)
+    monkeypatch.setattr(organization_router.db_manager, "update_organization_config", save)
+    monkeypatch.setattr(api_status_checker, "check_organization_api_status", AsyncMock(return_value={"providers": {}}))
+    fields = {"openai_api_key": ""}  # blank form key means retain the saved secret
+    if value is not MISSING:
+        fields["openai_base_url"] = value
+    await organization_router.update_api_settings(SimpleNamespace(),
+        organization_router.OrgAdminApiSettings(**fields))
+    expected = copy.deepcopy(before)
+    if value is not MISSING:
+        expected["setups"]["default"]["providers"]["openai"]["base_url"] = (value or "").strip().rstrip("/")
+    save.assert_called_once_with(org["id"], expected)
+    result = await organization_router.get_api_settings(SimpleNamespace())
+    expected_url = CUSTOM_URL if value is MISSING else DEFAULT_URL
+    assert result["openai_base_url"] == expected_url
+    assert result["openai_default_base_url"] == DEFAULT_URL
+    assert result["openai_base_url_is_default"] is (value is not MISSING and not (value or "").strip())
+    assert result["openai_api_key_set"] is True
+    assert "openai" not in result["selected_models"]  # disabled providers stay unavailable

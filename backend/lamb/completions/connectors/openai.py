@@ -12,6 +12,7 @@ from httpx import Timeout, Limits
 import config as app_config
 from lamb.logging_config import get_logger
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
+from lamb.completions.provider_config import effective_openai_config
 from utils.langsmith_config import traceable_llm_call, add_trace_metadata, is_tracing_enabled
 
 logger = get_logger(__name__, component="API")
@@ -370,6 +371,7 @@ Returns:
     openai_config = config_resolver.get_provider_config("openai")
     if not openai_config or not openai_config.get("enabled", True):
         raise ValueError("OpenAI is not enabled for this organization")
+    openai_config = effective_openai_config(openai_config)
     api_key = openai_config.get("api_key")
     base_url = openai_config.get("base_url")
     default_model = openai_config.get("default_model")
@@ -378,8 +380,9 @@ Returns:
         small_fast = config_resolver.get_small_fast_model_config()
         if small_fast.get("provider") == "openai" and small_fast.get("model"):
             llm = small_fast["model"]
-    if not api_key or not base_url:
-        raise ValueError("OpenAI credentials or endpoint missing from organization configuration")
+    if not api_key:
+        raise ValueError("OpenAI API key missing from organization configuration. "
+                         "Ask your organization administrator to set it in API Settings.")
 
     # Phase 3: Model resolution and fallback logic
     resolved_model = llm or default_model

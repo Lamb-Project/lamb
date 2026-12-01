@@ -1,8 +1,8 @@
-"""Opt-in real local-model completion smoke for #593, before the product fix.
+"""Opt-in real local-model completion smoke for #593.
 
 LAMB_TEST_LLAMA_URL must name a local llama.cpp server; LAMB_TEST_LLAMA_MODEL is
 its model alias. Synthetic credentials only. Ordinary offline runs skip these
-cases. --runxfail makes the omitted-endpoint regression fail normally.
+cases. Both explicit and deployment-default URLs must answer and continue.
 """
 
 import copy
@@ -27,10 +27,6 @@ from tests.test_openai_endpoint_defaults import MISSING, organization
 
 pytestmark = pytest.mark.skipif(not os.environ.get("LAMB_TEST_LLAMA_URL"),
                                 reason="real local llama.cpp smoke is opt-in")
-
-
-class DefaultEndpointRegression(AssertionError):
-    """Only the known #593 failure can be an expected failure."""
 
 
 @pytest_asyncio.fixture
@@ -81,8 +77,6 @@ async def answer(response, stream):
         text = "".join(chunk.decode() if isinstance(chunk, bytes) else chunk for chunk in chunks)
     else:
         text = response.body.decode()
-    if response.status_code == 500 and "OpenAI credentials or endpoint missing" in text:
-        raise DefaultEndpointRegression("#593: completion rejected the local default URL")
     assert response.status_code == 200, text
     if stream:
         assert text.endswith("data: [DONE]\n\n"), text
@@ -105,8 +99,7 @@ async def answer(response, stream):
 @pytest.mark.parametrize("stream", [False, True], ids=["json", "stream"])
 @pytest.mark.parametrize("implicit", [
     False,
-    pytest.param(True, marks=pytest.mark.xfail(strict=True, raises=DefaultEndpointRegression,
-                 reason="#593: real completion rejects a deployment-default endpoint")),
+    True,
 ], ids=["explicit-url", "default-url"])
 async def test_real_local_completion_and_continuation(monkeypatch, local_model, implicit, stream):
     url, model, requests = local_model
@@ -114,6 +107,11 @@ async def test_real_local_completion_and_continuation(monkeypatch, local_model, 
                                  models=[model], default_model=model)
     org["config"]["setups"]["default"]["global_default_model"]["model"] = model
     before = copy.deepcopy(org)
+    from creator_interface.api_status_checker import APIStatusChecker
+    provider = org["config"]["setups"]["default"]["providers"]["openai"]
+    status = await APIStatusChecker(org["config"])._check_openai(provider)
+    assert status["status"] == "working", status
+    assert status["api_base"] == url
     monkeypatch.setattr(org_config_resolver, "OrganizationConfigResolver", lambda *a, **k: resolver)
     assistant = Assistant(id=901, organization_id=org["id"], name="Local connector smoke",
         description="Synthetic test only", owner=resolver.assistant_owner,

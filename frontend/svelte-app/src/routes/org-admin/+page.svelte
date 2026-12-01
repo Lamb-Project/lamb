@@ -162,6 +162,12 @@
         model_limits: {},
         api_endpoints: {}
     });
+    let apiSettingsLoaded = $state(false);
+    let isLoadingApiSettings = $state(false);
+    let isSavingApiSettings = $state(false);
+    /** @type {string | null} */
+    let apiSettingsError = $state(null);
+    let apiSettingsSuccess = $state(false);
     let isLoadingSettings = $state(false);
     /** @type {string | null} */
     let settingsError = $state(null);
@@ -1530,6 +1536,10 @@
 
     // API Settings function
     async function fetchApiSettings() {
+        isLoadingApiSettings = true;
+        apiSettingsLoaded = false;
+        apiSettingsError = null;
+        apiSettingsSuccess = false;
         try {
             const token = getAuthToken();
             if (!token) {
@@ -1549,7 +1559,7 @@
             // Initialize API edit form
             newApiSettings = {
                 openai_api_key: '',
-                openai_base_url: apiSettings.openai_base_url || 'https://api.openai.com/v1',
+                openai_base_url: apiSettings.openai_base_url_is_default ? '' : apiSettings.openai_base_url,
                 ollama_base_url: apiSettings.ollama_base_url || 'http://localhost:11434',
                 available_models: Array.isArray(apiSettings.available_models) ? [...apiSettings.available_models] : [],
                 model_limits: { ...(apiSettings.model_limits || {}) },
@@ -1568,8 +1578,13 @@
                     }
                 }
             }
+            apiSettingsLoaded = true;
+            return true;
         } catch (err) {
-            console.error('Error fetching API settings:', err);
+            apiSettingsError = 'Unable to load API settings. Retry before saving any changes.';
+            return false;
+        } finally {
+            isLoadingApiSettings = false;
         }
     }
 
@@ -2141,7 +2156,11 @@
         }
     }
 
-        async function updateApiSettings() {
+    async function updateApiSettings() {
+        if (!apiSettingsLoaded || isSavingApiSettings) return;
+        isSavingApiSettings = true;
+        apiSettingsError = null;
+        apiSettingsSuccess = false;
         try {
             const token = getAuthToken();
             if (!token) {
@@ -2159,8 +2178,13 @@
                 }
             });
 
-            // Clear pending changes after successful save
+            // Confirm the saved values can be read before reporting success.
+            if (!(await fetchApiSettings())) {
+                apiSettingsError = "Settings were saved, but could not be reloaded. Retry loading before making more changes.";
+                return;
+            }
             clearPendingChanges();
+            apiSettingsSuccess = true;
             
             // Clear capabilities cache so assistant form gets updated models
             if (typeof window !== 'undefined') {
@@ -2173,14 +2197,14 @@
                 }
             }
 
-            // Refresh settings and dashboard data
-            await fetchSettings();
+            // Refresh the provider status using the saved configuration.
             await fetchDashboard();
             // Success - data refreshed
 
         } catch (err) {
-            console.error('Error updating API settings:', err);
-            // Error is logged to console
+            apiSettingsError = 'Unable to save API settings. Your changes are still in the form. Retry saving.';
+        } finally {
+            isSavingApiSettings = false;
         }
     }
 
@@ -3356,13 +3380,7 @@
                                         class="px-6 py-3 border-b-2 font-medium text-sm transition-colors duration-200 {settingsSubView === 'api' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
                                         onclick={async () => { 
                                             settingsSubView = 'api';
-                                            // Lazy load API settings and dashboard (for API status) when tab is clicked
-                                            // Check if available_models exists and has data (it's initialized as empty array)
-                                            const hasModels = apiSettings.available_models && 
-                                                ((Array.isArray(apiSettings.available_models) && apiSettings.available_models.length > 0) ||
-                                                 (typeof apiSettings.available_models === 'object' && Object.keys(apiSettings.available_models).length > 0));
-                                            
-                                            if (!hasModels) {
+                                            if (!apiSettingsLoaded) {
                                                 await fetchApiSettings();
                                             }
                                             if (!dashboardData) {
@@ -3626,6 +3644,17 @@
                         <div class="bg-white overflow-hidden shadow rounded-lg">
                             <div class="px-4 py-5 sm:p-6">
                                 <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">API Configuration</h3>
+                                {#if apiSettingsError}
+                                    <div class="mb-4 p-3 bg-red-50 text-red-800 border border-red-300 rounded" role="alert">
+                                        {apiSettingsError}
+                                        {#if !apiSettingsLoaded}
+                                            <button type="button" class="ml-2 underline" onclick={fetchApiSettings} disabled={isLoadingApiSettings}>Retry loading</button>
+                                        {/if}
+                                    </div>
+                                {/if}
+                                {#if isLoadingApiSettings}<p role="status">Loading API settings...</p>{/if}
+                                {#if apiSettingsSuccess}<p class="mb-4 text-green-800" role="status">API settings saved.</p>{/if}
+
                                 
                                 <div class="space-y-4">
                                     <div>
@@ -3654,10 +3683,17 @@
                                             id="openai-base-url"
                                             bind:value={newApiSettings.openai_base_url}
                                             class="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm focus:outline-none focus:ring-brand focus:border-brand"
-                                            placeholder="https://api.openai.com/v1"
+                                            placeholder={apiSettings.openai_default_base_url || "https://api.openai.com/v1"}
+                                            disabled={!apiSettingsLoaded || isSavingApiSettings}
+                                            onchange={() => addPendingChange('OpenAI server address changed')}
                                         >
                                         <p class="mt-1 text-sm text-gray-500">
-                                            Custom OpenAI API endpoint. Leave empty to use default (https://api.openai.com/v1).
+                                            {#if apiSettingsLoaded}
+                                                Leave empty to use the deployment default: {apiSettings.openai_default_base_url}.
+                                                {#if apiSettings.openai_base_url_is_default}The saved configuration currently uses this default.{/if}
+                                            {:else}
+                                                Load the saved settings before editing the server address.
+                                            {/if}
                                         </p>
                                     </div>
 
@@ -4001,10 +4037,11 @@
 
                                     <button
                                         onclick={updateApiSettings}
+                                        disabled={!apiSettingsLoaded || isSavingApiSettings}
                                         class="text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline transition-all duration-200 hover:opacity-90 {hasUnsavedChanges ? 'ring-2 ring-green-300' : ''}"
                                         style="background-color: {hasUnsavedChanges ? '#16a34a' : '#2271b3'};"
                                     >
-                                        {hasUnsavedChanges ? '💾 Commit Changes' : 'Update API Settings'}
+                                        {isSavingApiSettings ? 'Saving API Settings...' : hasUnsavedChanges ? '💾 Commit Changes' : 'Update API Settings'}
                                     </button>
                                 </div>
                             </div>

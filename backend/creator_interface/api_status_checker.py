@@ -10,6 +10,7 @@ import aiohttp
 import logging
 from typing import Dict, List, Any, Optional
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
+from lamb.completions.provider_config import effective_openai_config
 
 logger = logging.getLogger(__name__)
 
@@ -106,10 +107,16 @@ class APIStatusChecker:
         Returns:
             Status information for the provider
         """
+        config = effective_openai_config(config)
         api_key = config.get("api_key")
-        import config as app_config
-        base_url = config.get("base_url") or app_config.OPENAI_BASE_URL
+        base_url = config["base_url"]
         default_model = config.get("default_model")
+
+        if not config.get("enabled", True):
+            return {"provider": "openai", "status": "not_configured",
+                    "error": "OpenAI is disabled for this organization", "models": [],
+                    "api_base": base_url, "default_model_valid": False,
+                    "needs_model_selection": False}
         
         if not api_key:
             return {

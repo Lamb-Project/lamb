@@ -2794,6 +2794,8 @@ async def update_api_access_settings(request: Request, settings: OrgAdminApiAcce
 )
 async def get_api_settings(request: Request, org: Optional[str] = None):
     """Get organization API settings"""
+    import config as app_config
+    from lamb.completions.provider_config import effective_openai_config
     try:
         # If org parameter is provided, get organization by slug
         target_org_id = None
@@ -2845,8 +2847,10 @@ async def get_api_settings(request: Request, org: Optional[str] = None):
 
         return {
             "openai_api_key_set": bool(providers.get('openai', {}).get('api_key')),
-            "openai_base_url": providers.get('openai', {}).get('base_url') or config.OPENAI_BASE_URL,
-            "ollama_base_url": providers.get('ollama', {}).get('base_url') or config.OLLAMA_BASE_URL,
+            "openai_base_url": effective_openai_config(providers.get('openai'))['base_url'],
+            "openai_default_base_url": effective_openai_config({})['base_url'],
+            "openai_base_url_is_default": not bool((providers.get('openai', {}).get('base_url') or '').strip()),
+            "ollama_base_url": providers.get('ollama', {}).get('base_url') or app_config.OLLAMA_BASE_URL,
             "available_models": available_models,
             "selected_models": selected_models,
             "default_models": default_models,
@@ -2918,11 +2922,13 @@ async def update_api_settings(request: Request, settings: OrgAdminApiSettings, o
                 providers['openai'] = {}
             providers['openai']['api_key'] = settings.openai_api_key
         
-        if settings.openai_base_url:
+        if 'openai_base_url' in settings.model_fields_set:
             if 'openai' not in providers:
                 providers['openai'] = {}
-            providers['openai']['base_url'] = settings.openai_base_url.rstrip('/')
-            logger.info(f"Updated OpenAI base URL to: {settings.openai_base_url}")
+            # Explicit blank restores the documented deployment default; omitted
+            # fields preserve a custom endpoint during unrelated settings updates.
+            providers['openai']['base_url'] = (settings.openai_base_url or '').strip().rstrip('/')
+            logger.info("Updated organization OpenAI endpoint selection")
         
         # Update Ollama configuration
         if settings.ollama_base_url:
