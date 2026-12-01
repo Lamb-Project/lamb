@@ -1930,6 +1930,23 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
+    def count_organization_resources(self, organization_id: int) -> Dict[str, int]:
+        """Number of users, assistants and knowledge bases of an organization."""
+        connection = self.get_connection()
+        if not connection:
+            raise RuntimeError("Database connection failed")
+        try:
+            cursor = connection.cursor()
+            counts = {}
+            for key, table in (('users_count', f"{self.table_prefix}Creator_users"),
+                               ('assistants_count', self._get_table_name('assistants')),
+                               ('collections_count', f"{self.table_prefix}kb_registry")):
+                cursor.execute(f"SELECT COUNT(*) FROM {table} WHERE organization_id = ?", (organization_id,))
+                counts[key] = cursor.fetchone()[0]
+            return counts
+        finally:
+            connection.close()
+
     def get_organization_users(self, organization_id: int) -> List[Dict[str, Any]]:
         """Get all users in an organization with their roles"""
         connection = self.get_connection()

@@ -1529,8 +1529,6 @@ async def export_organization(
         if not org:
             raise HTTPException(status_code=404, detail=f"Organization '{slug}' not found")
 
-        # The counts below are not computed yet (#596).
-
         export_data = {
             "export_version": "1.0",
             "export_date": datetime.now().isoformat(),
@@ -1539,11 +1537,7 @@ async def export_organization(
                 "name": org['name'],
                 "config": org['config']
             },
-            "statistics": {
-                "users_count": 0,  # TODO: Get actual count
-                "assistants_count": 0,  # TODO: Get actual count
-                "collections_count": 0  # TODO: Get actual count
-            }
+            "statistics": db_manager.count_organization_resources(org['id'])
         }
 
         return export_data
