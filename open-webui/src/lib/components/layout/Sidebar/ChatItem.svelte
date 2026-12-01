@@ -18,6 +18,7 @@
 		updateChatById
 	} from '$lib/apis/chats';
 	import {
+		user,
 		chatId,
 		chatTitle as _chatTitle,
 		chats,
