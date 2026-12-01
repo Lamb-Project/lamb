@@ -432,6 +432,24 @@ class OwiUserManager:
             logger.error(f"Unexpected error updating user status: {e}")
             return False
 
+    def update_user_name(self, email: str, name: str) -> bool:
+        """Set the display name of the Open WebUI user with this email. True when a row changed."""
+        conn = self.db.get_connection()
+        if not conn:
+            logger.error("Failed to connect to database")
+            return False
+        try:
+            cursor = conn.cursor()
+            cursor.execute("UPDATE user SET name = ? WHERE email = ?", (name, email))
+            conn.commit()
+            return cursor.rowcount > 0
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error updating user name: {e}")
+            return False
+        finally:
+            conn.close()
+
     def get_user_status(self, email: str) -> Optional[bool]:
         """
         Get the enabled/disabled status of a user

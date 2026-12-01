@@ -2009,10 +2009,15 @@ async def update_organization_user(request: Request, user_id: int, user_data: Or
         if not user or user.get('organization_id') != org_id:
             raise HTTPException(status_code=404, detail="User not found in this organization")
         
-        # Update user name if provided
-        if user_data.name:
-            # Not implemented: the name is ignored (#597).
-            pass
+        # Update the display name, in LAMB and in the student chat (Open WebUI)
+        if user_data.name is not None:
+            name = user_data.name.strip()
+            if not name or len(name) > 255:
+                raise HTTPException(status_code=422, detail="The name must have between 1 and 255 characters")
+            if not db_manager.update_creator_user_name(user_id, name):
+                raise HTTPException(status_code=500, detail="Failed to update user name")
+            if not OwiUserManager().update_user_name(user.get('user_email'), name):
+                logger.warning(f"Name of creator user {user_id} updated in LAMB but not in Open WebUI")
         
         # Update enabled status if provided
         if user_data.enabled is not None:

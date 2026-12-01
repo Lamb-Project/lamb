@@ -2534,6 +2534,26 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
+    def update_creator_user_name(self, user_id: int, user_name: str) -> bool:
+        """Set the display name of a creator user. True when a row changed."""
+        connection = self.get_connection()
+        if not connection:
+            return False
+        try:
+            with connection:
+                cursor = connection.cursor()
+                cursor.execute(f"""
+                    UPDATE {self.table_prefix}Creator_users
+                    SET user_name = ?, updated_at = ?
+                    WHERE id = ?
+                """, (user_name, int(time.time()), user_id))
+                return cursor.rowcount > 0
+        except sqlite3.Error as e:
+            logger.error(f"Error updating name for creator user {user_id}: {e}")
+            return False
+        finally:
+            connection.close()
+
     def update_creator_user_role(self, user_email: str, role: str) -> bool:
         """Update the role column for a creator user."""
         connection = self.get_connection()
