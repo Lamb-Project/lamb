@@ -406,7 +406,7 @@
 					</button>
 				</ChatMenu>
 
-				{#if id === $chatId}
+				{#if id === $chatId && ($user?.role === 'admin' || $user?.permissions?.chat?.delete)}
 					<!-- Shortcut support using "delete-chat-button" id -->
 					<button
 						id="delete-chat-button"
