@@ -1529,8 +1529,7 @@ async def export_organization(
         if not org:
             raise HTTPException(status_code=404, detail=f"Organization '{slug}' not found")
 
-        # Get user and assistant counts
-        # TODO: Implement counting logic
+        # The counts below are not computed yet (#596).
 
         export_data = {
             "export_version": "1.0",
@@ -2012,7 +2011,7 @@ async def update_organization_user(request: Request, user_id: int, user_data: Or
         
         # Update user name if provided
         if user_data.name:
-            # TODO: Implement update_creator_user_name method
+            # Not implemented: the name is ignored (#597).
             pass
         
         # Update enabled status if provided

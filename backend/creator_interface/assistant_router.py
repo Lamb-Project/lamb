@@ -44,7 +44,6 @@ class AssistantCreateBody(BaseModel):
     prompt_template: Optional[str] = ""
     api_callback: Optional[str] = ""  # Kept for backward compatibility
     metadata: Optional[str] = ""  # New field - source of truth
-    # Removed unused fields: pre_retrieval_endpoint, post_retrieval_endpoint, RAG_endpoint
     RAG_Top_k: Optional[int] = 3
     RAG_collections: Optional[str] = ""
 
@@ -76,7 +75,6 @@ class AssistantGetResponse(BaseModel):
     prompt_template: Optional[str]
     RAG_Top_k: Optional[int]
     RAG_collections: Optional[str]
-    # Removed unused fields: RAG_endpoint, pre_retrieval_endpoint, post_retrieval_endpoint
     group_id: Optional[str]
     group_name: Optional[str]
     oauth_consumer_name: Optional[str]
@@ -536,7 +534,6 @@ def prepare_assistant_body(
             # Check for system_prompt first, then instructions as fallback
             "system_prompt": original_body.get("system_prompt", original_body.get("instructions", "")),
             "prompt_template": prompt_template,
-            # Removed unused fields: pre_retrieval_endpoint, post_retrieval_endpoint, RAG_endpoint
             # These are still expected by the backend but we'll pass empty strings
             "pre_retrieval_endpoint": "",
             "post_retrieval_endpoint": "",
@@ -1170,9 +1167,6 @@ async def get_assistants_proxy(
     try:
         creator_user = auth.user
         
-        # DEBUG: Log the user information
-        logger.info(f"[DEBUG] get_assistants_proxy: Creator user: {creator_user}")
-        logger.info(f"[DEBUG] get_assistants_proxy: User email: {creator_user.get('email')}")
 
         # BYPASS INTERNAL API - Direct database access
         logger.info(f"[DEBUG] get_assistants_proxy: BYPASSING internal API, using direct database access")
@@ -1612,10 +1606,6 @@ async def upload_files(request: Request, auth: AuthContext = Depends(get_auth_co
         creator_user = auth.user
         logger.info(f"Creator user authenticated: {creator_user.get('email')}")
 
-        # FIXME: there is duplicate code in this file, we should refactor it
-        # to avoid repeating the same code for the admin token and many other
-
-        
         # Get admin token for OWI API operations
         logger.info("Getting admin token...")
         admin_token = await run_in_threadpool(owi_user_manager.get_admin_user_token)

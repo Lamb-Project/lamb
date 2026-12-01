@@ -250,7 +250,7 @@ async def list_resources(
     try:
         logger.info(f"Listing MCP resources for user: {user}")
         
-        # Return empty list for now
+        # No MCP resources are exposed
         resources = []
         
         return MCPListResourcesResponse(resources=resources)
@@ -275,7 +275,7 @@ async def list_tools(
     try:
         logger.info(f"Listing MCP tools for user: {user}")
         
-        # Return empty list for now
+        # No MCP tools are exposed
         tools = []
         
         return MCPListToolsResponse(tools=tools)

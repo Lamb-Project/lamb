@@ -3817,7 +3817,7 @@ class LambDatabaseManager:
                 # Handle null strings
                 if assistant_dict.get('oauth_consumer_name') == "null":
                     assistant_dict['oauth_consumer_name'] = None
-                # Map api_callback to metadata field for new API responses (Phase 1 refactor completion)
+                # Map api_callback to metadata field for new API responses
                 assistant_dict['metadata'] = assistant_dict.get(
                     'api_callback', '')
 
@@ -4118,7 +4118,7 @@ class LambDatabaseManager:
                     # Convert boolean flag back to Python boolean
                     assistant_dict['published'] = bool(
                         assistant_dict.get('published'))
-                    # Map api_callback to metadata field for new API responses (Phase 1 refactor completion)
+                    # Map api_callback to metadata field for new API responses
                     assistant_dict['metadata'] = assistant_dict.get(
                         'api_callback', '')
                     assistants_list.append(assistant_dict)
@@ -4290,7 +4290,7 @@ class LambDatabaseManager:
                 if "UNIQUE constraint failed" in str(e) and "oauth_consumer_name" in str(e):
                     logger.error(
                         f"Error publishing assistant {assistant_id}: OAuth Consumer Name '{oauth_consumer_name}' is already in use.")
-                    # Re-raise or return specific error? For now, just log and return False
+                    # Name already in use: logged, and False like any other failure
                     return False
                 logger.error(f"Error publishing assistant {assistant_id}: {e}")
                 return False
@@ -7198,9 +7198,7 @@ class LambDatabaseManager:
               Proper rubric sharing should be implemented when adding
               sharing permission checks to KB/template/rubric sharing.
         """
-        # For now, return True as rubric sharing is not fully implemented
-        # This should be replaced with actual rubric access checking
-        # when rubric sharing is implemented
+        # Always True and never called: do not use it as an access check (#598).
         return True
 
     def get_published_assistant_by_id(self, assistant_id: int) -> Optional[Dict[str, Any]]:

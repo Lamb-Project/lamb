@@ -1662,8 +1662,7 @@ async def update_user_role_admin(
         # Call the OWI bridge API to update the user's role
         user_manager = UserCreatorManager()
 
-        # We're no longer using httpx since we're calling the database directly
-        # but keeping the async client context for backward compatibility
+        # The role is updated in the database directly; this client is unused (#607).
         async with httpx.AsyncClient():
             # Direct database update approach
 

@@ -168,7 +168,7 @@ def transform_multimodal_to_vision_format(messages: List[Dict[str, Any]]) -> Lis
                 'content': vision_content
             }
         else:
-            # Legacy text format - keep as is
+            # Plain-text content: unchanged
             transformed_message = message.copy()
 
         transformed_messages.append(transformed_message)
@@ -209,7 +209,7 @@ def extract_text_from_multimodal_messages(messages: List[Dict[str, Any]]) -> Lis
                 'content': text_content
             }
         else:
-            # Legacy text format - keep as is, but add warning to first message
+            # Plain-text content, with a warning on the first user message
             text_content = content
             if i == 0 and message.get('role') == 'user':
                 text_content = f"Unable to send image to the base LLM, multimodality is not supported. {text_content}"
@@ -344,7 +344,7 @@ Returns:
             # If vision streaming fails, we can't easily fallback here
             # The stream has already started, so we need to handle this differently
             logger.error(f"Vision streaming failed: {str(e)}")
-            # For now, yield an error message (this might not be ideal for streaming)
+            # The stream has started: the error goes out as a chunk
             error_chunk = {
                 "id": "chatcmpl-error",
                 "object": "chat.completion.chunk",
@@ -458,8 +458,7 @@ Returns:
         if validation_errors:
             multimodal_logger.warning(f"Image validation errors: {validation_errors}")
             logger.warning(f"Image validation errors: {validation_errors}")
-            # For now, continue anyway and let the vision API handle invalid images
-            # In the future, we might want to return an error response instead
+            # Invalid images are sent on; the vision API rejects them
 
         # Transform messages to vision format for initial attempt
         vision_messages = transform_multimodal_to_vision_format(messages)

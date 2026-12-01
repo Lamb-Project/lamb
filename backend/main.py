@@ -289,7 +289,7 @@ async def lifespan(app: FastAPI):
 
     # Stop DB maintenance scheduler / cancel asyncio background tasks if running
     try:
-        # Legacy APScheduler instance (if present)
+        # APScheduler instance of earlier versions; current code never sets it
         scheduler = getattr(app.state, 'db_maintenance_scheduler', None)
         if scheduler:
             logger.info("Shutting down DB maintenance scheduler (legacy)")
@@ -679,7 +679,7 @@ async def filter_inlet(pipeline_id: str, form_data: FilterForm):
         )
 
 
-## LAMB: REMOVED FILTERS FROM API FOR NOW
+# Filter endpoints: not mounted (their decorators are commented out)
 #@app.post("/v1/{pipeline_id}/filter/outlet")
 #@app.post("/{pipeline_id}/filter/outlet")
 async def filter_outlet(pipeline_id: str, form_data: FilterForm):
