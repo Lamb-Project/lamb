@@ -1,5 +1,6 @@
 import uuid
 import json
+from copy import deepcopy
 import logging
 import time
 from typing import Optional, Dict, List, Any
@@ -18,11 +19,18 @@ OWI_GROUP_PERMISSIONS = {
     },
     "chat": {
         "file_upload": False,
-        "delete": True,
+        "delete": False,
         "edit": True,
         "temporary": False
     }
 }
+
+
+def retention_permissions(permissions):
+    """LAMB groups retain conversations; keep all other permissions unchanged."""
+    result = deepcopy(permissions or {})
+    result.setdefault("chat", {})["delete"] = False
+    return result
 
 
 class OwiGroupManager:
@@ -59,7 +67,10 @@ class OwiGroupManager:
             existing_group = self.get_group_by_name(name)
             if existing_group:
                 logging.warning(f"Group with name '{name}' already exists. Returning existing group.")
-                return existing_group
+                return self.update_group(
+                    existing_group["id"],
+                    permissions=existing_group.get("permissions") or {},
+                )
             
             group_id = str(uuid.uuid4())
             current_time = int(time.time())
@@ -67,7 +78,7 @@ class OwiGroupManager:
             # Prepare JSON fields
             data = json.dumps(data) if data else "{}"
             meta = json.dumps(meta) if meta else "{}"
-            permissions = json.dumps(permissions) if permissions else "{}"
+            permissions = json.dumps(retention_permissions(permissions))
             user_ids = json.dumps(user_ids) if user_ids else "[]"
 
             query = """
@@ -180,7 +191,7 @@ class OwiGroupManager:
                 params.append(json.dumps(meta))
             if permissions is not None:
                 updates.append("permissions = ?")
-                params.append(json.dumps(permissions))
+                params.append(json.dumps(retention_permissions(permissions)))
             if user_ids is not None:
                 updates.append("user_ids = ?")
                 params.append(json.dumps(user_ids))

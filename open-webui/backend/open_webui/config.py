@@ -907,7 +907,7 @@ USER_PERMISSIONS_CHAT_FILE_UPLOAD = (
 )
 
 USER_PERMISSIONS_CHAT_DELETE = (
-    os.environ.get("USER_PERMISSIONS_CHAT_DELETE", "True").lower() == "true"
+    os.environ.get("USER_PERMISSIONS_CHAT_DELETE", "False").lower() == "true"
 )
 
 USER_PERMISSIONS_CHAT_EDIT = (

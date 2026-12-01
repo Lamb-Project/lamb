@@ -244,6 +244,7 @@
 				</button>
 			{/if}
 
+			{#if $user?.role === 'admin' || $user?.permissions?.chat?.delete}
 			{#if showDeleteConfirm}
 				<div class="flex justify-between rounded-md items-center py-2 px-3.5 w-full transition">
 					<div class="flex items-center space-x-3">
@@ -326,6 +327,7 @@
 					</div>
 					<div class=" self-center text-sm font-medium">{$i18n.t('Delete All Chats')}</div>
 				</button>
+			{/if}
 			{/if}
 		</div>
 	</div>
