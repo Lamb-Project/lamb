@@ -865,7 +865,7 @@ async def generate_openai_chat_completion(request: Request):
                 multimodal_logger.info(f"FILE field '{field_name}': filename={field_value.filename}, size={file_size}")
             else:
                 field_content = str(field_value)
-                multimodal_logger.debug(f"TEXT field '{field_name}': length={len(field_content)}, preview={field_content[:200]}{'...' if len(field_content) > 200 else ''}")
+                multimodal_logger.debug(f"TEXT field '{field_name}': length={len(field_content)}")
 
         # Extract JSON data from form
         json_data = form.get("data") or form.get("messages")
@@ -874,7 +874,7 @@ async def generate_openai_chat_completion(request: Request):
                 json_str = (await json_data.read()).decode()
             else:  # String
                 json_str = str(json_data)
-            multimodal_logger.info(f"JSON data from form field: {json_str}")
+            multimodal_logger.info(f"JSON data from form field: {len(json_str)} characters")
             form_data = completions_get_form_data(json_str)
         else:
             # Try to reconstruct from individual fields
@@ -940,7 +940,7 @@ async def generate_openai_chat_completion(request: Request):
                 'messages': messages,
                 'stream': stream
             }
-            multimodal_logger.debug(f"Final form_data_dict: {json.dumps(form_data_dict, indent=2)}")
+            multimodal_logger.debug(f"Final form_data_dict: model={model}, {len(messages)} messages, stream={stream}")
             form_data = completions_get_form_data(json.dumps(form_data_dict))
     else:
         # Standard JSON processing
@@ -948,7 +948,6 @@ async def generate_openai_chat_completion(request: Request):
         body = await request.body()
         body_str = body.decode()
         multimodal_logger.info(f"Raw body length: {len(body_str)} bytes")
-        multimodal_logger.debug(f"Raw body content: {body_str}")
         form_data = completions_get_form_data(body_str)
     
     # Extract and validate fields
@@ -968,7 +967,7 @@ async def generate_openai_chat_completion(request: Request):
             item_types = [item.get('type', 'unknown') for item in content[:3]]
             content_preview = f"[{len(content)} items: {', '.join(item_types)}{'...' if len(content) > 3 else ''}]"
         else:
-            content_preview = f"'{str(content)[:100]}{'...' if len(str(content)) > 100 else ''}'"
+            content_preview = f"{len(str(content))} characters"
         multimodal_logger.info(f"Message {i}: role={role}, content_type={content_type}, content={content_preview}")
 
     # Create a form_data object that mimics the Pydantic model
@@ -1039,7 +1038,7 @@ async def generate_openai_chat_completion(request: Request):
         request_data["messages"] = context_messages
         if facade_identity["kind"] == "system" and transport_data.get("lamb_task"):
             request_data["metadata"] = {"task": transport_data["lamb_task"]}
-        multimodal_logger.debug(f"Request data being sent: {json.dumps(request_data, indent=2)[:1000]}...")
+        multimodal_logger.debug(f"Request data being sent: {len(request_data.get('messages') or [])} messages, keys {sorted(request_data)}")
 
         response = await run_lamb_assistant(
             request=request_data,
