@@ -11,7 +11,7 @@ Date: November 2025
 import logging
 from typing import Dict, Optional
 
-from backend.lamb.database_manager import LambDatabaseManager
+from lamb.database_manager import LambDatabaseManager
 
 logger = logging.getLogger(__name__)
 

@@ -95,6 +95,45 @@ export async function enableUsersBulk(token, userIds) {
 }
 
 /**
+ * The organization-admin path of a bulk action: only users of that organization,
+ * never the admin themselves. A system admin managing another organization passes its slug.
+ * @param {'enable' | 'disable'} action
+ * @param {string} token
+ * @param {number[]} userIds
+ * @param {string | null} [orgSlug]
+ * @returns {Promise<any>}
+ */
+function orgUsersBulk(action, token, userIds, orgSlug = null) {
+	const query = orgSlug ? `?org=${encodeURIComponent(orgSlug)}` : '';
+	return jsonRequest(`/admin/org-admin/users/${action}-bulk${query}`, token, {
+		method: 'POST',
+		body: JSON.stringify({ user_ids: userIds }),
+	});
+}
+
+/**
+ * Disable multiple users of one organization (organization admin)
+ * @param {string} token
+ * @param {number[]} userIds
+ * @param {string | null} [orgSlug]
+ * @returns {Promise<any>}
+ */
+export async function disableOrgUsersBulk(token, userIds, orgSlug = null) {
+	return orgUsersBulk('disable', token, userIds, orgSlug);
+}
+
+/**
+ * Enable multiple users of one organization (organization admin)
+ * @param {string} token
+ * @param {number[]} userIds
+ * @param {string | null} [orgSlug]
+ * @returns {Promise<any>}
+ */
+export async function enableOrgUsersBulk(token, userIds, orgSlug = null) {
+	return orgUsersBulk('enable', token, userIds, orgSlug);
+}
+
+/**
  * Check user dependencies (assistants and knowledge bases)
  * @param {string} token
  * @param {number} userId

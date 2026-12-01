@@ -974,7 +974,7 @@
                 throw new Error('Authentication token not found');
             }
             
-            const result = await adminService.disableUsersBulk(token, selectedUsers);
+            const result = await adminService.disableOrgUsersBulk(token, selectedUsers, targetOrgSlug);
             
             if (result.success) {
                 console.log(`Bulk disable: ${result.disabled} users disabled`);
@@ -1006,7 +1006,7 @@
                 throw new Error('Authentication token not found');
             }
             
-            const result = await adminService.enableUsersBulk(token, selectedUsers);
+            const result = await adminService.enableOrgUsersBulk(token, selectedUsers, targetOrgSlug);
             
             if (result.success) {
                 console.log(`Bulk enable: ${result.enabled} users enabled`);
