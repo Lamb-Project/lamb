@@ -6,7 +6,6 @@ independent of Open WebUI. Uses the same bcrypt configuration as the OWI
 bridge for hash compatibility during the migration period.
 """
 
-import os
 import warnings
 from datetime import datetime, timedelta, timezone
 from typing import Optional

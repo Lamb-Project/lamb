@@ -2,12 +2,11 @@ from fastapi import APIRouter, HTTPException, Request, Depends
 from lamb.database_manager import LambDatabaseManager
 from lamb.lamb_classes import LTIUser
 from typing import Optional
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from utils.pipelines.auth import get_current_user
 from lamb.owi_bridge.owi_users import OwiUserManager
 from lamb.owi_bridge.owi_group import OwiGroupManager
 from lamb.logging_config import get_logger
-from urllib.parse import unquote
 import os
 import secrets
 import hmac

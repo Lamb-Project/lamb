@@ -3,7 +3,6 @@
 Run from backend: python -m unittest tests.test_lti_activity_user_migration -v
 No provider, browser, or application startup is required.
 """
-import sqlite3
 import tempfile
 import unittest
 from pathlib import Path

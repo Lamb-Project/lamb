@@ -21,8 +21,6 @@ itself does not call external APIs unless explicitly configured.
 import os
 from static_urls import static_url_prefix
 import re
-import json
-import uuid
 import base64
 import shutil
 import logging
@@ -30,7 +28,6 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Tuple, Callable
-from urllib.parse import urlparse, urlunparse
 
 # Import LangChain text splitters
 from langchain_text_splitters import (

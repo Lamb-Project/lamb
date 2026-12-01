@@ -122,7 +122,6 @@ def update_org(
     output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
 ) -> None:
     """Update an organization."""
-    fmt = output or get_output_format()
     body: dict = {}
     if name is not None:
         body["name"] = name

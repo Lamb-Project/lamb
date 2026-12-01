@@ -1,6 +1,5 @@
 from pathlib import Path
 import subprocess
-import os
 
 LOCALE_DIR = Path(__file__).parent / "locales"
 LANGUAGES = ['en', 'es', 'ca', 'eu']

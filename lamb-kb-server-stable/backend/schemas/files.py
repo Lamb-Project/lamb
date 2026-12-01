@@ -8,7 +8,7 @@ This module provides comprehensive models for:
 - Error reporting
 """
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field
 from typing import Dict, Any, Optional, List
 from datetime import datetime
 from enum import Enum

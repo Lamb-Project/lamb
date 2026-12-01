@@ -119,7 +119,6 @@ def update_kb(
     output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
 ) -> None:
     """Update a knowledge base."""
-    fmt = output or get_output_format()
     body: dict = {}
     if name is not None:
         body["name"] = name
@@ -159,7 +158,7 @@ def share_kb(
         print_error("Specify --enable or --disable.")
         raise typer.Exit(1)
     with get_client() as client:
-        data = client.put(f"/creator/knowledgebases/kb/{kb_id}/share", json={"is_shared": enable})
+        client.put(f"/creator/knowledgebases/kb/{kb_id}/share", json={"is_shared": enable})
     state = "enabled" if enable else "disabled"
     print_success(f"Sharing {state} for knowledge base {kb_id}.")
 

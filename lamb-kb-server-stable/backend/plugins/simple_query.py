@@ -4,13 +4,10 @@ Simple query plugin for similarity search.
 This plugin performs a simple similarity search on a collection.
 """
 
-import time
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 
-from sqlalchemy.orm import Session
 
 from database.connection import get_chroma_client, get_embedding_function
-from database.models import Collection
 from database.service import CollectionService
 from plugins.base import PluginRegistry, QueryPlugin
 
@@ -113,7 +110,7 @@ class SimpleQueryPlugin(QueryPlugin):
                         import uuid
                         # Try to parse as UUID to validate if it looks like a UUID
                         try:
-                            uuid_obj = uuid.UUID(collection_name)
+                            uuid.UUID(collection_name)
                             is_likely_uuid = True
                         except ValueError:
                             is_likely_uuid = False
@@ -133,20 +130,11 @@ class SimpleQueryPlugin(QueryPlugin):
         else:
             print(f"DEBUG: [simple_query] Using provided ChromaDB collection")
         
-        # Record start time
-        start_time = time.time()
-        
         # Perform query
         results = chroma_collection.query(
             query_texts=[query_text],
             n_results=top_k
         )
-        
-        # Record end time
-        end_time = time.time()
-        
-        # Calculate elapsed time in milliseconds
-        elapsed_ms = (end_time - start_time) * 1000
         
         # Format results
         formatted_results = []

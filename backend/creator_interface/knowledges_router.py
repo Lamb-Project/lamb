@@ -1,23 +1,16 @@
-from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Depends, BackgroundTasks, Form
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-import httpx
+from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Depends, Form
+from fastapi.security import HTTPBearer
 import os
-import uuid
-import datetime
 from dotenv import load_dotenv
 from lamb.owi_bridge.owi_users import OwiUserManager
 from lamb.database_manager import LambDatabaseManager
 from typing import Optional, List, Dict, Any, Union
-import json
-import time
 from pydantic import BaseModel, Field
-from lamb.auth_context import AuthContext, get_auth_context, _build_auth_context
+from lamb.auth_context import _build_auth_context
 from lamb.logging_config import get_logger
-from io import BytesIO
 from .knowledgebase_classes import (
-    KnowledgeBaseMetadata, KnowledgeBaseCreate, KnowledgeBaseUpdate,
-    KnowledgeBaseQuery, KnowledgeBaseFile, KnowledgeBaseResponse,
-    KnowledgeBaseListResponse
+    KnowledgeBaseCreate, KnowledgeBaseUpdate,
+    KnowledgeBaseQuery, KnowledgeBaseListResponse
 )
 from .kb_server_manager import KBServerManager
 

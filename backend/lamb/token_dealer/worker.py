@@ -18,7 +18,6 @@ the proxy; the ledger file is its own.
 import argparse
 import fcntl
 import logging
-import os
 import signal
 import time
 from datetime import datetime, timezone

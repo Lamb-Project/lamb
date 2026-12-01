@@ -10,7 +10,6 @@ import logging
 from typing import Dict, Any, Optional, Tuple
 from datetime import datetime
 from openai import OpenAI
-import os
 
 from .prompt_loader import get_rubric_generation_prompt
 from .rubric_validator import RubricValidator

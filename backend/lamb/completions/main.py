@@ -1,8 +1,8 @@
-from fastapi import APIRouter, HTTPException, Depends, Request
+from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse, Response
-from utils.pipelines.auth import bearer_security, get_current_user
+from utils.pipelines.auth import bearer_security
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from typing import Any, Dict, Optional, Union, Tuple
+from typing import Any, Dict, Optional, Tuple
 import importlib
 import os
 import glob

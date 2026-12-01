@@ -1,14 +1,9 @@
 import json
-import asyncio
-from typing import Dict, Any, AsyncGenerator, Optional, List
+from typing import Dict, Any, Optional, List
 import time
-import logging
-import os
-import re
-import base64
 # import openai
 from openai import AsyncOpenAI, APIError, APIConnectionError, RateLimitError, AuthenticationError
-from httpx import Timeout, Limits
+from httpx import Timeout
 import config as app_config
 from lamb.logging_config import get_logger
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
@@ -438,7 +433,6 @@ Returns:
             add_trace_metadata("fallback_used", True)
 
     # Store original model and get org default for potential runtime fallback
-    original_requested_model = resolved_model
     org_default_for_fallback = None
     if assistant_owner and config_source == "organization":
         try:

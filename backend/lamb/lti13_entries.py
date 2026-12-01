@@ -10,7 +10,6 @@ The account and the conversations are those of LTI 1.1: the LMS user and the log
 both versions (#579). A registration reaches only the organizations it lists.
 """
 from fastapi import Request
-from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
 
 from lamb import lti_access, lti_problem

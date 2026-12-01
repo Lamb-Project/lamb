@@ -25,7 +25,6 @@ Usage:
 """
 
 import os
-import functools
 from typing import Optional, Callable, Any
 from lamb.logging_config import get_logger
 

@@ -12,9 +12,9 @@ Security Features:
 - Audit trail for all assistant interactions
 """
 
-from fastapi import APIRouter, Request, HTTPException, Depends, Path, Query
+from fastapi import APIRouter, Request, HTTPException, Depends, Path
 from fastapi.responses import StreamingResponse, Response
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPBearer
 from lamb.auth_context import AuthContext, get_auth_context
 from lamb.completions.main import run_lamb_assistant
 from lamb.completions.conversation_state import Conversation
@@ -22,7 +22,7 @@ from lamb.database_manager import LambDatabaseManager
 from lamb.services.lamb_chats_service import LambChatsService
 import json
 import logging
-from typing import Dict, Any, Optional, AsyncGenerator
+from typing import AsyncGenerator
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -361,7 +361,6 @@ async def get_assistant_info(
     Get assistant information with access control.
     """
     try:
-        creator_user = auth.user
         
         # Verify assistant access via AuthContext
         if not verify_assistant_access_via_auth_context(auth, assistant_id):

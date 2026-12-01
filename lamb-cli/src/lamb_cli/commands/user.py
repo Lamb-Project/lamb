@@ -157,7 +157,7 @@ def enable_user(
 ) -> None:
     """Enable a user."""
     with get_client() as client:
-        data = client.put(f"/creator/admin/org-admin/users/{user_id}", json={"enabled": True})
+        client.put(f"/creator/admin/org-admin/users/{user_id}", json={"enabled": True})
     print_success(f"User {user_id} enabled.")
 
 
@@ -167,7 +167,7 @@ def disable_user(
 ) -> None:
     """Disable a user."""
     with get_client() as client:
-        data = client.put(f"/creator/admin/org-admin/users/{user_id}", json={"enabled": False})
+        client.put(f"/creator/admin/org-admin/users/{user_id}", json={"enabled": False})
     print_success(f"User {user_id} disabled.")
 
 

@@ -1,5 +1,4 @@
 """Real SQLite restore conflicts and current authorization on stored artifacts."""
-import copy
 import sqlite3
 from types import SimpleNamespace as N
 from unittest.mock import AsyncMock

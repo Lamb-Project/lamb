@@ -5,7 +5,6 @@ StaticFiles on the same tree the guarded /static mount protects, so learning
 scenarios, owned documents and the Moodle course cache were served anonymously
 through /lamb/static/... . This walks every mount, sub-applications included.
 """
-import os
 from pathlib import Path
 
 from starlette.routing import Mount

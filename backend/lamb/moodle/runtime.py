@@ -8,7 +8,7 @@ from .writes import FORUM_WRITES, verify_forum_target, write_forum
 from .reads import execute_read
 from .scoped_reads import SCOPED_READS, execute_scoped_read
 from .task_contract import task_specs
-from .document_contract import document_specs, IMPORT_KEYS
+from .document_contract import document_specs
 
 # These have no caller-supplied foreign resource target. Category/cohort
 # catalogues contain metadata only, not membership: Moodle enforces category
@@ -120,7 +120,7 @@ class MoodleRuntime:
             return data
         from .forum_activity import GuardedClient
         from .runs import RunStore
-        from .results import ResultStore, summary, evidence_page
+        from .results import ResultStore, evidence_page
         snap = self.snapshot()
         record = snap['record']
         def revalidate():

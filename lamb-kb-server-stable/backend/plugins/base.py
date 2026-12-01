@@ -6,12 +6,11 @@ This module defines the base plugin interface and registry for document ingestio
 
 import abc
 import importlib
-import inspect
 import logging
 import os
 import pkgutil
-from enum import Enum, auto
-from typing import Dict, List, Type, Any, Optional, Set, Tuple, Union, Callable
+from enum import Enum
+from typing import Dict, List, Type, Any, Optional, Set, Union, Callable
 
 
 logger = logging.getLogger(__name__)

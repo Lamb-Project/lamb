@@ -11,9 +11,8 @@ import json
 import zipfile
 import uuid
 from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 from datetime import datetime
-import tempfile
 
 from .base import IngestPlugin, PluginRegistry
 

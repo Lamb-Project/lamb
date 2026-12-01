@@ -6,20 +6,17 @@ This module provides services for ingesting documents into collections using var
 
 import os
 from static_urls import static_url_prefix
-import shutil
 import uuid
 import json
-import time
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Any, Optional, BinaryIO, Union
+from typing import Dict, List, Any, Optional
 
-import chromadb
 from fastapi import UploadFile, HTTPException
 from sqlalchemy.orm import Session
 
-from database.connection import get_chroma_client, get_embedding_function
-from database.models import Collection, FileRegistry, FileStatus
+from database.connection import get_chroma_client
+from database.models import FileRegistry, FileStatus
 from database.service import CollectionService
 from plugins.base import PluginRegistry, IngestPlugin
 

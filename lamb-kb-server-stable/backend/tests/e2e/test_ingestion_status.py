@@ -2,7 +2,6 @@
 Tests for Ingestion Status endpoints.
 """
 
-import pytest
 
 
 class TestListIngestionJobs:

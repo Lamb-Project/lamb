@@ -1,5 +1,4 @@
 """Refresh derived course data using only the owning instructor's read client."""
-from moodle_cli.services.course import CourseService
 from moodle_cli.services.forum import ForumService
 from moodle_cli.services.assign import AssignService
 from moodle_cli.services.calendar import CalendarService

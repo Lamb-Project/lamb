@@ -2,7 +2,6 @@
 Tests for Bulk Update endpoints.
 """
 
-import pytest
 import time
 
 

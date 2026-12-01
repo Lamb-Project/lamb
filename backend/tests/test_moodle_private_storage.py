@@ -1,4 +1,3 @@
-from pathlib import Path
 import pytest
 from lamb.moodle.storage import migrate_legacy_cache
 

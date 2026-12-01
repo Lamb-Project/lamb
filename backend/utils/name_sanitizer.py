@@ -11,7 +11,7 @@ Ensures names conform to the naming rules:
 """
 
 import re
-from typing import Tuple, Optional, Callable
+from typing import Tuple, Callable
 import logging
 
 logger = logging.getLogger(__name__)

@@ -18,7 +18,6 @@ Or import and call:
 """
 
 import sqlite3
-import os
 from pathlib import Path
 
 # Database path

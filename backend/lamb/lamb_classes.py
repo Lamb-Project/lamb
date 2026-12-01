@@ -90,19 +90,6 @@ class Assistant(BaseModel):
         """Set metadata by updating the underlying api_callback field"""
         self.api_callback = value
 
-    # def __init__(self, assistant_data): 
-    #     super().__init__()
-    #     self.id = assistant_data['id']  # This is the database id - for the add_assistant function it is set by the database
-    #     self.name = assistant_data['name']  # The name of the assistant
-    #     self.description = assistant_data['description']  # The description of the assistant
-    #     self.owner = assistant_data['owner']  # The owner of the assistant - email
-    #     self.api_callback = assistant_data['api_callback']  # The api callback url for the RAG queries to open-webui
-    #     self.system_prompt = assistant_data['system_prompt']  # The system prompt for the assistant
-    #     self.prompt_template = assistant_data['prompt_template']  # The prompt template for the assistant 
-    #     self.pre_retrieval_endpoint = assistant_data['pre_retrieval_endpoint']  # The pre-retrieval endpoint for the assistant
-    #     self.post_retrieval_endpoint = assistant_data['post_retrieval_endpoint']  # The post-retrieval endpoint for the assistant
-    #     self.llm = assistant_data['llm']  # text identifier for the LLM used by the assistant , ex "Claude 3.5 Sonnet"
-
 class LTIUser(BaseModel):
     id: int = Field(default=0)
     assistant_id: str

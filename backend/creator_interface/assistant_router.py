@@ -1,8 +1,7 @@
-from fastapi import APIRouter, Request, HTTPException, Security, Depends, Query, Response
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel, Field, ValidationError
+from fastapi import APIRouter, Request, HTTPException, Depends, Query, Response
+from fastapi.security import HTTPBearer
+from pydantic import BaseModel, ValidationError
 import httpx
-import os
 from dotenv import load_dotenv
 from lamb.owi_bridge.owi_users import OwiUserManager
 from lamb.owi_bridge.owi_group import OwiGroupManager
@@ -21,12 +20,10 @@ from typing import Optional, List, Dict, Any, Tuple, Union
 import re
 from .openai_connect import OpenAIConnector
 import json
-import aiohttp
 import time
 from fastapi.responses import JSONResponse
 import unicodedata
 from lamb.lamb_classes import Assistant
-from datetime import datetime
 import config
 from starlette.concurrency import run_in_threadpool
 from utils.name_sanitizer import sanitize_assistant_name_with_prefix
@@ -1416,9 +1413,7 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
         logger.info(f"Prepared body for update (Assistant ID {assistant_id}): {new_body}")
 
         # Create a mock request object with the prepared body
-        from fastapi import Request as FastAPIRequest
         from unittest.mock import Mock
-        import json
 
         # Create a mock request with the JSON body
         # The json() method must be async since core function does await request.json()

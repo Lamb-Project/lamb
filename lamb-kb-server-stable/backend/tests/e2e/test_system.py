@@ -2,7 +2,6 @@
 Tests for System endpoints: health, database status, embeddings config.
 """
 
-import pytest
 
 
 class TestHealthEndpoint:

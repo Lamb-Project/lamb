@@ -5,7 +5,6 @@ Encapsulates all business logic for creator user management.
 This service is used by both the creator_interface API and internal operations.
 """
 
-import logging
 from typing import Any, Dict, List, Optional
 from lamb.database_manager import LambDatabaseManager
 from lamb.owi_bridge.owi_users import OwiUserManager

@@ -1,19 +1,16 @@
 import os
 import logging
-from fastapi import FastAPI, HTTPException, status, Depends, Request
-from fastapi.responses import FileResponse, JSONResponse
-from utils.pipelines.auth import bearer_security, get_current_user
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPBearer
 from pydantic import BaseModel, EmailStr
 from typing import List
 from .database_manager import LambDatabaseManager
 from config import API_KEY  # Import the API_KEY from your config file
-from fastapi import APIRouter
 from .lti_users_router import router as lti_users_router
 from .lti_creator_router import router as lti_creator_router
 # REMOVED: owi_router - OWI endpoints removed for security (Dec 27, 2025)
 # OWI managers are still used internally as service classes
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.templating import Jinja2Templates
 from .simple_lti.simple_lti_main import router as simple_lti_router
 from .completions.main import router as completions_router

@@ -7,7 +7,6 @@ Script to examine and fix ChromaDB collection issues by:
 """
 
 import os
-import sys
 import json
 import sqlite3
 import chromadb
@@ -114,7 +113,7 @@ def examine_directory_uuids():
         if os.path.isdir(item_path):
             try:
                 # Try to parse as UUID to validate
-                uuid_obj = uuid.UUID(item)
+                uuid.UUID(item)
                 uuid_dirs.append({
                     'uuid': item,
                     'path': item_path,
@@ -239,7 +238,6 @@ def fix_collection_mappings(dry_run=True):
             if not dry_run:
                 try:
                     sqlite_col = match['sqlite_collection']
-                    embeddings_info = sqlite_col.get('embeddings_model', {})
                     
                     # Create ChromaDB collection
                     client = chromadb.PersistentClient(path=str(CHROMA_DB_PATH))
@@ -343,7 +341,7 @@ def main():
     
     # Match collections with directory UUIDs
     logger.info("\n--- MATCHING COLLECTIONS WITH UUID DIRECTORIES ---")
-    matches = match_collection_uuids()
+    match_collection_uuids()
     
     # Suggest fixes for collection mapping issues
     logger.info("\n--- SUGGESTED FIXES ---")

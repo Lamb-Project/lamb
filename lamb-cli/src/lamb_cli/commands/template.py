@@ -11,7 +11,7 @@ import typer
 
 from lamb_cli.client import get_client
 from lamb_cli.config import get_output_format
-from lamb_cli.output import format_output, print_error, print_json, print_success
+from lamb_cli.output import format_output, print_error, print_success
 
 app = typer.Typer(help="Manage prompt templates.")
 

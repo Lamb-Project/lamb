@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-import sys
 from typing import Optional
 
 import typer
 import httpx
 from rich.console import Console
 from rich.markdown import Markdown
-from rich.table import Table
 
 from lamb_cli.client import get_client
 from lamb_cli.config import get_output_format

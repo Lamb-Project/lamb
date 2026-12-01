@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from lamb import activity_access as access, auth as lamb_auth, lti_router
+from lamb import activity_access as access, lti_router
 from lamb.auth_context import AuthContext, get_auth_context
 from lamb.database_manager import LambDatabaseManager
 from lamb.lti_activity_manager import LtiActivityManager

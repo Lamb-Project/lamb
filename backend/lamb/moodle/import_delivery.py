@@ -10,10 +10,8 @@ import os
 from pathlib import PurePosixPath
 import tempfile
 import uuid
-from lamb.document_provenance import single_provenance
 from .documents import CONVERT_TYPES
 from .imports import PreparedImport, public_receipt, same_import_account
-from .import_store import ImportStore
 from .document_sources import digest, public_source
 from .storage import ensure_private, private_root
 

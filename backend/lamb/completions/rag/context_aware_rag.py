@@ -1,5 +1,4 @@
 import json
-import os
 import requests
 from typing import Dict, Any, List
 from lamb.lamb_classes import Assistant
@@ -278,7 +277,6 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
 
     # Dictionary to store all responses
     all_responses = {}
-    any_success = False
 
     try:
         # Query each collection
@@ -310,7 +308,6 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
                         "status": "success",
                         "data": raw_response
                     }
-                    any_success = True
                 else:
                     error_text = response.text
                     print(f"Error: {error_text}")

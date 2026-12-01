@@ -5,18 +5,16 @@ Direct business logic layer - no HTTP proxying.
 
 import logging
 import json
-import io
 import re
 from urllib.parse import quote
-from typing import Dict, List, Optional, Any
+from typing import Dict, Optional, Any
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, Depends, Query, Form, UploadFile, File, Request, Security
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import APIRouter, HTTPException, Depends, Query, Form, UploadFile, File, Request
+from fastapi.security import HTTPBearer
 # Note: Security is kept for backward compat but get_current_creator_user now uses AuthContext
-from fastapi.responses import StreamingResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 
-from .user_creator import UserCreatorManager
 
 # Import business logic functions
 from lamb.evaluaitor import rubric_service

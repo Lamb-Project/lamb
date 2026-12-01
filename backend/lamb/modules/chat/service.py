@@ -1,7 +1,6 @@
 from typing import Dict, Any, List, Optional, Tuple
 import time
 import re
-import os
 import secrets
 
 from lamb.database_manager import LambDatabaseManager

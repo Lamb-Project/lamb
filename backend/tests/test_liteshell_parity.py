@@ -1,13 +1,13 @@
 """Complete surface drift gate plus publication and repaired request regressions."""
 import json,unittest
 from pathlib import Path
-from unittest.mock import AsyncMock,patch
+from unittest.mock import patch
 from types import SimpleNamespace as N
 from fastapi import HTTPException
 from lamb.aac.liteshell.shell import COMMAND_CONTRACTS,prepare_command,FILESYSTEM_COMMANDS,FILESYSTEM_OPTIONS
 from lamb.aac.liteshell.commands import COMMAND_REGISTRY
 from lamb.aac.authorization import ActionAuthorizer
-from lamb.aac.skill_routing import DEFAULT_SKILL,BOOTSTRAP,command_context
+from lamb.aac.skill_routing import command_context
 from tests import test_aac_authoring as authoring
 from tests.test_aac_legacy import agent,message,tool,turn
 

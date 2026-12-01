@@ -12,14 +12,13 @@ All endpoints are nested under /collections/{collection_id}/ingestion-jobs
 """
 
 from datetime import datetime
-from typing import List, Optional, Dict, Any
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy.orm import Session
 from sqlalchemy import func, desc, asc
 
 from database.connection import get_db
 from database.models import Collection, FileRegistry, FileStatus
-from database.service import CollectionService
 from schemas.files import (
     IngestionJobResponse,
     IngestionJobListResponse,
@@ -30,7 +29,6 @@ from schemas.files import (
     IngestionStatus,
     ProcessingStats
 )
-from services.ingestion import IngestionService
 from dependencies import verify_token
 
 

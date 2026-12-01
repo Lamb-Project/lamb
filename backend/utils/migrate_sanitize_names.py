@@ -27,7 +27,7 @@ import os
 import json
 import logging
 from datetime import datetime
-from typing import Dict, List, Tuple, Optional
+from typing import Dict, List, Tuple
 import argparse
 
 # Add parent directory to path for imports

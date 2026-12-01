@@ -4,10 +4,9 @@ Schemas for document ingestion.
 This module defines Pydantic schemas for document ingestion requests and responses.
 """
 
-from enum import Enum
-from typing import Dict, List, Any, Optional, Union
+from typing import Dict, List, Any, Optional
 
-from pydantic import BaseModel, Field, validator, AnyUrl
+from pydantic import BaseModel, Field, validator
 
 from plugins.base import ChunkUnit
 

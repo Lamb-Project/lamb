@@ -10,13 +10,11 @@ This module handles CRUD operations for prompt templates, including:
 """
 
 from fastapi import APIRouter, Request, HTTPException, Depends
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPBearer
 from typing import Optional, List, Dict, Any
-import json
 import time
 from pydantic import BaseModel, Field
 from lamb.database_manager import LambDatabaseManager
-from lamb.lamb_classes import PromptTemplate
 from lamb.auth_context import AuthContext, get_auth_context
 from lamb.logging_config import get_logger
 

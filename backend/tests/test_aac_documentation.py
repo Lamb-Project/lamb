@@ -4,7 +4,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from lamb.aac.documentation import read_topic, validate_docs, manifest, docs_root, content_metadata
+from lamb.aac.documentation import read_topic, validate_docs, manifest, docs_root
 from lamb.aac.liteshell.shell import LiteShell
 from tests.test_aac_legacy import agent, message, turn
 

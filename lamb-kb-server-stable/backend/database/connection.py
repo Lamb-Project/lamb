@@ -13,7 +13,7 @@ from chromadb.utils.embedding_functions import OpenAIEmbeddingFunction, OllamaEm
 from sqlalchemy import create_engine, inspect, text, event
 from sqlalchemy.orm import sessionmaker, Session
 
-from .models import Base, Collection, Visibility
+from .models import Base, Collection
 
 # Database paths
 DATA_DIR = Path(os.path.dirname(

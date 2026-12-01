@@ -6,7 +6,7 @@ This plugin handles plain text files (txt, md) with chunking using LangChain's t
 
 import os
 from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 import json
 
 # Import LangChain text splitters
@@ -87,7 +87,7 @@ class SimpleIngestPlugin(IngestPlugin):
         try:
             with open(file_path, "r", encoding="utf-8") as f:
                 content = f.read()
-        except Exception as e:
+        except Exception:
             raise
         
         # Get file metadata

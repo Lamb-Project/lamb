@@ -1,13 +1,12 @@
 from tests.aac_knowledge_fixtures import knowledge_dependencies
 """Workflow routing, exact request prefixes, recipes and permission regressions."""
 import json,re,unittest
-from pathlib import Path
 from unittest.mock import MagicMock,patch
 from types import SimpleNamespace as N
 from tests.test_aac_legacy import agent,message,tool,turn
 from lamb.aac.liteshell.shell import prepare_command
 from lamb.aac.liteshell.commands import COMMAND_REGISTRY,_rubric_form
-from lamb.aac.skill_routing import CAPABILITIES,BOOTSTRAP,DEFAULT_SKILL,catalogue_prompt
+from lamb.aac.skill_routing import CAPABILITIES,DEFAULT_SKILL,catalogue_prompt
 from lamb.aac.skill_loader import load_skill,SKILLS_DIR
 from lamb.evaluaitor.rubric_validator import RubricValidator
 

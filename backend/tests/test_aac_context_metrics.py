@@ -1,5 +1,4 @@
 """Context telemetry must observe without changing history or tool semantics."""
-import asyncio
 import copy
 import json
 from pathlib import Path

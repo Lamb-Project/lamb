@@ -9,16 +9,13 @@ from lamb.services.test_router import router as test_router
 from .learning_assistant_proxy import router as learning_assistant_proxy_router
 from .organization_router import router as organization_router
 from .lti_onboarding_router import router as lti_onboarding_router
-from .setup_translations import setup_translations
-from fastapi import APIRouter, Query, Request, Form, Response, HTTPException, File, UploadFile, Depends, BackgroundTasks
+from fastapi import APIRouter, Query, Request, Form, HTTPException, File, UploadFile, Depends, BackgroundTasks
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from starlette.concurrency import run_in_threadpool
-from fastapi.templating import Jinja2Templates
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from pathlib import Path
 import gettext
 import os
-from fastapi.staticfiles import StaticFiles
 import httpx
 from dotenv import load_dotenv
 from typing import Optional, List
@@ -29,11 +26,10 @@ from .assistant_router import router as assistant_router
 from .api_keys_router import router as api_keys_router
 from .takeover_router import router as takeover_router
 from .knowledges_router import router as knowledges_router
-from lamb.auth_context import AuthContext, get_auth_context, require_admin
+from lamb.auth_context import AuthContext, get_auth_context
 import json
 import shutil
 from pydantic import BaseModel, EmailStr
-from fastapi import Body  # Import Body for request body definitions
 from lamb.logging_config import get_logger
 import time
 import asyncio
@@ -900,7 +896,7 @@ async def create_user_admin(
                 }
             )
 
-    except Exception as e:
+    except Exception:
         return JSONResponse(
             status_code=500,
             content={
@@ -976,7 +972,7 @@ async def update_user_password_admin(
                 }
             )
 
-    except Exception as e:
+    except Exception:
         return JSONResponse(
             status_code=500,
             content={
@@ -1668,7 +1664,7 @@ async def update_user_role_admin(
 
         # We're no longer using httpx since we're calling the database directly
         # but keeping the async client context for backward compatibility
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient():
             # Direct database update approach
 
             # Special case - prevent changing user ID 1 (admin)
@@ -2488,7 +2484,6 @@ async def get_assistant_shares_endpoint(request: Request, assistant_id: int, aut
     """Get list of users an assistant is shared with"""
     try:
         creator_user = auth.user
-        user_id = creator_user.get('id')
         user_email = creator_user.get('email')
         logger.info(f"User {user_email} requesting shares for assistant {assistant_id}")
 
@@ -2682,7 +2677,7 @@ async def update_user_sharing_permission_endpoint(
         from lamb.services.assistant_sharing_service import AssistantSharingService
         sharing_service = AssistantSharingService()
 
-        result = sharing_service.update_user_sharing_permission(
+        sharing_service.update_user_sharing_permission(
             user_id=user_id,
             can_share=can_share,
             admin_user_id=admin_user_id

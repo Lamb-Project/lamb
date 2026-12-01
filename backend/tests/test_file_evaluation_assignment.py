@@ -4,7 +4,6 @@ from types import SimpleNamespace
 import pytest
 
 from lamb.completions import main as completions
-from lamb.modules.file_evaluation import evaluator_client
 from lamb.modules.file_evaluation.evaluator_client import EvaluatorClient, placement_of
 
 ASSIGNMENT = "Write a short report on tool calling with the output of a real run."

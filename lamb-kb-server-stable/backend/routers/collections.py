@@ -1,14 +1,12 @@
 import os
 import traceback
-import time
-import signal
 from datetime import datetime
-from threading import Semaphore, Thread
+from threading import Semaphore
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from fastapi import APIRouter, Depends, HTTPException, status, Query, File, Form, UploadFile, BackgroundTasks
 from sqlalchemy.orm import Session
 import json # Needed for ingest-file params
-from typing import List, Dict, Any # Needed for background tasks and helper
+from typing import List # Needed for background tasks and helper
 
 # Database imports
 from database.connection import get_db, get_chroma_client, SessionLocal, effective_apikey
@@ -22,7 +20,6 @@ from schemas.collection import (
     CollectionPropertiesUpdate,
     CollectionResponse,
     CollectionList,
-    CollectionCreateResponse,
     EmbeddingsModel,
     BulkUpdateEmbeddingsRequest,
     BulkUpdateEmbeddingsResponse
@@ -292,7 +289,7 @@ def process_file_in_background_enhanced(file_path: str, plugin_name: str, params
                             message=f"Adding {total_docs} chunks to collection...")
         
         try:
-            result = IngestionService.add_documents_to_collection(
+            IngestionService.add_documents_to_collection(
                 db=db_background,
                 collection_id=collection_id,
                 documents=documents,
@@ -457,7 +454,7 @@ def process_urls_in_background_enhanced(urls: List[str], plugin_name: str, param
                             current=0, total=total_docs,
                             message=f"Adding {total_docs} chunks to collection...")
         
-        result = IngestionService.add_documents_to_collection(
+        IngestionService.add_documents_to_collection(
             db=db_background,
             collection_id=collection_id,
             documents=documents,
@@ -559,8 +556,8 @@ def _get_and_validate_collection(db: Session, collection_id: int):
     # Also verify ChromaDB collection exists
     try:
         chroma_client = get_chroma_client()
-        chroma_collection = chroma_client.get_collection(name=collection_name)
-    except Exception as e:
+        chroma_client.get_collection(name=collection_name)
+    except Exception:
         raise HTTPException(
             status_code=404,
             detail=f"Collection '{collection_name}' exists in database but not in ChromaDB. Please recreate the collection."
@@ -993,8 +990,6 @@ async def ingest_url_to_collection(
             )
         
         # Create a file path for the URL ingestion in the same location as uploaded files
-        import os
-        from pathlib import Path
         import uuid
         
         # Get the collection directory for the owner
@@ -1540,8 +1535,6 @@ async def ingest_base_to_collection(
             )
         
         # Create a file path for the ingestion in the same location as uploaded files
-        import os
-        from pathlib import Path
         import uuid
         
         # Get the collection directory for the owner

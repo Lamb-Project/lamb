@@ -4,7 +4,6 @@ Pydantic schemas for the file_evaluation module API.
 Only module-specific models live here. Core LAMB models (users, activities,
 organisations) are defined elsewhere.
 """
-from datetime import datetime
 from typing import Optional, List, Literal
 from pydantic import BaseModel, field_validator, model_validator
 

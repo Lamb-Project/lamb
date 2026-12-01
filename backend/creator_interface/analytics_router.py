@@ -347,7 +347,6 @@ async def get_assistant_stats(
 ):
     """Get usage statistics for an assistant"""
     
-    user = auth.user
     
     # Check access - stats are available to 'full' and 'aggregate' access levels
     access_level = check_assistant_access_for_analytics(auth, assistant_id)
@@ -394,7 +393,6 @@ async def get_assistant_timeline(
 ):
     """Get chat activity timeline for an assistant"""
     
-    user = auth.user
     
     # Check access - timeline is available to 'full' and 'aggregate' access levels
     access_level = check_assistant_access_for_analytics(auth, assistant_id)

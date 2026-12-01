@@ -2,7 +2,6 @@
 Tests for Collection CRUD endpoints.
 """
 
-import pytest
 import time
 
 

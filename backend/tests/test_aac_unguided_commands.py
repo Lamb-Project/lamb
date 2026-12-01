@@ -7,7 +7,6 @@ import copy
 import json
 from unittest.mock import Mock
 
-import pytest
 import respx
 from httpx import Response
 

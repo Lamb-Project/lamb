@@ -156,7 +156,7 @@ def main():
     print(f"Created collection with ID: {collection_id}")
     
     # Get collection details to see embedding config
-    collection_details = get_collection_details(collection_id)
+    get_collection_details(collection_id)
     
     # Step 2: Create and ingest a test file
     test_content = """
@@ -188,7 +188,7 @@ def main():
     ingestion_result = ingest_file(collection_id, test_file_path)
     
     # Get collection details again after ingestion
-    collection_details = get_collection_details(collection_id)
+    get_collection_details(collection_id)
     
     # Wait a moment to ensure indexing is complete
     print("Waiting for indexing to complete...")

@@ -4,18 +4,13 @@ Database service module for managing collections.
 This module provides service functions for managing collections in both SQLite and ChromaDB.
 """
 
-import os
 import json
-import chromadb
-from pathlib import Path
-from typing import List, Dict, Any, Optional, Union
-from datetime import datetime
+from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, asc
 from sqlalchemy.orm.attributes import flag_modified
 
 from .models import Collection, Visibility
-from .connection import get_db, get_chroma_client, get_embedding_function, get_embedding_function_by_params
+from .connection import get_chroma_client, get_embedding_function_by_params
 
 
 class CollectionService:

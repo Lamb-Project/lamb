@@ -8,21 +8,17 @@ separating the business logic from the FastAPI route definitions.
 import json
 import os
 import signal
-from typing import Dict, Any, List, Optional, Tuple, Union
+from typing import Dict, Any, List, Optional, Tuple
 from pathlib import Path
 from datetime import datetime
-from fastapi import HTTPException, status, Depends, Query
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
 
 from database.models import Collection, Visibility, FileRegistry, FileStatus
 from database.service import CollectionService as DBCollectionService
 from services.ingestion import IngestionService
 from schemas.collection import (
-    CollectionCreate, 
-    CollectionUpdate, 
-    CollectionResponse, 
-    CollectionList
+    CollectionCreate
 )
 from database.connection import get_embedding_function
 from database.connection import get_chroma_client
@@ -884,7 +880,6 @@ class CollectionsService:
 
         Deletion is idempotent regarding Chroma and filesystem missing resources.
         """
-        from pathlib import Path as _Path
         from database.connection import get_chroma_client
         from database.models import Collection as DBCollection, FileRegistry as DBFileRegistry
 

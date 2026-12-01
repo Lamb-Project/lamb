@@ -5,7 +5,6 @@ Judgments remain subject to the question bank and human review. Session availabi
 continues to come from the live registries, never this build-time source catalogue.
 """
 import ast
-import json
 from pathlib import Path
 import re
 

@@ -17,7 +17,7 @@ When working with this code:
 
 import sqlite3
 import os
-from .lamb_classes import Assistant, LTIUser, Organization, OrganizationRole
+from .lamb_classes import Assistant, LTIUser
 import json
 import time
 from typing import Optional, List, Dict, Any, Tuple
@@ -713,7 +713,6 @@ class LambDatabaseManager:
 
     def create_system_organization(self, policy=None) -> Optional[int]:
         """Create the 'lamb' system organization from .env configuration"""
-        import os
         from datetime import datetime
 
         config_data = {
@@ -754,7 +753,6 @@ class LambDatabaseManager:
     def _load_assistant_defaults_from_file(self) -> Dict[str, Any]:
         """Load assistant defaults from /backend/static/json/defaults.json"""
         import json
-        import os
         from pathlib import Path
 
         try:

@@ -15,10 +15,10 @@ import json
 import re
 import shutil
 from pathlib import Path
-from lamb.aac.pack_loader import (Pack, packs_root, docs_root, load_pack, read_pack, installed_lines, parse_version, about,
+from lamb.aac.pack_loader import (packs_root, docs_root, load_pack, read_pack, installed_lines, parse_version, about,
                                   ABOUT, WORKSPACE, SUMMARY_LIMIT)
 from lamb.aac.contract import validate_skill_contracts
-from lamb.aac.documentation import validate_docs, sections, content_metadata
+from lamb.aac.documentation import validate_docs, content_metadata
 from lamb.aac.capability_lint import source_catalog, processor_catalog, validate_capability_prose
 
 

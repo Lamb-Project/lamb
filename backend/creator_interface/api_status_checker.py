@@ -8,8 +8,7 @@ for different providers (OpenAI, Ollama) to show detailed configuration status.
 import asyncio
 import aiohttp
 import logging
-from typing import Dict, List, Any, Optional
-from lamb.completions.org_config_resolver import OrganizationConfigResolver
+from typing import Dict, Any, Optional
 from lamb.completions.provider_config import effective_openai_config
 
 logger = logging.getLogger(__name__)

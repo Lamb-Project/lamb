@@ -13,7 +13,7 @@ from lamb_cli.prompt_filters import apply_prompt_filter_options
 from lamb_cli.client import get_client
 from lamb_cli.errors import AuthenticationError
 from lamb_cli.config import get_output_format
-from lamb_cli.output import format_output, print_error, print_success, print_warning, stderr_console
+from lamb_cli.output import format_output, print_error, print_success, stderr_console
 
 app = typer.Typer(help="Manage assistants.")
 

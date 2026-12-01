@@ -1,10 +1,8 @@
 """LTI 1.3 security/upgrade tests using real RSA signatures and SQLite transactions."""
 import concurrent.futures
-import json
 import sqlite3
 import time
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlsplit
 
 import jwt
 import pytest

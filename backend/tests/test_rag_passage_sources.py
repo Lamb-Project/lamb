@@ -1,6 +1,5 @@
 """Each retrieved passage reaches the model with the name of its source (#584)."""
 import asyncio
-import json
 from types import SimpleNamespace
 
 import pytest

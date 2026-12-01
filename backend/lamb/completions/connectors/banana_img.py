@@ -9,7 +9,6 @@ Model Configuration:
 - Default model is set via GEMINI_DEFAULT_MODEL env var
 - Model names should be the actual Google API model IDs (no aliases)
 """
-import json
 import os
 import logging
 import base64

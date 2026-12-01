@@ -1,18 +1,13 @@
-from fastapi import FastAPI, Request, Depends, status, HTTPException, UploadFile, File
+from fastapi import FastAPI, Request, Depends, status, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from fastapi.openapi.utils import get_openapi
 from fastapi.staticfiles import StaticFiles
-from fastapi.middleware.gzip import GZipMiddleware
 
-from starlette.responses import StreamingResponse, Response, FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict
-from typing import List, Union, Generator, Iterator
+from starlette.responses import Response, FileResponse, JSONResponse
 
 
-from utils.pipelines.auth import bearer_security, get_current_user
-from utils.pipelines.main import get_last_user_message, stream_message_template
-from utils.pipelines.misc import convert_to_raw_url
+from utils.pipelines.auth import get_current_user
 
 from utils.main_helpers import completions_get_form_data, helper_get_assistant_id, helper_get_all_assistants
 
@@ -23,25 +18,20 @@ import config
 
 
 from contextlib import asynccontextmanager
-from concurrent.futures import ThreadPoolExecutor
-from schemas import FilterForm, OpenAIChatCompletionForm
+from schemas import FilterForm
 from urllib.parse import urlparse
 
-import shutil
 import aiohttp
 import hashlib
 import hmac
 import os
-import importlib.util
 import time
 import json
 import uuid
-import sys
-import subprocess
 import traceback
 import random
 
-from config import API_KEY, PIPELINES_DIR
+from config import API_KEY
 import asyncio
 import re
 from datetime import datetime, timedelta
@@ -905,7 +895,6 @@ async def generate_openai_chat_completion(request: Request):
                 messages = []
 
             # Handle file uploads - convert to base64 data URLs
-            files = []
             for field_name, field_value in form.items():
                 if hasattr(field_value, 'filename') and field_value.filename:
                     multimodal_logger.info(f"Processing uploaded file: {field_value.filename}")

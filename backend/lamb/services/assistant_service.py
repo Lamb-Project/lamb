@@ -121,7 +121,6 @@ class AssistantService:
         """
         from fastapi import HTTPException
         import time
-        import config
         
         # Get the assistant
         assistant = self.get_assistant_by_id(assistant_id)

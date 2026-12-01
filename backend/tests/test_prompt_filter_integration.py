@@ -3,7 +3,7 @@ import asyncio
 import json
 import sqlite3
 from types import SimpleNamespace as N
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import HTTPException

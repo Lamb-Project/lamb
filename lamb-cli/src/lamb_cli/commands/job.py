@@ -8,9 +8,7 @@ from typing import Optional
 
 import typer
 from rich.live import Live
-from rich.panel import Panel
 from rich.progress import BarColumn, Progress, TextColumn
-from rich.text import Text
 
 from lamb_cli.client import get_client
 from lamb_cli.config import get_output_format
@@ -105,7 +103,7 @@ def retry_job(
 ) -> None:
     """Retry a failed ingestion job."""
     with get_client() as client:
-        data = client.post(f"/creator/knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/retry")
+        client.post(f"/creator/knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/retry")
     print_success(f"Job {job_id} retry requested.")
 
 
@@ -116,7 +114,7 @@ def cancel_job(
 ) -> None:
     """Cancel a running ingestion job."""
     with get_client() as client:
-        data = client.post(f"/creator/knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/cancel")
+        client.post(f"/creator/knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/cancel")
     print_success(f"Job {job_id} cancellation requested.")
 
 

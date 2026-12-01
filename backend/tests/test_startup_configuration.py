@@ -1,6 +1,5 @@
 """Startup policy acceptance with real isolated LAMB and OWI SQLite stores."""
 import copy
-import json
 import os
 import sqlite3
 

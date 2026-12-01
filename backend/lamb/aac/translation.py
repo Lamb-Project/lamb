@@ -1,5 +1,4 @@
 """Narrow, organisation-configured translation escape hatch. No silent provider fallback."""
-import json
 import re
 from lamb.aac.glossary import lookup
 from lamb.aac.documentation import read_topic

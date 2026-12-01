@@ -2,7 +2,6 @@ from openai import AsyncOpenAI, APIError
 from fastapi import HTTPException
 import os
 from dotenv import load_dotenv
-import json
 from typing import Dict, Any
 from lamb.logging_config import get_logger
 from lamb.completions.generation_options import generation_options
@@ -40,18 +39,6 @@ class OpenAIConnector:
             name = assistant_data.get("name", "")
             system_prompt = assistant_data.get("instructions", "")
             prompt_template = assistant_data.get("prompt_template", "")
-            # Get metadata (prefer metadata field, fallback to api_callback for backward compatibility)
-            metadata_str = assistant_data.get("metadata", assistant_data.get("api_callback", "{}"))
-            
-            # Parse metadata
-            try:
-                callback_data = json.loads(metadata_str)
-                llm = callback_data.get("llm", "Not specified")
-                rag_processor = callback_data.get("rag_processor", "Not specified")
-            except json.JSONDecodeError:
-                llm = "Not specified"
-                rag_processor = "Not specified"
-            
             # Construct the prompt
             prompt = f"""Generate a concise but informative description for an AI assistant with the following configuration:
 

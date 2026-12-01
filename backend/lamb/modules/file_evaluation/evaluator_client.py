@@ -6,7 +6,7 @@ Replaces LAMBA's LAMBAPIService (HTTP) with a direct in-process call to
 """
 import json
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from starlette.responses import Response, StreamingResponse
 

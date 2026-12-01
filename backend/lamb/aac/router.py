@@ -23,7 +23,7 @@ from lamb.aac.session_manager import AACSessionManager
 from lamb.aac.turn_lock import TurnLock
 from lamb.aac.context_metrics import ContextSizeError
 from lamb.aac.session_logger import SessionLogger
-from lamb.aac.skill_loader import load_skill, list_skills
+from lamb.aac.skill_loader import list_skills
 from lamb.aac.liteshell.shell import LiteShell
 from lamb.aac.agent.loop import AgentLoop
 from lamb.logging_config import get_logger

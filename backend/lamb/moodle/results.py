@@ -9,7 +9,7 @@ from pathlib import Path
 from .cache import positive_id
 from .storage import ensure_private, private_root
 from .forum_activity import preview
-from lamb.private_storage import atomic_json, read_json
+from lamb.private_storage import atomic_json
 
 TTL_SECONDS = 24 * 60 * 60
 MAX_RESULTS = 16

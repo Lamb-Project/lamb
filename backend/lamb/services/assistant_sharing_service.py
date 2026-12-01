@@ -5,8 +5,7 @@ Encapsulates all business logic for assistant sharing functionality.
 This service handles sharing/unsharing assistants and OWI group synchronization.
 """
 
-import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from lamb.database_manager import LambDatabaseManager
 from lamb.owi_bridge.owi_group import OwiGroupManager
 from lamb.owi_bridge.owi_users import OwiUserManager

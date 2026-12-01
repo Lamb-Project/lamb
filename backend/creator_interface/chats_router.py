@@ -17,10 +17,10 @@ Endpoints:
 Created: December 29, 2025
 """
 
-from fastapi import APIRouter, HTTPException, Request, Query, Path, Depends
+from fastapi import APIRouter, HTTPException, Query, Path, Depends
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict
 
 from lamb.services.lamb_chats_service import LambChatsService
 from lamb.database_manager import LambDatabaseManager

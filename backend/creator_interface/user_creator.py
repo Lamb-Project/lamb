@@ -1,6 +1,4 @@
-import httpx
-import os
-from typing import Optional, Dict, Any
+from typing import Dict, Any
 import config
 from starlette.concurrency import run_in_threadpool
 from lamb.database_manager import LambDatabaseManager

@@ -2,8 +2,6 @@
 Tests for File Registry endpoints.
 """
 
-import pytest
-import time
 
 
 class TestListFiles:
@@ -60,7 +58,7 @@ class TestDeleteFile:
         client.wait_for_ingestion(collection_id, 1, max_wait=30)
         
         # Delete the file (hard)
-        delete_result = client.delete_file(collection_id, file_id, hard=True)
+        client.delete_file(collection_id, file_id, hard=True)
         
         # Verify it's gone
         files = client.list_files(collection_id)

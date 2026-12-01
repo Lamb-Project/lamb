@@ -1,7 +1,6 @@
 import json
 # import requests
-import os
-from typing import Dict, Any, AsyncGenerator, Optional
+from typing import Dict, Any, Optional
 import time
 import asyncio
 import aiohttp # Import aiohttp

@@ -1,6 +1,5 @@
 import asyncio
 import json
-from types import SimpleNamespace as N
 from unittest.mock import AsyncMock
 import httpx
 import pytest

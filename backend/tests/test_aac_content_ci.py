@@ -1,13 +1,12 @@
 """Small deterministic content gate; runs without a database or model SDK."""
 import copy
-import hashlib
 from pathlib import Path
 from types import SimpleNamespace as N
 import unittest
 from lamb.aac.brief import session_brief, render_brief
-from lamb.aac.pack_loader import load_pack, render_prefix, Pack
+from lamb.aac.pack_loader import load_pack, Pack
 from lamb.aac.session_guidance import refresh_guidance
-from lamb.aac.glossary import annotate, model_messages
+from lamb.aac.glossary import model_messages
 
 
 class ContentCI(unittest.TestCase):

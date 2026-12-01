@@ -6,7 +6,7 @@ import pytest
 
 from lamb.moodle.forum_activity import GuardedClient, TaskCancelled
 from lamb.moodle.runs import RunStore, CheckpointError
-from lamb.moodle.results import summary, MODEL_PAGE_BYTES
+from lamb.moodle.results import MODEL_PAGE_BYTES
 from tests.test_moodle_tasks import Fixture, PARAMS, STAMP, store
 
 

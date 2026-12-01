@@ -2,7 +2,6 @@
 Tests for Plugins endpoints.
 """
 
-import pytest
 
 
 class TestIngestionPlugins:

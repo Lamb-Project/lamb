@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request, HTTPException, Depends
+from fastapi import APIRouter, Request, HTTPException
 from fastapi.templating import Jinja2Templates
 import logging
 import os
@@ -42,7 +42,7 @@ async def lti_launch(request: Request):
     """Handle LTI launch requests"""
     try:
         # Add your LTI launch logic here
-        data = await request.json()
+        await request.json()
         return {"status": "success", "message": "LTI launch successful"}
     except Exception as e:
         raise HTTPException(

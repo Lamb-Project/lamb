@@ -4,7 +4,6 @@ Tests for File Ingestion endpoints.
 
 import pytest
 import time
-from pathlib import Path
 
 
 class TestFileIngestion:
@@ -112,7 +111,7 @@ class TestURLIngestion:
         
         # Wait for URL ingestion to complete
         if data.get("file_registry_id"):
-            success = client.wait_for_ingestion(collection_id, 1, max_wait=60)
+            client.wait_for_ingestion(collection_id, 1, max_wait=60)
             # URL ingestion may take longer, just verify it started
             files = client.list_files(collection_id)
             assert len(files) >= 1

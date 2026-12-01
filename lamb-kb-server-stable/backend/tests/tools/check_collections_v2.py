@@ -5,7 +5,6 @@ Script to check and compare collections in both SQLite and ChromaDB
 """
 
 import os
-import sys
 import json
 import sqlite3
 import chromadb

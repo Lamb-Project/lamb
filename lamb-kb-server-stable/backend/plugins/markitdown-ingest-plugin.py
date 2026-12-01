@@ -7,7 +7,7 @@ and then applying LangChain's text splitters for chunking.
 
 import os
 from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 import json
 import markdown2
 from urllib.parse import urlparse, urlunparse

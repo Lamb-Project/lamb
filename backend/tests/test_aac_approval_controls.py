@@ -239,7 +239,6 @@ def test_the_test_steps_of_a_plan_read_like_a_test_card():
 
 def test_queuing_a_plan_reads_the_names_of_the_assistants_of_its_test_steps():
     async def run():
-        from lamb.aac.agent.loop import AgentLoop
         a, _, shell = agent([])
         asked = []
         async def assistant_name(identifier):

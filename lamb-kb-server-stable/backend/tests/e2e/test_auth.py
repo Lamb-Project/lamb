@@ -2,7 +2,6 @@
 Tests for Authentication and Authorization.
 """
 
-import pytest
 import requests
 
 

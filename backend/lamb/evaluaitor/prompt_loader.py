@@ -4,7 +4,6 @@ Prompt Template Loader for AI Rubric Generation
 Loads multilingual prompt templates from markdown files with language fallback support.
 """
 
-import os
 import logging
 from typing import Dict, Optional
 from pathlib import Path

@@ -188,7 +188,7 @@ async def resolve(auth, source, *, download=False):
             raise PermissionError('KB document is no longer accessible')
         if not download:
             return
-        base = urlsplit(config['url']); url = urlsplit(item.get('url') or item.get('file_url') or '')
+        url = urlsplit(item.get('url') or item.get('file_url') or '')
         path_text = unquote(url.path)
         if url.query or url.fragment or '/static/' not in path_text or '\\' in path_text or any(v in {'.', '..'} for v in path_text.split('/')):
             raise PermissionError('KB source URL is outside the configured KB static document store')

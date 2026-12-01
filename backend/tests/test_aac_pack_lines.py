@@ -5,9 +5,7 @@ in dev mode to select rc and beta, otherwise only sees stable"; "we add numberin
 we only keep the last one"; "we will keep the two latest stable as legacy, the rest goest into oblivion".
 """
 import copy
-import json
 import shutil
-from pathlib import Path
 from types import SimpleNamespace as N
 from unittest.mock import Mock, patch
 
@@ -16,7 +14,7 @@ from fastapi import HTTPException
 
 from lamb.aac import pack_build
 from lamb.aac.pack_loader import (load_pack, packs_root, installed_lines, selected_line, development_mode, parse_version,
-                                  about, lines_view, LINES, SUMMARY_LIMIT)
+                                  about, LINES, SUMMARY_LIMIT)
 from lamb.aac.preferences import validate_settings
 
 
@@ -101,7 +99,7 @@ def test_what_an_administrator_may_save():
 
 def test_a_new_beta_replaces_the_previous_one_and_a_candidate_is_a_frozen_copy(packs):
     releases = packs / 'releases' / 'lamb-default'
-    stable = installed_lines()['stable']
+    installed_lines()['stable']
     kept = {d.name for d in releases.iterdir()}   # the stable pack and any legacy ones
     with pytest.raises(ValueError, match='above the stable'):
         pack_build.start('1.0', packs)

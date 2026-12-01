@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 from moodle_cli.services.course import CourseService
 from .scope import MoodleScope
 from .documents import Download, download_file, session_scope, MAX_BYTES
-from .html_document import convert_html, LOSS_NOTICE
+from .html_document import convert_html
 
 
 def digest(value):

@@ -1,14 +1,12 @@
 """Policy and content-pack invariants independent of model prose."""
 import copy
-import hashlib
 from pathlib import Path
 import shutil
 import tempfile
 from types import SimpleNamespace as N
 import unittest
-from lamb.aac.pack_loader import load_pack, packs_root, render_prefix, installed_lines
+from lamb.aac.pack_loader import load_pack, packs_root, installed_lines
 from lamb.aac.preferences import validate_settings, response_policy, apply_policy
-from lamb.aac.skill_routing import catalogue_prompt
 from lamb.aac.language import apply_ui_language, append_turn_language
 
 class PolicyTests(unittest.TestCase):

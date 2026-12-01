@@ -1,6 +1,5 @@
 """Bounded model views, faithful readback and owner/connection authority."""
 import json
-import os
 from pathlib import Path
 from types import SimpleNamespace as N
 from unittest.mock import AsyncMock, patch

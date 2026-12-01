@@ -1,5 +1,4 @@
 """Owner-scoped execution controls, result readback and revision-checked restoration."""
-import json
 from contextlib import closing
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from lamb.auth_context import AuthContext, get_auth_context

@@ -30,7 +30,7 @@ from typing import Any, AsyncIterator
 from openai import AsyncOpenAI
 
 from lamb.aac.authorization import ActionAuthorizer, DEFAULT_POLICY, classify_user_confirmation
-from lamb.aac.liteshell.shell import LiteShell, CommandContext, ShellResult, prepare_command
+from lamb.aac.liteshell.shell import LiteShell, ShellResult, prepare_command
 from lamb.aac.context_metrics import ContextSizeError, is_context_rejection, request_sizes, usage_counts
 from lamb.aac.session_logger import SessionLogger
 from lamb.aac.learning_scenarios import adopt_created

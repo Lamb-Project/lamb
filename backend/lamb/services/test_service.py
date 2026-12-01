@@ -10,7 +10,7 @@ import json
 import time
 import uuid
 from datetime import datetime
-from typing import Any, Optional
+from typing import Optional
 
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
@@ -178,7 +178,7 @@ class TestService:
         from lamb.completions.main import (
             get_assistant_details, parse_plugin_config, resolve_completion_config,
             load_and_validate_plugins, get_rag_context,
-            process_completion_request, load_plugins,
+            process_completion_request,
         )
 
         start_time = time.monotonic()

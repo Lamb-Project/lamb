@@ -16,7 +16,7 @@ the hierarchical parent-child chunking strategy where:
 import os
 import re
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Tuple
 import json
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -166,7 +166,6 @@ class MarkItDownHierarchicalIngestPlugin(IngestPlugin):
         
         # Extract sections between headers
         for i, match in enumerate(matches):
-            header_level = len(match.group(1))  # Number of # symbols
             section_title = match.group(2).strip()
             start_pos = match.start()
             

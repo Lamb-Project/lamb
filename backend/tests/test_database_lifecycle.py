@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-from lamb.migrations import MigrationRunner, LATEST_VERSION
+from lamb.migrations import MigrationRunner
 from lamb.database_manager import LambDatabaseManager
 
 class Lifecycle(unittest.TestCase):

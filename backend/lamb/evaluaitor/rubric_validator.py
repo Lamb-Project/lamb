@@ -5,7 +5,7 @@ Validates rubric JSON structure and data integrity.
 
 import json
 import logging
-from typing import Dict, List, Tuple, Optional, Any
+from typing import Tuple
 
 
 class RubricValidator:

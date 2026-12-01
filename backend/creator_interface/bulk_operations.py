@@ -12,7 +12,7 @@ import re
 import json
 import logging
 import secrets
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Optional
 from fastapi import UploadFile
 
 from backend.lamb.database_manager import LambDatabaseManager

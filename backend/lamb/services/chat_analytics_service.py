@@ -20,7 +20,7 @@ Created: December 27, 2025
 Updated: December 29, 2025 - Added LAMB internal chat support
 """
 
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Optional, Dict, Any, List
 from datetime import datetime
 import json
 from lamb.owi_bridge.owi_database import OwiDatabaseManager

@@ -2,7 +2,6 @@
 Tests for Query endpoints.
 """
 
-import pytest
 
 
 class TestQueryCollection:

@@ -1,5 +1,4 @@
 """Educator request contracts, approval boundaries and error propagation."""
-import asyncio
 import json
 import unittest
 from types import SimpleNamespace as N

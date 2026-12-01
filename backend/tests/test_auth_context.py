@@ -6,7 +6,7 @@ Run with: pytest backend/tests/test_auth_context.py -v
 """
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException

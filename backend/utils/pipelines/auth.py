@@ -1,14 +1,12 @@
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi import HTTPException, status, Depends
 
-from pydantic import BaseModel
 from typing import Union, Optional
 
 
 from passlib.context import CryptContext
 from datetime import datetime, timedelta
 import jwt
-import logging
 import os
 import warnings
 
@@ -16,8 +14,6 @@ import warnings
 # This is harmless — passlib falls back gracefully. Suppress the noise.
 warnings.filterwarnings("ignore", message=".*error reading bcrypt version.*")
 
-import requests
-import uuid
 
 # No insecure fallback: signing without a configured secret must fail closed.
 SESSION_SECRET = os.getenv("SESSION_SECRET")
@@ -60,7 +56,7 @@ def decode_token(token: str) -> Optional[dict]:
     try:
         decoded = jwt.decode(token, SESSION_SECRET, algorithms=[ALGORITHM])
         return decoded
-    except Exception as e:
+    except Exception:
         return None
 
 

@@ -12,7 +12,7 @@ and structural queries like "How many steps does X have?" or "List all steps".
 import os
 import re
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Tuple
 import json
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -88,7 +88,6 @@ class HierarchicalIngestPlugin(IngestPlugin):
         
         # Extract sections between headers
         for i, match in enumerate(matches):
-            header_level = len(match.group(1))  # Number of # symbols
             section_title = match.group(2).strip()
             start_pos = match.start()
             

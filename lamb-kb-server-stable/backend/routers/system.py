@@ -1,7 +1,5 @@
-import os
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import Dict, Any, Optional
 
 from database.connection import get_db, init_databases, get_chroma_client
 from database.models import Collection

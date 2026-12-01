@@ -1,12 +1,11 @@
 """Deterministic, bounded forum traversal. No model, workstation profile or writes."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from html.parser import HTMLParser
 import json
 import re
 import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .scope import MoodleScope
 
 MAX_CALLS = 160
 MAX_SECONDS = 90

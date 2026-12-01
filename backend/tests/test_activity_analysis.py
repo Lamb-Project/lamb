@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from lamb.auth_context import get_auth_context
-from lamb.services.activity_analysis import AnalysisStore, DIMENSIONS
+from lamb.services.activity_analysis import AnalysisStore
 from creator_interface import analytics_router as routes
 
 

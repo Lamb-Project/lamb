@@ -2,7 +2,6 @@ import asyncio
 import copy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
-import pytest
 from tests.test_aac_legacy import agent, tool, message, turn
 from lamb.aac.approvals import explain_pending_action, small_model_sentence
 from lamb.aac.language import confirmation_fallback

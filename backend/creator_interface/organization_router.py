@@ -5,14 +5,14 @@ Provides admin endpoints to manage organizations through the creator interface
 
 from lamb.moodle.connection import public_user_config
 from fastapi import APIRouter, HTTPException, Depends, Query, Request, File, UploadFile
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
 from typing import List, Dict, Any, Optional
 import httpx
 import json
 import time
 from datetime import datetime
-from lamb.auth_context import AuthContext, get_auth_context, require_admin, _build_auth_context
+from lamb.auth_context import AuthContext, get_auth_context, _build_auth_context
 import config
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
@@ -2293,7 +2293,6 @@ async def execute_bulk_user_import(
 ):
     """Execute bulk user creation"""
     from .bulk_operations import BulkUserCreator, log_bulk_operation
-    from schemas import BulkImportRequest
     
     try:
         # If org parameter is provided, get organization by slug
@@ -2431,7 +2430,6 @@ async def org_admin_bulk_enable_users(
     org: Optional[str] = None
 ):
     """Bulk enable users (org-admin version)"""
-    from schemas import BulkUserActionRequest
     from .bulk_operations import log_bulk_operation
     
     try:
@@ -2533,7 +2531,6 @@ async def org_admin_bulk_disable_users(
     org: Optional[str] = None
 ):
     """Bulk disable users (org-admin version)"""
-    from schemas import BulkUserActionRequest
     from .bulk_operations import log_bulk_operation
     
     try:
@@ -3303,10 +3300,9 @@ async def test_kb_connection(
                     }
                 
                 # Success - extract info (only if collections endpoint returned 200)
-                collections_data = {}
                 if collections_response.status_code == 200:
                     try:
-                        collections_data = collections_response.json()
+                        collections_response.json()
                     except:
                         pass
                 

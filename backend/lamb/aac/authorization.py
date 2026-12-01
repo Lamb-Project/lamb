@@ -10,9 +10,6 @@ message is classified as approval/rejection before the action executes.
 
 from __future__ import annotations
 
-import os
-import re
-from typing import Any
 
 from lamb.logging_config import get_logger
 

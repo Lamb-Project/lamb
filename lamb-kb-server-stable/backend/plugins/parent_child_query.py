@@ -7,12 +7,10 @@ context to the LLM for better structural understanding.
 """
 
 import time
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 
-from sqlalchemy.orm import Session
 
 from database.connection import get_chroma_client, get_embedding_function
-from database.models import Collection
 from database.service import CollectionService
 from plugins.base import PluginRegistry, QueryPlugin
 
@@ -128,7 +126,7 @@ class ParentChildQueryPlugin(QueryPlugin):
                         import uuid
                         # Try to parse as UUID to validate if it looks like a UUID
                         try:
-                            uuid_obj = uuid.UUID(collection_name)
+                            uuid.UUID(collection_name)
                             is_likely_uuid = True
                         except ValueError:
                             is_likely_uuid = False

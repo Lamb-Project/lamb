@@ -5,14 +5,12 @@ This script is read-only and doesn't make any changes to the database.
 """
 
 import os
-import sys
 import json
 import sqlite3
 import chromadb
 import logging
 import uuid
 from pathlib import Path
-from datetime import datetime
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -156,7 +154,7 @@ def examine_directory_uuids():
         if os.path.isdir(item_path):
             try:
                 # Try to parse as UUID to validate
-                uuid_obj = uuid.UUID(item)
+                uuid.UUID(item)
                 uuid_dirs.append({
                     'uuid': item,
                     'path': item_path,

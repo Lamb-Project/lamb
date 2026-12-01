@@ -1,5 +1,4 @@
 from urllib.parse import parse_qs
-import pytest
 import respx
 from httpx import Response
 from moodle_cli.client.http import MoodleHTTPClient

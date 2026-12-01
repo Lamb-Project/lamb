@@ -1,14 +1,10 @@
 from fastapi import APIRouter, HTTPException, Depends, status, Header
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
-import logging
 import json
 import os
 from lamb.database_manager import LambDatabaseManager
 from lamb.completions.main import (
-    get_assistant_details, 
-    parse_plugin_config,
     load_and_validate_plugins,
     get_rag_context,
     load_plugins

@@ -1,6 +1,5 @@
 import httpx
 import os
-import logging
 import json
 import time
 import datetime
@@ -824,7 +823,7 @@ class KBServerManager:
                     
                     if response.status_code == 200:
                         # Successfully updated
-                        updated_data = response.json()
+                        response.json()
                         logger.info(f"Successfully updated knowledge base {kb_id} in KB server")
                         
                         
