@@ -248,6 +248,13 @@ async def proxy_assistant_chat(
             headers=None,
             conversation=Conversation('creator', chat_id, str(user_id)) if chat_id else None,
         )
+
+        # Preserve provider/configuration failures before wrapping a successful
+        # response for persistence. A new Response would otherwise default to 200.
+        if isinstance(response, Response) and response.status_code >= 400:
+            if chat_id:
+                response.headers['X-Chat-Id'] = chat_id
+            return response
         
         logger.info(f"Successfully processed completion for user {creator_user['email']} "
                    f"with assistant {assistant_id}")

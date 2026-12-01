@@ -223,3 +223,53 @@ async def test_settings_save_read_roundtrip_preserves_key_models_and_disable(mon
     assert result["openai_base_url_is_default"] is (value is not MISSING and not (value or "").strip())
     assert result["openai_api_key_set"] is True
     assert "openai" not in result["selected_models"]  # disabled providers stay unavailable
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True], ids=["json", "stream"])
+@pytest.mark.parametrize("entrypoint", ["run_lamb_assistant", "create_completion"])
+async def test_missing_key_reaches_clients_as_failure(monkeypatch, provider_http, stream, entrypoint):
+    from fastapi.responses import StreamingResponse
+    from creator_interface import learning_assistant_proxy as proxy
+    from lamb.completions import main as runner, org_config_resolver
+    from lamb.lamb_classes import Assistant
+    org, resolver = organization(monkeypatch, api_key="")
+    monkeypatch.setattr(org_config_resolver, "OrganizationConfigResolver", lambda *a, **k: resolver)
+    assistant = Assistant(id=901, organization_id=org["id"], name="Error regression",
+        description="Synthetic test", owner=resolver.assistant_owner,
+        api_callback=json.dumps({"connector": "openai", "llm": "test-model",
+                                 "prompt_processor": "simple_augment", "rag_processor": "no_rag"}),
+        system_prompt="Reply briefly.", prompt_template="{user_input}",
+        pre_retrieval_endpoint="", post_retrieval_endpoint="", RAG_endpoint="",
+        RAG_Top_k=3, RAG_collections="")
+    monkeypatch.setattr(runner, "get_assistant_details", lambda _: assistant)
+    body = {"messages": copy.deepcopy(MESSAGES), "stream": stream}
+    if entrypoint == "create_completion" and not stream:
+        with pytest.raises(HTTPException) as error:
+            await runner.create_completion(body, assistant.id)
+        assert error.value.status_code == 500
+        assert "API Settings" in error.value.detail
+        assert provider_http == []
+        return
+    response = await getattr(runner, entrypoint)(body, assistant.id)
+    service = Mock()
+    service.add_user_message_and_create_if_needed.return_value = {"chat_id": "synthetic-chat"}
+    monkeypatch.setattr(proxy, "chats_service", service)
+    monkeypatch.setattr(proxy, "run_lamb_assistant", AsyncMock(return_value=response))
+    auth = SimpleNamespace(user={"id": 71, "email": resolver.assistant_owner},
+                           can_access_assistant=Mock(return_value="owner"))
+    forwarded = await proxy.proxy_assistant_chat(assistant.id,
+        SimpleNamespace(json=AsyncMock(return_value=body)), auth)
+    assert forwarded.status_code == 500
+    assert forwarded.headers["X-Chat-Id"] == "synthetic-chat"
+    if isinstance(forwarded, StreamingResponse):
+        data = b"".join([c if isinstance(c, bytes) else c.encode() async for c in forwarded.body_iterator]).decode()
+        assert data.endswith("\n\n")
+        error = json.loads(data.removeprefix("data: "))["error"]
+    else:
+        error = json.loads(forwarded.body)["error"]
+    assert "API key missing" in error["message"]
+    assert "API Settings" in error["message"]
+    assert "deployment-key-must-not-be-used" not in error["message"]
+    service.add_assistant_response.assert_not_called()
+    assert provider_http == []

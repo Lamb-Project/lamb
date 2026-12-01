@@ -249,8 +249,10 @@ async def create_completion(
         if stream:
             logger.debug(f"Returning streaming response")
             return StreamingResponse(
-                iter([f"data: {error_msg}\n\n".encode()]),
-                media_type="text/event-stream"
+                iter([("data: " + json.dumps({"error": {"message": error_msg,
+                        "type": "internal_server_error"}}) + "\n\n").encode()]),
+                media_type="text/event-stream",
+                status_code=500,
             )
         raise HTTPException(status_code=500, detail=error_msg)
 
@@ -649,7 +651,7 @@ async def run_lamb_assistant(
 
         if stream:
              # For streaming errors, return a SSE error message if possible
-             sse_error = f"data: {json.dumps(error_detail['error'])}\\n\\n" # Only send the error part in SSE
+             sse_error = "data: " + json.dumps({"error": error_detail['error']}) + "\n\n"
              return StreamingResponse(
                  iter([sse_error.encode()]),
                  media_type="text/event-stream",
