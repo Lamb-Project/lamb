@@ -45,6 +45,7 @@ See the [Local Docker Deployment Guide](Documentation/installation/deployLocal.m
 ### Code Style
 
 - **Backend (Python)**: Follow PEP 8 guidelines
+- **Unused imports and variables**: `bash scripts/lint-unused-python.sh` must pass (ruff F401/F841; CI runs it on every push)
 - **Frontend (Svelte)**: Use JavaScript with JSDoc comments (not TypeScript)
 - **Documentation**: Use Markdown with clear, concise language
 
