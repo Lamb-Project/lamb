@@ -697,14 +697,24 @@ async def analytics_report(ctx, args, kwargs):
 
 @register("analytics.chats")
 async def analytics_chats(ctx, args, kwargs):
-    """List one page of assistant chats with CLI-compatible filters. Returns page, per_page, total, total_pages and has_more with the chats; has_more false means there is no later page."""
+    """List one page of assistant chats with CLI-compatible filters. Returns page, per_page, total, total_pages and has_more with the chats; has_more false means there is no later page. sources counts this page's chats by source."""
     params = _analytics_params(kwargs, {"page": 1, "per_page": 20})
     data = await ctx.http.get(f"/creator/analytics/assistant/{args[0]}/chats", params=params)
     # Keep the server's paging fields so the end of the listing is stated, not inferred from an empty page.
     page, total_pages = data.get("page", params["page"]), data.get("total_pages")
     return {"page": page, "per_page": data.get("per_page", params["per_page"]), "total": data.get("total"),
             "total_pages": total_pages, "has_more": None if total_pages is None else page < total_pages,
-            "chats": data.get("chats", [])}
+            # Counted here so a split by source is read, not tallied by the model (JAP PAG-03, 2 December).
+            "sources": _source_counts(data.get("chats", [])), "chats": data.get("chats", [])}
+
+
+def _source_counts(chats):
+    counts = {}
+    for chat in chats:
+        source = chat.get("source") if isinstance(chat, dict) else None
+        if source:
+            counts[source] = counts.get(source, 0) + 1
+    return counts
 
 
 @register("analytics.chat-detail")

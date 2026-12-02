@@ -85,10 +85,12 @@ def _compact(value):
 
 
 def _page_rows(value):
-    """The rows key of a page envelope: one list beside numbers, booleans and nulls only (analytics.chats)."""
+    """The rows key of a page envelope: one list beside numbers, booleans, nulls and flat counts only (analytics.chats)."""
+    def scalar(v):
+        return v is None or isinstance(v, (bool, int, float))
     lists = [k for k, v in value.items() if isinstance(v, list)]
     rest = [v for k, v in value.items() if k not in lists]
-    if len(lists) == 1 and all(v is None or isinstance(v, (bool, int, float)) for v in rest):
+    if len(lists) == 1 and all(scalar(v) or (isinstance(v, dict) and all(map(scalar, v.values()))) for v in rest):
         return lists[0]
 
 

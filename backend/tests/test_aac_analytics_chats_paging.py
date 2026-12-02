@@ -43,7 +43,8 @@ class AnalyticsChatsPagingTests(unittest.IsolatedAsyncioTestCase):
     async def test_middle_page_says_more_pages_exist(self):
         data = await self.run_page(2, 10, 30)
         self.assertEqual({k: v for k, v in data.items() if k != 'chats'},
-                         {'page': 2, 'per_page': 10, 'total': 30, 'total_pages': 3, 'has_more': True})
+                         {'page': 2, 'per_page': 10, 'total': 30, 'total_pages': 3, 'has_more': True,
+                          'sources': {'owi': 10}})
         self.assertEqual([c['id'] for c in data['chats']], [f'chat-{i:03d}' for i in range(10, 20)])
 
     async def test_last_page_says_no_more_pages(self):
@@ -55,18 +56,19 @@ class AnalyticsChatsPagingTests(unittest.IsolatedAsyncioTestCase):
     async def test_page_past_the_end_is_empty_and_says_so(self):
         data = await self.run_page(4, 10, 30)
         self.assertEqual(data, {'page': 4, 'per_page': 10, 'total': 30, 'total_pages': 3, 'has_more': False,
-                                'chats': []})
+                                'sources': {}, 'chats': []})
 
     async def test_empty_listing_has_no_pages(self):
         data = await self.run_page(1, 20, 0)
         self.assertEqual(data, {'page': 1, 'per_page': 20, 'total': 0, 'total_pages': 0, 'has_more': False,
-                                'chats': []})
+                                'sources': {}, 'chats': []})
 
     async def test_missing_paging_fields_are_unknown_not_invented(self):
         self.http.get.return_value = {'chats': chats(0, 2)}
         result = await self.shell.execute('lamb analytics chats 91 --page 2 --per-page 5')
         self.assertEqual({k: v for k, v in result.data.items() if k != 'chats'},
-                         {'page': 2, 'per_page': 5, 'total': None, 'total_pages': None, 'has_more': None})
+                         {'page': 2, 'per_page': 5, 'total': None, 'total_pages': None, 'has_more': None,
+                          'sources': {'owi': 2}})
 
     async def test_bounded_model_preview_keeps_paging_fields(self):
         # A page of 100 exceeds the model result limit, so the list is compacted; the position must survive it.
@@ -92,6 +94,16 @@ class AnalyticsChatsPagingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(projected['context_result']['truncated'])
         self.assertEqual(projected['data']['chats']['shown'], bare['data']['shown'])
         self.assertEqual(projected['data']['chats']['shown'], 30)
+
+    async def test_the_page_counts_its_chats_by_source(self):
+        # JAP PAG-03, 2 December: the model tallied 22 OWI and 13 internal for 23 and 12.
+        mixed = chats(0, 3) + [dict(c, source='lamb_internal') for c in chats(3, 2)]
+        self.http.get.return_value = {'chats': mixed, 'page': 1, 'per_page': 20, 'total': 5, 'total_pages': 1}
+        data = (await self.shell.execute('lamb analytics chats 91')).data
+        self.assertEqual(data['sources'], {'owi': 3, 'lamb_internal': 2})
+        projected = compact({'success': True, 'data': dict(data, chats=chats(0, 100))}, store=None, origin={'command': 'analytics.chats'})
+        self.assertEqual(projected['data']['sources'], {'owi': 3, 'lamb_internal': 2})
+        self.assertEqual(projected['data']['chats']['shown'], preview(chats(0, 100))['shown'], 'counts keep the top-level budget')
 
     def test_text_beside_the_list_keeps_the_nested_budget(self):
         # Only numbers, booleans and nulls beside the rows are small enough for the top-level budget to stay bounded.
