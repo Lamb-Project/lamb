@@ -102,7 +102,8 @@ class Operations(unittest.IsolatedAsyncioTestCase):
         for args in [('run1','42','good'),('run1','good','42')]:
             s,h=authoring.Authoring().shell()
             self.assertTrue((await s.execute('lamb test evaluate '+' '.join(args))).success)
-            h.post.assert_awaited_once_with('/creator/assistant/42/tests/runs/run1/evaluate',json={'verdict':'good','notes':''})
+            # LEGATUS evaluations are labelled as such, never as human confirmations (0e86c6c1, LEGATUS Auto 0.9).
+            h.post.assert_awaited_once_with('/creator/assistant/42/tests/runs/run1/evaluate',json={'evaluator':'legatus','verdict':'good','notes':''})
             self.assertEqual(command_context('test.evaluate',list(args),{},{} )['assistant_id'],'42')
 
     async def test_pagination_filters_and_test_description_alias(self):

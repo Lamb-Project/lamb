@@ -588,6 +588,100 @@
         }
       ]
     },
+    "aac.mode": {
+      "params": [
+        {
+          "name": "session_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "session_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "mode",
+          "kind": "TyperArgument",
+          "opts": [
+            "mode"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "aac.new-task": {
+      "params": [
+        {
+          "name": "session_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "session_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "aac.report": {
+      "params": [
+        {
+          "name": "session_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "session_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "report_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "report_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "aac.changes": {
+      "params": [
+        {
+          "name": "session_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "session_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
     "learning-scenario.list": {
       "params": [
         {
@@ -5616,6 +5710,19 @@
           "is_flag": false
         },
         {
+          "name": "evaluator",
+          "kind": "TyperOption",
+          "opts": [
+            "--evaluator"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "user",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
           "name": "output",
           "kind": "TyperOption",
           "opts": [
@@ -5935,6 +6042,192 @@
           ],
           "secondary_opts": [],
           "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "analytics.analysis-context": {
+      "params": [
+        {
+          "name": "assistant_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "assistant_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "INT",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "dimensions",
+          "kind": "TyperOption",
+          "opts": [
+            "--dimensions"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "full",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "limit",
+          "kind": "TyperOption",
+          "opts": [
+            "--limit"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "20",
+          "type": "<IntRange 1<=x<=50>",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "start_date",
+          "kind": "TyperOption",
+          "opts": [
+            "--start-date"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "end_date",
+          "kind": "TyperOption",
+          "opts": [
+            "--end-date"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "scenario",
+          "kind": "TyperOption",
+          "opts": [
+            "--scenario"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "analytics.reports": {
+      "params": [
+        {
+          "name": "assistant_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "assistant_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "INT",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "-o",
+            "--output"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "analytics.report": {
+      "params": [
+        {
+          "name": "assistant_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "assistant_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "INT",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "report_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "report_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "analytics.report-save": {
+      "params": [
+        {
+          "name": "assistant_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "assistant_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "INT",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "receipt_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "receipt_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "file",
+          "kind": "TyperOption",
+          "opts": [
+            "--file"
+          ],
+          "secondary_opts": [],
+          "required": true,
           "default": "None",
           "type": "STRING",
           "nargs": 1,
@@ -8171,7 +8464,7 @@
     "test.run": [
       1,
       1,
-      "bypass b case scenario s timeout"
+      "debug bypass b case scenario s timeout"
     ],
     "test.runs": [
       1,
@@ -8238,6 +8531,21 @@
       1,
       "period start_date end_date"
     ],
+    "analytics.analysis-context": [
+      1,
+      1,
+      "start_date end_date dimensions limit scenario"
+    ],
+    "analytics.reports": [
+      1,
+      1,
+      ""
+    ],
+    "analytics.report": [
+      2,
+      2,
+      ""
+    ],
     "test.cases": [
       1,
       1,
@@ -8292,6 +8600,71 @@
       1,
       1,
       ""
+    ],
+    "plan.prepare": [
+      0,
+      0,
+      "json"
+    ],
+    "plan.extend": [
+      0,
+      0,
+      "json"
+    ],
+    "plan.execute": [
+      0,
+      0,
+      ""
+    ],
+    "plan.status": [
+      0,
+      0,
+      ""
+    ],
+    "plan.finish": [
+      0,
+      0,
+      "resource id tab"
+    ],
+    "plan.cancel": [
+      0,
+      0,
+      ""
+    ],
+    "plan.reconcile": [
+      0,
+      0,
+      ""
+    ],
+    "plan.allow-calls": [
+      1,
+      1,
+      ""
+    ],
+    "report.save": [
+      0,
+      0,
+      "content reviewed json"
+    ],
+    "report.get": [
+      1,
+      1,
+      ""
+    ],
+    "change.list": [
+      0,
+      0,
+      ""
+    ],
+    "change.get": [
+      1,
+      1,
+      ""
+    ],
+    "change.restore": [
+      1,
+      1,
+      ""
     ]
   },
   "dispositions": {
@@ -8305,10 +8678,18 @@
     "aac.skills": "adapter: skill.list; AAC session management stays outside its own shell",
     "aac.start": "not exposed: outer AAC session/client lifecycle",
     "aac.tools": "not exposed: outer AAC session/client lifecycle",
+    "aac.changes": "adapter: change.list; same session change journal, read by the LEGATUS execution controller inside its own conversation",
+    "aac.mode": "not exposed: outer AAC session/client lifecycle",
+    "aac.new-task": "not exposed: outer AAC session/client lifecycle",
+    "aac.report": "adapter: report.get; saved reports of its own conversation, read by the LEGATUS execution controller",
     "analytics.chat-detail": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "analytics.chats": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "analytics.stats": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "analytics.timeline": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "analytics.analysis-context": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "analytics.report": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "analytics.reports": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "analytics.report-save": "adapter: report.save; same immutable report from the approved plan's analysis receipt; CLI --file JSON input is local filesystem",
     "assistant.config": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "assistant.create": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "assistant.delete": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
@@ -8459,6 +8840,9 @@
     "assistant.debug",
     "assistant.list-published",
     "assistant.list-shared",
+    "change.get",
+    "change.list",
+    "change.restore",
     "docs.index",
     "docs.read",
     "document.list",
@@ -8471,6 +8855,16 @@
     "notebook.list",
     "notebook.read",
     "notebook.write",
+    "plan.allow-calls",
+    "plan.cancel",
+    "plan.execute",
+    "plan.extend",
+    "plan.finish",
+    "plan.prepare",
+    "plan.reconcile",
+    "plan.status",
+    "report.get",
+    "report.save",
     "session.rename",
     "skill.list",
     "skill.load",
