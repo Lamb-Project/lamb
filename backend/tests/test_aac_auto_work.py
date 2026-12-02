@@ -108,6 +108,33 @@ async def test_one_approval_covers_creation_run_evaluation_and_report():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('evaluate', [
+    'lamb test evaluate run_1 7 good', 'lamb test evaluate run_1 good 7'])
+async def test_the_plan_counts_an_evaluation_in_every_argument_order(evaluate):
+    # JAP DEMO-07, 2 December: evaluations written RUN VERDICT ASSISTANT were saved but never counted,
+    # so the report and plan finish were refused for runs that already had an evaluation.
+    a, h, _ = agent()
+    await prepare(a, proposal())
+    await a._resolve_pending_action('yes')
+    assert (await a._execute_tool(tool('lamb plan execute')))['success']
+    result = await a._execute_tool(tool(evaluate))
+    assert result['success'] and not a.pending_action, result
+    assert a.auto_work.task['plan']['evaluated'] == ['run_1']
+    assert (await a._execute_tool(tool('lamb report save --content Final')))['success']
+    assert (await a._execute_tool(tool('lamb plan finish')))['success']
+
+
+@pytest.mark.asyncio
+async def test_the_older_order_does_not_cover_another_assistant():
+    a, h, _ = agent()
+    await prepare(a, proposal())
+    await a._resolve_pending_action('yes')
+    await a._execute_tool(tool('lamb plan execute'))
+    assert (await a._execute_tool(tool('lamb test evaluate run_1 good 8')))['awaiting_user_confirmation']
+    assert not h.evaluations and a.auto_work.task['plan']['evaluated'] == []
+
+
+@pytest.mark.asyncio
 async def test_concrete_plan_does_not_approve_other_writes_or_other_runs():
     a, h, _ = agent()
     await prepare(a, proposal())
