@@ -8,6 +8,8 @@ via in-process ASGI transport (no TCP, no deadlock). Local commands
 
 from __future__ import annotations
 
+import json
+import re
 import shlex
 import time
 from dataclasses import dataclass, field
@@ -216,9 +218,74 @@ def validate_command(key, args, kwargs):
     if "rag_top_k" in kwargs and int(kwargs["rag_top_k"]) < 1:
         raise ValueError("rag_top_k must be positive")
 
+# The pack teaches `lamb report save --json '{...}'` with the report inline (ANA-09).
+REPORT_SAVE_JSON = re.compile(r"\s*(?:lamb\s+)?report\s+save\s+--json(?:\s+|=)'(.*)'([\s}]*)", re.S)
+
+
+def _json_object(text):
+    try:
+        return isinstance(json.loads(text), dict)
+    except ValueError:
+        return False
+
+
+def _quoted(text):
+    return '`' + text.replace('\n', ' ') + '`'
+
+
+def report_json_problem(value):
+    """Where a report --json value stops being one JSON object, and what to change there."""
+    text = value.strip()
+    try:
+        decoded, end = json.JSONDecoder().raw_decode(text)
+    except json.JSONDecodeError as error:
+        where = (f'at character {error.pos + 1} of the value, just after '
+                 f'{_quoted(text[max(0, error.pos - 40):error.pos])}')
+        if error.msg.startswith('Invalid control character'):
+            # A real line break shows only as a space in the quote above, so name it.
+            kind = {'\n': 'line break', '\r': 'carriage return', '\t': 'tab'}.get(text[error.pos], 'control character')
+            return (f'The --json value is not valid JSON: a raw {kind} inside a JSON string {where}. Inside the '
+                    'report text write a line break as \\n and a tab as \\t, never as a real line break or tab. '
+                    'Correct that spot and send the command again. Nothing was saved.')
+        # json ends some messages with " at" ("Unterminated string starting at").
+        problem = error.msg.removesuffix(' at')
+        return (f'The --json value is not valid JSON: {problem} {where}. Inside the report text write a double '
+                'quote as \\" and a backslash as \\\\. Correct that spot and send the command again. Nothing was saved.')
+    if not isinstance(decoded, dict):
+        return ('The --json value must be one JSON object such as {"content":"...","reviewed_labels":["Conversation 1"]}. '
+                'Nothing was saved.')
+    return (f'The --json value is one complete JSON object followed by extra text from character {end + 1}: '
+            f'{_quoted(text[end:end + 60])}. Remove that text so the value ends with the closing brace of the object, '
+            'then send the command again. Nothing was saved.')
+
+
+def _split(command_str):
+    """Shell tokens. A `report save --json '...'` command whose shell reading breaks the JSON (a straight
+    apostrophe in the report, a stray brace after the closing quote) is read as the text between the first
+    and the last single quote, and only when that text is one JSON object; otherwise the error says where
+    the JSON breaks instead of reporting positional arguments or an unclosed quotation."""
+    match = REPORT_SAVE_JSON.fullmatch(command_str)
+    try:
+        tokens = shlex.split(command_str.strip())
+    except ValueError:
+        if match is None:
+            raise
+        tokens = []
+    if match is None:
+        return tokens
+    rest = tokens[1:] if tokens[:1] == ['lamb'] else tokens
+    value = rest[3] if rest[:3] == ['report', 'save', '--json'] and len(rest) == 4 else (
+        rest[2][len('--json='):] if len(rest) == 3 and rest[2].startswith('--json=') else None)
+    if value is not None and _json_object(value):
+        return tokens
+    if not _json_object(match.group(1)):
+        raise ValueError(report_json_problem(match.group(1)))
+    return ['report', 'save', '--json', match.group(1)]
+
+
 def prepare_command(command_str: str, allowlist=None):
     """Resolve and validate without HTTP, handlers or side effects, before authorization."""
-    tokens = shlex.split(command_str.strip())
+    tokens = _split(command_str)
     if tokens and tokens[0] == "lamb":
         tokens = tokens[1:]
     if not tokens:
