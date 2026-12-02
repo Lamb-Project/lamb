@@ -29,12 +29,17 @@ from typing import Any, AsyncIterator
 
 from openai import AsyncOpenAI
 
-from lamb.aac.authorization import ActionAuthorizer, DEFAULT_POLICY, classify_user_confirmation
+from lamb.aac.authorization import ActionAuthorizer, classify_user_confirmation
+from lamb.aac.authorization import DEFAULT_POLICY  # noqa: F401  tool_policy reads it from this module, where tests may patch it
 from lamb.aac.liteshell.shell import LiteShell, ShellResult, prepare_command
 from lamb.aac.context_metrics import ContextSizeError, is_context_rejection, request_sizes, usage_counts
 from lamb.aac.session_logger import SessionLogger
 from lamb.aac.learning_scenarios import adopt_created
 from lamb.aac.skill_routing import SkillRouting, catalogue_prompt
+from lamb.aac.agent.summarize import summarize_result as _summarize_result
+from lamb.aac.agent.tool_policy import decide_policy, skill_gate
+from lamb.aac.agent.tool_queue import queue_action
+from lamb.aac.agent.tool_exec import execute_action
 from lamb.logging_config import get_logger
 
 logger = get_logger(__name__, component="AAC")
@@ -70,7 +75,6 @@ TOOL_DEFINITIONS = [
 ]
 # A plan is given as fields, not as commands quoted inside JSON inside a command (#568).
 from lamb.aac.structured import PLAN_TOOL
-from lamb.aac.agent.summarize import summarize_result as _summarize_result
 TOOL_DEFINITIONS.append(PLAN_TOOL)
 
 
@@ -751,217 +755,23 @@ class AgentLoop(SkillRouting):
         allowed = getattr(self.shell, 'allowed_commands', None)
         if allowed is not None and action_key not in allowed:
             return {'success':False, 'error':self.unavailable_reason(action_key)}
-        policy = "auto" if help_requested else self.authorizer.check(action_key)
-        prepared_plan = None
-        call_limit = None
-        batch_snapshot = None
-        covered = False
-        if self.auto_work and not help_requested:
-            from lamb.aac.auto_work import mutation, MAX_CALLS
-            try:
-                if action_key in {'plan.prepare', 'plan.extend'}:
-                    try:
-                        proposed = json.loads(parsed_kwargs.get('json', '{}'))
-                    except json.JSONDecodeError:
-                        self.auto_work.rejections += 1
-                        raise ValueError('The plan after --json is not valid JSON, so it was not read. Nothing was executed. Call the '
-                                         'prepare_plan tool, which takes the title and each step as fields.') from None
-                    prepared_plan = await self.auto_work.prepare(proposed, extend=action_key == 'plan.extend')
-                    if not prepared_plan['needs_approval']:
-                        self.auto_work.approve(prepared_plan)
-                        return {'success': True, 'data': self.auto_work.public(), 'message': 'Read-only plan ready. Execute it now; no approval needed.'}
-                elif action_key == 'plan.allow-calls':
-                    ceiling = int(parsed_args[0])
-                    if not 1 <= ceiling <= MAX_CALLS:
-                        raise ValueError('Call allowance must be 1..200')
-                    if ceiling <= self.auto_work.task['call_limit']:
-                        policy = 'auto'
-                covered = self.auto_work.covered(command)
-                if policy != 'never' and covered:
-                    policy = 'auto'
-                elif mutation(action_key, parsed_kwargs) and policy != 'never':
-                    policy = 'ask'
-                anticipated, batch_snapshot = await self.auto_work.cost(command)
-                if self.auto_work.task['calls'] + anticipated > MAX_CALLS:
-                    return {'success': False, 'error': 'The task exceeds its technical limit of 200 assistant calls. Completed work is saved.'}
-                if self.auto_work.task['calls'] + anticipated > self.auto_work.task['call_limit'] and policy != 'never':
-                    policy = 'ask'
-                    call_limit = self.auto_work.task['calls'] + anticipated
-            except (ValueError, TypeError) as error:
-                return {'success': False, 'error': str(error)}
-        interpretations = (self.skill_state or {}).get('translation_interpretations', [])
-        # Even otherwise automatic resource writes require a reviewed interpretation.
-        translated_writes = {key for key, value in DEFAULT_POLICY.items() if value == 'ask'} | {
-            'test.add', 'test.run', 'test.evaluate', 'assistant.chat', 'session.rename'}
-        if interpretations and policy == 'auto' and not help_requested and action_key in translated_writes and not covered and (not self.auto_work or mutation(action_key, parsed_kwargs)):
-            policy = 'ask'
-
-        if self.skill_state is not None and not help_requested:
-            if self.pending_action and action_key == "skill.load":
-                return {"success": False, "error": "Resolve the pending confirmation before switching workflows."}
-            try:
-                if action_key == "skill.load":
-                    context = dict(self.skill_state.get("context", {}))
-                    if "assistant" in parsed_kwargs or "a" in parsed_kwargs:
-                        context["assistant_id"] = parsed_kwargs.get("assistant", parsed_kwargs.get("a"))
-                    if "language" in parsed_kwargs:
-                        context["language"] = parsed_kwargs["language"]
-                    text = self.activate_skill(parsed_args[0], context)
-                    self._record_audit(command, action_key, True, 0, ShellResult(True, data={"skill_id": self.skill_state["skill_id"]}))
-                    return {"success": True, "data": text, "action_executed": False, "skill_loaded": self.skill_state["skill_id"]}
-                if policy != "never" and not self.pending_action and not (self.auto_work and self.auto_work.executing):
-                    instructions = self.required_skill(action_key, parsed_args, parsed_kwargs)
-                    if instructions:
-                        self._record_audit(command, action_key, False, 0, ShellResult(False, error="Required workflow loaded; command not executed."))
-                        return {"success": False, "error": "The workflow recipe for this command was loaded first. The command was NOT executed yet. Read the recipe, then run the command again if it still applies.",
-                                "skill_loaded": self.skill_state["skill_id"], "instructions": instructions}
-            except ValueError as error:
-                return {"success": False, "error": str(error)}
+        decision = await decide_policy(self, command, action_key, parsed_args, parsed_kwargs, help_requested)
+        if isinstance(decision, dict):
+            return decision
+        refusal = skill_gate(self, command, action_key, parsed_args, parsed_kwargs, help_requested, decision.policy)
+        if refusal is not None:
+            return refusal
 
         # Self-referencing commands: inject current session_id
         if action_key == "session.rename" and self.session_id and "--session" not in command:
             command = f"{command} --session {self.session_id}"
 
-        if policy == "never":
+        if decision.policy == "never":
             return {"success": False, "error": f"Action '{action_key}' is not allowed"}
-
-        if policy == "ask" and self.pending_action:
-            return {"success": False, "awaiting_user_confirmation": True,
-                    "error": "An action is already awaiting confirmation"}
-        if policy == "ask":
-            review = None
-            if action_key == 'moodle.folder.finish':
-                import shlex
-                current = await self.shell.execute('moodle folder status ' + shlex.quote(parsed_kwargs['batch_id']))
-                if not current.success or current.data.get('status') == 'completed':
-                    # A completed batch has no remaining write to authorize.
-                    self._record_audit(command, action_key, current.success, current.elapsed_ms, current)
-                    return dict(current.to_dict(), action_executed=False)
-            if action_key == "moodle.assign.grade":
-                import asyncio
-                try:
-                    review = await asyncio.to_thread(self.shell.moodle.prepare_grade, parsed_kwargs)
-                except Exception as exc:
-                    return {"success": False, "error": str(exc)}
-            from lamb.moodle.document_contract import IMPORT_KEYS
-            if action_key.removeprefix('moodle.') in IMPORT_KEYS and action_key.startswith('moodle.'):
-                import asyncio
-                try:
-                    review = await asyncio.to_thread(self.shell.moodle.prepare_import, action_key.removeprefix('moodle.'), parsed_kwargs)
-                except Exception as exc:
-                    return {'success': False, 'error': str(exc)}
-            # Queue the command, don't execute
-            import uuid
-            self.pending_action = {
-                "nonce": str(uuid.uuid4()),
-                "command": command,
-                "action_key": action_key,
-                "machine_translation_interpretations": [dict(item) for item in interpretations],
-                "tool_call_id": tool_call.id,
-            }
-            if prepared_plan:
-                self.pending_action['plan'] = prepared_plan
-                # The plan card names the assistants of its test steps (#588).
-                subjects = {}
-                for step in prepared_plan.get('steps', []):
-                    try:
-                        step_key, step_args, step_kwargs, _ = prepare_command(step['command'])
-                    except Exception:
-                        continue
-                    if not step_key.startswith('test.'):
-                        continue
-                    from lamb.aac.approvals import assistant_argument
-                    assistant = assistant_argument(step_key, list(step_args or []), dict(step_kwargs or {}))
-                    if assistant and str(assistant) not in subjects and len(subjects) < 20:
-                        subject = await self._test_subject(step_key, step_args, step_kwargs)
-                        if subject:
-                            subjects[str(assistant)] = subject['assistant']
-                if subjects:
-                    self.pending_action['subjects'] = subjects
-            if call_limit is not None:
-                self.pending_action['call_limit'] = call_limit
-            if batch_snapshot is not None:
-                self.pending_action['batch_snapshot'] = batch_snapshot
-            if action_key.startswith('test.'):
-                # The card names the assistant, not its number (#588).
-                subject = await self._test_subject(action_key, parsed_args, parsed_kwargs)
-                if subject:
-                    self.pending_action['subject'] = subject
-            if action_key == 'change.restore' and self.auto_work:
-                entry = next((e for e in self.auto_work.state['journal'] if e['id'] == parsed_args[0]), None)
-                if entry:
-                    self.pending_action['change_review'] = {'before': entry.get('before'), 'after': entry.get('after')}
-            if self.auto_work:
-                self.auto_work.save()
-            if review is not None:
-                self.pending_action['moodle_review'] = review
-            self._record_audit(command, action_key, True, 0, None, queued=True)
-            self.note_unguided('awaiting_approval')
-            if self.session_logger:
-                self.session_logger.log("action_queued", {
-                    "command": command,
-                    "action_key": action_key,
-                })
-            return {
-                "success": True,
-                "awaiting_user_confirmation": True,
-                "action": action_key,
-                "command": command,
-                "machine_translation_interpretations": interpretations,
-                "message": (
-                    "This action needs user approval. Briefly describe what will change (1-2 lines). "
-                    "Then ask for confirmation IN THE USER'S LANGUAGE using a yes/no format. "
-                    "Do NOT use numbered options. Examples by language:\n"
-                    "  English: **Approve? (y)es / (n)o / tell me more**\n"
-                    "  Spanish: **Confirmar? (s)i / (n)o / cuéntame más**\n"
-                    "  Catalan: **Confirmar? (s)í / (n)o / explica'm més**\n"
-                    "  Basque: **Onartu? (b)ai / (e)z / gehiago kontatu**\n"
-                    "Use the language you have been speaking in this conversation."
-                ),
-            }
-
+        if decision.policy == "ask":
+            return await queue_action(self, tool_call, command, action_key, parsed_args, parsed_kwargs, decision)
         # policy == "auto" — execute directly
-        try:
-            if self.auto_work:
-                review = self.auto_work.executing.get('review') if self.auto_work.executing else None
-                result = await self.auto_work.execute(command, confirmed=covered, review=review)
-            else:
-                result = await self.shell.execute(command)
-        except Exception as error:
-            result = ShellResult(False, error=str(error), command=command)
-        except BaseException:
-            self._record_interrupted(command, action_key)
-            raise
-        adopt_created(self, action_key, result)
-        self._record_audit(command, action_key, result.success, result.elapsed_ms, result)
-        self.note_unguided('succeeded' if result.success else 'failed')
-        if self.session_logger:
-            self.session_logger.log_tool_call(
-                command=command,
-                success=result.success,
-                elapsed_ms=result.elapsed_ms,
-                data=result.data,
-                error=result.error,
-            )
-
-        # Special handling for skill.load — return the skill prompt to legacy direct callers
-        # The actual injection happens through the normal tool result flow (no direct conversation manipulation)
-        if action_key == "skill.load" and result.success and isinstance(result.data, dict):
-            skill_data = result.data
-            parts = []
-            parts.append(
-                f"Skill '{skill_data.get('name', '?')}' loaded MID-CONVERSATION. "
-                f"Follow these instructions from now on, but do NOT restart the conversation. "
-                f"Do NOT greet the user again. Do NOT repeat any startup analysis. "
-                f"Continue naturally from where you were — the user already told you what they need. "
-                f"CRITICAL: The skill instructions below are in English for clarity, but you MUST "
-                f"CONTINUE responding in the SAME LANGUAGE you were using before. Do NOT switch to English."
-            )
-            parts.append(f"\n--- SKILL INSTRUCTIONS ---\n{skill_data.get('prompt', '')}")
-
-            return {"success": True, "data": "\n".join(parts)}
-
-        return result.to_dict()
+        return await execute_action(self, command, action_key, decision.covered)
 
     async def _resolve_pending_action(self, user_message: str, events=None) -> str | None:
         """Check if user approved/rejected the pending action.
