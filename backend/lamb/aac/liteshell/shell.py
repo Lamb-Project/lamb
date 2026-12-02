@@ -151,10 +151,22 @@ def reject_filesystem_operation(key, kwargs):
         raise ValueError(FILESYSTEM_MESSAGE)
 
 
+def _quote_hint(key, args, maximum):
+    """JAP, 2 December 2026: 'lamb assistant get prova carles' got the bare arity error and LEGATUS
+    asked the teacher for the exact name. Show the quoted command when the extra words may be one name."""
+    if maximum < 1 or len(args) <= maximum:
+        return ""
+    name = " ".join(str(arg) for arg in args[maximum - 1:])
+    words = [f'"{arg}"' if " " in str(arg) else str(arg) for arg in args[:maximum - 1]]
+    command = " ".join(["lamb", *key.split(".", 1), *words, f'"{name}"'])
+    return (f' and got {len(args)}. If "{name}" is one value, such as a name with spaces, put it in quotes: '
+            f'{command} (keep any options). Do not ask the user to spell a name again.')
+
+
 def validate_command(key, args, kwargs):
     minimum, maximum, options = COMMAND_CONTRACTS[key]
     if not minimum <= len(args) <= maximum:
-        raise ValueError(f"{key} expects {minimum}..{maximum} positional arguments")
+        raise ValueError(f"{key} expects {minimum}..{maximum} positional arguments" + _quote_hint(key, args, maximum))
     for positive, negative in [('enable', 'disable'), ('vision', 'no_vision'), ('image_generation', 'no_image_generation'), ('random_filter', 'no_random_filter')]:
         if positive in kwargs and negative in kwargs:
             raise ValueError(f'Use only one of --{positive} or --{negative.replace("_", "-")}')
