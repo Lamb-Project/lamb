@@ -367,7 +367,8 @@ class AutoWork:
         plan = self.task.get('plan') or {}
         if not self.enabled or plan.get('status') not in {'approved', 'running'} or not plan.get('evaluate') or len(args) != 3:
             return False
-        if args[0] in plan['evaluated']:
+        if args[0] in plan['evaluated'] or args[0] not in answered_runs(plan):
+            # The approval covers the answers this plan produced, not runs a step listed or debugged.
             return False
         return any(str(r.get('id')) == args[0] and str(r.get('assistant_id')) == args[1]
                    for step in plan['steps'] for r in runs(step.get('result')) if step.get('status') == 'completed')
