@@ -1,5 +1,5 @@
 ---
-summary: The next knowledge pack, being written. Activity analysis asks which learning scenario to use instead of picking one from the list by itself.
+summary: The next knowledge pack, being written. Activity analysis asks which learning scenario to use, missed retrieval is fixed by reach, LEGATUS says when no guide covers a task, and the activity report save no longer breaks on an apostrophe.
 ---
 
 ## What this version is for
@@ -13,6 +13,9 @@ It changes without notice while it is a beta. Use it in an organization where yo
 Compared with pack 2.0:
 
 - **The scenario is the teacher's choice.** Before analysing an assistant's activity, LEGATUS asks once whether to use one of your learning scenarios, define one or proceed with a general analysis, also when you clicked Full audit. It uses a scenario without asking only when you selected it for the session. Pack 2.0 told it both to ask and to use any scenario that looked relevant, and in English it chose one from the list without asking.
+- **Missed retrieval is fixed by reach, not by another processor.** When a test fails because the passage it needs was not retrieved, LEGATUS proposes raising top-k (for example from 3 to 5) or fixing the source and how it was split, then reruns the same test. It no longer proposes context-aware retrieval for this: that processor changes only follow-up questions, and without the organization's small fast model it searches exactly as simple retrieval does. New knowledge-base assistants are proposed with top-k 5 instead of 3. Pack 2.0 called more top-k only an experiment, and LEGATUS switched processor on a single question that the switch could not change.
+- **LEGATUS says when no guide covers the task.** Pack 2.0 promised this and did not keep it: any mention of knowledge bases loaded the knowledge-base guide, so a comparison of your assistants and their knowledge bases looked covered. That guide now loads by itself only when you ask to create, fill, list, query, check, share or delete a knowledge base, or whether one is ready, and LEGATUS says in one sentence, before the answer, when no guide it has loaded describes the task.
+- **Saving an activity report.** The activity guide shows one correct save command, on one line, with ’ in place of the straight apostrophe that broke it, and tells LEGATUS to correct a failed save in the same turn instead of repeating it or promising it. It also says that saving the report is never a step of the plan: with pack 2.0 LEGATUS sometimes put it there, the plan was refused and the report was not saved.
 
 ## Guides in this version
 

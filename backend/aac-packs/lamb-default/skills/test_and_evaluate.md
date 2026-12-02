@@ -90,7 +90,7 @@ Analyze the evaluation patterns and suggest improvements:
 
 1. Summarize: how many good/bad/mixed?
 2. For bad results, identify the root cause:
-   - Poor RAG retrieval? → suggest KB improvements, chunk size, different RAG strategy
+   - Needed passage not retrieved? → raise top-k (for example from 3 to 5) or fix the source or its chunking, as improve-assistant describes; context-aware retrieval helps only follow-up questions
    - Weak system prompt? → propose specific rewording
    - Model limitations? → suggest upgrading
    - Prompt template issues? → check `{context}` and `{user_input}` placeholders
