@@ -274,7 +274,7 @@
     "en/ui-knowledge-bases.md": "7ed59d8879745cd473025f150990faea9f1e5d7bbe4de322c75b980a7b566c04",
     "en/ui-rubrics.md": "7fc23f7683c7a3c2f2183f2a8def309b9599465f3ffbe48d25ef7368e467603a",
     "en/ui-testing.md": "d4b4292ff6671a1803caf4fd6f9c90924d272ad62d85879b4ef36d4bf0d3fb94",
-    "en/design-grounding.md": "f6c23c8c9c7ce54156b0568111d5a18c249c7c4eef04825bd1d832947a5903c4",
+    "en/design-grounding.md": "1fb4e2c98da8ba5ad828e275644b72d049299fb53e86537d32edbd52a19c8100",
     "en/design-prompts.md": "657d8260f3eeff47c0606c764ca259fa309adb5f8a54caa70b728ceadfedd037",
     "en/design-testing.md": "0caacd01627090f457c49f3c54dfc7a682dfc01d6672bf24234558cfdf8d4bc4",
     "en/design-rubrics.md": "4e856ceb14acf3ab8391b8fe0fef6eff3df57d486607b01cb304deae04af2205",
@@ -294,7 +294,7 @@
     "es/ui-knowledge-bases.md": "4591952bbf5fefd68165b95665dc5643cef23c18cf4cc7991f6cbdc183e007d1",
     "es/ui-rubrics.md": "430e4be79df0afbf6328a975dd94911f334d4971545e56424863c8a427108e70",
     "es/ui-testing.md": "2fa692d090e503c729f0b7614a3fb4279fb06805dd5a500c2645f2d9019e896a",
-    "es/design-grounding.md": "4a086f0804c3abe8039529fa3d0c860028220a85bc9ae67982eae98e3416c8b2",
+    "es/design-grounding.md": "c91e7ec41f6b1ecf91e223ffa437ca7d2f301d6dffef9da8ec0e1af0e4376785",
     "es/design-prompts.md": "285ff9b8e9f72ff579723d328a02da93d71fc74a085282a18f4edcf08c468252",
     "es/design-testing.md": "c36b743f1d9d2bacb92a0cf4bb2034a14db57cf5ea345f3500f82dc6c0068b0e",
     "es/design-rubrics.md": "317d0d1a62adc60177bc66f0846c096ea514a600ed53265c7f3af358752ebabe",
@@ -314,7 +314,7 @@
     "ca/ui-knowledge-bases.md": "4591952bbf5fefd68165b95665dc5643cef23c18cf4cc7991f6cbdc183e007d1",
     "ca/ui-rubrics.md": "430e4be79df0afbf6328a975dd94911f334d4971545e56424863c8a427108e70",
     "ca/ui-testing.md": "2fa692d090e503c729f0b7614a3fb4279fb06805dd5a500c2645f2d9019e896a",
-    "ca/design-grounding.md": "e474e78a8d77e9d21b6faac21fa1d1d436a8d15d9b2729cda7aba28a078e6dde",
+    "ca/design-grounding.md": "26cc56acc46050f19307e328817e6431d951eb40db663ef5039c412c66aad364",
     "ca/design-prompts.md": "0e04078f1ab65434137e74824c207cec950087f1e50cf0f91693127df276469e",
     "ca/design-testing.md": "5902a2bc53b28eb249468f5c228846b1275a2686d8ade6de711e2805c41f4560",
     "ca/design-rubrics.md": "07d82a9bb4c6328d39bfdfb4f64e41b7e439274318a4cff23254e69a6b3a940e",
@@ -340,5 +340,5 @@
     "eu/design-rubrics.md": "ec95daab787b10e1ac8416fd6a302a5874c322eea6e9ff22d56a0c65e6d2c31b",
     "eu/design-publishing.md": "46edd753561f973b75cb8628487ae5b1a4ad0e6839f1dc62302af0a039e630fa"
   },
-  "revision": "6d7bf226b8c4b610638fe360e626226f321211eede90f3862327d2addf6a1e0e"
+  "revision": "c8beb71094106fb98f974b0417a6a3e9d40bea69e5d6b396e02566bf8df42361"
 }

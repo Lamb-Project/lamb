@@ -9,9 +9,14 @@ The educator must select and upload the file through the UI in frontend liteshel
 For multiple documents, changing materials or content too large to include whole,
 consider a knowledge base. Retrieval can omit relevant passages; design questions that
 test coverage and inspect assembled context before trusting answers.
-Context-aware retrieval is worth considering when follow-up questions depend on earlier
-turns. It adds a query-rewriting step, latency and another possible failure. Compare the
-same follow-up scenarios with simpler retrieval before choosing it. More top-k is an
-experiment, not a guaranteed fix. These are design alternatives only when reported by
-the installation capability map. Ask about material size, stability and follow-up needs;
+When a test shows that a needed passage was not retrieved, the remedy is retrieval
+reach, not another processor: find the passage's rank with lamb kb query KB_ID TEXT
+--top-k 10, then raise the assistant's top-k (for example from 3 to 5) or fix the
+source or its chunking, and rerun the same test. A processor change does not reach a
+passage that ranks below the cutoff. Context-aware retrieval rewrites the query from
+earlier turns, so it can help follow-up questions, not a first question, and it needs
+the organization's small-fast model; the capability map says what it does in this
+organization. It adds a query-rewriting step, latency and another possible failure:
+compare the same follow-up scenarios with simpler retrieval before choosing it. These
+are design alternatives only when reported by the installation capability map. Ask about material size, stability and follow-up needs;
 do not create a KB merely because a user mentions a document.
