@@ -679,6 +679,15 @@ class AutoWork:
                 if any(label not in references for label in labels):
                     raise ValueError('Unknown reviewed label. Reread the receipt and use its exact Conversation labels.')
                 reviewed = [references[label] for label in labels]
+            if spec.get('analysis_id') and not plan.get('partial_review_checked'):
+                # JAP ANA-13, 2 December: a Full audit of 50 read one page (12) and its prose said 50.
+                plan['partial_review_checked'] = True
+                self.save()
+                receipt = await self.agent.shell._get_http().get(
+                    f"/creator/analytics/assistant/{assistant_id}/analysis-reports/{spec['analysis_id']}", params={'draft': 'true'})
+                provided = len(receipt.get('evidence', []))
+                if provided and len(set(reviewed)) < provided:
+                    raise ValueError(PARTIAL_REVIEW.format(reviewed=len(set(reviewed)), provided=provided))
             report = {'id': str(uuid.uuid4()), 'title': spec['title'], 'content': content,
                       'task_id': self.task['id'], 'created_at': stamp(),
                       'destination': {'resource': 'assistant', 'id': assistant_id, 'tab': 'tests'},
@@ -752,6 +761,13 @@ class AutoWork:
             plan['status'] = 'running'
         self.save()
         return self.public()
+
+
+PARTIAL_REVIEW = ('Not saved yet: this analysis provided {provided} conversations and the report declares {reviewed} reviewed. '
+                  'If the teacher asked for all of them, read the remaining pages of the analysis result first '
+                  '(each page names the next one in next_command) and add their labels to reviewed_labels. '
+                  'If you stop at {reviewed}, the report must say that {reviewed} of {provided} were reviewed and must not '
+                  'describe the others as reviewed. Then save again; this check runs once per report.')
 
 
 IDENTIFIERS = ('id', 'name', 'title', 'status', 'kb_id', 'assistant_id', 'batch_id', 'import_id', 'count', 'total')

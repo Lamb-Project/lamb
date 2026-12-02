@@ -486,3 +486,35 @@ async def test_a_plan_is_not_blocked_when_the_tests_cannot_be_read():
     a.shell.test_case_ids = unreadable
     payload = proposal(steps=[{'id': 'run', 'title': 'Run it', 'command': 'lamb test run 7 --case anything'}])
     assert (await prepare(a, payload))['awaiting_user_confirmation']
+
+
+@pytest.mark.asyncio
+async def test_a_report_that_reviews_part_of_the_analysis_is_stopped_once():
+    # JAP ANA-13, 2 December: a Full audit of 50 read one page (12 conversations) and saved prose about 50.
+    a, http, _ = agent()
+    receipt_id = '22222222-2222-4222-8222-222222222222'
+    evidence = [{'label': f'Conversation {n}', 'chat_id': f'chat-{n}'} for n in range(1, 4)]
+    old_get, old_post = http.get, http.post
+    saved = []
+    async def read(path, **kwargs):
+        if '/analysis-reports/' in path:
+            return {'id': receipt_id, 'evidence': evidence}
+        return await old_get(path, **kwargs)
+    async def write(path, json=None, **kwargs):
+        if '/analysis-reports/' in path:
+            saved.append(json)
+            return {'id': receipt_id, 'assistant_id': 7, 'title': json['title'], 'content': json['content'], 'created_at': 1,
+                    'destination': {'resource': 'assistant', 'id': '7', 'tab': 'analysis'}}
+        return await old_post(path, json=json, **kwargs)
+    http.get, http.post = read, write
+    plan = await a.auto_work.prepare(proposal(steps=[{'id': 'read', 'title': 'Read', 'command': 'lamb assistant get 7'}],
+        evaluate=False, report={'title': 'Analysis', 'assistant_id': '7', 'analysis_id': receipt_id}))
+    plan['status'] = 'approved'
+    a.auto_work.task['plan'] = plan
+    await a.auto_work.execute_plan()
+    partial = {'json': json.dumps({'content': '1 of 3 reviewed.', 'reviewed_labels': ['Conversation 1']})}
+    with pytest.raises(ValueError, match='provided 3 conversations and the report declares 1 reviewed') as refusal:
+        await a.auto_work.handle('report.save', [], partial)
+    assert 'next_command' in str(refusal.value) and not saved
+    report = await a.auto_work.handle('report.save', [], partial)
+    assert report['destination']['tab'] == 'analysis' and saved[0]['reviewed_chat_ids'] == ['chat-1']
