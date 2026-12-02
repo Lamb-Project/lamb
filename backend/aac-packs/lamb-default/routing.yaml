@@ -719,5 +719,6 @@
         "priority": 1
       }
     ]
-  }
+  },
+  "UNGUIDED_NOTE": "No guide is loaded and this request is answered from reads across several parts of LAMB. Begin your answer with one sentence, in the session language, telling the user that no guide covers this task and that you worked directly from LAMB's commands, so that they can weigh the result. Say nothing else about guides."
 }
