@@ -90,7 +90,7 @@ def test_fresh_session_hears_once_that_moodle_is_not_connected(stores):
     assert agent.shell.allowed_commands=={'assistant.get'}
     assert len(agent.conversation)==1
     text=agent.conversation[0]['content']
-    assert 'not connected Moodle' in text and 'Moodle page' in text
+    assert 'no Moodle connection' in text and 'Moodle page' in text
     attach_to_agent(agent,store)
     assert len(agent.conversation)==1, 'said once, not every turn'
 
@@ -118,3 +118,50 @@ def test_read_only_capability_names_the_organization_setting(stores):
     facts=agent.skill_state['moodle_capability']
     limits=render_permissions('', facts['commands'], facts['write_limit'])
     assert 'Forum posting is unavailable in this session (Moodle writes are disabled for this organization)' in limits
+
+
+def _fresh_agent():
+    from types import SimpleNamespace
+    return SimpleNamespace(shell=SimpleNamespace(allowed_commands={'assistant.get'}),skill_state={},conversation=[],model='fixture-driver')
+
+
+def test_a_malformed_saved_connection_degrades_instead_of_failing(stores):
+    from lamb.moodle.runtime import attach_to_agent
+    db,store=stores
+    with db.get_connection() as c:
+        c.execute("UPDATE Creator_users SET user_config=? WHERE id=7",(json.dumps({'moodle_connection':{'base_url':'not a url ?x=1','username':'demo'}}),))
+    agent=_fresh_agent()
+    attach_to_agent(agent,store)
+    assert agent.shell.allowed_commands=={'assistant.get'}
+    assert 'not valid for this organization' in agent.conversation[0]['content']
+
+
+def test_a_disconnected_account_is_not_told_it_never_connected(stores):
+    from lamb.moodle.runtime import attach_to_agent
+    rt=runtime(stores)
+    agent=_fresh_agent()
+    attach_to_agent(agent,rt.store)
+    rt.store.disconnect();attach_to_agent(agent,rt.store)
+    text=agent.conversation[-1]['content']
+    assert 'no Moodle connection' in text and 'not connected Moodle yet' not in text
+
+
+def test_an_administrator_acting_as_the_creator_is_not_sent_to_connect(stores):
+    from lamb.moodle.runtime import attach_to_agent
+    _,store=stores
+    agent=_fresh_agent()
+    with patch('lamb.services.takeover.active_takeover',return_value={'admin':'a'}):
+        attach_to_agent(agent,store)
+    assert 'Only the creator can connect Moodle' in agent.conversation[0]['content']
+
+
+def test_grade_writes_on_and_forum_off_is_not_called_read_only(stores):
+    from lamb.moodle.runtime import attach_to_agent
+    db,_=stores
+    with db.get_connection() as c:
+        c.execute("UPDATE organizations SET config=? WHERE id=1",(json.dumps({'moodle':{'enabled':True,'base_url':'https://moodle.test','mode':'full','allow_grade_write':True,'write_groups':[]}}),))
+    rt=runtime(stores)
+    agent=_fresh_agent()
+    attach_to_agent(agent,rt.store)
+    text=agent.conversation[0]['content']
+    assert 'forum writes off (Forum writes are not enabled by your organization)' in text and 'read-only (' not in text

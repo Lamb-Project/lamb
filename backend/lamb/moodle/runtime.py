@@ -326,12 +326,15 @@ def unavailable_reason(store):
     policy,record=snap['policy'],snap['record']
     if not policy.enabled:
         return None
+    from lamb.services.takeover import active_takeover
+    who=('Only the creator can connect Moodle to this account; an administrator acting as them cannot.'
+         if active_takeover() else 'The user connects it on the Moodle page in LAMB.')
     if not record:
-        return 'This account has not connected Moodle yet. The user connects it on the Moodle page in LAMB.'
+        return 'This account has no Moodle connection. '+who
     try:
         policy.require_connection_url(record['base_url'])
-    except PermissionError as error:
-        return f'{error}. The user reconnects Moodle on the Moodle page in LAMB.'
+    except (MoodleConfigurationError,PermissionError,TypeError,KeyError):
+        return 'The saved Moodle connection of this account is not valid for this organization. '+who
     return None
 
 
@@ -340,6 +343,8 @@ def write_limit(policy, group):
     try:
         policy.require_write(group)
     except PermissionError as error:
+        if str(error).startswith('This Moodle write group'):
+            return f'{group.capitalize()} writes are not enabled by your organization'
         return str(error)
     return None
 
@@ -380,7 +385,9 @@ def attach_to_agent(agent, store):
         text=('Moodle is not available in this session: '+facts['unavailable']+' Moodle commands are unavailable, including any listed earlier. '
               'When the user asks for Moodle courses or data, say this plainly instead of saying you lack a tool.')
     elif facts:
-        access="forum writes require explicit approval" if facts["forum_write"] else f"read-only ({facts.get('write_limit') or 'writes are off'})"
+        limit=facts.get('write_limit') or 'writes are off'
+        access="forum writes require explicit approval" if facts["forum_write"] else (
+            f"forum writes off ({limit})" if facts["grade_write"] else f"read-only ({limit})")
         if facts["grade_write"]: access += "; grade writes require submission/proposal review and explicit approval"
         line=f"Moodle: {facts['base_url']} as {facts['username']}, {access}. AAC driver provider: {facts['provider']}; model: {agent.model}. Student names, posts and grades sent to this driver reach that provider. A hosted provider receives them off premises; a local deployment keeps them on premises."
         line += ' Read-only Moodle commands are automatically authorized: perform the relevant reads for the user request without asking approval. Clarify only genuinely missing or ambiguous scope. Imports are LAMB writes and still require the application approval, even with read-only Moodle access. Never add a preliminary approval menu.'
