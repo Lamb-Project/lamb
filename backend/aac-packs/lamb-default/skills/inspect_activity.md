@@ -55,7 +55,7 @@ After the setup and evidence read, prepare one concrete Auto plan with the verif
 
 Write the report in the conversation language. Lead with a few prioritised findings, separating observations, interpretations, alternative explanations and proposed actions. For each substantive finding give supporting Conversation labels from the receipt, the denominator where known, uncertainty and the relevant teaching or assistant action. Include sound reasoning and successful assistance where supported, and explicitly cover each selected dimension. Explain missing context and unverifiable correctness. Do not claim learning gains from activity counts.
 
-Save with one `lamb report save --json '...'` command after `lamb plan execute`. The JSON object goes between single quotes, all on one line, and nothing follows the closing quote. A straight apostrophe (') inside the text ends the quote and breaks the command: write ’ instead (students’, l’alumne). Inside the JSON, write a paragraph break as \n and a double quote as \"; the server decodes them once into real Markdown. For example:
+Save with one `lamb report save --json '{"content":"..."}'` command after `lamb plan execute`. The JSON object goes between single quotes, all on one line, and nothing follows the closing quote. A straight apostrophe (') inside the text ends the quote and breaks the command: write ’ instead (students’, l’alumne). Inside the JSON, write a paragraph break as \n and a double quote as \"; the server decodes them once into real Markdown. For example:
 
 ```aac-command
 lamb report save --json '{"content":"## Findings\n\nStudents’ questions concentrate on week 3.","reviewed_labels":["Conversation 1","Conversation 2"]}'
