@@ -1,3 +1,4 @@
+import json
 import asyncio
 from unittest.mock import patch
 from urllib.parse import parse_qs
@@ -77,3 +78,43 @@ def test_dynamic_capability_is_appended_only_when_changed(stores):
     rt.store.disconnect();attach_to_agent(agent,rt.store)
     assert agent.shell.allowed_commands=={'assistant.get'}
     assert len(agent.conversation)==2 and 'unavailable' in agent.conversation[-1]['content']
+
+
+def test_fresh_session_hears_once_that_moodle_is_not_connected(stores):
+    """GDE05, 2 December JAP: an account that never connected Moodle got no Moodle text at all."""
+    from types import SimpleNamespace
+    from lamb.moodle.runtime import attach_to_agent
+    _,store=stores
+    agent=SimpleNamespace(shell=SimpleNamespace(allowed_commands={'assistant.get'}),skill_state={},conversation=[],model='fixture-driver')
+    attach_to_agent(agent,store)
+    assert agent.shell.allowed_commands=={'assistant.get'}
+    assert len(agent.conversation)==1
+    text=agent.conversation[0]['content']
+    assert 'not connected Moodle' in text and 'Moodle page' in text
+    attach_to_agent(agent,store)
+    assert len(agent.conversation)==1, 'said once, not every turn'
+
+
+def test_organization_without_moodle_adds_nothing(stores):
+    from types import SimpleNamespace
+    from lamb.moodle.runtime import attach_to_agent
+    db,store=stores
+    with db.get_connection() as c:
+        c.execute("UPDATE organizations SET config=? WHERE id=1",(json.dumps({'moodle':{'enabled':False,'base_url':'https://moodle.test'}}),))
+    agent=SimpleNamespace(shell=SimpleNamespace(allowed_commands={'assistant.get'}),skill_state={},conversation=[],model='fixture-driver')
+    attach_to_agent(agent,store)
+    assert agent.conversation==[]
+
+
+def test_read_only_capability_names_the_organization_setting(stores):
+    """GDE06, 2 December JAP: the model was told only "read-only" and never why."""
+    from types import SimpleNamespace
+    from lamb.moodle.runtime import attach_to_agent
+    from lamb.moodle.workflow import render_permissions
+    rt=runtime(stores)
+    agent=SimpleNamespace(shell=SimpleNamespace(allowed_commands={'assistant.get'}),skill_state={},conversation=[],model='fixture-driver')
+    attach_to_agent(agent,rt.store)
+    assert 'read-only (Moodle writes are disabled for this organization)' in agent.conversation[0]['content']
+    facts=agent.skill_state['moodle_capability']
+    limits=render_permissions('', facts['commands'], facts['write_limit'])
+    assert 'Forum posting is unavailable in this session (Moodle writes are disabled for this organization)' in limits
