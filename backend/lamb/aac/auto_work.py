@@ -14,7 +14,7 @@ import time
 import uuid
 
 from lamb.aac.authorization import ActionAuthorizer
-from lamb.aac.liteshell.shell import prepare_command, ShellResult
+from lamb.aac.liteshell.shell import prepare_command, report_json_problem, ShellResult
 
 LIMIT = 10
 MAX_STEPS = 50
@@ -654,7 +654,10 @@ class AutoWork:
             if 'json' in kwargs:
                 if 'content' in kwargs or 'reviewed' in kwargs:
                     raise ValueError('Use --json or --content/--reviewed, not both')
-                payload = json.loads(kwargs['json'])
+                try:
+                    payload = json.loads(kwargs['json'])
+                except json.JSONDecodeError:
+                    raise ValueError(report_json_problem(kwargs['json'])) from None
                 if not isinstance(payload, dict) or set(payload) - {'content', 'reviewed_chat_ids', 'reviewed_labels'}:
                     raise ValueError('Report JSON accepts content and reviewed_chat_ids or reviewed_labels only')
                 if 'reviewed_chat_ids' in payload and 'reviewed_labels' in payload:

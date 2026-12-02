@@ -27,6 +27,32 @@ def test_questions_options_and_finished_replies_are_not_nudged():
         assert not announces_unfinished_work(text), text
 
 
+def test_catalan_first_person_future_announces_unfinished_work():
+    """ANA-09: the Catalan reply ended on "Refaré el desament" after a failed report save and nobody acted."""
+    for text in ('No he pogut desar l’informe: s’ha produït un error de format en el contingut enviat. El pla continua '
+                 'actiu i l’assistent s’ha verificat correctament. Refaré el desament amb el format corregit.',
+                 'El format no era correcte. Desaré l’informe ara.', 'Corregiré la llista de converses revisades.',
+                 'Tornaré a provar el desament.', 'Guardaré l’informe i tancaré el pla.',
+                 'Reintentaré l’ordre amb el JSON corregit.', 'Executaré el pla aprovat.',
+                 'No he pogut desar l’informe, però refaré el desament.'):
+        assert announces_unfinished_work(text), text
+
+
+def test_catalan_other_persons_tenses_nouns_and_negations_are_not_nudged():
+    for text in ('L’informe es desarà quan acabi el pla.', 'Desarem l’informe quan ho aprovis.',
+                 'Refaràs el desament tu mateix des del quadre.', 'Ja vaig desar l’informe ahir.',
+                 'He desat l’informe a l’assistent.', 'El desament ha fallat per un error de format.',
+                 'La correcció de l’informe ja està feta.', 'No desaré res sense la teva aprovació.',
+                 'No ho executaré fins que no ho confirmis.', 'No l’enviaré fins que ho revisis.',
+                 'Desaré l’informe? Digues-me si el vols ara.',
+                 # A negation anywhere earlier in the clause holds the step: the teacher asked to wait.
+                 'No desaré ni enviaré res sense la teva aprovació.', 'No us ho enviaré fins que ho aprovis.',
+                 "No t'enviaré l'informe fins que ho revisis.", 'Mai desaré res sense aprovació.',
+                 'No lo guardaré hasta que lo apruebes.', 'No te lo enviaré sin tu aprobación.',
+                 'No el desaré fins que l’aprovis i després l’enviaré.'):
+        assert not announces_unfinished_work(text), text
+
+
 def test_inventory_rows_carry_the_context_for_file_listing():
     rows = {r['name']: r for r in inventory(course())['modules']}
     assert rows['Week 2 Lesson 2 lecture notes']['contextid'] == 3410 + 5000
