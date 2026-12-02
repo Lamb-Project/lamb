@@ -263,17 +263,26 @@ else:
 
 class SkillSelectionValidation(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_selection_never_creates_session(self):
+        # inspect-activity no longer requires assistant_id (797c5122, #557: it resolves the
+        # assistant from the request); improve-assistant still does, so it carries the
+        # missing-required-context case.
+        auth=N(user={'email':'teacher@example.test','id':1},organization={'id':1},is_system_admin=False,is_org_admin=False)
         for body, detail in [({'skill':'manage-knowledge'}, 'not found'),
-                             ({'skill':'inspect-activity'}, 'requires context'),
+                             ({'skill':'improve-assistant'}, 'requires context'),
                              ({'skill':'manage-knowledge-base','context':[]}, 'object')]:
             with self.subTest(body=body):
                 req=N(json=AsyncMock(return_value=body),headers={'content-type':'application/json'},app=N(routes=[]))
-                with patch.object(r,'AACSessionManager') as manager:
+                with knowledge_dependencies(),patch.object(r,'AACSessionManager') as manager:
                     with self.assertRaises(HTTPException) as raised:
-                        await r.create_session(req,N())
+                        await r.create_session(req,auth)
                     self.assertEqual(raised.exception.status_code,400)
                     self.assertIn(detail,raised.exception.detail)
                     manager.assert_not_called()
+        # The relaxed contract: inspect-activity without an assistant is a valid selection.
+        r._validate_skill_selection('inspect-activity',{})
+        with self.assertRaises(HTTPException) as raised:
+            r._validate_skill_selection('improve-assistant',{})
+        self.assertIn('assistant_id',raised.exception.detail)
 
     async def test_saved_invalid_selection_recovers_after_client_allocation(self):
         for skill in ('manage-knowledge', 'inspect-activity'):
