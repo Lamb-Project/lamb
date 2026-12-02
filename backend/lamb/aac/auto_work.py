@@ -14,7 +14,7 @@ import time
 import uuid
 
 from lamb.aac.authorization import ActionAuthorizer
-from lamb.aac.liteshell.shell import prepare_command, ShellResult
+from lamb.aac.liteshell.shell import COMMAND_CONTRACTS, prepare_command, ShellResult
 
 LIMIT = 10
 MAX_STEPS = 50
@@ -45,6 +45,22 @@ def mutation(key, kwargs=None):
     if key == 'assistant.chat':
         return (kwargs or {}).get('persist') in (True, 'true')
     return key in MUTATIONS or ActionAuthorizer().check(key) == 'ask'
+
+
+REPORT_STEP = ("report.save cannot be a plan step. Remove this step and keep or add the plan's report field "
+               '(title and assistant_id, plus analysis_id for an activity analysis). After the approved plan has run '
+               'with lamb plan execute, save the report as its own command, lamb report save --json '
+               '\'{"content": "..."}\' (an activity analysis adds "reviewed_labels"), then run lamb plan finish. '
+               'A plan needs at least one step: if this was its only step, put the access check '
+               'lamb assistant get ASSISTANT_ID in its place.')
+
+
+def plan_step_refusal(key, help_requested=False):
+    """Why a command cannot be a plan step, or None when it can. The structured renderer asks this before it
+    checks any option, so the model learns the rule on its first proposal (ANA-07, 2 December 2026)."""
+    if not (key.startswith(('plan.', 'report.', 'change.', 'skill.')) or help_requested or ActionAuthorizer().check(key) == 'never'):
+        return None
+    return REPORT_STEP if key == 'report.save' else f'{key} cannot be a plan step'
 
 
 def substitute(command, steps, *, preview=False, recovering=None):
@@ -278,12 +294,24 @@ class AutoWork:
         if when not in {'success', 'failure', 'always'} or (after and not any(s['id'] == after for s in steps)):
             raise ValueError('A conditional step must refer to an earlier step')
         preview = substitute(command, steps, preview=True)
-        key, args, kwargs, help_requested = prepare_command(preview, self.agent.shell.allowlist)
-        allowed = self.agent.shell.allowed_commands
+        shell = self.agent.shell
+        try:
+            key, args, kwargs, help_requested = prepare_command(preview, shell.allowlist)
+        except ValueError:
+            # A command that may never be a plan step is refused for that reason, not for its options (ANA-07).
+            key = ActionAuthorizer().resolve_action_key(preview)
+            runnable = (key in COMMAND_CONTRACTS and (shell.allowlist is None or key.split('.')[0] in shell.allowlist)
+                        and (shell.allowed_commands is None or key in shell.allowed_commands))
+            refusal = plan_step_refusal(key) if runnable else None
+            if refusal:
+                raise ValueError(refusal) from None
+            raise
+        allowed = shell.allowed_commands
         if allowed is not None and key not in allowed:
             raise ValueError(f'{key} is outside your role')
-        if key.startswith(('plan.', 'report.', 'change.', 'skill.')) or help_requested or ActionAuthorizer().check(key) == 'never':
-            raise ValueError(f'{key} cannot be a plan step')
+        refusal = plan_step_refusal(key, help_requested)
+        if refusal:
+            raise ValueError(refusal)
         if key == 'test.run' and not any(k in kwargs for k in ('case', 'scenario', 's')):
             raise ValueError('Plan test runs need --case ID or --case @earlier_step.id; list cases first. This freezes the selected set.')
         if key == 'test.run':

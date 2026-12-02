@@ -110,7 +110,8 @@ def _token(value, field, problems, known_steps):
 
 def render_step(step, known_steps):
     """(command, problems) for one structured step. The command is None when it cannot be written."""
-    from lamb.aac.liteshell.shell import COMMAND_CONTRACTS
+    from lamb.aac.auto_work import plan_step_refusal
+    from lamb.aac.liteshell.shell import BOOLEAN_OPTIONS, COMMAND_CONTRACTS
     problems = []
     unknown = set(step) - STEP_FIELDS
     if unknown:
@@ -124,6 +125,10 @@ def render_step(step, known_steps):
         group = sorted(k.replace('.', ' ') for k in COMMAND_CONTRACTS if k.startswith(tokens[0] + '.'))
         hint = ('Operations of this group: ' + ', '.join(group) + '.') if group else 'Use lamb help to list the installed operations.'
         return None, problems + [{'field': 'operation', 'problem': f'"{" ".join(tokens)}" is not an installed operation. {hint}'}]
+    # A step that may not be in a plan is refused for that reason first: correcting its options would not help (ANA-07).
+    refusal = plan_step_refusal(key) if contract is not None else None
+    if refusal:
+        return None, problems + [{'field': 'operation', 'problem': refusal}]
     arguments, options = step.get('arguments', []), step.get('options', {})
     if not isinstance(arguments, list):
         problems.append({'field': 'arguments', 'problem': 'Expected a list of positional values.'})
@@ -153,7 +158,9 @@ def render_step(step, known_steps):
             listed = ', '.join(sorted(a.replace('-', '_') for a in accepted)) or 'none'
             problems.append({'field': field, 'problem': f'{" ".join(tokens)} has no option "{name}". Its options: {listed}.'})
             continue
-        if value is True:
+        if value is True and accepted is not None and name.replace('-', '_') not in BOOLEAN_OPTIONS:
+            problems.append({'field': field, 'problem': f'"{name}" takes a value; true is only for a flag. Give the value itself: text, a number or {{"ref": "step_id.field"}}.'})
+        elif value is True:
             command.append(flag)
         elif value is False or value is None:
             continue  # an option that is not wanted is simply absent
