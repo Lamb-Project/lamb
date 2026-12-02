@@ -164,11 +164,11 @@
 	let dismissedCanvas = $state(null);
     let canvasDialog = $state(null);
     function expandCanvas() { canvasDialog?.showModal(); canvasDialog?.querySelector("[data-canvas-back]")?.focus(); }
-	let latestCanvas = $derived(canvasFromMessages(messages));
+	let latestCanvas = $derived(canvasFromMessages(messages, loading));
 	let canvasData = $derived(latestCanvas?.key === dismissedCanvas ? null : latestCanvas);
 
-	function renderAssistantMessage(content) {
-		return renderMarkdown(splitCanvasContent(content).text);
+	function renderAssistantMessage(content, finished) {
+		return renderMarkdown(splitCanvasContent(content, finished).text);
 	}
 
 	onMount(async () => {
@@ -442,7 +442,7 @@
 		bind:this={scrollContainer}
 		class="flex-1 overflow-y-auto px-4 py-3 space-y-3"
 	>
-		{#each messages as msg}
+		{#each messages as msg, index}
 			{#if msg.role === 'user'}
 				<div class="my-3">
 					<hr class="border-t-2" class:border-blue-400={darkMode} class:border-blue-300={!darkMode}>
@@ -454,7 +454,7 @@
 				</div>
 			{:else if msg.role === 'assistant'}
 				<div class="aac-md pl-2 leading-relaxed font-sans text-sm" class:text-green-300={darkMode} class:text-gray-700={!darkMode}>
-					{@html renderAssistantMessage(msg.content)}
+					{@html renderAssistantMessage(msg.content, !(loading && index === messages.length - 1))}
 				</div>
 			{:else if msg.role === 'system'}
 				<div class="pl-2 opacity-50 italic text-xs">
