@@ -54,6 +54,8 @@ class AnalyticsChatsPagingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((data['page'], data['total_pages'], data['has_more'], len(data['chats'])), (1, 1, False, 30))
 
     async def test_page_past_the_end_is_empty_and_says_so(self):
+        for page in (1, 2, 3):
+            await self.run_page(page, 10, 30)
         data = await self.run_page(4, 10, 30)
         self.assertEqual(data, {'page': 4, 'per_page': 10, 'total': 30, 'total_pages': 3, 'has_more': False,
                                 'sources': {}, 'chats': []})
@@ -128,3 +130,43 @@ class AnalyticsChatsPagingTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class UnreadPagesTests(unittest.IsolatedAsyncioTestCase):
+    """JAP PAG-04, round 4 (3 December 2026): after pages 1, 8 and 9 of a 151-chat listing,
+    LEGATUS told the teacher the listing was complete."""
+    def setUp(self):
+        self.http = N(get=AsyncMock())
+        self.shell = LiteShell('http://unused', 'private-token', 'test@example.test', 1, _http_client=self.http)
+
+    async def page(self, page, total=151, extra=''):
+        self.http.get.return_value = server_page(page, 20, total)
+        result = await self.shell.execute(f'lamb analytics chats 91 --page {page} --per-page 20{extra}')
+        self.assertTrue(result.success, result.error)
+        return result.data
+
+    async def test_the_last_page_names_the_pages_not_read(self):
+        self.assertNotIn('unread_pages', await self.page(1))
+        for last in (8, 9):  # the last page, then the empty page past it
+            data = await self.page(last)
+            self.assertEqual(data['unread_pages'], '2-7')
+            self.assertIn('6 of 8 pages of this listing were not read in this turn: 2-7', data['listing_note'])
+
+    async def test_a_listing_read_in_full_carries_no_note(self):
+        for n in range(1, 9):
+            data = await self.page(n)
+        self.assertNotIn('unread_pages', data)
+        self.assertNotIn('listing_note', data)
+
+    async def test_another_filter_is_another_listing(self):
+        for n in range(1, 8):
+            await self.page(n)
+        data = await self.page(8, extra=' --search bees')
+        self.assertEqual(data['unread_pages'], '1-7')
+
+    async def test_the_note_reaches_the_model_preview_with_every_row(self):
+        await self.page(1, total=400)
+        data = await self.page(20, total=400)
+        shown = preview(data)
+        self.assertEqual((shown['unread_pages'], len(shown['chats'])), ('2-19', 20))
+        self.assertIn('not complete', shown['listing_note'])

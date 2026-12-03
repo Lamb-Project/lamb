@@ -271,7 +271,8 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
     async def test_analytics_filters_paths_and_policy(self):
         self.http.get.return_value={'chats':[{'id':'a'}],'total':6,'page':2,'per_page':5,'total_pages':2}
         r=await self.shell.execute('lamb analytics chats 12 --page 2 --per-page 5 --search "hello world" --start-date 2026-01-01 --end-date 2026-12-31 --user-id u')
-        self.assertEqual(r.data,{'page':2,'per_page':5,'total':6,'total_pages':2,'has_more':False,'sources':{},'chats':[{'id':'a'}]})
+        self.assertEqual({k:v for k,v in r.data.items() if k not in {'unread_pages','listing_note'}},{'page':2,'per_page':5,'total':6,'total_pages':2,'has_more':False,'sources':{},'chats':[{'id':'a'}]})
+        self.assertEqual(r.data['unread_pages'],'1')  # only page 2 of 2 was read
         self.assertEqual(self.http.get.call_args.args[0],'/creator/analytics/assistant/12/chats')
         self.assertEqual(self.http.get.call_args.kwargs['params'],{'page':2,'per_page':5,'search_content':'hello world','start_date':'2026-01-01','end_date':'2026-12-31','user_id':'u'})
         for key,args in [('stats','12'),('timeline','12 --period week'),('chat-detail','12 chat-a')]:
