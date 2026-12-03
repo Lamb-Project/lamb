@@ -414,3 +414,11 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
 
 
 AAC_DESCRIPTION = 'Retrieves hierarchical knowledge-base chunks using a model-generated query.'
+
+
+def aac_organization_note(small_fast_model, provider_ready):
+    """What this processor does in one organization, for LEGATUS's capability map."""
+    from lamb.completions.small_fast_model_helper import query_rewrite_note
+    return query_rewrite_note(small_fast_model, provider_ready,
+                              'It then matches the same RAG_Top_k chunks simple_rag would for that query; a chunk '
+                              'ingested with parent-child chunking comes back as its parent text.')

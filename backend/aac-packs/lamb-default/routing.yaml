@@ -650,7 +650,7 @@
       },
       {
         "skill": "manage-knowledge-base",
-        "pattern": "\\b(knowledge bases?|kb|base de conocimiento|base de coneixement)\\b"
+        "pattern": "\\b(?:(?:create|make|build|set up|need|want|delete|remove|rename|update|edit|share|unshare|query|search|inspect|check|verify|list|show|crea|crear|creame|haz|hazme|hacer|genera|generar|quiero|necesito|borra|borrar|elimina|eliminar|actualiza|actualizar|edita|editar|comparte|compartir|consulta|consultar|busca|buscar|revisa|revisar|comprueba|comprobar|lista|listar|muestra|mostrar|fes|fes-me|fer|vull|necessito|esborra|esborrar|actualitza|actualitzar|comparteix|cerca|cercar|comprova|comprovar|llista|llistar|mostra)\\s+(?:(?:me|us)\\s+)?(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:add|ingest|upload|import|anade|anadir|afegeix|afegir|sube|subir|puja|pujar|importa|importar)\\b[^.?!]{0,60}?\\b(?:to|into|in|a|al|en|dins)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:status|jobs?|ingestion|files?|documents?|estado|estat|ingesta|archivos|fitxers|documentos)\\s+(?:of|in|for|de|del|en)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:what(?:'s|’s|\\s+is)\\s+in|que\\s+hay\\s+en|que\\s+hi\\s+ha\\s+(?:a|en|dins))\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:ready|lista|llesta|preparada|a punt)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3})(?:knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement)\\b|\\b(?:knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement)(?:\\s+\\d+)?\\s+(?:(?:is|esta)\\s+)?(?:status|jobs?|ingestion|files?|documents?|estado|estat|ingesta|archivos|fitxers|documentos|ready|lista|llesta|preparada|a punt)\\b"
       },
       {
         "skill": "inspect-activity",
@@ -719,5 +719,6 @@
         "priority": 1
       }
     ]
-  }
+  },
+  "UNGUIDED_NOTE": "No guide is loaded and this request is answered from reads across several parts of LAMB. Begin your answer with one sentence, in the session language, telling the user that no guide covers this task and that you worked directly from LAMB's commands, so that they can weigh the result. Say nothing else about guides. End the answer with one sentence on what these reads could not establish and why (compass rule 4): something no command you ran returns, such as how well an assistant answers, which only tests show."
 }

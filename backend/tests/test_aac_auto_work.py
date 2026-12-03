@@ -108,6 +108,33 @@ async def test_one_approval_covers_creation_run_evaluation_and_report():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('evaluate', [
+    'lamb test evaluate run_1 7 good', 'lamb test evaluate run_1 good 7'])
+async def test_the_plan_counts_an_evaluation_in_every_argument_order(evaluate):
+    # JAP DEMO-07, 2 December: evaluations written RUN VERDICT ASSISTANT were saved but never counted,
+    # so the report and plan finish were refused for runs that already had an evaluation.
+    a, h, _ = agent()
+    await prepare(a, proposal())
+    await a._resolve_pending_action('yes')
+    assert (await a._execute_tool(tool('lamb plan execute')))['success']
+    result = await a._execute_tool(tool(evaluate))
+    assert result['success'] and not a.pending_action, result
+    assert a.auto_work.task['plan']['evaluated'] == ['run_1']
+    assert (await a._execute_tool(tool('lamb report save --content Final')))['success']
+    assert (await a._execute_tool(tool('lamb plan finish')))['success']
+
+
+@pytest.mark.asyncio
+async def test_the_older_order_does_not_cover_another_assistant():
+    a, h, _ = agent()
+    await prepare(a, proposal())
+    await a._resolve_pending_action('yes')
+    await a._execute_tool(tool('lamb plan execute'))
+    assert (await a._execute_tool(tool('lamb test evaluate run_1 good 8')))['awaiting_user_confirmation']
+    assert not h.evaluations and a.auto_work.task['plan']['evaluated'] == []
+
+
+@pytest.mark.asyncio
 async def test_concrete_plan_does_not_approve_other_writes_or_other_runs():
     a, h, _ = agent()
     await prepare(a, proposal())
@@ -290,6 +317,58 @@ async def test_final_report_requires_completed_steps_and_evaluations():
     assert (await a._execute_tool(tool('lamb report save --content Final')))['success']
     with pytest.raises(ValueError, match='final report'):
         await a.auto_work.prepare(proposal(), extend=True)
+
+
+@pytest.mark.asyncio
+async def test_report_waits_only_for_answered_runs_and_names_them():
+    """A debug run has no answer and a listing step only reads earlier runs; neither needs an evaluation.
+    The refusal names the runs still to evaluate (2 December JAP, DEMO-07)."""
+    a, h, _ = agent()
+    h.runs.append({'id': 'old_run', 'assistant_id': 7, 'scenario_id': 'case_0', 'response': 'Earlier answer'})
+    steps = proposal()['steps'] + [
+        {'id': 'debug', 'title': 'Debug it', 'command': 'lamb test run 7 --case @create.id --debug', 'after': 'create'},
+        {'id': 'history', 'title': 'List runs', 'command': 'lamb test runs 7'}]
+    await prepare(a, proposal(steps=steps))
+    await a._resolve_pending_action('yes')
+    executed = await a._execute_tool(tool('lamb plan execute'))
+    assert executed['success'], executed
+    live = h.runs[1]['id']
+    assert 'evaluate runs ' + live in executed['data']['next']
+    refused = await a._execute_tool(tool('lamb report save --content unevaluated'))
+    assert not refused['success'] and live in refused['error'] and 'old_run' not in refused['error']
+    assert h.runs[2]['id'] not in refused['error'], 'the debug run is not demanded'
+    finish = await a._execute_tool(tool('lamb plan finish'))
+    assert not finish['success']
+    listed = await a._execute_tool(tool('lamb test evaluate old_run 7 bad'))
+    assert listed['awaiting_user_confirmation'], 'the approval does not cover a run a step only listed'
+    a.pending_action = None
+    debugged = await a._execute_tool(tool(f"lamb test evaluate {h.runs[2]['id']} 7 bad"))
+    assert debugged['awaiting_user_confirmation'], 'nor a debug run, which has no answer'
+    a.pending_action = None
+    assert len(h.evaluations) == 0
+    await a._execute_tool(tool(f'lamb test evaluate {live} 7 good --notes Evidence'))
+    assert len(h.evaluations) == 1 and not a.pending_action
+    saved = await a._execute_tool(tool('lamb report save --content Final'))
+    assert saved['success'], saved
+    assert (await a._execute_tool(tool('lamb plan finish')))['success']
+
+
+def test_answered_runs_keep_a_step_whose_command_no_longer_parses():
+    from lamb.aac.auto_work import answered_runs
+    plan = {'evaluated': [], 'steps': [
+        {'id': 'odd', 'command': "lamb test run 7 --case 'unclosed", 'result': {'id': 'r1', 'assistant_id': 7, 'scenario_id': 'c'}},
+        {'id': 'dbg', 'command': 'lamb test run 7 --case c --debug', 'result': {'id': 'r2', 'assistant_id': 7, 'scenario_id': 'c'}},
+        {'id': 'list', 'command': 'lamb test runs 7', 'result': [{'id': 'r3', 'assistant_id': 7, 'scenario_id': 'c'}]}]}
+    assert answered_runs(plan) == ['r1']
+
+
+@pytest.mark.parametrize('option, answered', [('--debug', False), ('--bypass', False), ('-b', False), ('--debug true', False),
+                                              ('--debug false', True), ('', True)])
+def test_only_a_model_calling_run_has_an_answer(option, answered):
+    from lamb.aac.auto_work import answered_runs
+    plan = {'evaluated': [], 'steps': [{'id': 'run', 'command': f'lamb test run 7 --case c {option}'.strip(),
+                                        'status': 'failed', 'result': {'id': 'r1', 'assistant_id': 7, 'scenario_id': 'c'}}]}
+    assert answered_runs(plan) == (['r1'] if answered else [])
 
 
 @pytest.mark.asyncio
@@ -518,3 +597,18 @@ async def test_a_report_that_reviews_part_of_the_analysis_is_stopped_once():
     assert 'next_command' in str(refusal.value) and not saved
     report = await a.auto_work.handle('report.save', [], partial)
     assert report['destination']['tab'] == 'analysis' and saved[0]['reviewed_chat_ids'] == ['chat-1']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('command, expected', [
+    ('lamb test evaluate run_1 good --assistant 7', 'lamb test evaluate run_1 good --assistant 7'),
+    ('lamb test evaluate run_1 mixed --assistant "prova carles"', 'lamb test evaluate run_1 mixed --assistant 7'),
+    ('lamb test evaluate run_1 good "prova carles"', 'lamb test evaluate run_1 good 7'),
+    ('lamb test evaluate run_1 "prova carles" bad', 'lamb test evaluate run_1 7 bad'),
+])
+async def test_a_verdict_is_never_resolved_as_an_assistant(command, expected):
+    """JAP round 4, DEMO run o: 'test evaluate RUN good --assistant 156' was refused before approval
+    with "No accessible assistant matches 'good'"; the open plan could then be neither finished nor replaced."""
+    a, _, _ = agent()
+    normalized = await a.auto_work.normalize(command)
+    assert shlex.split(normalized) == shlex.split(expected)

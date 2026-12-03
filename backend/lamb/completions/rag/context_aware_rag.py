@@ -431,3 +431,10 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
 
 
 AAC_DESCRIPTION = 'Uses conversation context and a model to reformulate the retrieval query.'
+
+
+def aac_organization_note(small_fast_model, provider_ready):
+    """What this processor does in one organization, for LEGATUS's capability map."""
+    from lamb.completions.small_fast_model_helper import query_rewrite_note
+    return query_rewrite_note(small_fast_model, provider_ready,
+                              'It then retrieves exactly as simple_rag does, so only the query can differ.')

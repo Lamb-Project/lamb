@@ -4,4 +4,4 @@
 stable: "2.0"    # the pack shipped with this LAMB version
 legacy: ["1.13.6"]    # at most two: the stable packs of the two previous LAMB versions
 rc: null    # one release candidate, or none
-beta: null    # the pack being written in lamb-default/, or none
+beta: "2.1-beta.1"    # the pack being written in lamb-default/, or none

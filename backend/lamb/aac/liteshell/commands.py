@@ -697,10 +697,14 @@ async def analytics_report(ctx, args, kwargs):
 
 @register("analytics.chats")
 async def analytics_chats(ctx, args, kwargs):
-    """List assistant chats with CLI-compatible filters."""
-    data = await ctx.http.get(f"/creator/analytics/assistant/{args[0]}/chats",
-                             params=_analytics_params(kwargs, {"page": 1, "per_page": 20}))
-    return data.get("chats", [])
+    """List one page of assistant chats with CLI-compatible filters. Returns page, per_page, total, total_pages and has_more with the chats; has_more false means there is no later page."""
+    params = _analytics_params(kwargs, {"page": 1, "per_page": 20})
+    data = await ctx.http.get(f"/creator/analytics/assistant/{args[0]}/chats", params=params)
+    # Keep the server's paging fields so the end of the listing is stated, not inferred from an empty page.
+    page, total_pages = data.get("page", params["page"]), data.get("total_pages")
+    return {"page": page, "per_page": data.get("per_page", params["per_page"]), "total": data.get("total"),
+            "total_pages": total_pages, "has_more": None if total_pages is None else page < total_pages,
+            "chats": data.get("chats", [])}
 
 
 @register("analytics.chat-detail")

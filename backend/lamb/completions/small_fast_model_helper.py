@@ -135,3 +135,26 @@ def is_small_fast_model_configured(assistant_owner: str) -> bool:
     """
     config = get_small_fast_model_info(assistant_owner)
     return bool(config.get('provider') and config.get('model'))
+
+
+def query_rewrite_note(small_fast_model: Dict[str, str], provider_ready: bool, retrieval: str) -> str:
+    """What a RAG processor that rewrites its query with the small-fast model does in one organization.
+
+    For LEGATUS's capability map (JAP DEMO-07). Without a small-fast model, or when its provider is
+    not an enabled connector here, every rewrite fails and the processor queries with the last user
+    message. retrieval says how the processor's retrieval differs from simple_rag's.
+    """
+    provider, model = small_fast_model.get('provider'), small_fast_model.get('model')
+    missing = 'When a needed passage is missing, look at RAG_Top_k and the knowledge base contents.'
+    if not (provider and model):
+        cause = 'This organization has no small-fast model'
+    elif not provider_ready:
+        cause = (f"This organization's small-fast model ({provider}/{model}) uses {provider}, "
+                 'which is not an enabled connector here')
+    else:
+        return (f"Rewrites the query from the last turns of the conversation with this organization's small-fast "
+                f"model ({provider}/{model}); if that call fails it queries with the last user message. {retrieval} "
+                'It helps follow-up questions that depend on earlier turns. A first question has no earlier turns, '
+                f'so it gets at most a rewording. {missing}')
+    return (f'{cause}, so this processor queries with the last user message, the same query simple_rag sends. '
+            f'{retrieval} Switching to it from simple_rag does not change which chunks are retrieved. {missing}')

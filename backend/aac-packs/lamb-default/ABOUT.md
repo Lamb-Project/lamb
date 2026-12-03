@@ -1,25 +1,21 @@
 ---
-summary: The next knowledge pack, being written. Guides are advice only: LEGATUS explores the tools your LAMB offers when no guide fits a request, says what it could not establish, and tells enrolled Moodle courses from active ones.
+summary: The next knowledge pack, being written. Activity analysis asks which learning scenario to use, missed retrieval is fixed by reach, LEGATUS says when no guide covers a task, and the activity report save no longer breaks on an apostrophe.
 ---
 
 ## What this version is for
 
-This is the pack being prepared to follow the one that ships with LAMB 0.9. It is the first written entirely as guidance: it tells LEGATUS how to do a task well and never decides what LEGATUS may do. What a person may do in LAMB is decided by LAMB itself, from their role, their ownership of each resource and the approvals they give.
+This is the pack being prepared to follow 2.0, the pack that ships with LAMB 0.9. It keeps everything 2.0 does and corrects guidance that JAP acceptance tests showed LEGATUS following wrongly.
 
 It changes without notice while it is a beta. Use it in an organization where you try things out.
 
 ## What changed
 
-Compared with pack 1.13.6:
+Compared with pack 2.0:
 
-- **Working without a guide.** LEGATUS is told what to do when a request was not anticipated: read the list of tools, plan the reads that answer the question, propose any change for your approval, and say that it worked without a guide.
-- **Real limits are named.** When something cannot be done, LEGATUS says which it is: a tool LAMB does not have, a permission you lack, an integration that is not connected, or information the source does not hold. A missing guide is never the reason.
-- **Enrolled is not active.** Asked for your active Moodle courses, LEGATUS says which criterion it applies and what evidence supports it, and says so when Moodle gives no dates or activity to decide with.
-- **Plans as fields.** To prepare several steps for one approval, LEGATUS fills in a form (operation, values, options) and LAMB writes the commands. It no longer has to quote text inside text, which is what made it fail on a plan with a long instruction. When a plan is refused it corrects the named field and keeps your wording.
-- **Nothing is built on a partial import.** If some course documents did not finish ingesting, the assistant that depends on them is not created, and LEGATUS says which documents are missing.
-- **Saved tests in debug mode.** Asked to run your tests in debug mode, LEGATUS saves one debug run per test case, showing what was retrieved and what the model would receive, and reads each one back. It keeps the one-off inspection for a question that is not a saved test.
-- **Rubrics in the system prompt.** For an assistant with a rubric, LEGATUS writes the assignment and the instructions in the system prompt and leaves the prompt template as the student's input alone. LAMB adds the rubric and the final score line itself.
-- **No roles in the pack.** The pack no longer assigns tools to roles. That list was empty in 1.13.6; the possibility is now removed.
+- **The scenario is the teacher's choice.** Before analysing an assistant's activity, LEGATUS asks once whether to use one of your learning scenarios, define one or proceed with a general analysis, also when you clicked Full audit. It uses a scenario without asking only when you selected it for the session. Pack 2.0 told it both to ask and to use any scenario that looked relevant, and in English it chose one from the list without asking.
+- **Missed retrieval is fixed by reach, not by another processor.** When a test fails because the passage it needs was not retrieved, LEGATUS proposes raising top-k (for example from 3 to 5) or fixing the source and how it was split, then reruns the same test. It no longer proposes context-aware retrieval for this: that processor changes only follow-up questions, and without the organization's small fast model it searches exactly as simple retrieval does. New knowledge-base assistants are proposed with top-k 5 instead of 3. Pack 2.0 called more top-k only an experiment, and LEGATUS switched processor on a single question that the switch could not change.
+- **LEGATUS says when no guide covers the task.** Pack 2.0 promised this and did not keep it: any mention of knowledge bases loaded the knowledge-base guide, so a comparison of your assistants and their knowledge bases looked covered. That guide now loads by itself only when you ask to create, fill, list, query, check, share or delete a knowledge base, or whether one is ready, and LEGATUS says in one sentence, before the answer, when no guide it has loaded describes the task. Because the instruction alone was not followed, LAMB now reminds LEGATUS of it during the turn, once it has read from two parts of LAMB with no guide loaded. The same reminder asks it to end with what those reads could not establish, which pack 2.0 also promised and LEGATUS did not say without being asked.
+- **Saving an activity report.** The activity guide shows one correct save command, on one line, with ’ in place of the straight apostrophe that broke it, and tells LEGATUS to correct a failed save in the same turn instead of repeating it or promising it. It also says that saving the report is never a step of the plan: with pack 2.0 LEGATUS sometimes put it there, the plan was refused and the report was not saved.
 
 ## Guides in this version
 

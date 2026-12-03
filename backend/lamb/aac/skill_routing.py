@@ -103,16 +103,19 @@ class SkillRouting:
             # select a new appended snapshot without rewriting the pinned prefix.
             facts = state.get('moodle_capability') or {}
             moodle_permissions = sorted(facts.get('commands', []))
+            write_limit = facts.get('write_limit')
         cache_identity = [skill_id, context, state.get("policy_version"), state.get('pack_version')]
         if moodle_permissions is not None:
             cache_identity.append(moodle_permissions)
+            if write_limit:
+                cache_identity.append(write_limit)
         cache_key = digest(cache_identity)
         snapshots = state.setdefault('snapshots', {})
         if cache_key not in snapshots:
             skill = load_skill(skill_id, dict(context), pack.skills_dir if pack else None)
             if moodle_permissions is not None:
                 from lamb.moodle.workflow import render_permissions
-                skill['prompt'] = render_permissions(skill['prompt'], moodle_permissions)
+                skill['prompt'] = render_permissions(skill['prompt'], moodle_permissions, write_limit)
             snapshots[cache_key] = {'id': skill['metadata']['id'], 'prompt': skill['prompt'],
                                     'version': digest(skill['prompt']), 'context': context}
         snapshot = snapshots[cache_key]
@@ -189,6 +192,40 @@ class SkillRouting:
         self.skill_state['last_request'] = current
         if self.session_logger:
             self.session_logger.log('request_prefix', evidence)
+
+
+# Command groups that are LEGATUS's own machinery, not the user's resources.
+_ENGINE_GROUPS = {'skill', 'plan', 'result', 'docs', 'session', 'help', 'change'}
+
+
+def unguided_turn_note(agent, action_key, help_requested, result):
+    """Schedule the pack's UNGUIDED_NOTE once in a turn that, with no guide loaded, has read from
+    two groups of LAMB resources: a task built from reads that no guide describes (issue #567).
+
+    The compass asks LEGATUS to say so in one sentence; three JAP campaigns (GDE11, 25 November to
+    2 December 2026) showed the system prompt alone does not get it said. Packs without the key
+    (every release before 2.1) are unchanged."""
+    pack = getattr(agent, 'pack', None)
+    state = agent.skill_state
+    try:
+        note = pack.data('routing.yaml').get('UNGUIDED_NOTE') if pack else None
+    except (OSError, ValueError, AttributeError):
+        note = None
+    if not note or state is None or state.get('skill_id') or help_requested or not result.get('success'):
+        return
+    if result.get('awaiting_user_confirmation') or action_key.split('.')[0] in _ENGINE_GROUPS:
+        return
+    turn = getattr(agent, '_turn_id', '')
+    seen = getattr(agent, '_unguided_turn', None)
+    if not seen or seen['turn'] != turn:
+        seen = agent._unguided_turn = {'turn': turn, 'groups': set(), 'noted': False}
+    seen['groups'].add(action_key.split('.')[0])
+    if len(seen['groups']) >= 2 and not seen['noted']:
+        seen['noted'] = True
+        agent._unguided_note_due = note
+        if agent.session_logger:
+            agent.session_logger.log('unguided_turn_note', {'groups': sorted(seen['groups']),
+                                                            'pack_version': getattr(pack, 'version', None)})
 
 
 def select_workflow(message, state, pack=None):

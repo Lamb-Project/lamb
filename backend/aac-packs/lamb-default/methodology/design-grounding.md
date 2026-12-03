@@ -9,9 +9,15 @@ The educator must select and upload the file through the UI in frontend liteshel
 For multiple documents, changing materials or content too large to include whole,
 consider a knowledge base. Retrieval can omit relevant passages; design questions that
 test coverage and inspect assembled context before trusting answers.
-Context-aware retrieval is worth considering when follow-up questions depend on earlier
-turns. It adds a query-rewriting step, latency and another possible failure. Compare the
-same follow-up scenarios with simpler retrieval before choosing it. More top-k is an
-experiment, not a guaranteed fix. These are design alternatives only when reported by
-the installation capability map. Ask about material size, stability and follow-up needs;
-do not create a KB merely because a user mentions a document.
+When a question fails because the passage it needs was not retrieved (a debug run shows
+which chunks came back), the remedy is retrieval reach, not another processor: raise top-k,
+for example from 3 to 5, or fix the source or how it was split into chunks, then rerun the
+same test. A larger top-k adds text to every answer, so check the rerun before calling it
+fixed. Context-aware retrieval rewrites the query from earlier turns. It helps only
+follow-up questions that depend on those turns, and only when the organization has a
+small fast model: without one it searches with the last message, as simple retrieval
+does. It adds a query-rewriting step, latency and another possible failure. Compare the
+same follow-up scenarios with simpler retrieval before choosing it. These are design
+alternatives only when reported by the installation capability map. Ask about material
+size, stability and follow-up needs; do not create a KB merely because a user mentions
+a document.

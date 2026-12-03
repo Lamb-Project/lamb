@@ -14,7 +14,7 @@ import time
 import uuid
 
 from lamb.aac.authorization import ActionAuthorizer
-from lamb.aac.liteshell.shell import prepare_command, report_json_problem, ShellResult
+from lamb.aac.liteshell.shell import COMMAND_CONTRACTS, prepare_command, report_json_problem, ShellResult
 
 LIMIT = 10
 MAX_STEPS = 50
@@ -45,6 +45,22 @@ def mutation(key, kwargs=None):
     if key == 'assistant.chat':
         return (kwargs or {}).get('persist') in (True, 'true')
     return key in MUTATIONS or ActionAuthorizer().check(key) == 'ask'
+
+
+REPORT_STEP = ("report.save cannot be a plan step. Remove this step and keep or add the plan's report field "
+               '(title and assistant_id, plus analysis_id for an activity analysis). After the approved plan has run '
+               'with lamb plan execute, save the report as its own command, lamb report save --json '
+               '\'{"content": "..."}\' (an activity analysis adds "reviewed_labels"), then run lamb plan finish. '
+               'A plan needs at least one step: if this was its only step, put the access check '
+               'lamb assistant get ASSISTANT_ID in its place.')
+
+
+def plan_step_refusal(key, help_requested=False):
+    """Why a command cannot be a plan step, or None when it can. The structured renderer asks this before it
+    checks any option, so the model learns the rule on its first proposal (ANA-07, 2 December 2026)."""
+    if not (key.startswith(('plan.', 'report.', 'change.', 'skill.')) or help_requested or ActionAuthorizer().check(key) == 'never'):
+        return None
+    return REPORT_STEP if key == 'report.save' else f'{key} cannot be a plan step'
 
 
 def substitute(command, steps, *, preview=False, recovering=None):
@@ -142,13 +158,19 @@ class AutoWork:
             kind, index = 'assistant', 0
             if key in {'test.evaluate', 'test.run-detail', 'test.case-detail', 'test.scenario-detail', 'test.delete-case', 'test.delete-scenario'}:
                 index = 1 if len(args) > 1 else None
-            if key == 'test.evaluate' and len(args) > 2 and args[1] in {'good', 'bad', 'mixed'}:
-                index = 2
+            if key == 'test.evaluate' and len(args) > 1 and args[1] in {'good', 'bad', 'mixed'}:
+                # RUN VERDICT ASSISTANT, or RUN VERDICT --assistant ID: the verdict is never a name.
+                index = 2 if len(args) > 2 else None
         elif key.startswith('kb.') and args and key not in {'kb.create'}:
             kind, index = 'kb', 0
         if index is not None and not str(args[index]).isdigit() and not REF.fullmatch(str(args[index])):
             args[index] = await resolve(self.agent.shell._get_http(), kind, args[index])
             command = render(key, args, kwargs)
+        for option in ('assistant', 'a'):
+            value = kwargs.get(option)
+            if key.startswith('test.') and isinstance(value, str) and not value.isdigit() and not REF.fullmatch(value):
+                kwargs[option] = await resolve(self.agent.shell._get_http(), 'assistant', value)
+                command = render(key, args, kwargs)
         if key in {'assistant.create', 'assistant.update'} and kwargs.get('rag_collections') and not REF.fullmatch(str(kwargs['rag_collections'])):
             kwargs['rag_collections'] = ','.join([await resolve(self.agent.shell._get_http(), 'kb', value.strip())
                                                 for value in kwargs['rag_collections'].split(',') if value.strip()])
@@ -278,12 +300,24 @@ class AutoWork:
         if when not in {'success', 'failure', 'always'} or (after and not any(s['id'] == after for s in steps)):
             raise ValueError('A conditional step must refer to an earlier step')
         preview = substitute(command, steps, preview=True)
-        key, args, kwargs, help_requested = prepare_command(preview, self.agent.shell.allowlist)
-        allowed = self.agent.shell.allowed_commands
+        shell = self.agent.shell
+        try:
+            key, args, kwargs, help_requested = prepare_command(preview, shell.allowlist)
+        except ValueError:
+            # A command that may never be a plan step is refused for that reason, not for its options (ANA-07).
+            key = ActionAuthorizer().resolve_action_key(preview)
+            runnable = (key in COMMAND_CONTRACTS and (shell.allowlist is None or key.split('.')[0] in shell.allowlist)
+                        and (shell.allowed_commands is None or key in shell.allowed_commands))
+            refusal = plan_step_refusal(key) if runnable else None
+            if refusal:
+                raise ValueError(refusal) from None
+            raise
+        allowed = shell.allowed_commands
         if allowed is not None and key not in allowed:
             raise ValueError(f'{key} is outside your role')
-        if key.startswith(('plan.', 'report.', 'change.', 'skill.')) or help_requested or ActionAuthorizer().check(key) == 'never':
-            raise ValueError(f'{key} cannot be a plan step')
+        refusal = plan_step_refusal(key, help_requested)
+        if refusal:
+            raise ValueError(refusal)
         if key == 'test.run' and not any(k in kwargs for k in ('case', 'scenario', 's')):
             raise ValueError('Plan test runs need --case ID or --case @earlier_step.id; list cases first. This freezes the selected set.')
         if key == 'test.run':
@@ -363,13 +397,20 @@ class AutoWork:
         self.task['status'] = 'active'
         self.save()
 
-    def evaluation_allowed(self, args):
+    def evaluation_allowed(self, args, kwargs=None):
+        from lamb.aac.approvals import assistant_argument
         plan = self.task.get('plan') or {}
-        if not self.enabled or plan.get('status') not in {'approved', 'running'} or not plan.get('evaluate') or len(args) != 3:
+        if not self.enabled or plan.get('status') not in {'approved', 'running'} or not plan.get('evaluate') or len(args) not in {2, 3}:
             return False
-        if args[0] in plan['evaluated']:
+        if args[0] in plan['evaluated'] or args[0] not in answered_runs(plan):
+            # The approval covers the answers this plan produced, not runs a step listed or debugged.
             return False
-        return any(str(r.get('id')) == args[0] and str(r.get('assistant_id')) == args[1]
+        # test.evaluate accepts RUN ASSISTANT VERDICT, the older RUN VERDICT ASSISTANT and --assistant;
+        # a plan counts the evaluation whichever order saved it.
+        if not set(args[1:]) & {'good', 'bad', 'mixed'}:
+            return False
+        assistant = str(assistant_argument('test.evaluate', args, kwargs or {}))
+        return any(str(r.get('id')) == args[0] and str(r.get('assistant_id')) == assistant
                    for step in plan['steps'] for r in runs(step.get('result')) if step.get('status') == 'completed')
 
     def covered(self, command):
@@ -381,7 +422,7 @@ class AutoWork:
             recovering = self.executing.get('after') if self.executing.get('when') in {'failure', 'always'} else None
             return canonical(command) == canonical(substitute(self.executing['command'], plan['steps'], recovering=recovering))
         if key == 'test.evaluate':
-            return self.evaluation_allowed(args)
+            return self.evaluation_allowed(args, kwargs)
         if key == 'report.save':
             return bool(plan.get('report')) and not plan.get('report_id')
         return False
@@ -446,7 +487,9 @@ class AutoWork:
                 self.executing = None
                 self.save()
             await self.progress()
-        return self.answer(plan, plan_id=plan['id'], next='Read actual results, evaluate the runs if requested, save the report, then plan finish.')
+        pending = unevaluated(plan) if plan.get('evaluate') else []
+        evaluate = f"evaluate runs {', '.join(pending)} (debug runs need no evaluation)" if pending else 'evaluate the runs if requested'
+        return self.answer(plan, plan_id=plan['id'], next=f'Read actual results, {evaluate}, save the report, then plan finish.')
 
     def answer(self, plan, **fields):
         """What the model gets back from a plan. Whole when it fits in one result. A larger one would be cut to a
@@ -564,7 +607,7 @@ class AutoWork:
                 entry['after'] = await self.snapshot(key, args)
             if key == 'change.restore' and result.success:
                 entry.update(before=result.data.get('before'), after=result.data.get('after'))
-            if result.success and key == 'test.evaluate' and self.evaluation_allowed(args):
+            if result.success and key == 'test.evaluate' and self.evaluation_allowed(args, kwargs):
                 self.task['plan']['evaluated'].append(args[0])
             return result
         except BaseException:
@@ -603,9 +646,9 @@ class AutoWork:
                 if plan.get('report') and not plan.get('report_id'):
                     raise ValueError('Save the requested report before finishing.')
                 if plan.get('evaluate'):
-                    missing = {r['id'] for s in plan['steps'] for r in runs(s.get('result'))} - set(plan['evaluated'])
+                    missing = unevaluated(plan)
                     if missing:
-                        raise ValueError('Evaluate the actual remaining runs before finishing: ' + ', '.join(sorted(missing)))
+                        raise ValueError('Evaluate the actual remaining runs before finishing: ' + ', '.join(missing))
             if kwargs:
                 from lamb.aac.frontend import destination
                 target = destination([kwargs.get('resource', ''), kwargs.get('id', '')], {'tab': kwargs['tab']} if 'tab' in kwargs else {})
@@ -647,8 +690,10 @@ class AutoWork:
                 raise ValueError('Prepare a plan including report: {title, assistant_id} first')
             if any(s['status'] in {'pending', 'running', 'uncertain'} for s in plan['steps']):
                 raise ValueError('Resolve the remaining plan steps before saving the final report.')
-            if plan.get('evaluate') and {r['id'] for s in plan['steps'] for r in runs(s.get('result'))} - set(plan['evaluated']):
-                raise ValueError('Evaluate the actual runs before saving the final report.')
+            missing = unevaluated(plan) if plan.get('evaluate') else []
+            if missing:
+                raise ValueError('Evaluate these runs before saving the final report: ' + ', '.join(missing)
+                                 + '. Debug runs and runs a step only listed need no evaluation.')
             # Structured input preserves Markdown newlines without guessing at
             # whether literal backslash sequences in source text are escapes.
             if 'json' in kwargs:
@@ -780,6 +825,25 @@ def call_count(key, kwargs):
     """A debug run assembles the prompt and calls no model, so it uses none of the allowance."""
     debug = kwargs.get('debug', kwargs.get('bypass', kwargs.get('b')))
     return int(key in {'assistant.chat', 'test.run'} and debug not in (True, 'true'))
+
+
+def answered_runs(plan):
+    """Runs whose answer an evaluating plan asks to have assessed. Only a test run that calls the model produces
+    one: a debug run assembles the prompt and has no answer, and a step that lists or reads earlier runs
+    produces none. A step whose command no longer parses keeps its runs, so the gate never loosens by error."""
+    found = []
+    for step in plan['steps']:
+        try:
+            key, _, kwargs, _ = prepare_command(substitute(step['command'], plan['steps'], preview=True))
+        except ValueError:
+            key, kwargs = 'test.run', {}
+        if key == 'test.run' and call_count(key, kwargs):
+            found += [r['id'] for r in runs(step.get('result')) if r['id'] not in found]
+    return found
+
+
+def unevaluated(plan):
+    return [run for run in answered_runs(plan) if run not in set(plan['evaluated'])]
 
 
 def runs(value):

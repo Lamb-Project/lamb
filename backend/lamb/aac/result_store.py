@@ -84,6 +84,14 @@ def _compact(value):
     return out
 
 
+def _page_rows(value):
+    """The rows key of a page envelope: one list beside numbers, booleans and nulls only (analytics.chats)."""
+    lists = [k for k, v in value.items() if isinstance(v, list)]
+    rest = [v for k, v in value.items() if k not in lists]
+    if len(lists) == 1 and all(v is None or isinstance(v, (bool, int, float)) for v in rest):
+        return lists[0]
+
+
 def preview(value, depth=0):
     """Bounded, truthful preview: never a silently shorter list or object (#521)."""
     if isinstance(value, str): return excerpt(value)
@@ -103,7 +111,9 @@ def preview(value, depth=0):
     if isinstance(value, dict):
         if depth >= 3: return {'keys': [excerpt(str(k), 60) for k in list(value)[:8]], 'key_count':len(value)}
         keys = [k for k in PRIORITY if k in value] + [k for k in value if k not in PRIORITY]
-        out = {excerpt(str(k), 100):preview(value[k], depth+1) for k in keys[:12]}
+        # Paging numbers around a top-level list must not cost its rows the top-level list budget.
+        rows = _page_rows(value) if depth == 0 else None
+        out = {excerpt(str(k), 100):preview(value[k], 0 if k == rows else depth+1) for k in keys[:12]}
         if len(keys) > 12: out['_omitted_keys'] = len(keys) - 12
         return out
     return value
