@@ -1,0 +1,118 @@
+"""analytics.chats states its page position (JAP PAG-02, 2 December 2026).
+
+The command used to return a bare list, so LEGATUS could only infer the end
+of a chat listing from an empty page, and reported a page it never fetched.
+These tests pin that the result carries the server's paging fields, that a
+bounded model preview keeps them without showing fewer rows than the old
+bare list did, and that the audit summary shows them.
+No network or database required.
+"""
+import unittest
+from types import SimpleNamespace as N
+from unittest.mock import AsyncMock
+
+from lamb.aac.agent.summarize import summarize_result
+from lamb.aac.liteshell.shell import LiteShell
+from lamb.aac.result_store import compact, preview
+
+
+def chats(first, count):
+    return [{'id': f'chat-{i:03d}', 'title': f'Chat {i:03d}', 'user_id': 'User_001', 'user_name': 'User_001',
+             'user_email': None, 'message_count': 1, 'created_at': '2026-11-06T21:20:09',
+             'updated_at': '2026-11-06T21:20:09', 'source': 'owi'} for i in range(first, first + count)]
+
+
+def server_page(page, per_page, total):
+    """The creator analytics endpoint's ChatListResponse for a listing of `total` chats."""
+    start = (page - 1) * per_page
+    return {'chats': chats(start, max(0, min(per_page, total - start))), 'total': total, 'page': page,
+            'per_page': per_page, 'total_pages': (total + per_page - 1) // per_page}
+
+
+class AnalyticsChatsPagingTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.http = N(get=AsyncMock())
+        self.shell = LiteShell('http://unused', 'private-token', 'test@example.test', 1, _http_client=self.http)
+
+    async def run_page(self, page, per_page, total):
+        self.http.get.return_value = server_page(page, per_page, total)
+        result = await self.shell.execute(f'lamb analytics chats 91 --page {page} --per-page {per_page}')
+        self.assertTrue(result.success, result.error)
+        return result.data
+
+    async def test_middle_page_says_more_pages_exist(self):
+        data = await self.run_page(2, 10, 30)
+        self.assertEqual({k: v for k, v in data.items() if k != 'chats'},
+                         {'page': 2, 'per_page': 10, 'total': 30, 'total_pages': 3, 'has_more': True})
+        self.assertEqual([c['id'] for c in data['chats']], [f'chat-{i:03d}' for i in range(10, 20)])
+
+    async def test_last_page_says_no_more_pages(self):
+        data = await self.run_page(3, 10, 30)
+        self.assertEqual((data['page'], data['total_pages'], data['has_more'], len(data['chats'])), (3, 3, False, 10))
+        data = await self.run_page(1, 50, 30)
+        self.assertEqual((data['page'], data['total_pages'], data['has_more'], len(data['chats'])), (1, 1, False, 30))
+
+    async def test_page_past_the_end_is_empty_and_says_so(self):
+        data = await self.run_page(4, 10, 30)
+        self.assertEqual(data, {'page': 4, 'per_page': 10, 'total': 30, 'total_pages': 3, 'has_more': False,
+                                'chats': []})
+
+    async def test_empty_listing_has_no_pages(self):
+        data = await self.run_page(1, 20, 0)
+        self.assertEqual(data, {'page': 1, 'per_page': 20, 'total': 0, 'total_pages': 0, 'has_more': False,
+                                'chats': []})
+
+    async def test_missing_paging_fields_are_unknown_not_invented(self):
+        self.http.get.return_value = {'chats': chats(0, 2)}
+        result = await self.shell.execute('lamb analytics chats 91 --page 2 --per-page 5')
+        self.assertEqual({k: v for k, v in result.data.items() if k != 'chats'},
+                         {'page': 2, 'per_page': 5, 'total': None, 'total_pages': None, 'has_more': None})
+
+    async def test_bounded_model_preview_keeps_paging_fields(self):
+        # A page of 100 exceeds the model result limit, so the list is compacted; the position must survive it.
+        data = await self.run_page(1, 100, 151)
+        projected = compact({'success': True, 'data': data}, store=None, origin={'command': 'analytics.chats'})
+        self.assertTrue(projected['context_result']['truncated'])
+        self.assertEqual({k: projected['data'][k] for k in ('page', 'per_page', 'total', 'total_pages', 'has_more')},
+                         {'page': 1, 'per_page': 100, 'total': 151, 'total_pages': 2, 'has_more': True})
+        # The paging fields must not shrink the rows shown: as many as the old bare list showed.
+        bare = compact({'success': True, 'data': data['chats']}, store=None, origin={'command': 'analytics.chats'})
+        rows = projected['data']['chats']
+        self.assertEqual((rows['total'], rows['shown'], rows['items']),
+                         (100, bare['data']['shown'], bare['data']['items']))
+        self.assertEqual(rows['shown'], 100)
+
+    async def test_paged_rows_keep_the_top_level_list_budget(self):
+        # Long rows that only fit compacted: 30 fill the top-level budget, not the nested one.
+        rows = [dict(c, id=f'pagination-20261202a-93-internal-{i:03d}', title=f'PaginationQA internal {i:03d}' + ' x' * 20)
+                for i, c in enumerate(chats(0, 30))]
+        data = {'page': 1, 'per_page': 30, 'total': 151, 'total_pages': 6, 'has_more': True, 'chats': rows}
+        projected = compact({'success': True, 'data': data}, store=None, origin={'command': 'analytics.chats'})
+        bare = compact({'success': True, 'data': rows}, store=None, origin={'command': 'analytics.chats'})
+        self.assertTrue(projected['context_result']['truncated'])
+        self.assertEqual(projected['data']['chats']['shown'], bare['data']['shown'])
+        self.assertEqual(projected['data']['chats']['shown'], 30)
+
+    def test_text_beside_the_list_keeps_the_nested_budget(self):
+        # Only numbers, booleans and nulls beside the rows are small enough for the top-level budget to stay bounded.
+        rows = chats(0, 100)
+        paged = preview({'total': 100, 'has_more': False, 'chats': rows})['chats']
+        texted = preview({'total': 100, 'note': 'n' * 200, 'chats': rows})['chats']
+        self.assertEqual(paged['shown'], 100)
+        self.assertEqual(texted['shown'], preview(rows, depth=1)['shown'])
+        self.assertLess(texted['shown'], 100)
+
+    async def test_audit_summary_shows_page_position(self):
+        self.http.get.return_value = server_page(2, 10, 30)
+        result = await self.shell.execute('lamb analytics chats 91 --page 2 --per-page 10')
+        self.assertEqual(summarize_result('analytics.chats', result), 'page 2/3, 10 of 30 chats')
+        self.http.get.return_value = server_page(4, 10, 30)
+        result = await self.shell.execute('lamb analytics chats 91 --page 4 --per-page 10')
+        self.assertEqual(summarize_result('analytics.chats', result), 'page 4/3, 0 of 30 chats')
+        self.http.get.return_value = {'chats': []}
+        result = await self.shell.execute('lamb analytics chats 91')
+        self.assertEqual(summarize_result('analytics.chats', result), 'page 1/?, 0 of ? chats')
+
+
+if __name__ == '__main__':
+    unittest.main()

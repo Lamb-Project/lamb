@@ -76,6 +76,12 @@ def _kb_get(d: dict) -> str:
     return f"name={d.get('name','?')}, {len(files)} files"
 
 
+def _analytics_chats(d: dict) -> str:
+    # The page position, not just the row count, so the audit shows whether the listing reached its end.
+    page, pages, total = ('?' if d.get(k) is None else d[k] for k in ('page', 'total_pages', 'total'))
+    return f"page {page}/{pages}, {len(d['chats'])} of {total} chats"
+
+
 _HANDLERS: dict[str, Callable[[dict], str]] = {
     "assistant.get": _assistant_get,
     "assistant.create": _assistant_create,
@@ -94,6 +100,7 @@ _HANDLERS: dict[str, Callable[[dict], str]] = {
     "model.list": _empty,
     "kb.list": _empty,
     "kb.get": _kb_get,
+    "analytics.chats": _analytics_chats,
 }
 
 
