@@ -30,6 +30,8 @@ async def execute_action(agent, command, action_key, covered) -> dict:
         agent._record_interrupted(command, action_key)
         raise
     _loop().adopt_created(agent, action_key, result)
+    from lamb.aac.learning_scenarios import current_selection
+    await current_selection(agent, action_key, result)
     agent._record_audit(command, action_key, result.success, result.elapsed_ms, result)
     agent.note_unguided('succeeded' if result.success else 'failed')
     if agent.session_logger:

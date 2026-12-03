@@ -175,3 +175,77 @@ def test_a_scenario_created_in_a_conversation_becomes_its_scenario(store):
         ls.adopt_created(agent,key,result)
         assert agent.skill_state['learning_scenario_id']==created.data['id']
     ls.adopt_created(SimpleNamespace(skill_state=None),'learning-scenario.create',created)
+
+
+SESSION = '11111111-1111-4111-8111-111111111111'
+OTHER = '22222222-2222-4222-8222-222222222222'
+
+
+@pytest.mark.anyio
+async def test_selected_current_reads_this_conversation():
+    """JAP, 2 December 2026: LEGATUS wrote current, CURRENT_SESSION or an assistant ID and got 404."""
+    from unittest.mock import AsyncMock
+    from lamb.aac.liteshell.commands import learning_scenario_selected
+    from lamb.aac.liteshell.http_client import APIResponseError
+    saved = {'scenario_id': 'S1', 'scenario': {'id': 'S1'}, 'unavailable': False}
+    def answer(path):
+        if SESSION in path: return dict(saved)
+        raise APIResponseError(404, 'Session not found')
+    ctx = SimpleNamespace(session_id=SESSION, http=SimpleNamespace(get=AsyncMock(side_effect=answer)))
+    for word in ['current', 'CURRENT_SESSION', '<current>', SESSION]:
+        data = await learning_scenario_selected(ctx, [word], {})
+        assert data['scenario_id'] == 'S1' and data['conversation'] == 'current' and 'note' not in data
+    for wrong in ['121', 'SESSION_ID', OTHER]:
+        data = await learning_scenario_selected(ctx, [wrong], {})
+        assert data['conversation'] == 'current' and wrong in data['note']
+    # Another conversation of this user is still read as asked.
+    ctx.http.get = AsyncMock(return_value={'scenario_id': 'S2'})
+    assert await learning_scenario_selected(ctx, [OTHER], {}) == {'scenario_id': 'S2'}
+    ctx.http.get.assert_awaited_once_with('/creator/aac/sessions/'+OTHER+'/learning-scenario')
+    # Outside a conversation nothing is substituted.
+    ctx = SimpleNamespace(session_id='', http=SimpleNamespace(get=AsyncMock(side_effect=answer)))
+    with pytest.raises(APIResponseError): await learning_scenario_selected(ctx, ['current'], {})
+
+
+@pytest.mark.anyio
+async def test_selecting_for_this_conversation_is_refused_with_the_reason():
+    from unittest.mock import AsyncMock
+    from lamb.aac.liteshell.shell import prepare_command
+    from lamb.aac.liteshell.commands import learning_scenario_select, CURRENT_SELECTION_LOCKED
+    for target in ['current', 'CURRENT_SESSION']:
+        with pytest.raises(ValueError, match='cannot be changed during the turn'):
+            prepare_command(f'lamb learning-scenario select {target} {OTHER}')
+    ctx = SimpleNamespace(session_id=SESSION, http=SimpleNamespace(put=AsyncMock()))
+    with pytest.raises(ValueError) as exc: await learning_scenario_select(ctx, [SESSION, OTHER], {})
+    assert str(exc.value) == CURRENT_SELECTION_LOCKED
+    ctx.http.put.assert_not_awaited()
+    await learning_scenario_select(ctx, [OTHER, 'none'], {})
+    ctx.http.put.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_selected_current_reports_a_scenario_created_in_this_turn():
+    """The session is saved at the end of the turn; the running turn's selection wins."""
+    from unittest.mock import AsyncMock
+    from lamb.aac.liteshell.shell import ShellResult
+    created = {'id': 'NEW', 'title': 'Rooftop Apiculture 204'}
+    agent = SimpleNamespace(skill_state={'learning_scenario_id': 'NEW'},
+                            shell=SimpleNamespace(execute=AsyncMock(return_value=ShellResult(True, data=created))))
+    result = ShellResult(True, data={'scenario_id': 'OLD', 'scenario': {'id': 'OLD'}, 'unavailable': False, 'conversation': 'current'})
+    await ls.current_selection(agent, 'learning-scenario.selected', result)
+    assert result.data['scenario_id'] == 'NEW' and result.data['scenario'] == created
+    agent.shell.execute.assert_awaited_once_with('lamb learning-scenario get NEW')
+    # Same selection, another conversation, or another command: untouched, no extra read.
+    agent.shell.execute.reset_mock()
+    for key, data in [('learning-scenario.selected', {'scenario_id': 'NEW', 'conversation': 'current'}),
+                      ('learning-scenario.selected', {'scenario_id': 'OLD'}),
+                      ('learning-scenario.get', {'scenario_id': 'OLD', 'conversation': 'current'})]:
+        result = ShellResult(True, data=dict(data))
+        await ls.current_selection(agent, key, result)
+        assert result.data == data
+    agent.shell.execute.assert_not_awaited()
+
+
+def test_the_pack_example_for_another_conversation_still_validates():
+    from lamb.aac.liteshell.shell import prepare_command
+    assert prepare_command('lamb learning-scenario select SESSION_ID ID')[0] == 'learning-scenario.select'
