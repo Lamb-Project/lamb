@@ -158,13 +158,19 @@ class AutoWork:
             kind, index = 'assistant', 0
             if key in {'test.evaluate', 'test.run-detail', 'test.case-detail', 'test.scenario-detail', 'test.delete-case', 'test.delete-scenario'}:
                 index = 1 if len(args) > 1 else None
-            if key == 'test.evaluate' and len(args) > 2 and args[1] in {'good', 'bad', 'mixed'}:
-                index = 2
+            if key == 'test.evaluate' and len(args) > 1 and args[1] in {'good', 'bad', 'mixed'}:
+                # RUN VERDICT ASSISTANT, or RUN VERDICT --assistant ID: the verdict is never a name.
+                index = 2 if len(args) > 2 else None
         elif key.startswith('kb.') and args and key not in {'kb.create'}:
             kind, index = 'kb', 0
         if index is not None and not str(args[index]).isdigit() and not REF.fullmatch(str(args[index])):
             args[index] = await resolve(self.agent.shell._get_http(), kind, args[index])
             command = render(key, args, kwargs)
+        for option in ('assistant', 'a'):
+            value = kwargs.get(option)
+            if key.startswith('test.') and isinstance(value, str) and not value.isdigit() and not REF.fullmatch(value):
+                kwargs[option] = await resolve(self.agent.shell._get_http(), 'assistant', value)
+                command = render(key, args, kwargs)
         if key in {'assistant.create', 'assistant.update'} and kwargs.get('rag_collections') and not REF.fullmatch(str(kwargs['rag_collections'])):
             kwargs['rag_collections'] = ','.join([await resolve(self.agent.shell._get_http(), 'kb', value.strip())
                                                 for value in kwargs['rag_collections'].split(',') if value.strip()])
@@ -391,14 +397,20 @@ class AutoWork:
         self.task['status'] = 'active'
         self.save()
 
-    def evaluation_allowed(self, args):
+    def evaluation_allowed(self, args, kwargs=None):
+        from lamb.aac.approvals import assistant_argument
         plan = self.task.get('plan') or {}
-        if not self.enabled or plan.get('status') not in {'approved', 'running'} or not plan.get('evaluate') or len(args) != 3:
+        if not self.enabled or plan.get('status') not in {'approved', 'running'} or not plan.get('evaluate') or len(args) not in {2, 3}:
             return False
         if args[0] in plan['evaluated'] or args[0] not in answered_runs(plan):
             # The approval covers the answers this plan produced, not runs a step listed or debugged.
             return False
-        return any(str(r.get('id')) == args[0] and str(r.get('assistant_id')) == args[1]
+        # test.evaluate accepts RUN ASSISTANT VERDICT, the older RUN VERDICT ASSISTANT and --assistant;
+        # a plan counts the evaluation whichever order saved it.
+        if not set(args[1:]) & {'good', 'bad', 'mixed'}:
+            return False
+        assistant = str(assistant_argument('test.evaluate', args, kwargs or {}))
+        return any(str(r.get('id')) == args[0] and str(r.get('assistant_id')) == assistant
                    for step in plan['steps'] for r in runs(step.get('result')) if step.get('status') == 'completed')
 
     def covered(self, command):
@@ -410,7 +422,7 @@ class AutoWork:
             recovering = self.executing.get('after') if self.executing.get('when') in {'failure', 'always'} else None
             return canonical(command) == canonical(substitute(self.executing['command'], plan['steps'], recovering=recovering))
         if key == 'test.evaluate':
-            return self.evaluation_allowed(args)
+            return self.evaluation_allowed(args, kwargs)
         if key == 'report.save':
             return bool(plan.get('report')) and not plan.get('report_id')
         return False
@@ -595,7 +607,7 @@ class AutoWork:
                 entry['after'] = await self.snapshot(key, args)
             if key == 'change.restore' and result.success:
                 entry.update(before=result.data.get('before'), after=result.data.get('after'))
-            if result.success and key == 'test.evaluate' and self.evaluation_allowed(args):
+            if result.success and key == 'test.evaluate' and self.evaluation_allowed(args, kwargs):
                 self.task['plan']['evaluated'].append(args[0])
             return result
         except BaseException:
