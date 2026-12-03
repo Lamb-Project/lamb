@@ -1068,8 +1068,8 @@
     "lineEmpty": "oraingoz bat ere ez",
     "whatsInVersion": "Zer dakar bertsio honek",
     "hideVersion": "Ezkutatu xehetasunak",
-    "devMode": "Garapen modua: erakutsi hautagaia eta beta ere",
-    "devModeHelp": "Hautagaia eta beta abisurik gabe aldatzen dira eta akatsak izan ditzakete. Erabili probak egiten dituzun erakunde batean.",
+    "devMode": "Garapen modua: erakutsi aurreko bertsioak, hautagaia eta beta ere",
+    "devModeHelp": "Aurreko bertsio batek LEGATUSek lehen nola funtzionatzen zuen gordetzen du; hautagaia eta beta abisurik gabe aldatzen dira eta akatsak izan ditzakete. Erabili probak egiten dituzun erakunde batean.",
     "retiredNotice": "Erakunde honek {version} bertsioa aukeratua zuen, eta jada ez dago instalatuta. Orain «{line}» lerroa jarraitzen du. Ezarpen hauek gordetzean ohar hau desagertuko da.",
     "toolsTitle": "LAMB bertsio honen tresnak",
     "toolsIntro": "Tresnak LAMBenak dira, ez ezagutza-paketearenak: berdinak dira edozein lerro aukeratuta ere. Gida bat tresnak ondo erabiltzeko aholkua da."

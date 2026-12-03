@@ -1072,8 +1072,8 @@
     "lineEmpty": "ninguna por ahora",
     "whatsInVersion": "Qué contiene esta versión",
     "hideVersion": "Ocultar los detalles",
-    "devMode": "Modo de desarrollo: mostrar también la candidata y la beta",
-    "devModeHelp": "La candidata y la beta cambian sin aviso y pueden contener errores. Úsalas en una organización donde hagas pruebas.",
+    "devMode": "Modo de desarrollo: mostrar también las versiones anteriores, la candidata y la beta",
+    "devModeHelp": "Una versión anterior mantiene cómo funcionaba LEGATUS antes; la candidata y la beta cambian sin aviso y pueden contener errores. Úsalas en una organización donde hagas pruebas.",
     "retiredNotice": "Esta organización había elegido la versión {version}, que ya no está instalada. Ahora sigue la línea «{line}». Al guardar estos ajustes desaparece este aviso.",
     "toolsTitle": "Herramientas de esta versión de LAMB",
     "toolsIntro": "Las herramientas son de LAMB, no del paquete de conocimiento: son las mismas elijas la línea que elijas. Una guía es un consejo para usarlas bien."
