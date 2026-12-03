@@ -50,7 +50,7 @@ async def small_model_sentence(owner, language, facts):
 
 async def explain_pending_action(agent):
     action = agent.pending_action
-    if action.get('plan'):
+    if action.get('plan') or action.get('admin_review'):
         return  # Exact plan facts are already a readable review; no extra model call.
     language = response_language(agent)
     fingerprint = hashlib.sha256(json.dumps(['review-v2', action['command'], action.get('moodle_review'), language], sort_keys=True).encode()).hexdigest()
@@ -237,6 +237,9 @@ def basic_values(action, language):
 
 
 def render_details(action, language, advanced):
+    if action.get('admin_review'):
+        from lamb.admin.presentation import render_review
+        return render_review(action['admin_review'], language)
     if action.get('plan'):
         plan = action['plan']
         labels = {

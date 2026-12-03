@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import anyio
 from contextlib import aclosing
 import time
@@ -761,7 +762,13 @@ class AgentLoop(SkillRouting):
                 command = await self.auto_work.normalize(command)
             action_key, parsed_args, parsed_kwargs, help_requested = prepare_command(command, getattr(self.shell, "allowlist", None))
         except ValueError as error:
-            result = ShellResult(False, error=unparsed_command_error(command, str(error)), command=command)
+            administrative_input = bool(re.match(r'^\s*(?:lamb\s+)?admin\b', command))
+            if administrative_input:
+                # Do not echo rejected credential arguments into an audit or result.
+                command = 'lamb admin [rejected input omitted]'
+            message = ('Administrative command rejected. Use lamb admin menu for supported fields; credentials require a human form.'
+                       if administrative_input else unparsed_command_error(command, str(error)))
+            result = ShellResult(False, error=message, command=command)
             if self.auto_work and result.error != str(error) and _parse_action_key(command) in ("plan.prepare", "plan.extend"):
                 self.auto_work.rejections += 1  # a plan that could not be read counts as a rejected proposal
             self._record_audit(command, None, False, 0, result)
@@ -811,6 +818,14 @@ class AgentLoop(SkillRouting):
             return None
         classification = self.approval_decision or classify_user_confirmation(user_message)
         self.approval_decision = None
+        if classification in {'reject', 'edit'} and action.get('admin_review'):
+            from lamb.admin.commands import decide_reply
+            try:
+                await decide_reply(self, action['admin_review'], False)
+            except (ValueError, PermissionError, RuntimeError, OSError, sqlite3.Error):
+                # The human's rejection still clears the pending conversation
+                # action. Unused durable proposals expire without execution.
+                logger.warning('Administrative rejection could not update its receipt')
         if classification in {'reject', 'edit'} and action.get('moodle_review') and getattr(self.shell, 'moodle', None):
             from lamb.moodle.imports import discard_preparation
             try:
@@ -829,7 +844,13 @@ class AgentLoop(SkillRouting):
             # Execute the queued command
             self.pending_action = None
             try:
-                if action.get('plan') and self.auto_work:
+                if action.get('admin_review'):
+                    from lamb.admin.commands import decide_reply
+                    data = await decide_reply(self, action['admin_review'], True)
+                    result = ShellResult(True, data=data, command=action['command'])
+                elif action.get('action_key') == 'admin.propose':
+                    raise ValueError('The exact administrative review is missing; prepare a new proposal')
+                elif action.get('plan') and self.auto_work:
                     self.auto_work.approve(action['plan'])
                     result = ShellResult(True, data={'plan_id': action['plan']['id'], 'next': 'Run lamb plan execute now, then analyze, evaluate, save report and finish without further permission.'})
                 elif self.auto_work:

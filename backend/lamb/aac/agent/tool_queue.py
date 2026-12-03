@@ -25,6 +25,15 @@ async def queue_action(agent, tool_call, command, action_key, parsed_args, parse
         return {"success": False, "awaiting_user_confirmation": True,
                 "error": "An action is already awaiting confirmation"}
     review = None
+    administrative_review = None
+    if action_key == 'admin.propose':
+        try:
+            prepared = await agent.shell.prepare_administration(command)
+        except (ValueError, PermissionError) as error:
+            return {'success': False, 'error': str(error)}
+        if not prepared.success:
+            return prepared.to_dict()
+        administrative_review = prepared.data
     if action_key == 'moodle.folder.finish':
         import shlex
         current = await agent.shell.execute('moodle folder status ' + shlex.quote(parsed_kwargs['batch_id']))
@@ -54,6 +63,8 @@ async def queue_action(agent, tool_call, command, action_key, parsed_args, parse
         "machine_translation_interpretations": [dict(item) for item in interpretations],
         "tool_call_id": tool_call.id,
     }
+    if administrative_review is not None:
+        agent.pending_action['admin_review'] = administrative_review
     if prepared_plan:
         agent.pending_action['plan'] = prepared_plan
         # The plan card names the assistants of its test steps (#588).

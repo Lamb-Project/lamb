@@ -10,6 +10,15 @@ import Sidebar from './AacSidebar.svelte';
 
 describe('persistent AAC sidebar', () => {
     beforeEach(() => { resetSidebar(); vi.clearAllMocks(); });
+    it('shows the server-selected administrative mode without starting a model turn', async () => {
+        getSession.mockResolvedValueOnce({conversation: [], skill_info: {administration: {mode: 'org-admin', org: 'science'}}});
+        showSession('administration');
+        render(Sidebar);
+        const scope = await screen.findByRole('complementary', {name: 'Administrative mode'});
+        expect(scope.textContent).toContain('Organization administration');
+        expect(scope.textContent).toContain('science');
+        expect(sendMessageStream).not.toHaveBeenCalled();
+    });
     it('hides without removing the terminal or losing the session', async () => {
         showSession('existing');
         render(Sidebar);

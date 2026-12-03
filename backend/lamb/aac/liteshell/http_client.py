@@ -32,9 +32,12 @@ class AsyncLambClient:
     to call itself over HTTP.
     """
 
-    def __init__(self, token: str):
+    def __init__(self, token: str, session_id: str = ''):
         from main import app  # the FastAPI app instance
-        self._transport = httpx.ASGITransport(app=app)
+        async def agent_request(scope, receive, send):
+            scope = dict(scope, **{'lamb.agent': True, 'lamb.agent_session': session_id})
+            await app(scope, receive, send)
+        self._transport = httpx.ASGITransport(app=agent_request)
         self._token = token
         self._client: httpx.AsyncClient | None = None
 

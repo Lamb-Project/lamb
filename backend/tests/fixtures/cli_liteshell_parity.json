@@ -8113,6 +8113,411 @@
           "is_flag": false
         }
       ]
+    },
+    "admin.menu": {
+      "params": [
+        {
+          "name": "mode",
+          "kind": "TyperOption",
+          "opts": [
+            "--mode"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "org-admin",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "org",
+          "kind": "TyperOption",
+          "opts": [
+            "--org"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "--output",
+            "-o"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "admin.status": {
+      "params": [
+        {
+          "name": "mode",
+          "kind": "TyperOption",
+          "opts": [
+            "--mode"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "org-admin",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "org",
+          "kind": "TyperOption",
+          "opts": [
+            "--org"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "admin.read": {
+      "params": [
+        {
+          "name": "area",
+          "kind": "TyperArgument",
+          "opts": [
+            "area"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "mode",
+          "kind": "TyperOption",
+          "opts": [
+            "--mode"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "org-admin",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "org",
+          "kind": "TyperOption",
+          "opts": [
+            "--org"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "admin.propose": {
+      "params": [
+        {
+          "name": "area",
+          "kind": "TyperArgument",
+          "opts": [
+            "area"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "changes",
+          "kind": "TyperOption",
+          "opts": [
+            "--changes"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "mode",
+          "kind": "TyperOption",
+          "opts": [
+            "--mode"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "org-admin",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "org",
+          "kind": "TyperOption",
+          "opts": [
+            "--org"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "open_review",
+          "kind": "TyperOption",
+          "opts": [
+            "--open"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "False",
+          "type": "BOOL",
+          "nargs": 1,
+          "is_flag": true
+        }
+      ]
+    },
+    "admin.change": {
+      "params": [
+        {
+          "name": "change_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "change_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "admin.form": {
+      "params": [
+        {
+          "name": "name",
+          "kind": "TyperArgument",
+          "opts": [
+            "name"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "mode",
+          "kind": "TyperOption",
+          "opts": [
+            "--mode"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "org-admin",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "org",
+          "kind": "TyperOption",
+          "opts": [
+            "--org"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "open_form",
+          "kind": "TyperOption",
+          "opts": [
+            "--open"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "False",
+          "type": "BOOL",
+          "nargs": 1,
+          "is_flag": true
+        }
+      ]
+    },
+    "admin.settings.show": {
+      "params": [
+        {
+          "name": "area",
+          "kind": "TyperArgument",
+          "opts": [
+            "area"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "mode",
+          "kind": "TyperOption",
+          "opts": [
+            "--mode"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "org-admin",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "org",
+          "kind": "TyperOption",
+          "opts": [
+            "--org"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "admin.settings.propose": {
+      "params": [
+        {
+          "name": "area",
+          "kind": "TyperArgument",
+          "opts": [
+            "area"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "changes",
+          "kind": "TyperOption",
+          "opts": [
+            "--changes"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "mode",
+          "kind": "TyperOption",
+          "opts": [
+            "--mode"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "org-admin",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "org",
+          "kind": "TyperOption",
+          "opts": [
+            "--org"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "open_review",
+          "kind": "TyperOption",
+          "opts": [
+            "--open"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "False",
+          "type": "BOOL",
+          "nargs": 1,
+          "is_flag": true
+        }
+      ]
+    },
+    "admin.changes.status": {
+      "params": [
+        {
+          "name": "change_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "change_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "admin.changes.show": {
+      "params": [
+        {
+          "name": "change_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "change_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
     }
   },
   "shell_contracts": {
@@ -8665,6 +9070,41 @@
       1,
       1,
       ""
+    ],
+    "admin.menu": [
+      0,
+      0,
+      "mode org"
+    ],
+    "admin.mode": [
+      1,
+      1,
+      "org"
+    ],
+    "admin.status": [
+      0,
+      0,
+      ""
+    ],
+    "admin.read": [
+      1,
+      1,
+      "org"
+    ],
+    "admin.propose": [
+      1,
+      1,
+      "changes org"
+    ],
+    "admin.form": [
+      1,
+      1,
+      "org"
+    ],
+    "admin.change": [
+      1,
+      1,
+      ""
     ]
   },
   "dispositions": {
@@ -8833,9 +9273,20 @@
     "moodle.read.summary": "supported: shared Moodle document read contract and runtime (#525); read-only, no approval; CLI --session is a transport field; AAC provides conversation scope",
     "moodle.read.ask": "supported: shared Moodle document read contract and runtime (#525); read-only, no approval; CLI --session is a transport field; AAC provides conversation scope",
     "moodle.read.verbatim": "supported: shared Moodle document read contract and runtime (#525); read-only, no approval; CLI --session is a transport field; AAC provides conversation scope",
-    "assistant.preview-filters": "supported: authenticated sample only; no model, conversation or persisted realization"
+    "assistant.preview-filters": "supported: authenticated sample only; no model, conversation or persisted realization",
+    "admin.menu": "supported: safe administrative catalog and exact human-reviewed proposals; CLI passes --mode/--org per call, LEGATUS selects session context with admin.mode; CLI --open opens a human browser, never an agent tool; no approve or secret arguments",
+    "admin.status": "supported: safe administrative catalog and exact human-reviewed proposals; CLI passes --mode/--org per call, LEGATUS selects session context with admin.mode; CLI --open opens a human browser, never an agent tool; no approve or secret arguments",
+    "admin.read": "supported: safe administrative catalog and exact human-reviewed proposals; CLI passes --mode/--org per call, LEGATUS selects session context with admin.mode; CLI --open opens a human browser, never an agent tool; no approve or secret arguments",
+    "admin.propose": "supported: safe administrative catalog and exact human-reviewed proposals; CLI passes --mode/--org per call, LEGATUS selects session context with admin.mode; CLI --open opens a human browser, never an agent tool; no approve or secret arguments",
+    "admin.change": "supported: safe administrative catalog and exact human-reviewed proposals; CLI passes --mode/--org per call, LEGATUS selects session context with admin.mode; CLI --open opens a human browser, never an agent tool; no approve or secret arguments",
+    "admin.form": "supported: safe administrative catalog and exact human-reviewed proposals; CLI passes --mode/--org per call, LEGATUS selects session context with admin.mode; CLI --open opens a human browser, never an agent tool; no approve or secret arguments",
+    "admin.settings.show": "supported: safe administrative catalog and exact human-reviewed proposals; CLI passes --mode/--org per call, LEGATUS selects session context with admin.mode; CLI --open opens a human browser, never an agent tool; no approve or secret arguments",
+    "admin.settings.propose": "supported: safe administrative catalog and exact human-reviewed proposals; CLI passes --mode/--org per call, LEGATUS selects session context with admin.mode; CLI --open opens a human browser, never an agent tool; no approve or secret arguments",
+    "admin.changes.status": "supported: safe administrative catalog and exact human-reviewed proposals; CLI passes --mode/--org per call, LEGATUS selects session context with admin.mode; CLI --open opens a human browser, never an agent tool; no approve or secret arguments",
+    "admin.changes.show": "supported: safe administrative catalog and exact human-reviewed proposals; CLI passes --mode/--org per call, LEGATUS selects session context with admin.mode; CLI --open opens a human browser, never an agent tool; no approve or secret arguments"
   },
   "shell_only": [
+    "admin.mode",
     "assistant.chat",
     "assistant.debug",
     "assistant.list-published",
@@ -8905,5 +9356,11 @@
   },
   "cli_only_transport": {
     "moodle.documents.start": "AAC already supplies a conversation-owned document scope"
+  },
+  "shell_aliases": {
+    "admin.settings.show": "admin.read",
+    "admin.settings.propose": "admin.propose",
+    "admin.changes.show": "admin.change",
+    "admin.changes.status": "admin.change"
   }
 }
