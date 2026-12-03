@@ -194,6 +194,10 @@ def validate_command(key, args, kwargs):
             raise ValueError(f"Missing value for {option}")
     if kwargs.get("output", kwargs.get("o", "json")) != "json":
         raise ValueError("The AAC shell returns structured JSON; use -o json")
+    if key == 'learning-scenario.select' and args:
+        from lamb.aac.liteshell.commands import CURRENT_SESSION_WORDS, CURRENT_SELECTION_LOCKED
+        if str(args[0]).strip('<>').lower() in CURRENT_SESSION_WORDS:
+            raise ValueError(CURRENT_SELECTION_LOCKED)
     if key.startswith('learning-scenario.'):
         required = {'update': ['revision'], 'remove': ['revision'], 'duplicate': ['title']}.get(key.split('.')[1], [])
         if any(field not in kwargs for field in required):

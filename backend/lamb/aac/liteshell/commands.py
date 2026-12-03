@@ -1206,14 +1206,49 @@ async def learning_scenario_default(ctx, args, kwargs):
     """Set the personal default to ID, or use none to clear it."""
     return _unwrap(await ctx.http.put('/creator/aac/learning-scenarios/default', json={'scenario_id':None if args[0]=='none' else args[0]}))
 
+# Words the model uses for "this conversation" instead of its session ID (JAP, 2 December 2026).
+CURRENT_SESSION_WORDS = {'current', 'current_session', 'this'}
+CURRENT_SELECTION_LOCKED = (
+    "This conversation's learning scenario cannot be changed during the turn. A scenario created "
+    "here with learning-scenario create is already selected for this conversation; check it with "
+    "lamb learning-scenario selected current. Another saved scenario is chosen by the teacher when "
+    "starting a new conversation.")
+
+
+def _is_uuid(value):
+    from uuid import UUID
+    try: UUID(str(value)); return True
+    except ValueError: return False
+
+
+def _refers_to_this_conversation(ctx, value):
+    return bool(ctx.session_id) and (str(value).strip('<>').lower() in CURRENT_SESSION_WORDS or str(value) == ctx.session_id)
+
+
 @register('learning-scenario.selected')
 async def learning_scenario_selected(ctx, args, kwargs):
-    """Inspect the selected scenario of SESSION_ID."""
-    return _unwrap(await ctx.http.get('/creator/aac/sessions/'+args[0]+'/learning-scenario'))
+    """Inspect the selected scenario of SESSION_ID; current means this conversation."""
+    from lamb.aac.liteshell.http_client import APIResponseError
+    asked = args[0]
+    here = _refers_to_this_conversation(ctx, asked)
+    if not here and (not ctx.session_id or _is_uuid(asked)):
+        try:
+            return _unwrap(await ctx.http.get('/creator/aac/sessions/'+asked+'/learning-scenario'))
+        except APIResponseError as error:
+            if not ctx.session_id or error.status_code != 404: raise
+    # This conversation, a word that is no ID, or an ID that is no conversation of this user.
+    data = _unwrap(await ctx.http.get('/creator/aac/sessions/'+ctx.session_id+'/learning-scenario'))
+    if isinstance(data, dict):
+        data['conversation'] = 'current'
+        if not here:
+            data['note'] = f"{asked} is not a conversation ID; this is the current conversation's scenario."
+    return data
 
 @register('learning-scenario.select')
 async def learning_scenario_select(ctx, args, kwargs):
-    """Select ID|none|default for an idle SESSION_ID; busy/pending sessions refuse changes."""
+    """Select ID|none|default for another idle SESSION_ID; this conversation cannot change during its turn."""
+    if _refers_to_this_conversation(ctx, args[0]):
+        raise ValueError(CURRENT_SELECTION_LOCKED)
     return _unwrap(await ctx.http.put('/creator/aac/sessions/'+args[0]+'/learning-scenario', json={'scenario_id':None if args[1]=='none' else args[1]}))
 
 
