@@ -197,5 +197,7 @@ def test_the_traces_give_the_candidates_for_new_guides_without_any_content(tmp_p
                                      'attempts': 3, 'succeeded': 2, 'failed': 1, 'awaiting_approval': 0, 'sessions': 1, 'users': 1}
     assert rows['assistant.delete']['awaiting_approval'] == 1
     assert summarize(since=datetime.utcnow() + timedelta(hours=1)) == []
-    recorded = [line for path in tmp_path.rglob('*.jsonl') for line in path.read_text().splitlines() if 'unguided_command' in line]
-    assert len(recorded) == 4 and not any('404' in line or 'lamb assistant' in line for line in recorded)
+    # Only the event data is checked: the timestamp's digits may contain 404 by chance.
+    recorded = [json.loads(line)['data'] for path in tmp_path.rglob('*.jsonl') for line in path.read_text().splitlines()
+                if 'unguided_command' in line]
+    assert len(recorded) == 4 and not any('404' in json.dumps(data) or 'lamb assistant' in json.dumps(data) for data in recorded)
