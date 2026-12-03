@@ -84,11 +84,20 @@ def _compact(value):
     return out
 
 
+PAGE_NOTES = frozenset({"unread_pages", "listing_note"})
+
+
 def _page_rows(value):
-    """The rows key of a page envelope: one list beside numbers, booleans and nulls only (analytics.chats)."""
+    """The rows key of a page envelope: one list beside numbers, booleans, nulls and flat counts only (analytics.chats),
+    and the listing's own short notes about pages not read."""
+    def scalar(v):
+        return v is None or isinstance(v, (bool, int, float))
+    def small(k, v):
+        return scalar(v) or (isinstance(v, dict) and all(map(scalar, v.values()))) or (
+            k in PAGE_NOTES and isinstance(v, str) and len(v) <= 300)
     lists = [k for k, v in value.items() if isinstance(v, list)]
-    rest = [v for k, v in value.items() if k not in lists]
-    if len(lists) == 1 and all(v is None or isinstance(v, (bool, int, float)) for v in rest):
+    rest = [(k, v) for k, v in value.items() if k not in lists]
+    if len(lists) == 1 and all(small(k, v) for k, v in rest):
         return lists[0]
 
 

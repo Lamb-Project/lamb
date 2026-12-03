@@ -153,6 +153,16 @@ ANNOUNCED_WORK_NOTE = ('Your last reply announced a next step but called no tool
                        'and what you need. Do not announce work without doing it.')
 
 
+def unread_listing_note(gaps):
+    """Turn-end follow-up when a chat listing was read to its end with pages skipped (JAP PAG-04, round 5)."""
+    listed = '; '.join(f'`{command}`, pages {pages}' for command, pages in gaps)
+    return ('Before this answer: this turn read the last page of a chat listing but not every page before it '
+            f'({listed}). The conversations on those pages have not been seen, so nothing about them is established '
+            '(not their IDs, sources, dates or content), only the total from the paging fields. If the request asks '
+            'for every conversation (a list, an inventory, reading until the end, or anything said about all of '
+            'them), read those pages now, then answer. Otherwise answer and say which pages were not read.')
+
+
 _TEST_CHANGING = {'add', 'update', 'delete-case', 'delete-scenario', 'run', 'evaluate'}
 
 

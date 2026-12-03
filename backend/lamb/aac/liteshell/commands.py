@@ -697,14 +697,61 @@ async def analytics_report(ctx, args, kwargs):
 
 @register("analytics.chats")
 async def analytics_chats(ctx, args, kwargs):
-    """List one page of assistant chats with CLI-compatible filters. Returns page, per_page, total, total_pages and has_more with the chats; has_more false means there is no later page."""
+    """List one page of assistant chats with CLI-compatible filters. Returns page, per_page, total, total_pages and has_more with the chats; has_more false means there is no later page. sources counts this page's chats by source. On the last page, unread_pages names the pages of the same listing not read in this turn."""
     params = _analytics_params(kwargs, {"page": 1, "per_page": 20})
     data = await ctx.http.get(f"/creator/analytics/assistant/{args[0]}/chats", params=params)
     # Keep the server's paging fields so the end of the listing is stated, not inferred from an empty page.
     page, total_pages = data.get("page", params["page"]), data.get("total_pages")
-    return {"page": page, "per_page": data.get("per_page", params["per_page"]), "total": data.get("total"),
-            "total_pages": total_pages, "has_more": None if total_pages is None else page < total_pages,
-            "chats": data.get("chats", [])}
+    result = {"page": page, "per_page": data.get("per_page", params["per_page"]), "total": data.get("total"),
+              "total_pages": total_pages, "has_more": None if total_pages is None else page < total_pages,
+              # Counted here so a split by source is read, not tallied by the model (JAP PAG-03, 2 December).
+              "sources": _source_counts(data.get("chats", [])), "chats": data.get("chats", [])}
+    # JAP PAG-04, round 4: after pages 1, 8 and 9 of 9 the model called the listing complete.
+    # The last page names the pages of the same listing this turn has not read.
+    listing = (str(args[0]), tuple(sorted((k, str(v)) for k, v in params.items() if k != "page")))
+    read = ctx.knowledge.setdefault("analytics_chats_pages", {}).setdefault(listing, set())
+    read.add(page)
+    if isinstance(total_pages, int) and page >= total_pages:
+        # Remembered so the turn's end can still name the gap (round 5: two of three runs answered past it).
+        ctx.knowledge.setdefault("analytics_chats_ends", {})[listing] = total_pages
+        unread = [n for n in range(1, total_pages + 1) if n not in read]
+        if unread:
+            result["unread_pages"] = _page_ranges(unread)
+            result["listing_note"] = (f"{len(unread)} of {total_pages} pages of this listing were not read in this turn: "
+                              f"{_page_ranges(unread)}. The listing is not complete until they are read.")
+    return result
+
+
+def unread_listing_pages(knowledge):
+    """Chat listings whose last page this turn read while earlier pages stay unread: (command, page ranges)."""
+    import shlex
+    read, ends = (knowledge or {}).get("analytics_chats_pages", {}), (knowledge or {}).get("analytics_chats_ends", {})
+    gaps = []
+    for (assistant, params), total_pages in ends.items():
+        unread = [n for n in range(1, total_pages + 1) if n not in read.get((assistant, params), ())]
+        if unread:
+            options = "".join(f" --{'search' if key == 'search_content' else key.replace('_', '-')} {shlex.quote(value)}"
+                              for key, value in params)
+            gaps.append((f"lamb analytics chats {assistant}{options}", _page_ranges(unread)))
+    return gaps
+
+
+def _page_ranges(pages):
+    spans, start = [], pages[0]
+    for previous, current in zip(pages, pages[1:] + [None]):
+        if current != previous + 1:
+            spans.append(str(start) if start == previous else f"{start}-{previous}")
+            start = current
+    return ", ".join(spans)
+
+
+def _source_counts(chats):
+    counts = {}
+    for chat in chats:
+        source = chat.get("source") if isinstance(chat, dict) else None
+        if source:
+            counts[source] = counts.get(source, 0) + 1
+    return counts
 
 
 @register("analytics.chat-detail")

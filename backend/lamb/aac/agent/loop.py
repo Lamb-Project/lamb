@@ -495,6 +495,7 @@ class AgentLoop(SkillRouting):
         """Shared legacy turn control; transport does not change tool semantics."""
         tool_rounds = 0
         announced_nudge = False  # at most one 'act or say what blocks you' follow-up per turn
+        listing_nudge = False  # at most one 'pages of this listing were skipped' follow-up per turn
         while True:
             if self.pending_action:
                 from lamb.aac.approvals import explain_pending_action
@@ -600,6 +601,16 @@ class AgentLoop(SkillRouting):
                 from lamb.aac.language import budget_empty_answer
                 reads = [t['command'] for t in self.tool_audit[-self.max_tool_rounds * 4:] if t.get('success') and t.get('phase') == 'completed']
                 text = budget_empty_answer(self, reads)
+            if tools_enabled and not calls and not self.pending_action and not listing_nudge:
+                from lamb.aac.liteshell.commands import unread_listing_pages
+                gaps = unread_listing_pages(getattr(self.shell, 'knowledge', None))
+                if gaps:
+                    # JAP PAG-04, round 5: after pages 1, 8 and 9 of 8 the model answered past the unread
+                    # pages 2-7 in two of three runs. The held-back reply is dropped; the model answers again.
+                    from lamb.aac.language import unread_listing_note
+                    listing_nudge = True
+                    self._followup_note = unread_listing_note(gaps)
+                    continue
             if tools_enabled and not calls and not self.pending_action and not announced_nudge:
                 from lamb.aac.language import announces_unfinished_work, ANNOUNCED_WORK_NOTE
                 if announces_unfinished_work(text):
