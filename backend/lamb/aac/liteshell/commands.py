@@ -712,12 +712,28 @@ async def analytics_chats(ctx, args, kwargs):
     read = ctx.knowledge.setdefault("analytics_chats_pages", {}).setdefault(listing, set())
     read.add(page)
     if isinstance(total_pages, int) and page >= total_pages:
+        # Remembered so the turn's end can still name the gap (round 5: two of three runs answered past it).
+        ctx.knowledge.setdefault("analytics_chats_ends", {})[listing] = total_pages
         unread = [n for n in range(1, total_pages + 1) if n not in read]
         if unread:
             result["unread_pages"] = _page_ranges(unread)
             result["listing_note"] = (f"{len(unread)} of {total_pages} pages of this listing were not read in this turn: "
                               f"{_page_ranges(unread)}. The listing is not complete until they are read.")
     return result
+
+
+def unread_listing_pages(knowledge):
+    """Chat listings whose last page this turn read while earlier pages stay unread: (command, page ranges)."""
+    import shlex
+    read, ends = (knowledge or {}).get("analytics_chats_pages", {}), (knowledge or {}).get("analytics_chats_ends", {})
+    gaps = []
+    for (assistant, params), total_pages in ends.items():
+        unread = [n for n in range(1, total_pages + 1) if n not in read.get((assistant, params), ())]
+        if unread:
+            options = "".join(f" --{'search' if key == 'search_content' else key.replace('_', '-')} {shlex.quote(value)}"
+                              for key, value in params)
+            gaps.append((f"lamb analytics chats {assistant}{options}", _page_ranges(unread)))
+    return gaps
 
 
 def _page_ranges(pages):
