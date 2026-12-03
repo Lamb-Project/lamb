@@ -17,6 +17,9 @@ services:
       LAMB_BACKEND_HOST: ${LAMB_BACKEND_HOST?Set LAMB_BACKEND_HOST}
       LAMB_WEB_HOST: ${LAMB_WEB_HOST?Set LAMB_WEB_HOST}
       LAMB_BEARER_TOKEN: ${LAMB_BEARER_TOKEN?Set LAMB_BEARER_TOKEN}
+      # Signs creator sessions and creator codes. Without it the backend falls back to a
+      # built-in secret (config.py), so it is required like the other secrets.
+      LAMB_JWT_SECRET: ${LAMB_JWT_SECRET?Set LAMB_JWT_SECRET to a long random string}
       LAMB_KB_SERVER_TOKEN: ${LAMB_KB_SERVER_TOKEN:-0p3n-w3bu!}
       LAMB_MOODLE_ENCRYPTION_KEY: ${LAMB_MOODLE_ENCRYPTION_KEY:-}
       LAMB_WORKERS: ${LAMB_WORKERS:-}
