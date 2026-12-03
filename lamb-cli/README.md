@@ -38,6 +38,27 @@ lamb assistant list
 lamb assistant list -o json
 ```
 
+## Administration
+
+Use the scoped administrative menu to discover settings and human forms:
+
+```bash
+lamb admin menu --mode admin -o json
+lamb admin menu --mode org-admin --org science
+lamb admin settings show moodle --org science
+lamb admin settings propose moodle --org science --changes '{"mode":"full","write_groups":["forum"]}' --open
+lamb admin changes show CHANGE_ID
+lamb admin form providers --org science --open
+```
+
+`--mode admin` requires installation-administrator authority; `org-admin` is the default. Organization changes in installation mode require `--org`. Each terminal invocation carries its own scope. The system organization is listed explicitly in the menu and can be selected by its slug.
+
+Proposing a change prints every before/after value and a review link. It applies nothing. Open that link while signed into LAMB as the same administrator, acknowledge every changed field and approve. Expired or stale proposals require a new review. The CLI has no `approve`, `--yes` or credential-value option. Enter API keys, passwords and codes directly in the linked human forms.
+
+LEGATUS uses the same service with an explicit conversation mode: `lamb admin mode admin` or `lamb admin mode org-admin --org science`. Its human approval card is mandatory even in Auto mode. A form command provides a link; it never reads the form's credential fields.
+
+See the [supported settings and approval contract](../backend/lamb/admin/README.md). Legacy `org` and `user` terminal commands retain their existing behavior; they are not exposed as administrative LEGATUS tools.
+
 ## Moodle forum activity
 
 Connect Moodle in the LAMB interface first. These commands use that creator's connection and organization policy, without reading a workstation Moodle profile:

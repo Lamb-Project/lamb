@@ -123,6 +123,9 @@ COMMAND_CONTRACTS = {
 
 
 
+from lamb.admin.commands import CONTRACTS as ADMIN_CONTRACTS
+COMMAND_CONTRACTS.update(ADMIN_CONTRACTS)
+
 # User-local paths are unavailable in frontend AAC, even if a staged server path exists.
 FILESYSTEM_COMMANDS = {"aac.attach", "kb.upload", "library.upload", "library.import",
                        "rubric.import"}
@@ -166,6 +169,9 @@ def _quote_hint(key, args, maximum):
 
 
 def validate_command(key, args, kwargs):
+    if key.startswith("admin."):
+        from lamb.admin.commands import validate_command as validate_admin
+        return validate_admin(key, args, kwargs)
     minimum, maximum, options = COMMAND_CONTRACTS[key]
     if not minimum <= len(args) <= maximum:
         raise ValueError(f"{key} expects {minimum}..{maximum} positional arguments" + _quote_hint(key, args, maximum))
@@ -306,6 +312,10 @@ def prepare_command(command_str: str, allowlist=None):
         tokens = tokens[1:]
     if not tokens:
         raise ValueError("No command provided. Use 'lamb help' to list supported commands.")
+    if tokens[:3] in (["admin", "settings", "show"], ["admin", "settings", "propose"],
+                      ["admin", "changes", "show"], ["admin", "changes", "status"]):
+        action = 'read' if tokens[2] == 'show' and tokens[1] == 'settings' else 'propose' if tokens[1] == 'settings' else 'change'
+        tokens = ['admin', action, *tokens[3:]]
     group = tokens[0]
     if allowlist is not None and group not in allowlist:
         raise ValueError(f"Command '{group}' not allowed. Available: {sorted(allowlist)}")
@@ -389,8 +399,15 @@ class LiteShell:
         """Lazy-init the async ASGI HTTP client."""
         if self._http_client is None:
             from lamb.aac.liteshell.http_client import AsyncLambClient
-            self._http_client = AsyncLambClient(token=self.token)
+            self._http_client = AsyncLambClient(token=self.token, session_id=self.session_id)
         return self._http_client
+
+    async def prepare_administration(self, command):
+        """Keep the complete exact review out of result compaction; no write executes."""
+        key, _, _, _ = prepare_command(command, self.allowlist)
+        if key != 'admin.propose':
+            raise ValueError('Only an administrative proposal can use this preparation path')
+        return await self._dispatch(command)
 
     async def close(self):
         """Close the HTTP client if open."""
@@ -589,6 +606,9 @@ class LiteShell:
             data = handler(ctx, args, kwargs)
         else:
             data = await handler(ctx, args, kwargs)
+        if key == 'admin.mode':
+            from lamb.admin.commands import apply_mode
+            apply_mode(self)
         return ShellResult(success=True, data=data)
 
     def get_available_commands(self) -> dict[str, str]:

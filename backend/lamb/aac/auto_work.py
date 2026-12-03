@@ -58,6 +58,8 @@ REPORT_STEP = ("report.save cannot be a plan step. Remove this step and keep or 
 def plan_step_refusal(key, help_requested=False):
     """Why a command cannot be a plan step, or None when it can. The structured renderer asks this before it
     checks any option, so the model learns the rule on its first proposal (ANA-07, 2 December 2026)."""
+    if key in {'admin.propose', 'admin.mode'}:
+        return 'Administrative scope and proposals require their own exact human review; run this command outside a task plan'
     if not (key.startswith(('plan.', 'report.', 'change.', 'skill.')) or help_requested or ActionAuthorizer().check(key) == 'never'):
         return None
     return REPORT_STEP if key == 'report.save' else f'{key} cannot be a plan step'

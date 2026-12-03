@@ -165,6 +165,18 @@ async def create_session(
     from lamb.aac.learning_scenarios import ScenarioStore
     selected_scenario = ScenarioStore(auth).selection(body.get("learning_scenario_id"))
     state = {"learning_scenario_id": selected_scenario, "skill_id": skill_id, "context": skill_context, "started": False, "ui_language":ui_language}
+    if 'administration' in body:
+        if assistant_id or skill_id or selected_scenario or body.get('chart_id') or body.get('moodle_onboarding'):
+            raise HTTPException(400, 'Start administration in its own conversation')
+        from starlette.concurrency import run_in_threadpool
+        from lamb.admin.session import context_for
+        try:
+            state['administration'] = await run_in_threadpool(context_for, auth.user['id'], body['administration'])
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        title = 'Administration' + (' · ' + state['administration']['org'] if state['administration']['org'] else ' · installation')
     try:
         state = await _initialize_session_knowledge(auth, state, request.app.routes, validate_selection=True)
     except ValueError as exc:
@@ -234,6 +246,8 @@ async def create_session(
     task_state(state)
     mgr.update_conversation(session_id=session['id'], user_email=auth.user['email'], conversation=conversation, skill_info=state)
     result.update(brief=state['brief'], response_language_policy=state['response_language_policy'])
+    if state.get('administration'):
+        result['administration'] = state['administration']
 
     return result
 
@@ -733,7 +747,17 @@ def _build_agent(auth: AuthContext, session: dict, token: str = "") -> AgentLoop
         selected = load_pack(agent_settings(auth.organization.get('config', {})))
     agent.pack = selected
     shell.knowledge = {'pack':selected, 'brief':state.get('brief', {}), 'state':state}
-    shell.allowed_commands = allowed_commands(state.get('brief', {}).get('layers', ['creator']))
+    layers = set(state.get('brief', {}).get('layers', ['creator'])) - {'admin', 'org_admin'}
+    if auth.is_system_admin:
+        layers.add('admin')
+    if auth.is_org_admin:
+        layers.add('org_admin')
+    shell.allowed_commands = allowed_commands(layers)
+    administration = state.get('administration')
+    if administration and ((administration.get('mode') == 'admin' and not auth.is_system_admin)
+                           or not (auth.is_system_admin or auth.is_org_admin)
+                           or (not auth.is_system_admin and administration.get('org') != auth.organization.get('slug'))):
+        state.pop('administration', None)
     notice = refresh_guidance(agent, state, session, SKILLS_DIR)
     shell.knowledge['brief'] = state.get('brief', {})
     state.setdefault("context", {})
@@ -743,6 +767,15 @@ def _build_agent(auth: AuthContext, session: dict, token: str = "") -> AgentLoop
     state['context'] = normalize_context(state.get('context'))
     agent.system_prompt = state["system_prompt"]
     agent.skill_state = state
+    from lamb.admin.commands import apply_mode
+    apply_mode(shell)
+    if state.get('administration'):
+        agent.system_prompt += ('\n[Application administrative context] ' + json.dumps(state['administration'])
+            + '\nOnly the administrative command family and its documentation helpers are available. '
+              'Read the menu before preparing changes. Every changed option needs a concrete human review. '
+              'Never request or read credentials; provide admin form links for human entry. '
+              'A prepared proposal is not an applied change. Read its receipt before reporting success. '
+              'Use lamb admin mode creator to end this context.')
 
     # Restore state from session
     agent.conversation = list(session.get("conversation", []))
