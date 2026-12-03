@@ -720,5 +720,5 @@
       }
     ]
   },
-  "UNGUIDED_NOTE": "No guide is loaded and this request is answered from reads across several parts of LAMB. Begin your answer with one sentence, in the session language, telling the user that no guide covers this task and that you worked directly from LAMB's commands, so that they can weigh the result. Say nothing else about guides."
+  "UNGUIDED_NOTE": "No guide is loaded and this request is answered from reads across several parts of LAMB. Begin your answer with one sentence, in the session language, telling the user that no guide covers this task and that you worked directly from LAMB's commands, so that they can weigh the result. Say nothing else about guides. End the answer with one sentence on what these reads could not establish and why (compass rule 4): something no command you ran returns, such as how well an assistant answers, which only tests show."
 }
