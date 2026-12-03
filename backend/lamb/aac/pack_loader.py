@@ -54,7 +54,8 @@ class Pack:
 # five packs are installed: the stable one shipped with this LAMB version, the stable packs
 # of the two previous LAMB versions, one release candidate and one beta. Git has the rest.
 LINES = ('stable', 'legacy-1', 'legacy-2', 'rc', 'beta')
-DEV_LINES = ('rc', 'beta')  # offered only to an organization in development mode
+# Offered only to an organization in development mode: outside it, only stable (Marc, 3 December 2026).
+DEV_LINES = ('legacy-1', 'legacy-2', 'rc', 'beta')
 WORKSPACE = 'lamb-default'  # where the beta is written; every other pack is a frozen release
 ABOUT = 'ABOUT.md'          # written for people, never sent to the model, outside the content hashes
 SUMMARY_LIMIT = 240
@@ -89,7 +90,7 @@ def installed_lines(root=None):
 
 
 def development_mode(settings):
-    """Whether the organization asked to see the rc and beta lines. A channel saved before the
+    """Whether the organization asked to see the lines besides stable: previous versions, rc and beta. A channel saved before the
     switch existed counts as having asked."""
     if 'pack_dev_mode' in settings:
         return settings['pack_dev_mode'] is True

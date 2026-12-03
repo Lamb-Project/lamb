@@ -15,8 +15,10 @@
     let toolsReference = $state('');
     let openLine = $state('');
     const lineLabels = {stable:'aacSettings.stable', 'legacy-1':'aacSettings.legacy1', 'legacy-2':'aacSettings.legacy2', rc:'aacSettings.rc', beta:'aacSettings.beta'};
-    // rc and beta appear only in development mode; an empty previous-version line is not shown at all.
-    let visibleLines = $derived(packLines.filter(row => row.development ? settings.pack_dev_mode : (row.line === 'stable' || row.version)));
+    // Outside development mode only stable shows. In it, the previous versions, rc and beta show too;
+    // an empty previous-version line is not shown at all.
+    let visibleLines = $derived(packLines.filter(row => row.line === 'stable' ||
+        ((row.version || !row.line.startsWith('legacy')) && (!row.development || settings.pack_dev_mode))));
     let warnings = $state([]);
     let models = $state({});
     let inherited = $state({});

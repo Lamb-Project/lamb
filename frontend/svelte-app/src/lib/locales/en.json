@@ -1058,8 +1058,8 @@
     "lineEmpty": "none at the moment",
     "whatsInVersion": "What is in this version",
     "hideVersion": "Hide the details",
-    "devMode": "Development mode: also show the release candidate and the beta",
-    "devModeHelp": "The release candidate and the beta change without notice and may be wrong. Use them in an organization where you try things out.",
+    "devMode": "Development mode: also show the previous versions, the release candidate and the beta",
+    "devModeHelp": "A previous version keeps how LEGATUS worked before; the release candidate and the beta change without notice and may be wrong. Use them in an organization where you try things out.",
     "retiredNotice": "This organization had chosen version {version}, which is no longer installed. It now follows the line “{line}”. Saving these settings removes this notice.",
     "toolsTitle": "Tools in this LAMB version",
     "toolsIntro": "The tools belong to LAMB, not to the knowledge pack: they are the same whichever line you choose. A guide is advice on how to use them well."
