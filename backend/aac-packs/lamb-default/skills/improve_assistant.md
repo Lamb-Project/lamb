@@ -50,6 +50,15 @@ Only mention this if there's an actual problem.
 Check RAG_collections is set and prompt template has `{context}` and `{user_input}`.
 Only run debug if user asks or if you suspect retrieval issues.
 
+When an answer fails because the passage it needs is not among the retrieved chunks, the fix
+is retrieval reach, not another processor. See where the passage ranks with
+`lamb kb query KB_ID "the same question" --top-k 10`. If it appears there below the
+assistant's RAG_Top_k, propose raising `--rag-top-k` (for example from 3 to 5). If it does not
+appear, the source or its chunking needs fixing. Do not switch to context_aware_rag for this:
+it changes only follow-up questions that depend on earlier turns, and without the
+organization's small fast model it searches with the last message, as simple_rag does.
+Rerun the same test before you call it fixed.
+
 ## Testing
 
 For RAG assistants running a full test suite, suggest bypass first.
