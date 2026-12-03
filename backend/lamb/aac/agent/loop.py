@@ -586,6 +586,11 @@ class AgentLoop(SkillRouting):
                         if changed is not None:
                             # An open test tab for this assistant reloads its cases and runs.
                             yield {"status": "tests_changed", "assistant_id": changed}
+                due = getattr(self, '_unguided_note_due', None)
+                if due:
+                    # After the whole round, so tool results stay next to their calls.
+                    self.conversation.append({"role": "user", "content": "[System: Working without a guide]\n" + due})
+                    self._unguided_note_due = None
                 continue
 
             # A provider that ignores the no-tools request must not execute more work.
@@ -771,7 +776,10 @@ class AgentLoop(SkillRouting):
         if decision.policy == "ask":
             return await queue_action(self, tool_call, command, action_key, parsed_args, parsed_kwargs, decision)
         # policy == "auto" — execute directly
-        return await execute_action(self, command, action_key, decision.covered)
+        result = await execute_action(self, command, action_key, decision.covered)
+        from lamb.aac.skill_routing import unguided_turn_note
+        unguided_turn_note(self, action_key, help_requested, result)
+        return result
 
     async def _resolve_pending_action(self, user_message: str, events=None) -> str | None:
         """Check if user approved/rejected the pending action.

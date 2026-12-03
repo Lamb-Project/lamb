@@ -194,6 +194,40 @@ class SkillRouting:
             self.session_logger.log('request_prefix', evidence)
 
 
+# Command groups that are LEGATUS's own machinery, not the user's resources.
+_ENGINE_GROUPS = {'skill', 'plan', 'result', 'docs', 'session', 'help', 'change'}
+
+
+def unguided_turn_note(agent, action_key, help_requested, result):
+    """Schedule the pack's UNGUIDED_NOTE once in a turn that, with no guide loaded, has read from
+    two groups of LAMB resources: a task built from reads that no guide describes (issue #567).
+
+    The compass asks LEGATUS to say so in one sentence; three JAP campaigns (GDE11, 25 November to
+    2 December 2026) showed the system prompt alone does not get it said. Packs without the key
+    (every release before 2.1) are unchanged."""
+    pack = getattr(agent, 'pack', None)
+    state = agent.skill_state
+    try:
+        note = pack.data('routing.yaml').get('UNGUIDED_NOTE') if pack else None
+    except (OSError, ValueError, AttributeError):
+        note = None
+    if not note or state is None or state.get('skill_id') or help_requested or not result.get('success'):
+        return
+    if result.get('awaiting_user_confirmation') or action_key.split('.')[0] in _ENGINE_GROUPS:
+        return
+    turn = getattr(agent, '_turn_id', '')
+    seen = getattr(agent, '_unguided_turn', None)
+    if not seen or seen['turn'] != turn:
+        seen = agent._unguided_turn = {'turn': turn, 'groups': set(), 'noted': False}
+    seen['groups'].add(action_key.split('.')[0])
+    if len(seen['groups']) >= 2 and not seen['noted']:
+        seen['noted'] = True
+        agent._unguided_note_due = note
+        if agent.session_logger:
+            agent.session_logger.log('unguided_turn_note', {'groups': sorted(seen['groups']),
+                                                            'pack_version': getattr(pack, 'version', None)})
+
+
 def select_workflow(message, state, pack=None):
     """Apply pack-owned conservative hints to the user turn, never tool results."""
     import re
