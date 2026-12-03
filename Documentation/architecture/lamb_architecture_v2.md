@@ -547,7 +547,7 @@ When a user needs to access the OWI chat interface (e.g., "Try assistant", LTI s
 
 A one-time migration copies existing bcrypt password hashes from OWI's `auth` table into `Creator_users.password_hash`. The migration:
 
-1. Runs automatically in `database_manager.py` → `run_migrations()` on backend startup
+1. Runs automatically on backend startup, as a numbered migration of `MigrationRunner` (`lamb/migrations.py`)
 2. Only processes users with `auth_provider='password'` and empty `password_hash`
 3. Copies the bcrypt hash as-is (same format, same cost factor — transparent to users)
 4. After migration, OWI mirror users' passwords are replaced with LAMB-generated dummy passwords
@@ -1676,17 +1676,15 @@ npm run dev
 
 LAMB uses automatic migrations on startup. To add a new field:
 
-1. Add migration code in `lamb/database_manager.py` → `run_migrations()`:
+A new database gets the base schema from `lamb/database_manager/schema.py` (`create_database_and_tables`). Every database, new or upgraded, then gets the numbered migrations of `MigrationRunner` in `lamb/migrations.py`, each applied once and recorded in `schema_version`.
+
+1. Add a numbered method to `MigrationRunner` and increment `LATEST_VERSION` (`tests/test_migration_runner.py` checks the numbering, including numbers reserved by other lines):
 ```python
-def run_migrations(self):
-    cursor.execute("PRAGMA table_info(Creator_users)")
-    columns = [row[1] for row in cursor.fetchall()]
-    
-    if 'my_new_field' not in columns:
-        cursor.execute("""
-            ALTER TABLE Creator_users 
-            ADD COLUMN my_new_field TEXT DEFAULT ''
-        """)
+def _migration_NN(self, cursor):  # NN: the next free number
+    """Add my_new_field to Creator_users."""
+    if not self._column_exists(cursor, 'Creator_users', 'my_new_field'):
+        cursor.execute(f"ALTER TABLE {self.db.table_prefix}Creator_users "
+                       "ADD COLUMN my_new_field TEXT DEFAULT ''")
 ```
 
 2. Migrations run automatically on backend startup
@@ -1797,7 +1795,7 @@ DB_LOG_LEVEL=DEBUG
 |------|---------------|
 | Add API endpoint | `creator_interface/` or `lamb/` routers |
 | Create plugin | `lamb/completions/{pps,connectors,rag}/` |
-| Add database field | `lamb/database_manager.py` → `run_migrations()` |
+| Add database field | `lamb/migrations.py` → a new `_migration_NN` in `MigrationRunner` |
 | Add frontend page | `frontend/svelte-app/src/routes/` |
 | Configure logging | `lamb/logging_config.py` + env vars |
 | Understand completion flow | `lamb/completions/main.py` |
