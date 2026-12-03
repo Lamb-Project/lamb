@@ -367,7 +367,8 @@ class AutoWork:
         plan = self.task.get('plan') or {}
         if not self.enabled or plan.get('status') not in {'approved', 'running'} or not plan.get('evaluate') or len(args) != 3:
             return False
-        if args[0] in plan['evaluated']:
+        if args[0] in plan['evaluated'] or args[0] not in answered_runs(plan):
+            # The approval covers the answers this plan produced, not runs a step listed or debugged.
             return False
         return any(str(r.get('id')) == args[0] and str(r.get('assistant_id')) == args[1]
                    for step in plan['steps'] for r in runs(step.get('result')) if step.get('status') == 'completed')
@@ -446,7 +447,9 @@ class AutoWork:
                 self.executing = None
                 self.save()
             await self.progress()
-        return self.answer(plan, plan_id=plan['id'], next='Read actual results, evaluate the runs if requested, save the report, then plan finish.')
+        pending = unevaluated(plan) if plan.get('evaluate') else []
+        evaluate = f"evaluate runs {', '.join(pending)} (debug runs need no evaluation)" if pending else 'evaluate the runs if requested'
+        return self.answer(plan, plan_id=plan['id'], next=f'Read actual results, {evaluate}, save the report, then plan finish.')
 
     def answer(self, plan, **fields):
         """What the model gets back from a plan. Whole when it fits in one result. A larger one would be cut to a
@@ -603,9 +606,9 @@ class AutoWork:
                 if plan.get('report') and not plan.get('report_id'):
                     raise ValueError('Save the requested report before finishing.')
                 if plan.get('evaluate'):
-                    missing = {r['id'] for s in plan['steps'] for r in runs(s.get('result'))} - set(plan['evaluated'])
+                    missing = unevaluated(plan)
                     if missing:
-                        raise ValueError('Evaluate the actual remaining runs before finishing: ' + ', '.join(sorted(missing)))
+                        raise ValueError('Evaluate the actual remaining runs before finishing: ' + ', '.join(missing))
             if kwargs:
                 from lamb.aac.frontend import destination
                 target = destination([kwargs.get('resource', ''), kwargs.get('id', '')], {'tab': kwargs['tab']} if 'tab' in kwargs else {})
@@ -647,8 +650,10 @@ class AutoWork:
                 raise ValueError('Prepare a plan including report: {title, assistant_id} first')
             if any(s['status'] in {'pending', 'running', 'uncertain'} for s in plan['steps']):
                 raise ValueError('Resolve the remaining plan steps before saving the final report.')
-            if plan.get('evaluate') and {r['id'] for s in plan['steps'] for r in runs(s.get('result'))} - set(plan['evaluated']):
-                raise ValueError('Evaluate the actual runs before saving the final report.')
+            missing = unevaluated(plan) if plan.get('evaluate') else []
+            if missing:
+                raise ValueError('Evaluate these runs before saving the final report: ' + ', '.join(missing)
+                                 + '. Debug runs and runs a step only listed need no evaluation.')
             # Structured input preserves Markdown newlines without guessing at
             # whether literal backslash sequences in source text are escapes.
             if 'json' in kwargs:
@@ -761,6 +766,25 @@ def call_count(key, kwargs):
     """A debug run assembles the prompt and calls no model, so it uses none of the allowance."""
     debug = kwargs.get('debug', kwargs.get('bypass', kwargs.get('b')))
     return int(key in {'assistant.chat', 'test.run'} and debug not in (True, 'true'))
+
+
+def answered_runs(plan):
+    """Runs whose answer an evaluating plan asks to have assessed. Only a test run that calls the model produces
+    one: a debug run assembles the prompt and has no answer, and a step that lists or reads earlier runs
+    produces none. A step whose command no longer parses keeps its runs, so the gate never loosens by error."""
+    found = []
+    for step in plan['steps']:
+        try:
+            key, _, kwargs, _ = prepare_command(substitute(step['command'], plan['steps'], preview=True))
+        except ValueError:
+            key, kwargs = 'test.run', {}
+        if key == 'test.run' and call_count(key, kwargs):
+            found += [r['id'] for r in runs(step.get('result')) if r['id'] not in found]
+    return found
+
+
+def unevaluated(plan):
+    return [run for run in answered_runs(plan) if run not in set(plan['evaluated'])]
 
 
 def runs(value):

@@ -293,6 +293,58 @@ async def test_final_report_requires_completed_steps_and_evaluations():
 
 
 @pytest.mark.asyncio
+async def test_report_waits_only_for_answered_runs_and_names_them():
+    """A debug run has no answer and a listing step only reads earlier runs; neither needs an evaluation.
+    The refusal names the runs still to evaluate (2 December JAP, DEMO-07)."""
+    a, h, _ = agent()
+    h.runs.append({'id': 'old_run', 'assistant_id': 7, 'scenario_id': 'case_0', 'response': 'Earlier answer'})
+    steps = proposal()['steps'] + [
+        {'id': 'debug', 'title': 'Debug it', 'command': 'lamb test run 7 --case @create.id --debug', 'after': 'create'},
+        {'id': 'history', 'title': 'List runs', 'command': 'lamb test runs 7'}]
+    await prepare(a, proposal(steps=steps))
+    await a._resolve_pending_action('yes')
+    executed = await a._execute_tool(tool('lamb plan execute'))
+    assert executed['success'], executed
+    live = h.runs[1]['id']
+    assert 'evaluate runs ' + live in executed['data']['next']
+    refused = await a._execute_tool(tool('lamb report save --content unevaluated'))
+    assert not refused['success'] and live in refused['error'] and 'old_run' not in refused['error']
+    assert h.runs[2]['id'] not in refused['error'], 'the debug run is not demanded'
+    finish = await a._execute_tool(tool('lamb plan finish'))
+    assert not finish['success']
+    listed = await a._execute_tool(tool('lamb test evaluate old_run 7 bad'))
+    assert listed['awaiting_user_confirmation'], 'the approval does not cover a run a step only listed'
+    a.pending_action = None
+    debugged = await a._execute_tool(tool(f"lamb test evaluate {h.runs[2]['id']} 7 bad"))
+    assert debugged['awaiting_user_confirmation'], 'nor a debug run, which has no answer'
+    a.pending_action = None
+    assert len(h.evaluations) == 0
+    await a._execute_tool(tool(f'lamb test evaluate {live} 7 good --notes Evidence'))
+    assert len(h.evaluations) == 1 and not a.pending_action
+    saved = await a._execute_tool(tool('lamb report save --content Final'))
+    assert saved['success'], saved
+    assert (await a._execute_tool(tool('lamb plan finish')))['success']
+
+
+def test_answered_runs_keep_a_step_whose_command_no_longer_parses():
+    from lamb.aac.auto_work import answered_runs
+    plan = {'evaluated': [], 'steps': [
+        {'id': 'odd', 'command': "lamb test run 7 --case 'unclosed", 'result': {'id': 'r1', 'assistant_id': 7, 'scenario_id': 'c'}},
+        {'id': 'dbg', 'command': 'lamb test run 7 --case c --debug', 'result': {'id': 'r2', 'assistant_id': 7, 'scenario_id': 'c'}},
+        {'id': 'list', 'command': 'lamb test runs 7', 'result': [{'id': 'r3', 'assistant_id': 7, 'scenario_id': 'c'}]}]}
+    assert answered_runs(plan) == ['r1']
+
+
+@pytest.mark.parametrize('option, answered', [('--debug', False), ('--bypass', False), ('-b', False), ('--debug true', False),
+                                              ('--debug false', True), ('', True)])
+def test_only_a_model_calling_run_has_an_answer(option, answered):
+    from lamb.aac.auto_work import answered_runs
+    plan = {'evaluated': [], 'steps': [{'id': 'run', 'command': f'lamb test run 7 --case c {option}'.strip(),
+                                        'status': 'failed', 'result': {'id': 'r1', 'assistant_id': 7, 'scenario_id': 'c'}}]}
+    assert answered_runs(plan) == (['r1'] if answered else [])
+
+
+@pytest.mark.asyncio
 async def test_extension_preserves_grants_and_counts_unexecuted_calls():
     a, h, _ = agent()
     await prepare(a, proposal())
