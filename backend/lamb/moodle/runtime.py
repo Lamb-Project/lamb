@@ -315,6 +315,40 @@ class MoodleRuntime:
         return result
 
 
+def unavailable_reason(store):
+    """Why Moodle is unavailable to this account when its organization uses Moodle, in words LEGATUS can repeat
+    to the user. None when the organization has not enabled Moodle: there is nothing the user can do then."""
+    from .policy import MoodleConfigurationError
+    try:
+        snap=store.snapshot()
+    except (MoodleConfigurationError,PermissionError):
+        return None
+    policy,record=snap['policy'],snap['record']
+    if not policy.enabled:
+        return None
+    from lamb.services.takeover import active_takeover
+    who=('Only the creator can connect Moodle to this account; an administrator acting as them cannot.'
+         if active_takeover() else 'The user connects it on the Moodle page in LAMB.')
+    if not record:
+        return 'This account has no Moodle connection. '+who
+    try:
+        policy.require_connection_url(record['base_url'])
+    except (MoodleConfigurationError,PermissionError,TypeError,KeyError):
+        return 'The saved Moodle connection of this account is not valid for this organization. '+who
+    return None
+
+
+def write_limit(policy, group):
+    """The organization's reason a Moodle write group is off, or None when it is on."""
+    try:
+        policy.require_write(group)
+    except PermissionError as error:
+        if str(error).startswith('This Moodle write group'):
+            return f'{group.capitalize()} writes are not enabled by your organization'
+        return str(error)
+    return None
+
+
 def attach_to_agent(agent, store):
     """Refresh only appended dynamic facts; leave the pinned prefix intact."""
     from .policy import MoodleConfigurationError
@@ -337,11 +371,23 @@ def attach_to_agent(agent, store):
         facts={'base_url':record['base_url'],'username':record['username'],
                'pack_version':getattr(getattr(agent,'pack',None),'version',None),
                'generation':snapshot['generation'],'commands':sorted(keys),'model':agent.model,'provider':getattr(getattr(agent,'llm_client',None),'_lamb_aac_driver',{}).get('provider','unknown'),'forum_write': 'moodle.forum.post' in keys,'grade_write': 'moodle.assign.grade' in keys}
+        if not facts['forum_write']:
+            facts['write_limit']=write_limit(snapshot['policy'],'forum')
+    else:
+        # A fresh session must learn why Moodle is missing, not only a session that lost it.
+        reason=unavailable_reason(store)
+        if reason:
+            facts={'unavailable':reason}
     state=agent.skill_state
     if state.get('moodle_capability')==facts: return
     state['moodle_capability']=facts
-    if facts:
-        access="forum writes require explicit approval" if facts["forum_write"] else "read-only"
+    if facts and 'unavailable' in facts:
+        text=('Moodle is not available in this session: '+facts['unavailable']+' Moodle commands are unavailable, including any listed earlier. '
+              'When the user asks for Moodle courses or data, say this plainly instead of saying you lack a tool.')
+    elif facts:
+        limit=facts.get('write_limit') or 'writes are off'
+        access="forum writes require explicit approval" if facts["forum_write"] else (
+            f"forum writes off ({limit})" if facts["grade_write"] else f"read-only ({limit})")
         if facts["grade_write"]: access += "; grade writes require submission/proposal review and explicit approval"
         line=f"Moodle: {facts['base_url']} as {facts['username']}, {access}. AAC driver provider: {facts['provider']}; model: {agent.model}. Student names, posts and grades sent to this driver reach that provider. A hosted provider receives them off premises; a local deployment keeps them on premises."
         line += ' Read-only Moodle commands are automatically authorized: perform the relevant reads for the user request without asking approval. Clarify only genuinely missing or ambiguous scope. Imports are LAMB writes and still require the application approval, even with read-only Moodle access. Never add a preliminary approval menu.'

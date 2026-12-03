@@ -2,7 +2,7 @@
 import re
 
 
-def render_permissions(prompt, commands):
+def render_permissions(prompt, commands, write_limit=None):
     commands = set(commands)
     unavailable = {
         'moodle forum reply': 'moodle.forum.reply',
@@ -19,7 +19,8 @@ def render_permissions(prompt, commands):
     prompt = re.sub(r'```aac-command\n(.*?)\n```', filter_examples, prompt, flags=re.S)
     limits = []
     if 'moodle.forum.reply' not in commands and 'moodle.forum.post' not in commands:
-        limits.append('Forum posting is unavailable in this session. Provide a draft only. '
+        reason = f' ({write_limit})' if write_limit else ''
+        limits.append(f'Forum posting is unavailable in this session{reason}. Say so when the user asks to post. Provide a draft only. '
                       'Never offer "publish", "post", or "send this reply" as an agent action or a Next option. '
                       'Say the instructor can copy the draft into Moodle. Offer to revise the draft or read another thread.')
     if 'moodle.assign.grade' not in commands:
