@@ -43,6 +43,7 @@ Before touching any infrastructure, the agent MUST collect these from the user u
 | Embeddings model | `EMBEDDINGS_MODEL` | `text-embedding-3-large` (OpenAI) or `nomic-embed-text` (Ollama) |
 | Embeddings endpoint | `EMBEDDINGS_ENDPOINT` | `https://api.openai.com/v1` or `http://ollama:11434` |
 | LAMB bearer token | `LAMB_BEARER_TOKEN` | Should be a strong random string in production |
+| LAMB JWT secret | `LAMB_JWT_SECRET` | Required: a long random string; signs creator sessions and creator codes |
 | Signup secret key | `SIGNUP_SECRET_KEY` | Strong random string in production |
 | LTI secret | `LTI_SECRET` | Override in production |
 | WebUI secret key | `WEBUI_SECRET_KEY` | Override in production |
@@ -196,6 +197,7 @@ These MUST be set. The compose file uses `${VAR?error message}` syntax, so missi
 | `LAMB_WEB_HOST` | lamb | `https://lamb.example.com` |
 | `LAMB_BACKEND_HOST` | lamb | `http://lamb:9099` (Docker service name, not domain) |
 | `LAMB_BEARER_TOKEN` | lamb | Strong random string |
+| `LAMB_JWT_SECRET` | lamb | Long random string (`openssl rand -hex 32`); signs creator sessions and creator codes |
 | `LAMB_DB_PATH` | lamb | `/data/lamb` (path INSIDE container) |
 | `OWI_BASE_URL` | lamb | `http://openwebui:8080` (Docker service name) |
 | `OWI_PATH` | lamb | `/data/openwebui` (path INSIDE container) |
@@ -205,6 +207,8 @@ These MUST be set. The compose file uses `${VAR?error message}` syntax, so missi
 | `OWI_ADMIN_NAME` | lamb | `Admin User` |
 | `OWI_ADMIN_EMAIL` | lamb | `admin@example.com` |
 | `OWI_ADMIN_PASSWORD` | lamb | Strong password |
+
+> **Upgrading an installation that used this compose file before `LAMB_JWT_SECRET` was required:** the backend signed with a built-in fallback secret, so set a new random value. Creators sign in again, and creator codes issued before must be issued again, because their stored form depends on this secret.
 
 ### 4.2 — Caddy/TLS Variables (required for production overlay)
 
@@ -237,7 +241,7 @@ LTI_SECRET=change-me
 SIGNUP_ENABLED=true
 DEV_MODE=false                  # false for production
 GLOBAL_LOG_LEVEL=WARNING
-WEBUI_SECRET_KEY=change-me      # important for production sessions
+WEBUI_SECRET_KEY=change-me      # Open WebUI's own session secret; LAMB's is LAMB_JWT_SECRET
 # OWI_CUDA_VER=cu124            # NVIDIA GPU hosts only, see Phase 5.4
 ```
 
