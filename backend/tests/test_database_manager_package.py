@@ -6,10 +6,10 @@ that still edits the old file. When two mixins define the same name, the first o
 the method resolution order wins.
 """
 import importlib
-import inspect
 import logging
 import pkgutil
 from pathlib import Path
+from unittest import mock
 
 import lamb.database_manager as package
 from lamb.database_manager import LambDatabaseManager, LibraryStoreError
@@ -49,9 +49,20 @@ def test_construction_and_once_per_process_state_live_on_the_manager_itself():
         assert name in vars(LambDatabaseManager), name
 
 
-def test_static_methods_stay_static():
+def test_static_methods_stay_static_and_on_the_class_itself():
+    # mock.patch.object(LambDatabaseManager, name, autospec=True) treats a method as static only
+    # when the class itself defines it; inherited from a mixin, a call through an instance
+    # would receive self and fail.
     for name in ('_provider_startup_defaults', 'assistant_has_rubric_for_eval'):
-        assert isinstance(inspect.getattr_static(LambDatabaseManager, name), staticmethod), name
+        assert isinstance(vars(LambDatabaseManager).get(name), staticmethod), name
+
+
+def test_autospec_patching_a_static_method_works_through_an_instance():
+    manager = LambDatabaseManager.__new__(LambDatabaseManager)
+    with mock.patch.object(LambDatabaseManager, 'assistant_has_rubric_for_eval', autospec=True) as patched:
+        patched.return_value = True
+        assert manager.assistant_has_rubric_for_eval('{}') is True
+    patched.assert_called_once_with('{}')
 
 
 def test_one_library_error_class():

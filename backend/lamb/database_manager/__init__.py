@@ -17,7 +17,9 @@ When working with this code:
 Package layout (issue #611): LambDatabaseManager combines one mixin per domain, in the
 modules of this package. Everything this module exposed before the split stays importable
 from lamb.database_manager: LambDatabaseManager, LibraryStoreError, logger and the names it
-imported.
+imported. A method reads the names its own module imports: to patch one in a test, patch it
+there (for example lamb.database_manager.system_org.OwiUserManager); patching it here reaches
+only LambDatabaseManager.__init__.
 """
 
 import sqlite3
@@ -147,3 +149,28 @@ class LambDatabaseManager(
         except Exception as e:
             logger.error(f"Error during initialization: {e}")
             raise
+
+    # The static methods stay here, not in a mixin: mock.patch.object(LambDatabaseManager, name,
+    # autospec=True) only treats a method as static when the class itself defines it.
+    @staticmethod
+    def _provider_startup_defaults():
+        return {"google": {"models": [m.strip() for m in config.GEMINI_MODELS.split(",") if m.strip()],
+                           "default_model": config.GEMINI_DEFAULT_MODEL}}
+
+    @staticmethod
+    def assistant_has_rubric_for_eval(api_callback: Optional[str]) -> bool:
+        """Check if an assistant's metadata indicates it is ready for rubric-based evaluation.
+
+        Requires both ``rubric_id`` (non-empty) **and** ``rag_processor == "rubric_rag"``
+        so the completions pipeline will actually inject the rubric as context.
+        """
+        if not api_callback:
+            return False
+        try:
+            meta = json.loads(api_callback)
+        except (json.JSONDecodeError, TypeError):
+            return False
+        rubric_id = meta.get("rubric_id")
+        if not rubric_id or not str(rubric_id).strip():
+            return False
+        return meta.get("rag_processor") == "rubric_rag"

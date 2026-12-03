@@ -193,11 +193,6 @@ class SystemOrgMixin:
                 "rag_processor": "No RAG"
             }
 
-    @staticmethod
-    def _provider_startup_defaults():
-        return {"google": {"models": [m.strip() for m in config.GEMINI_MODELS.split(",") if m.strip()],
-                           "default_model": config.GEMINI_DEFAULT_MODEL}}
-
     def sync_system_org_with_env(self, org_id: int, policy=None):
         from ..startup_configuration import StartupConfiguration
         org = self.get_organization_by_id(org_id)

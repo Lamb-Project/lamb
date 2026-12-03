@@ -3,7 +3,6 @@
 Part of LambDatabaseManager (lamb.database_manager); see the package docstring.
 """
 import sqlite3
-import json
 import time
 from typing import Optional, List, Dict, Any
 from lamb.logging_config import get_logger
@@ -525,21 +524,3 @@ class LtiActivitiesMixin:
             return []
         finally:
             connection.close()
-
-    @staticmethod
-    def assistant_has_rubric_for_eval(api_callback: Optional[str]) -> bool:
-        """Check if an assistant's metadata indicates it is ready for rubric-based evaluation.
-
-        Requires both ``rubric_id`` (non-empty) **and** ``rag_processor == "rubric_rag"``
-        so the completions pipeline will actually inject the rubric as context.
-        """
-        if not api_callback:
-            return False
-        try:
-            meta = json.loads(api_callback)
-        except (json.JSONDecodeError, TypeError):
-            return False
-        rubric_id = meta.get("rubric_id")
-        if not rubric_id or not str(rubric_id).strip():
-            return False
-        return meta.get("rag_processor") == "rubric_rag"
