@@ -33,6 +33,9 @@ async def approved_analysis():
     plan['status'] = 'approved'
     a.auto_work.task['plan'] = plan
     await a.auto_work.execute_plan()
+    # These reports declare part of the 8 conversations; the one-time partial-review stop has its own
+    # test in test_aac_auto_work.py. Here only the quoting is under test.
+    a.auto_work.task['plan']['partial_review_checked'] = True
     return a, saved
 
 
