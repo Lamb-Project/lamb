@@ -346,3 +346,98 @@ def test_the_tool_schema_is_plain_enough_for_every_provider():
                 walk(value)
     walk(PLAN_TOOL['function']['parameters'])
     json.dumps(PLAN_TOOL)
+
+
+REPORT = '# Persistent misconceptions in October\n\n## Main finding\n\nCorrelation read as causation in Conversation 6.'
+
+
+def activity_report_plan():
+    """The shape of the plan saved by the JAP campaign of 2 December 2026 (ANA-07, Basque activity analysis):
+    the model put the report save inside the plan, with the content, reviewed: true and a json copy of both.
+    The words are synthetic; the shape is real."""
+    return {'title': 'Save the October misconceptions report', 'assistant_calls': 0, 'tool_estimate': 2, 'evaluate': False,
+            'report': {'title': 'October misconceptions', 'assistant_id': '7'},
+            'steps': [{'id': 'check_assistant', 'title': 'Check access to the assistant', 'operation': 'assistant get', 'arguments': ['7']},
+                      {'id': 'save_report', 'title': 'Save the report', 'operation': 'report save',
+                       'options': {'content': REPORT, 'reviewed': True, 'json': json.dumps({'content': REPORT})}}]}
+
+
+def test_a_report_save_step_is_refused_for_the_plan_rule_before_any_of_its_options():
+    command, problems = render_step(activity_report_plan()['steps'][1], {'check_assistant'})
+    assert command is None and [p['field'] for p in problems] == ['operation'], problems
+    reason = problems[0]['problem']
+    assert reason.startswith('report.save cannot be a plan step. Remove this step')
+    assert "report field" in reason and 'lamb plan execute' in reason and "lamb report save --json '{" in reason
+    # The rule is the same one the plan machinery applies to a step written as a command.
+    from lamb.aac.auto_work import plan_step_refusal
+    assert plan_step_refusal('report.save') == reason and plan_step_refusal('assistant.get') is None
+
+
+@pytest.mark.asyncio
+async def test_a_plan_with_a_report_save_step_learns_how_to_save_the_report_on_its_first_proposal():
+    a, seen = moodle_agent()
+    refused = await a._execute_tool(plan_tool(activity_report_plan()))
+    assert refused['executed'] is False and refused['attempts_left'] == PLAN_ATTEMPTS - 1
+    assert [(p['step'], p['field']) for p in refused['problems']] == [('save_report', 'operation')], refused
+    assert 'report.save cannot be a plan step' in refused['problems'][0]['problem']
+
+    # Doing what the answer says saves the report: the plan without that step, then the save as its own command.
+    corrected = activity_report_plan()
+    del corrected['steps'][1]
+    assert (await a._execute_tool(plan_tool(corrected))).get('awaiting_user_confirmation')
+    await a._resolve_pending_action('yes')
+    assert (await a._execute_tool(tool('lamb plan execute')))['success']
+    saved = await a._execute_tool(tool('lamb report save --json ' + shlex.quote(json.dumps({'content': REPORT}))))
+    assert saved['success'] and saved['data']['content'] == REPORT and a.pending_action is None
+    assert (await a._execute_tool(tool('lamb plan finish')))['success']
+
+
+@pytest.mark.asyncio
+async def test_a_report_save_written_as_a_plan_command_gets_the_same_answer():
+    a, _ = moodle_agent()
+    old = {'title': 'Save', 'report': {'title': 'October misconceptions', 'assistant_id': '7'}, 'steps': [
+        {'id': 'save_report', 'command': 'lamb report save --json ' + shlex.quote(json.dumps({'content': REPORT}))}]}
+    refused = await a._execute_tool(tool('lamb plan prepare --json ' + shlex.quote(json.dumps(old))))
+    assert not refused['success'] and 'Step save_report: report.save cannot be a plan step. Remove this step' in refused['error']
+
+
+
+@pytest.mark.asyncio
+async def test_a_plan_whose_only_step_is_the_report_save_can_follow_the_answer_on_its_second_proposal():
+    """Removing the only step leaves no step, which is refused too; the answer says what to put in its place."""
+    a, _ = moodle_agent()
+    only_save = activity_report_plan()
+    del only_save['steps'][0]
+    refused = await a._execute_tool(plan_tool(only_save))
+    reason = refused['problems'][0]['problem']
+    assert 'A plan needs at least one step' in reason and 'lamb assistant get ASSISTANT_ID in its place' in reason
+    only_save['steps'] = [{'id': 'check_assistant', 'title': 'Check access to the assistant', 'operation': 'assistant get', 'arguments': ['7']}]
+    assert (await a._execute_tool(plan_tool(only_save))).get('awaiting_user_confirmation')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('options', ['--content hello --reviewed', 'true --content hello', '--reviewed_labels x'])
+async def test_a_report_save_plan_command_with_wrong_options_gets_the_plan_rule_first(options):
+    """The three surface refusals of ANA-07, written as a plan command: each would be fixed in vain."""
+    a, _ = moodle_agent()
+    old = {'title': 'Save', 'report': {'title': 'October misconceptions', 'assistant_id': '7'}, 'steps': [
+        {'id': 'save_report', 'command': 'lamb report save ' + options}]}
+    refused = await a._execute_tool(tool('lamb plan prepare --json ' + shlex.quote(json.dumps(old))))
+    assert not refused['success'] and 'Step save_report: report.save cannot be a plan step. Remove this step' in refused['error']
+
+
+@pytest.mark.asyncio
+async def test_a_plan_command_that_may_be_a_step_keeps_its_own_option_error():
+    a, _ = moodle_agent()
+    old = {'title': 'Read', 'steps': [{'id': 'check_assistant', 'command': 'lamb assistant get 7 --reviewed'}]}
+    refused = await a._execute_tool(tool('lamb plan prepare --json ' + shlex.quote(json.dumps(old))))
+    assert not refused['success'] and 'Unsupported options for assistant.get: reviewed' in refused['error']
+
+def test_true_for_an_option_that_takes_a_value_names_that_option():
+    """true writes a bare flag. For an option that needs a value the CLI refused it later as "Missing value for
+    reviewed" under the field operation, and the model moved true into the arguments (ANA-07)."""
+    command, problems = render_step({'id': 'a', 'operation': 'assistant update', 'arguments': [7], 'options': {'description': True}}, set())
+    assert command is None and [p['field'] for p in problems] == ['options.description'], problems
+    assert 'takes a value' in problems[0]['problem']
+    command, problems = render_step({'id': 'a', 'operation': 'assistant update', 'arguments': [7], 'options': {'vision': True}}, set())
+    assert problems == [] and prepare_command(command)[2] == {'vision': True}
