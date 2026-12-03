@@ -29,9 +29,38 @@ class CommandSpec:
             with self.parser.make_context(self.key, list(arguments)) as context:
                 return dict(context.params)
         except click.ClickException as exc:
-            raise ValueError(exc.format_message()) from None
+            raise ValueError(exc.format_message() + self.quote_hint(arguments)) from None
         except click.exceptions.Exit:
             raise ValueError('Use the Moodle command reference for help') from None
+
+    def quote_hint(self, arguments):
+        """JAP round 4, DEMO run n: 'moodle course search Rooftop Apiculture 204' got 'Got unexpected
+        extra arguments' and LEGATUS passed it on to the professor. Show the quoted command."""
+        takes_value = {}
+        for param in self.parser.params:
+            if isinstance(param, click.Option):
+                for name in [*param.opts, *param.secondary_opts]:
+                    takes_value[name] = not (param.is_flag or param.count)
+        positional, options, tokens, i = [], [], list(arguments), 0
+        while i < len(tokens):
+            token = tokens[i]
+            name = token.split('=', 1)[0]
+            if name in takes_value:
+                options.append(token)
+                if takes_value[name] and '=' not in token and i + 1 < len(tokens):
+                    i += 1
+                    options.append(tokens[i])
+            else:
+                positional.append(token)
+            i += 1
+        expected = sum(isinstance(param, click.Argument) for param in self.parser.params)
+        if expected < 1 or len(positional) <= expected:
+            return ''
+        value = ' '.join(positional[expected - 1:])
+        command = ' '.join(['moodle', *self.key.split('.'), *map(shlex.quote, positional[:expected - 1]),
+                            f'"{value}"', *map(shlex.quote, options)])
+        return (f'. If "{value}" is one value, such as a name with spaces, put it in quotes: {command}.'
+                ' Do not ask the user to spell a name again.')
 
     def reference(self):
         with click.Context(self.parser, info_name='moodle ' + self.key.replace('.', ' ')) as ctx:
