@@ -27,3 +27,20 @@ def test_too_few_arguments_and_no_arguments_allowed_keep_the_plain_message():
         with pytest.raises(ValueError) as exc:
             prepare_command(command)
         assert str(exc.value) == expected
+
+
+def test_a_moodle_command_gets_the_quoted_command_too():
+    """JAP round 4, DEMO run n: 'moodle course search Rooftop Apiculture 204'."""
+    from lamb.moodle.contract import prepare_moodle
+    with pytest.raises(ValueError) as exc:
+        prepare_moodle('moodle course search Rooftop Apiculture 204')
+    message = str(exc.value)
+    assert message.startswith('Got unexpected extra arguments (Apiculture 204). If "Rooftop Apiculture 204" is one value')
+    assert 'moodle course search "Rooftop Apiculture 204"' in message
+    assert prepare_moodle('moodle course search "Rooftop Apiculture 204"')[1] == {'query': 'Rooftop Apiculture 204'}
+    with pytest.raises(ValueError) as exc:
+        prepare_moodle('moodle course inventory 54 extra --modname resource')
+    assert 'moodle course inventory "54 extra" --modname resource' in str(exc.value)
+    with pytest.raises(ValueError) as exc:
+        prepare_moodle('moodle course inventory')
+    assert 'is one value' not in str(exc.value)
