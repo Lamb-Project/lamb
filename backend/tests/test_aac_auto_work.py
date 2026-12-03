@@ -565,3 +565,18 @@ async def test_a_plan_is_not_blocked_when_the_tests_cannot_be_read():
     a.shell.test_case_ids = unreadable
     payload = proposal(steps=[{'id': 'run', 'title': 'Run it', 'command': 'lamb test run 7 --case anything'}])
     assert (await prepare(a, payload))['awaiting_user_confirmation']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('command, expected', [
+    ('lamb test evaluate run_1 good --assistant 7', 'lamb test evaluate run_1 good --assistant 7'),
+    ('lamb test evaluate run_1 mixed --assistant "prova carles"', 'lamb test evaluate run_1 mixed --assistant 7'),
+    ('lamb test evaluate run_1 good "prova carles"', 'lamb test evaluate run_1 good 7'),
+    ('lamb test evaluate run_1 "prova carles" bad', 'lamb test evaluate run_1 7 bad'),
+])
+async def test_a_verdict_is_never_resolved_as_an_assistant(command, expected):
+    """JAP round 4, DEMO run o: 'test evaluate RUN good --assistant 156' was refused before approval
+    with "No accessible assistant matches 'good'"; the open plan could then be neither finished nor replaced."""
+    a, _, _ = agent()
+    normalized = await a.auto_work.normalize(command)
+    assert shlex.split(normalized) == shlex.split(expected)
