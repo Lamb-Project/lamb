@@ -147,7 +147,9 @@ class ResultStore:
         data = encode(envelope)
         if len(data) > min(MAX_FILE_BYTES, MAX_OWNER_BYTES): raise ValueError('Result exceeds the private snapshot storage limit')
         with self.lock():
-            files = sorted(self.folder.glob('*.json'), key=lambda p:p.lstat().st_mtime)
+            # Nanoseconds, and each write stamped after the newest file (below): two saves in the
+            # same clock tick must still evict the older one, not either.
+            files = sorted(self.folder.glob('*.json'), key=lambda p:p.lstat().st_mtime_ns)
             if any(p.is_symlink() for p in files): raise ValueError('Unsafe result storage path')
             total = sum(p.stat().st_size for p in files)
             remaining = len(files)
@@ -161,6 +163,10 @@ class ResultStore:
             dest = self.folder/(identity+'.json')
             # Use the exact compact encoding used for quota and checksum tests.
             atomic_json(dest, json.loads(data))
+            kept = [p for p in files if p.exists()]
+            newest = max((p.lstat().st_mtime_ns for p in kept), default=0)
+            stamp_ns = max(dest.lstat().st_mtime_ns, newest + 1)
+            os.utime(dest, ns=(stamp_ns, stamp_ns), follow_symlinks=False)
         return {'result_id':identity, 'sha256':digest, 'expires_at':now+TTL_SECONDS,
                 'read_command':command(identity), 'stored':True}
 

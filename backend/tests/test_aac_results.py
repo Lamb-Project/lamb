@@ -92,6 +92,24 @@ def test_quota_and_file_limit(store,monkeypatch):
     assert sum(p.stat().st_size for p in store.folder.glob('*.json'))<=1400
 
 
+def test_saves_in_the_same_clock_tick_evict_the_oldest(store,monkeypatch):
+    # test_quota_and_file_limit failed by chance: on a coarse clock its three saves shared one mtime
+    # and the eviction could remove a newer result. Here every write lands on the same tick.
+    import os,time
+    tick=time.time_ns()
+    write=rs.atomic_json
+    def coarse(path,value):
+        write(path,value)
+        os.utime(path,ns=(tick,tick))
+    monkeypatch.setattr(rs,'atomic_json',coarse)
+    monkeypatch.setattr(rs,'MAX_RESULTS',2)
+    for _ in range(5):
+        for path in store.folder.glob('*.json'): path.unlink()
+        first,second,third=(saved(store,{'data':n}) for n in range(3))
+        with pytest.raises(PermissionError): store.read(first['id'])
+        assert store.read(second['id'])==second and store.read(third['id'])==third
+
+
 def test_unicode_string_readback_is_exact_and_each_page_bounded(store):
     original=('é🔎\\\"\n'*8000)+'END OF EVIDENCE'
     envelope=saved(store,{'data':{'odd/key~':original}})
