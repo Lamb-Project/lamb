@@ -66,9 +66,9 @@ def validate_settings(settings, providers):
     line = settings.get('pack_line', settings.get('pack_channel', 'stable'))
     if line not in LINES or not isinstance(settings.get('pack_version', ''), str) or (
             'pack_dev_mode' in settings and not isinstance(settings['pack_dev_mode'], bool)):
-        raise ValueError('Choose the stable knowledge pack, a previous one, or rc or beta in development mode')
+        raise ValueError('Choose the stable knowledge pack, or in development mode a previous version, rc or beta')
     if 'pack_line' in settings and line in DEV_LINES and not development_mode(settings):
-        raise ValueError('Turn on development mode to follow the rc or beta knowledge pack')
+        raise ValueError('Turn on development mode to follow a previous version, the rc or the beta knowledge pack')
     # The pack loader validates availability and installed-engine compatibility.
     result.update(pack_line=selected_line(settings), pack_dev_mode=development_mode(settings))
     return result

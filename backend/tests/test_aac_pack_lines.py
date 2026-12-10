@@ -71,7 +71,10 @@ def test_an_organization_follows_a_line_and_needs_development_mode_for_rc_and_be
     lines = installed_lines()
     assert load_pack({'pack_line': 'rc', 'pack_dev_mode': True}).version == (lines['rc'] or stable)
     for line in ('legacy-1', 'legacy-2'):
-        assert load_pack({'pack_line': line}).version == (lines[line] or stable)
+        assert load_pack({'pack_line': line, 'pack_dev_mode': True}).version == (lines[line] or stable)
+        # Outside development mode only stable is followed (Marc, 3 December 2026; JAP GDE07).
+        assert load_pack({'pack_line': line}).version == stable
+        assert load_pack({'pack_line': line, 'pack_dev_mode': False}).version == stable
 
 
 def test_settings_saved_before_the_lines_existed_are_read_as_a_line():
@@ -88,8 +91,9 @@ def test_settings_saved_before_the_lines_existed_are_read_as_a_line():
 
 def test_what_an_administrator_may_save():
     assert validate_settings({'pack_line': 'beta', 'pack_dev_mode': True}, {})['pack_line'] == 'beta'
-    assert validate_settings({'pack_line': 'legacy-1'}, {})['pack_dev_mode'] is False
+    assert validate_settings({'pack_line': 'legacy-1', 'pack_dev_mode': True}, {})['pack_line'] == 'legacy-1'
     for refused in [{'pack_line': 'beta'}, {'pack_line': 'rc', 'pack_dev_mode': False}, {'pack_line': '1.13.6'},
+                    {'pack_line': 'legacy-1'}, {'pack_line': 'legacy-2', 'pack_dev_mode': False},
                     {'pack_line': 'stable', 'pack_dev_mode': 1}]:
         with pytest.raises(ValueError):
             validate_settings(refused, {})
@@ -135,7 +139,8 @@ def test_promotion_to_stable_keeps_two_legacy_packs_and_forgets_the_rest(packs):
         assert [lines['legacy-1'], lines['legacy-2']] == (history[1:3] + [None, None])[:2]
         assert {d.name for d in releases.iterdir()} == set(history[:3])
         pack_build.check_installed(packs)
-    assert load_pack({'pack_line': 'legacy-1'}).version == V2 and load_pack({'pack_line': 'legacy-2'}).version == V1
+    assert load_pack({'pack_line': 'legacy-1', 'pack_dev_mode': True}).version == V2
+    assert load_pack({'pack_line': 'legacy-2', 'pack_dev_mode': True}).version == V1
     with pytest.raises(ValueError, match='not installed'):
         load_pack(version=first)
     # A pack that no line names is refused, so the tree cannot grow back to forty-eight versions.

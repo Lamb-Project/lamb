@@ -16,8 +16,8 @@ const settings = () => ({provider:'',model:'',language_fallbacks:{},pack_line:'s
 const about = '## What changed\n\nGuides are advice.\n\n## Guides in this version\n\n| Guide | What it helps with |\n|---|---|\n| `create-assistant` | Guide through creating a new assistant |\n';
 const lines = () => [
     {line:'stable',version:'1.13.6',development:false,summary:'The pack that ships with this LAMB.',about},
-    {line:'legacy-1',version:null,development:false,summary:'',about:''},
-    {line:'legacy-2',version:null,development:false,summary:'',about:''},
+    {line:'legacy-1',version:null,development:true,summary:'',about:''},
+    {line:'legacy-2',version:null,development:true,summary:'',about:''},
     {line:'rc',version:null,development:true,summary:'',about:''},
     {line:'beta',version:'2.0-beta.1',development:true,summary:'Being written: guidance only.',about:'## What changed\n\nNew.\n'},
 ];
@@ -74,18 +74,21 @@ describe('organisation agent settings', () => {
         expect(axios.put.mock.calls[1][1]).toEqual(expect.objectContaining({pack_line:'stable',pack_dev_mode:false}));
         expect(stable).toBeDefined();
     });
-    it('shows a previous version when one is installed and says once that an exact version is no longer followed', async () => {
-        const rows = lines();rows[1] = {line:'legacy-1',version:'1.13.6',development:false,summary:'The pack of the previous LAMB.',about:''};rows[0].version='2.0';
+    it('shows an installed previous version only in development mode and says once that an exact version is no longer followed', async () => {
+        const rows = lines();rows[1] = {line:'legacy-1',version:'1.13.6',development:true,summary:'The pack of the previous LAMB.',about:''};rows[0].version='2.0';
         axios.get.mockResolvedValue({data:response({pack_lines:rows,pack_notice:{retired_version:'1.0.0',line:'stable'}})});
         const {container} = render(AgentSettings);
         await screen.findByRole('radiogroup',{name:'Knowledge pack line'});
-        expect([...container.querySelectorAll('[data-pack-line]')].map(e => e.dataset.packLine)).toEqual(['stable','legacy-1']);
-        expect(container.querySelector('[data-pack-line="legacy-1"]')).toHaveTextContent('Previous version');
+        // Outside development mode only stable shows (JAP GDE07).
+        expect([...container.querySelectorAll('[data-pack-line]')].map(e => e.dataset.packLine)).toEqual(['stable']);
         expect(container.querySelector('[data-pack-notice]')).toHaveTextContent('had chosen version 1.0.0, which is no longer installed');
+        await fireEvent.click(screen.getByRole('checkbox',{name:/Development mode/}));
+        expect([...container.querySelectorAll('[data-pack-line]')].map(e => e.dataset.packLine)).toEqual(['stable','legacy-1','rc','beta']);
+        expect(container.querySelector('[data-pack-line="legacy-1"]')).toHaveTextContent('Previous version');
         await fireEvent.click(screen.getAllByRole('radio')[1]);
         await fireEvent.click(screen.getByRole('button',{name:'Save LAMB LEGATUS settings'}));
         await screen.findByRole('status');
-        expect(axios.put.mock.calls[0][1].pack_line).toBe('legacy-1');
+        expect(axios.put.mock.calls[0][1]).toEqual(expect.objectContaining({pack_line:'legacy-1',pack_dev_mode:true}));
         expect(container.querySelector('[data-pack-notice]')).toBeNull();
     });
     it('renders labels in every frontend locale without changing API values', async () => {
