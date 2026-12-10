@@ -28,6 +28,7 @@
     import { takeoverText, fill } from '$lib/utils/takeoverText';
     import { locale as takeoverLocale } from 'svelte-i18n';
     import OrgForm from '$lib/components/admin/OrgForm.svelte';
+    import AdminSessionButton from '$lib/components/aac/AdminSessionButton.svelte';
     import Lti13Settings from '$lib/components/admin/Lti13Settings.svelte';
 
     // --- State Management ---
@@ -1784,6 +1785,7 @@
 </script>
 
 <div class="container mx-auto px-4 py-8">
+    <div class="mb-4"><AdminSessionButton mode="admin" /></div>
     <!-- Admin Navigation Tabs -->
     <div class="border-b border-gray-200 mb-6">
         <ul class="flex flex-wrap -mb-px">

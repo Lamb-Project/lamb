@@ -19,6 +19,9 @@ class Surface(unittest.TestCase):
         self.assertEqual(set(COMMAND_REGISTRY)-set(m['cli']),set(m['shell_only']))
         # A command needs no recipe to exist (#567); the recipes that exist are checked by the pack build.
         for k in m['cli']:
+            if k in m.get('shell_aliases', {}):
+                self.assertEqual(prepare_command('lamb '+k.replace('.', ' ')+' --help')[0], m['shell_aliases'][k])
+                continue
             if k in m.get('integrated_shell', {}):
                 from lamb.moodle.task_contract import task_specs
                 from lamb.moodle.contract import command_specs

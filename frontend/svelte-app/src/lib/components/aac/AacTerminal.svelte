@@ -62,7 +62,10 @@
     let charts = $state([]);
     /** @type {any} */
     let execution = $state(null);
+    /** @type {{mode: string, org: string|null}|null} */
+    let administration = $state(null);
     function loadApproval(session) {
+        administration = session.skill_info?.administration || null;
         execution = session.execution || null;
         charts = session.charts || [];
         approval = session.approval || null;
@@ -201,7 +204,9 @@
 					messages = conv;
 				} else {
                     const language = session.skill_info?.response_language_policy?.effective_language || session.skill_info?.ui_language || 'en';
-                    messages = [{ role: 'assistant', content: agentWelcome(language) }];
+                    messages = [{ role: 'assistant', content: administration
+                        ? 'I can read administrative settings and prepare exact changes for your approval. Ask for the administrative menu, or name the settings you want to review. Enter credentials only in the human forms I link.'
+                        : agentWelcome(language) }];
 				}
 			} catch (e) {
 				if (!isMounted) return;
@@ -369,6 +374,13 @@
 </script>
 
 <div class="flex flex-col h-full min-h-0 gap-0">
+{#if administration}
+    <aside aria-label="Administrative mode" class="border-b border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-950">
+        <strong>{administration.mode === 'admin' ? 'Installation administration' : 'Organization administration'}</strong>
+        <span> · {administration.org || 'Select a target organization before changing settings'}</span>
+        <p>Every changed option requires your approval. Enter credentials only in the linked human forms.</p>
+    </aside>
+{/if}
 {#if responsePolicy?.fallback_applied}
     <div role="status" class="px-3 py-2 text-sm bg-amber-50 text-amber-900 border-b border-amber-200">
         {languageNames[responsePolicy.requested_language]} → {languageNames[responsePolicy.effective_language]}

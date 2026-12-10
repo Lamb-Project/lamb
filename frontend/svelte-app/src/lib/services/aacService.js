@@ -12,7 +12,7 @@ import { apiFetch, apiJson } from '$lib/services/apiClient';
  * @property {string} skill
  * @property {string} created_at
  * @property {string} updated_at
- * @property {Array} conversation
+ * @property {Array<Record<string, any>>} conversation
  * @property {string} [first_message]
  */
 
@@ -47,11 +47,16 @@ export async function getSession(sessionId) {
  * @param {number} [params.assistantId]
  * @param {string} [params.skill]
  * @param {Object} [params.context]
+ * @param {string|null} [params.learningScenarioId]
+ * @param {boolean} [params.moodleOnboarding]
+ * @param {string|null} [params.chartId]
+ * @param {{mode: 'admin'|'org-admin', org?: string}} [params.administration]
  * @returns {Promise<AacSession>}
  */
-export async function createSession({ assistantId, skill, context, learningScenarioId = null, moodleOnboarding = false, chartId = null } = {}) {
-	/** @type {Object} */
+export async function createSession({ assistantId, skill, context, learningScenarioId = null, moodleOnboarding = false, chartId = null, administration = undefined } = {}) {
+	/** @type {Record<string, any>} */
 	const body = { ui_language: get(locale) || "en", learning_scenario_id: learningScenarioId };
+	if (administration) body.administration = administration;
 	if (moodleOnboarding) body.moodle_onboarding = true;
     if (chartId) body.chart_id = chartId;
 	if (assistantId != null) body.assistant_id = assistantId;

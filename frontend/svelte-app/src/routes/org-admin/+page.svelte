@@ -2,6 +2,7 @@
     import MoodleSettings from '$lib/components/admin/MoodleSettings.svelte';
     import TokenDealerSettings from '$lib/components/admin/TokenDealerSettings.svelte';
     import AgentSettings from '$lib/components/aac/AgentSettings.svelte';
+    import AdminSessionButton from '$lib/components/aac/AdminSessionButton.svelte';
     import { onMount, onDestroy } from 'svelte';
     import { page } from '$app/stores';
     import { goto } from '$app/navigation';
@@ -2227,14 +2228,17 @@
         // Get view from URL params
         const urlView = $page.url.searchParams.get('view') || 'dashboard';
         currentView = urlView;
-        if ($page.url.searchParams.get('section') === 'lti-creator') settingsSubView = 'lti-creator';
+        const requestedSection = $page.url.searchParams.get('section');
+        if (['general', 'api', 'kb', 'defaults', 'lti-creator', 'moodle', 'token-dealer'].includes(requestedSection)) {
+            settingsSubView = requestedSection;
+        }
 
         // Get target organization from URL params (for system admin)
         targetOrgSlug = $page.url.searchParams.get('org');
 
         // Load initial data based on view
         // Always fetch dashboard data for the org header bar
-        fetchDashboard();
+        const dashboardReady = fetchDashboard();
         if (currentView === 'dashboard') {
             // dashboard already fetched above
         } else if (currentView === 'users') {
@@ -2245,6 +2249,13 @@
             fetchLtiActivities();
         } else if (currentView === 'settings') {
             fetchSettings();
+            // Form handoffs arrive directly at a subsection without clicking its tab.
+            if (settingsSubView === 'api') fetchApiSettings();
+            else if (settingsSubView === 'kb') fetchKbSettings();
+            else if (settingsSubView === 'lti-creator') fetchLtiCreatorSettings();
+            else if (settingsSubView === 'defaults') dashboardReady.then(() => {
+                if (isMounted) fetchAssistantDefaults();
+            });
         }
     });
 
@@ -2288,6 +2299,7 @@
 </svelte:head>
 
 <div class="min-h-screen bg-gray-50">
+    <div class="max-w-7xl mx-auto px-4 py-3"><AdminSessionButton mode="org-admin" org={targetOrgSlug} /></div>
     <!-- Navigation Header -->
     <nav class="bg-white shadow-sm border-b border-gray-200">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

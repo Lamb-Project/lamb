@@ -32,6 +32,13 @@ async def decide_policy(agent, command, action_key, parsed_args, parsed_kwargs, 
     """The authorizer's policy, adjusted by the LEGATUS task (plans, grants, call limits) and by
     unreviewed translations. Returns a dict when the call ends here, else a PolicyDecision."""
     policy = "auto" if help_requested else agent.authorizer.check(action_key)
+    if action_key.startswith('admin.'):
+        # A task grant, Auto mode or custom auto policy cannot approve unseen
+        # administrative differences. Preparing the exact review is separate
+        # from executing it, which only the human confirmation path can do.
+        if policy == 'never':
+            return PolicyDecision(policy='never')
+        return PolicyDecision(policy='ask' if action_key == 'admin.propose' and not help_requested else 'auto')
     prepared_plan = None
     call_limit = None
     batch_snapshot = None

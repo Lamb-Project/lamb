@@ -24,11 +24,16 @@ COMMAND_LAYERS: dict[str, str] = {}
 def allowed_commands(layers) -> set[str]:
     """Installed commands offered to a user holding these role layers."""
     from lamb.aac.liteshell.shell import COMMAND_CONTRACTS
-    return {key for key in COMMAND_CONTRACTS if COMMAND_LAYERS.get(key, 'creator') in layers}
+    return {key for key in COMMAND_CONTRACTS
+            if (bool({'admin', 'org_admin'} & set(layers)) if key.startswith('admin.')
+                else COMMAND_LAYERS.get(key, 'creator') in layers)}
 
 
 # Default policy: which commands need confirmation
 DEFAULT_POLICY: dict[str, str] = {
+    'admin.menu': 'auto', 'admin.mode': 'auto', 'admin.status': 'auto',
+    'admin.read': 'auto', 'admin.form': 'auto', 'admin.change': 'auto',
+    'admin.propose': 'ask',
     'plan.prepare': 'ask', 'plan.execute': 'auto', 'plan.status': 'auto', 'plan.finish': 'auto',
     'plan.allow-calls': 'ask', 'report.save': 'ask', 'report.get': 'auto',
     'plan.cancel': 'auto', 'plan.reconcile': 'auto',

@@ -788,6 +788,10 @@ def help_cmd(ctx: "CommandContext", args: list[str], kwargs: dict) -> dict[str, 
     if pack:
         from lamb.aac.authorization import allowed_commands
         allowed = allowed_commands(ctx.knowledge['brief']['layers'])
+    administrative = bool(ctx.knowledge.get('state', {}).get('administration'))
+    if administrative:
+        from lamb.admin.commands import CONTRACTS, SAFE_COMPANIONS
+        allowed = (allowed if allowed is not None else set(COMMAND_REGISTRY)) & (set(CONTRACTS) | SAFE_COMPANIONS)
     for key, func in sorted(COMMAND_REGISTRY.items()):
         if allowed is not None and key not in allowed:
             continue
@@ -797,7 +801,7 @@ def help_cmd(ctx: "CommandContext", args: list[str], kwargs: dict) -> dict[str, 
         doc = func.__doc__ or ""
         result[f"lamb {key.replace('.', ' ')}"] = doc.split("\n")[0].strip()
     moodle=ctx.knowledge.get('moodle')
-    if moodle:
+    if moodle and not administrative:
         from lamb.moodle.contract import command_specs
         from lamb.moodle.task_contract import task_specs
         from lamb.moodle.document_contract import document_specs
@@ -1331,3 +1335,48 @@ async def assistant_preview_filters(ctx, args, kwargs):
     md = json.loads(md) if isinstance(md, str) else md
     return _unwrap(await ctx.http.post("/creator/assistant/prompt-filters/preview", json={
         "system_prompt": current.get("system_prompt", ""), "metadata": md}))
+
+
+# Administrative handlers only prepare changes; the human controller executes them.
+
+@register("admin.menu")
+async def admin_menu(ctx, args, kwargs):
+    """Discover administrative settings and human-only forms."""
+    from lamb.admin.commands import execute
+    return await execute(ctx, "admin.menu", args, kwargs)
+
+@register("admin.mode")
+async def admin_mode(ctx, args, kwargs):
+    """Choose admin, org-admin or creator task context; never grants a role."""
+    from lamb.admin.commands import execute
+    return await execute(ctx, "admin.mode", args, kwargs)
+
+@register("admin.status")
+async def admin_status(ctx, args, kwargs):
+    """Show the selected administrative scope and approval boundary."""
+    from lamb.admin.commands import execute
+    return await execute(ctx, "admin.status", args, kwargs)
+
+@register("admin.read")
+async def admin_read(ctx, args, kwargs):
+    """Read allowlisted organization settings without credentials."""
+    from lamb.admin.commands import execute
+    return await execute(ctx, "admin.read", args, kwargs)
+
+@register("admin.propose")
+async def admin_propose(ctx, args, kwargs):
+    """Prepare every changed option for explicit human approval; does not execute."""
+    from lamb.admin.commands import execute
+    return await execute(ctx, "admin.propose", args, kwargs)
+
+@register("admin.form")
+async def admin_form(ctx, args, kwargs):
+    """Provide the authenticated human form; never inspect credential input."""
+    from lamb.admin.commands import execute
+    return await execute(ctx, "admin.form", args, kwargs)
+
+@register("admin.change")
+async def admin_change(ctx, args, kwargs):
+    """Read an owned administrative proposal or execution receipt."""
+    from lamb.admin.commands import execute
+    return await execute(ctx, "admin.change", args, kwargs)
