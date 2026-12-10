@@ -1,5 +1,13 @@
 If you are already using nginx as a web server, you can deploy Lamb behind nginx using the following configuration. This setup uses nginx as a reverse proxy to forward requests to the appropriate services.
 
+For a host-based proxy with LAMB Next, use the base Compose file with
+`LAMB_ENVIRONMENT=production` and the [production credentials and migration
+steps](deployNext.md#existing-installations-and-security-verification). The
+backend ports must be bound to loopback. Keep `OWI_BASE_URL=http://openwebui:8080`
+for the private link and set `OWI_PUBLIC_BASE_URL` to the HTTPS hostname.
+If you customize the trusted header names, update both proxy directives below
+to match `WEBUI_AUTH_TRUSTED_EMAIL_HEADER` and `WEBUI_AUTH_TRUSTED_NAME_HEADER`.
+
 This configuration assumes that you have two domains:
 - `lamb.lamb-project.org` for the main Lamb service
 - `openwebui.lamb-project.org` for the OpenWebUI service
@@ -107,8 +115,14 @@ server {
     access_log /var/log/nginx/openwebui_access.log;
     error_log /var/log/nginx/openwebui_error.log;
 
+    location ~* ^/api/v1/auths/signup/?$ {
+        return 403;
+    }
+
     location / {
         proxy_pass http://127.0.0.1:8080/;
+        proxy_set_header X-User-Email "";
+        proxy_set_header X-User-Name "";
         proxy_http_version 1.1;
         
         # Headers estándar

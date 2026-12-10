@@ -232,8 +232,8 @@ class OwiUserManager:
                 headers={
                     'Content-Type': 'application/json',
                     'Accept': 'application/json',
-                    'X-User-Email': email,
-                    'X-User-Name': name
+                    config.OWI_TRUSTED_EMAIL_HEADER: email,
+                    config.OWI_TRUSTED_NAME_HEADER: name
                 },
                 json={
                     'email': '',

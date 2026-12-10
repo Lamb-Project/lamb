@@ -1,4 +1,26 @@
 services:
+  lamb:
+    ports: !reset []
+    environment:
+      LAMB_ENVIRONMENT: production
+      LAMB_JWT_SECRET: ${LAMB_JWT_SECRET:?Set a unique production LAMB_JWT_SECRET}
+      DEV_MODE: "false"
+      OWI_BASE_URL: http://openwebui:8080
+      LAMB_KB_SERVER_TOKEN: ${LAMB_KB_SERVER_TOKEN:?Set the production KB token}
+
+  kb:
+    ports: !reset []
+    environment:
+      LAMB_API_KEY: ${LAMB_API_KEY:?Set to the same value as LAMB_KB_SERVER_TOKEN}
+
+  openwebui:
+    ports: !reset []
+    environment:
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?Set a unique production WEBUI_SECRET_KEY}
+
+  ollama:
+    ports: !reset []
+
   caddy:
     image: caddy:2.8
     restart: unless-stopped
@@ -6,6 +28,8 @@ services:
       CADDY_EMAIL: ${CADDY_EMAIL:-admin@yourdomain.com}
       LAMB_PUBLIC_HOST: ${LAMB_PUBLIC_HOST:-lamb.yourdomain.com}
       OWI_PUBLIC_HOST: ${OWI_PUBLIC_HOST:-owi.lamb.yourdomain.com}
+      WEBUI_AUTH_TRUSTED_EMAIL_HEADER: ${WEBUI_AUTH_TRUSTED_EMAIL_HEADER:-X-User-Email}
+      WEBUI_AUTH_TRUSTED_NAME_HEADER: ${WEBUI_AUTH_TRUSTED_NAME_HEADER:-X-User-Name}
     volumes:
       - ./Caddyfile.next:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

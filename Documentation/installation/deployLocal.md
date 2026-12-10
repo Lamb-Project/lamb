@@ -219,7 +219,8 @@ LTI_SECRET=lamb-lti-secret-key-2024 # override in production-like testing
 SIGNUP_ENABLED=true
 DEV_MODE=true                       # true for local dev
 GLOBAL_LOG_LEVEL=WARNING
-WEBUI_SECRET_KEY=                   # optional, auto-generated if empty
+LAMB_JWT_SECRET=                    # optional for local use, stable across restarts if set
+WEBUI_SECRET_KEY=                   # separate, optional for local use
 OLLAMA_BASE_URL=http://ollama:11434 # REQUIRED on Linux if using Ollama profile
 LAMB_PORT=9099
 KB_PORT=9090
@@ -461,6 +462,13 @@ curl -s http://localhost:9090/health
 
 All should return HTTP 200 or similar success response.
 
+The base Compose file binds the LAMB, KB, OpenWebUI, and Ollama host ports to
+loopback. `OPENWEBUI_PORT` changes the OpenWebUI host port. If you change it,
+update `OWI_PUBLIC_BASE_URL` to match and keep
+`OWI_BASE_URL=http://openwebui:8080` for Docker traffic. OpenWebUI signup is
+disabled for new databases. For migrated data, check the saved **Enable Sign
+Up** setting in OpenWebUI. LAMB provisions accounts separately.
+
 ### 5.5 — Verify OpenWebUI Redirect URL
 
 After the stack is up, verify the OpenWebUI redirect uses the browser-accessible URL:
@@ -613,6 +621,7 @@ LTI_SECRET=lamb-lti-secret-key-2024
 SIGNUP_ENABLED=true
 DEV_MODE=true
 GLOBAL_LOG_LEVEL=WARNING
+LAMB_JWT_SECRET=
 WEBUI_SECRET_KEY=
 
 # --- Ports (only if overriding defaults) ---

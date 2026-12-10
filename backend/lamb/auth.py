@@ -35,13 +35,13 @@ DEFAULT_TOKEN_EXPIRY = timedelta(days=7)
 def _get_jwt_secret() -> str:
     """Return JWT signing secret, raising at call time (not import time).
 
-    Resolution order: LAMB_JWT_SECRET → WEBUI_SECRET_KEY (from config.py).
+    Use the LAMB signing secret resolved by config.py.
     """
     import config
     secret = config.LAMB_JWT_SECRET
     if not secret:
         raise RuntimeError(
-            "No JWT secret available. Set LAMB_JWT_SECRET or WEBUI_SECRET_KEY "
+            "No JWT secret available. Set LAMB_JWT_SECRET "
             "in backend/.env"
         )
     return secret

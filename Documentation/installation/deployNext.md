@@ -42,13 +42,15 @@ Before touching any infrastructure, the agent MUST collect these from the user u
 | Embeddings vendor | `EMBEDDINGS_VENDOR` | `openai` or `ollama` |
 | Embeddings model | `EMBEDDINGS_MODEL` | `text-embedding-3-large` (OpenAI) or `nomic-embed-text` (Ollama) |
 | Embeddings endpoint | `EMBEDDINGS_ENDPOINT` | `https://api.openai.com/v1` or `http://ollama:11434` |
+| LAMB session signing secret | `LAMB_JWT_SECRET` | Generate with `openssl rand -hex 32` |
+| KB token | `LAMB_KB_SERVER_TOKEN` and `LAMB_API_KEY` | Generate one value for this pair |
 | LAMB bearer token | `LAMB_BEARER_TOKEN` | Should be a strong random string in production |
 | Signup secret key | `SIGNUP_SECRET_KEY` | Strong random string in production |
 | LTI secret | `LTI_SECRET` | Override in production |
-| WebUI secret key | `WEBUI_SECRET_KEY` | Override in production |
+| OpenWebUI session signing secret | `WEBUI_SECRET_KEY` | Generate independently of the LAMB session secret |
 | OWI admin name/email/password | Bootstrap admin account for OpenWebUI | e.g., `Admin User` / `admin@example.com` / strong password |
 
-> **IMPORTANT:** If the user provides an existing `backend/.env` file or KB server `.env` file, extract keys from those files as defaults, but always confirm via `askQuestions`. API keys found in existing `.env` files should be offered as pre-filled defaults in the questions.
+For a migration, confirm which credentials to carry forward by variable name. Keep their values in the protected environment file or secret store.
 
 ### 0.4 — Feature Toggles
 
@@ -195,13 +197,16 @@ These MUST be set. The compose file uses `${VAR?error message}` syntax, so missi
 |----------|-----------------|---------------|
 | `LAMB_WEB_HOST` | lamb | `https://lamb.example.com` |
 | `LAMB_BACKEND_HOST` | lamb | `http://lamb:9099` (Docker service name, not domain) |
-| `LAMB_BEARER_TOKEN` | lamb | Strong random string |
+| `LAMB_BEARER_TOKEN` | lamb, OpenWebUI connection | Unique random bearer for the LAMB API |
+| `LAMB_JWT_SECRET` | lamb | Unique signing secret, generated with `openssl rand -hex 32` |
+| `WEBUI_SECRET_KEY` | openwebui | Independently generated session signing secret |
+| `LAMB_KB_SERVER_TOKEN` / `LAMB_API_KEY` | lamb / kb | Same random KB token within this deployment |
 | `LAMB_DB_PATH` | lamb | `/data/lamb` (path INSIDE container) |
-| `OWI_BASE_URL` | lamb | `http://openwebui:8080` (Docker service name) |
 | `OWI_PATH` | lamb | `/data/openwebui` (path INSIDE container) |
 | `OPENAI_BASE_URL` | lamb | `https://api.openai.com/v1` |
 | `OPENAI_MODEL` | lamb | `gpt-4o-mini` (or user's custom model) |
 | `SIGNUP_SECRET_KEY` | lamb | Strong random string |
+| `LAMB_LIBRARY_TOKEN` | lamb, library-manager | Independently generated token |
 | `OWI_ADMIN_NAME` | lamb | `Admin User` |
 | `OWI_ADMIN_EMAIL` | lamb | `admin@example.com` |
 | `OWI_ADMIN_PASSWORD` | lamb | Strong password |
@@ -231,30 +236,23 @@ These MUST be set. The compose file uses `${VAR?error message}` syntax, so missi
 OPENAI_API_KEY=sk-...           # if using OpenAI
 OPENAI_MODELS=gpt-4o-mini,gpt-4o
 LAMB_KB_SERVER=http://kb:9090   # default, can omit
-LAMB_KB_SERVER_TOKEN=change-me  # ⚠️ MUST match KB server's LAMB_API_KEY below!
-LAMB_API_KEY=change-me          # ⚠️ MUST match LAMB_KB_SERVER_TOKEN above!
 LTI_SECRET=change-me
 SIGNUP_ENABLED=true
 DEV_MODE=false                  # false for production
 GLOBAL_LOG_LEVEL=WARNING
-WEBUI_SECRET_KEY=change-me      # important for production sessions
 # OWI_CUDA_VER=cu124            # NVIDIA GPU hosts only, see Phase 5.4
 ```
 
-> **🔴 CRITICAL: `LAMB_KB_SERVER_TOKEN` and `LAMB_API_KEY` must be the SAME value.**  
-> `LAMB_KB_SERVER_TOKEN` is used by the LAMB backend to authenticate with the KB server.  
-> `LAMB_API_KEY` is used by the KB server to validate incoming requests.  
-> If they don't match, KB creation (and all write operations) will fail with a misleading 401 error that logs the user out. See Appendix C, Gotcha #10 for the full diagnosis.  
-> **In docker-compose.next.yaml, both default to `0p3n-w3bu!` — if you override one, you MUST override the other.**
-
 ### 4.5 — Write the File
 
-The agent should construct the `.env` from the collected answers and write it to the server:
+Create the deployment environment file with owner-only permissions.
 
 ```bash
+umask 077
 cat > /opt/lamb/.env << 'ENVEOF'
 # ... all variables ...
 ENVEOF
+chmod 600 /opt/lamb/.env
 ```
 
 > **Insight:** Use single-quoted `'ENVEOF'` (heredoc delimiter) to prevent shell variable expansion inside the file content. This is critical when the values contain `$` signs or backticks.
@@ -267,7 +265,6 @@ ENVEOF
 - **`OPENAI_MODEL`** — if the user's existing `.env` has a non-standard model name (e.g., `gpt-5-mini`), use it. Don't second-guess; the user may have a custom endpoint.
 - **API key reuse** — The user may want the same key for both `OPENAI_API_KEY` (lamb service) and `EMBEDDINGS_APIKEY` (kb service), or different keys. Ask explicitly.
 - **`DEV_MODE`** — Set to `false` for real production, `true` for test/staging instances.
-- **`LAMB_KB_SERVER_TOKEN` and `LAMB_API_KEY` must match** — These are the same shared secret seen from two sides: LAMB uses it to talk to the KB server, the KB server uses it to validate requests. The compose file defaults both to `0p3n-w3bu!`. If you change one, change the other. A mismatch causes KB create/update/delete to return 401, which triggers the frontend's session-expiry handler and logs the user out — even though their session is perfectly valid. The KB server's `/health` endpoint does NOT require auth (so health checks pass even with mismatched tokens), but `/collections` POST/PATCH/DELETE and all ingestion endpoints DO.
 
 ---
 
@@ -534,7 +531,12 @@ hcloud server delete --selector temporary=true
 # --- Required ---
 LAMB_WEB_HOST=https://lamb.example.com
 LAMB_BACKEND_HOST=http://lamb:9099
-LAMB_BEARER_TOKEN=<strong-random-string>
+LAMB_BEARER_TOKEN=<random-lamb-api-bearer>
+LAMB_JWT_SECRET=<random-lamb-session-secret>
+LAMB_LIBRARY_TOKEN=<random-library-token>
+WEBUI_SECRET_KEY=<random-openwebui-session-secret>
+LAMB_KB_SERVER_TOKEN=<random-kb-token>
+LAMB_API_KEY=<same-random-kb-token>
 LAMB_DB_PATH=/data/lamb
 OWI_BASE_URL=http://openwebui:8080
 OWI_PATH=/data/openwebui
@@ -560,13 +562,10 @@ EMBEDDINGS_ENDPOINT=https://api.openai.com/v1
 # --- Optional / Tweaks ---
 OPENAI_MODELS=gpt-4o-mini,gpt-4o
 LAMB_KB_SERVER=http://kb:9090
-LAMB_KB_SERVER_TOKEN=change-me      # ⚠️ MUST equal LAMB_API_KEY below
-LAMB_API_KEY=change-me              # ⚠️ MUST equal LAMB_KB_SERVER_TOKEN above
 LTI_SECRET=change-me
 SIGNUP_ENABLED=true
 DEV_MODE=false
 GLOBAL_LOG_LEVEL=WARNING
-WEBUI_SECRET_KEY=change-me
 
 # --- CUDA / GPU (NVIDIA GPU hosts only, with docker-compose.next.gpu.yaml) ---
 # OWI_USE_CUDA=true                 # set by the GPU override; only needed when building without it
@@ -611,7 +610,7 @@ WEBUI_SECRET_KEY=change-me
 
 9. **DNS is a hard prerequisite for TLS:** Caddy requires DNS to be correctly pointed at the server before it can obtain Let's Encrypt certificates. Launching the stack with incorrect DNS will result in TLS failures. Always verify DNS resolution (Phase 4.5) before starting the stack. If using the production overlay (`docker-compose.next.prod.yaml`), missing or incorrect DNS will cause Caddy to fail the ACME challenge and the site will be unreachable over HTTPS.
 
-10. **`LAMB_KB_SERVER_TOKEN` and `LAMB_API_KEY` must match:** These are the same shared secret seen from two sides: LAMB uses it to talk to the KB server, the KB server uses it to validate requests. The compose file defaults both to `0p3n-w3bu!`. If you override one, you MUST override the other. A mismatch causes KB create/update/delete to return 401, which triggers the frontend's session-expiry handler and logs the user out — even though their session is perfectly valid. The KB server's `/health` endpoint does NOT require auth (so health checks pass even with mismatched tokens), but `/collections` POST/PATCH/DELETE and all ingestion endpoints DO.
+10. **`LAMB_KB_SERVER_TOKEN` and `LAMB_API_KEY` must match:** These are the same shared secret seen from two sides: LAMB uses it to talk to the KB server, the KB server uses it to validate requests. The production overlay requires both values explicitly. A mismatch causes KB create/update/delete to return 401, which triggers the frontend's session-expiry handler and logs the user out — even though their session is perfectly valid. The KB server's `/health` endpoint does NOT require auth (so health checks pass even with mismatched tokens), but `/collections` POST/PATCH/DELETE and all ingestion endpoints DO.
 11. **OpenWebUI build may run out of memory:** This only applies when OpenWebUI is built on the server (`--build`, e.g. on GPU hosts); the default flow pulls a prebuilt image. The OpenWebUI Dockerfile bundles heavy dependencies (`pyodide`, `onnxruntime-web`) that can exceed Node.js's default ~2 GB heap during `npm run build`, causing `JavaScript heap out of memory`. LAMB's vendored `open-webui/Dockerfile` includes `ENV NODE_OPTIONS=--max-old-space-size=4096` to prevent this. That raises the heap limit to 4 GB, so the build needs a server with 8 GB of RAM or more; on a 4 GB server (cpx22) the build process can still be killed.
 
 12. **GPU override is platform-specific:** `docker-compose.next.gpu.yaml` uses `driver: nvidia` for GPU access. This only works on hosts with NVIDIA GPUs and the NVIDIA Container Toolkit installed; on any other host, omit this file from the compose command. It also requires building OpenWebUI locally with `--build` (Phase 5.4), because the published image is CPU-only.
@@ -643,6 +642,51 @@ The agent should follow this sequence and check off each step:
 
 The Moodle connector is disabled by default. To enable it (encryption key, organization settings, creator connection by token or QR image), follow [moodle-connector.md](./moodle-connector.md).
 
+
+## Existing installations and security verification
+
+- Generate separate random values for `LAMB_JWT_SECRET`, `WEBUI_SECRET_KEY`,
+  `LAMB_BEARER_TOKEN` and the KB token. Generate values independently for each
+  deployment with `openssl rand -hex 32`. The two KB variables,
+  `LAMB_KB_SERVER_TOKEN` and `LAMB_API_KEY`, carry the same KB token in one
+  deployment. Generate a separate value for `LAMB_LIBRARY_TOKEN`.
+- An existing strong explicit `LAMB_JWT_SECRET` can be carried forward if it
+  is separate from the other credentials and has no known exposure. If LAMB
+  previously inherited an OpenWebUI key or used the historical default, set a
+  fresh LAMB key and plan for users to sign back in. Changing
+  `WEBUI_SECRET_KEY` also invalidates existing OpenWebUI sessions.
+- With Caddy, Compose sets production mode, routes the LAMB bridge directly
+  to `http://openwebui:8080`, and publishes only the proxy's HTTP and HTTPS
+  ports. Set `OWI_PUBLIC_BASE_URL` to the browser-facing HTTPS URL. Use a
+  recent Compose plugin that supports `!reset` and an image of LAMB that
+  contains the startup checks and export fix. With a host-based
+  [Apache](deployment.apache.md) or [Nginx](deployment.nginx.md) proxy, use the
+  base Compose file with `LAMB_ENVIRONMENT=production` and set the same
+  production credentials in its environment file. Keep upstream ports
+  loopback-only and restrict direct access to the Docker network.
+- Caddy removes both configured identity headers from public requests and
+  denies `/api/v1/auths/signup`. For an existing OpenWebUI database, also
+  turn off **Enable Sign Up** in the OpenWebUI admin settings. The saved
+  value can take precedence over `ENABLE_SIGNUP=false` in Compose. Keep
+  account provisioning through LAMB on the private link.
+- Before a bearer rotation, identify every consumer of LAMB's API. Update
+  the saved OpenAI-compatible connection in OpenWebUI and any external
+  consumers when recreating LAMB with the new `LAMB_BEARER_TOKEN`. Test
+  model listing and a chat generation, then verify the retired token is
+  rejected on a route that requires the bearer. For a KB token rotation,
+  update saved organization KB settings as well as Compose variables.
+- After rollout, check Compose status, LAMB's `/status`, OpenWebUI's
+  `/health`, and KB access through LAMB. Verify LAMB login and the session
+  launch into OpenWebUI. Check that public signup returns HTTP 403 and that
+  the OpenWebUI upstream port is unreachable externally.
+- Keep existing export blocks on both `/creator/admin/organizations/{slug}/export`
+  and `/api/creator/admin/organizations/{slug}/export` until the patched
+  application has been verified through a private path. In a test organization,
+  seed fictitious credentials, export as a system administrator, and check
+  that the response contains the expected settings and resource counts with
+  none of the fixture credentials. Exported settings omit integration
+  endpoints, credentials, and unrecognized fields. Configure connections
+  separately when applying those settings to a new organization.
 
 ## Startup overrides and administrator recovery
 

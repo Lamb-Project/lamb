@@ -102,6 +102,8 @@ def sync_dev_requirements() -> None:
 
 
 def main() -> None:
+    # Share the generated local secret with every worker in this container.
+    os.environ["LAMB_JWT_SECRET"] = config.LAMB_JWT_SECRET
     patch_frontend_config()
     sync_dev_requirements()
     if len(sys.argv) > 1:

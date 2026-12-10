@@ -1,5 +1,13 @@
 If you are already using Apache as a web server, you can deploy Lamb behind Apache using the following configuration. This setup uses Apache as a reverse proxy to forward requests to the appropriate services.
 
+For a host-based proxy with LAMB Next, use the base Compose file with
+`LAMB_ENVIRONMENT=production` and the [production credentials and migration
+steps](deployNext.md#existing-installations-and-security-verification). The
+backend ports must be bound to loopback. Keep `OWI_BASE_URL=http://openwebui:8080`
+for the private link and set `OWI_PUBLIC_BASE_URL` to the HTTPS hostname.
+If you customize the trusted header names, update both proxy directives below
+to match `WEBUI_AUTH_TRUSTED_EMAIL_HEADER` and `WEBUI_AUTH_TRUSTED_NAME_HEADER`.
+
 This configuration assumes that you have two domains:
 - `lamb.lamb-project.org` for the main Lamb service
 - `openwebui.lamb-project.org` for the OpenWebUI service
@@ -121,15 +129,22 @@ File: `/etc/apache2/sites-available/openwebui-ssl.conf`
     ProxyRequests Off
     ProxyPreserveHost On
 
+    RequestHeader unset X-User-Email early
+    RequestHeader unset X-User-Name early
+
+    <LocationMatch "(?i)^/api/v1/auths/signup/?$">
+        Require all denied
+    </LocationMatch>
+
     # ProxyPass for HTTP
-    ProxyPass / http://localhost:8080/
-    ProxyPassReverse / http://localhost:8080/
+    ProxyPass / http://127.0.0.1:8080/
+    ProxyPassReverse / http://127.0.0.1:8080/
 
     # WebSocket support
     RewriteEngine On
     RewriteCond %{HTTP:Upgrade} websocket [NC]
     RewriteCond %{HTTP:Connection} upgrade [NC]
-    RewriteRule /(.*) ws://localhost:8080/$1 [P,L]
+    RewriteRule /(.*) ws://127.0.0.1:8080/$1 [P,L]
 
     # Proxy settings
     <Proxy *>
@@ -155,6 +170,7 @@ sudo a2ensite lamb-ssl.conf
 sudo a2ensite openwebui.conf
 sudo a2ensite openwebui-ssl.conf
 sudo a2enmod proxy
+sudo a2enmod headers
 sudo a2enmod proxy_http
 sudo a2enmod proxy_wstunnel
 sudo a2enmod rewrite

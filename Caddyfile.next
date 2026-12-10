@@ -38,7 +38,13 @@
 
 {$OWI_PUBLIC_HOST} {
     encode gzip
-    reverse_proxy openwebui:8080
+    @signup path_regexp (?i)^/api/v1/auths/signup/?$
+    respond @signup 403
+
+    reverse_proxy openwebui:8080 {
+        header_up -{$WEBUI_AUTH_TRUSTED_EMAIL_HEADER:X-User-Email}
+        header_up -{$WEBUI_AUTH_TRUSTED_NAME_HEADER:X-User-Name}
+    }
 }
 
 # Optional sites (LLM access adds token-dealer/Caddyfile.llm here); no file, no site.

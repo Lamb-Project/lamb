@@ -1,4 +1,5 @@
 import os
+import secrets
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
@@ -22,6 +23,9 @@ def _env_float(name: str, default: float) -> float:
 
 # Server Configuration
 DEV_MODE = _env_bool("DEV_MODE", False)
+LAMB_ENVIRONMENT = os.getenv("LAMB_ENVIRONMENT", "local").strip().lower()
+if LAMB_ENVIRONMENT not in {"local", "production"}:
+    raise ValueError("LAMB_ENVIRONMENT must be local or production")
 
 # LAMB Host Configuration
 # LAMB_WEB_HOST: External/public URL for browser-side requests (e.g., https://lamb.yourdomain.com in production)
@@ -69,6 +73,8 @@ if not OPENAI_MODEL:
 # Openwebui Authentication
 OWI_PATH = os.getenv('OWI_PATH')
 # OWI_BASE_URL: Internal URL for backend-to-OpenWebUI API calls
+OWI_TRUSTED_EMAIL_HEADER = os.getenv("WEBUI_AUTH_TRUSTED_EMAIL_HEADER") or "X-User-Email"
+OWI_TRUSTED_NAME_HEADER = os.getenv("WEBUI_AUTH_TRUSTED_NAME_HEADER") or "X-User-Name"
 OWI_BASE_URL = os.getenv('OWI_BASE_URL')
 if not OWI_BASE_URL:
     raise ValueError("OWI_BASE_URL environment variable is required")
@@ -119,29 +125,28 @@ SIGNUP_SECRET_KEY = os.getenv('SIGNUP_SECRET_KEY')
 if not SIGNUP_SECRET_KEY:
     raise ValueError("SIGNUP_SECRET_KEY environment variable is required")
 
-# LAMB Native Authentication
-# JWT secret for signing LAMB-issued tokens. Resolution order:
-#   1. LAMB_JWT_SECRET (explicit, for full OWI decoupling)
-#   2. WEBUI_SECRET_KEY / WEBUI_JWT_SECRET_KEY (legacy OWI env vars — zero-config
-#      compat: LAMB signs with the same secret OWI uses, so OWI tokens decode)
-#   3. OWI's historical default ("t0p-s3cr3t") as a last resort.
-# When the explicit var is absent we fall back to the legacy OWI variables rather
-# than failing. The literal default is insecure (the auth layer trusts the JWT
-# `role` claim), so warn loudly and require an override in production (#412).
-LAMB_JWT_SECRET = (
-    os.getenv('LAMB_JWT_SECRET')
-    or os.getenv('WEBUI_SECRET_KEY')
-    or os.getenv('WEBUI_JWT_SECRET_KEY')
-)
-if not LAMB_JWT_SECRET:
-    import sys
-    LAMB_JWT_SECRET = 't0p-s3cr3t'
-    print(
-        "WARNING [config]: no LAMB_JWT_SECRET / WEBUI_SECRET_KEY / WEBUI_JWT_SECRET_KEY "
-        "set; falling back to the insecure default JWT secret. Set a strong secret "
-        "before production — the auth layer trusts the JWT role claim (#412).",
-        file=sys.stderr,
-    )
+# LAMB signs its own sessions independently of OpenWebUI.
+LAMB_JWT_SECRET = os.getenv("LAMB_JWT_SECRET", "")
+if LAMB_ENVIRONMENT == "production":
+    if (
+        len(LAMB_JWT_SECRET) < 32
+        or len(set(LAMB_JWT_SECRET)) < 12
+        or any(char.isspace() for char in LAMB_JWT_SECRET)
+        or LAMB_JWT_SECRET.lower().startswith(("change", "replace", "example", "your-"))
+    ):
+        raise ValueError(
+            "Production requires a strong LAMB_JWT_SECRET. Generate one with openssl rand -hex 32."
+        )
+    for name in ("WEBUI_SECRET_KEY", "WEBUI_JWT_SECRET_KEY", "LAMB_KB_SERVER_TOKEN",
+                 "LAMB_API_KEY", "LAMB_LIBRARY_TOKEN", "SIGNUP_SECRET_KEY"):
+        if LAMB_JWT_SECRET == os.getenv(name):
+            raise ValueError(f"LAMB_JWT_SECRET must differ from {name}")
+    if LAMB_JWT_SECRET == LAMB_BEARER_TOKEN:
+        raise ValueError("LAMB_JWT_SECRET must differ from LAMB_BEARER_TOKEN")
+    if LAMB_BEARER_TOKEN == os.getenv("LAMB_KB_SERVER_TOKEN"):
+        raise ValueError("LAMB_BEARER_TOKEN must differ from LAMB_KB_SERVER_TOKEN")
+elif not LAMB_JWT_SECRET.strip() or LAMB_JWT_SECRET == "t0p-s3cr3t":
+    LAMB_JWT_SECRET = secrets.token_hex(32)
 
 # OWI Admin Configuration
 OWI_ADMIN_NAME = os.getenv('OWI_ADMIN_NAME')

@@ -20,3 +20,96 @@ def test_counts_are_per_organization():
          patch.object(LambDatabaseManager, "_get_table_name", side_effect=lambda name: "T_" + name):
         assert db.count_organization_resources(7) == {"users_count": 3, "assistants_count": 1, "collections_count": 2}
         assert db.count_organization_resources(9) == {"users_count": 0, "assistants_count": 0, "collections_count": 0}
+
+
+def test_export_returns_only_portable_settings(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from creator_interface import organization_router
+
+    secrets = set()
+
+    def secret(field):
+        value = f"fixture-secret-{field}"
+        secrets.add(value)
+        return value
+
+    config = {
+        "version": "1.0",
+        "setups": {
+            "default": {
+                "name": "Default",
+                "providers": {
+                    "openai": {
+                        "models": ["gpt-4o-mini", {"token": secret("malformed-model")}],
+                        "api_key": secret("openai"),
+                        "base_url": f"https://example.test/v1?key={secret('url-query')}",
+                    },
+                    "openrouter": {"apikey": secret("openrouter")},
+                    "custom": {"custom_auth": secret("unknown-provider")},
+                },
+                "knowledge_base": {"api_token": secret("legacy-kb")},
+                "library": {
+                    "api_token": secret("library-token"),
+                    "external_service_keys": {"crawl": secret("crawl")},
+                    "allowed_import_plugins": ["pdf"],
+                },
+                "small_fast_model": {"provider": "openai", "model": "gpt-4o-mini"},
+            },
+            "secondary": {"providers": {
+                "google": {"api_key": secret("secondary-google"), "models": "invalid"},
+            }},
+            "invalid": secret("malformed-setup"),
+        },
+        "features": {"signup_key": secret("signup"), "sharing_enabled": False},
+        "kb_server": {
+            "api_key": secret("kb"),
+            "token": secret("kb-alias"),
+            "collection_defaults": {"chunk_size": 1024, "api_key": secret("embeddings")},
+        },
+        "token_dealer": {"proxy_admin_key": secret("token-dealer")},
+        "future_integration": {"opaque": [{"value": secret("future-integration")}]},
+    }
+    org = {"id": 7, "name": "School", "slug": "school", "config": config}
+    counts = {"users_count": 3, "assistants_count": 1, "collections_count": 2}
+    auth = MagicMock()
+    monkeypatch.setattr(organization_router, "_build_auth_context", lambda _: auth)
+    database = MagicMock()
+    database.get_organization_by_slug.return_value = org
+    database.count_organization_resources.return_value = counts
+    monkeypatch.setattr(organization_router, "db_manager", database)
+    app = FastAPI()
+    app.include_router(organization_router.router, prefix="/creator/admin")
+    response = TestClient(app).get(
+        "/creator/admin/organizations/school/export",
+        headers={"Authorization": "Bearer test-session"},
+    )
+
+    assert response.status_code == 200
+    auth.require_system_admin.assert_called_once_with()
+    database.count_organization_resources.assert_called_once_with(7)
+    assert all(value not in response.text for value in secrets)
+    payload = response.json()
+    assert payload["export_version"] == "1.0"
+    assert payload["statistics"] == counts
+    assert payload["organization"] == {
+        "slug": "school",
+        "name": "School",
+        "config": {
+            "version": "1.0",
+            "setups": {
+                "default": {
+                    "name": "Default",
+                    "providers": {"openai": {"models": ["gpt-4o-mini"]}, "openrouter": {}},
+                    "knowledge_base": {},
+                    "library": {"allowed_import_plugins": ["pdf"]},
+                    "small_fast_model": {"provider": "openai", "model": "gpt-4o-mini"},
+                },
+                "secondary": {"providers": {"google": {}}},
+            },
+            "features": {"sharing_enabled": False},
+            "kb_server": {"collection_defaults": {"chunk_size": 1024}},
+        },
+    }
+    assert config["kb_server"]["api_key"] == "fixture-secret-kb"

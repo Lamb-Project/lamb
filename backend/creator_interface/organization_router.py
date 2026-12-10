@@ -215,69 +215,98 @@ async def verify_admin_access(request: Request) -> str:
     return auth_header
 
 
+# Configuration returned to the admin UI retains its shape and key status flags.
+_CONFIGURED_FLAGS = {"api_key", "apikey", "api_token", "signup_key"}
+_PRIVATE_CONFIG_FIELDS = _CONFIGURED_FLAGS | {
+    "authorization", "credentials", "external_service_keys", "headers",
+    "consumer_key", "private_key", "access_key", "secret_key",
+}
+
+
 def sanitize_org_config(config: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    SECURITY: Remove sensitive API keys from organization config before sending to frontend.
-    
-    Transforms API key fields to boolean indicators:
-        "api_key": "sk-xxx" -> "api_key_configured": true
-        "apikey": "xxx" -> "apikey_configured": true
-    
-    Args:
-        config: Raw organization configuration dict
-        
-    Returns:
-        Sanitized config dict with API keys replaced by boolean indicators
-    """
-    import copy
-    
-    if not config or not isinstance(config, dict):
-        return config
-    
-    safe_config = copy.deepcopy(config)
-    
-    # Sanitize provider API keys in setups
-    if 'setups' in safe_config:
-        for setup_name, setup in safe_config['setups'].items():
-            if not isinstance(setup, dict):
-                continue
-            providers = setup.get('providers', {})
-            if not isinstance(providers, dict):
-                continue
-            for provider_name, provider_config in providers.items():
-                if not isinstance(provider_config, dict):
-                    continue
-                # Handle 'api_key' field
-                if 'api_key' in provider_config:
-                    provider_config['api_key_configured'] = bool(provider_config['api_key'])
-                    del provider_config['api_key']
-                # Handle 'apikey' field (alternate spelling)
-                if 'apikey' in provider_config:
-                    provider_config['apikey_configured'] = bool(provider_config['apikey'])
-                    del provider_config['apikey']
-    
-    # Sanitize KB server API key
-    if 'kb_server' in safe_config and isinstance(safe_config['kb_server'], dict):
-        kb_server = safe_config['kb_server']
-        if 'api_key' in kb_server:
-            kb_server['api_key_configured'] = bool(kb_server['api_key'])
-            del kb_server['api_key']
-        if 'apikey' in kb_server:
-            kb_server['apikey_configured'] = bool(kb_server['apikey'])
-            del kb_server['apikey']
-        # Also handle 'api_token' for KB server
-        if 'api_token' in kb_server:
-            kb_server['api_token_configured'] = bool(kb_server['api_token'])
-            del kb_server['api_token']
-    
-    # Sanitize features signup key (sensitive for organization access)
-    if 'features' in safe_config and isinstance(safe_config['features'], dict):
-        features = safe_config['features']
-        if 'signup_key' in features:
-            features['signup_key_configured'] = bool(features['signup_key'])
-            del features['signup_key']
-    
-    return safe_config
+    """Remove stored credentials from the admin UI's configuration view."""
+    def sanitize(value):
+        if isinstance(value, list):
+            return [sanitize(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+
+        safe = {}
+        for key, item in value.items():
+            field = key.lower().replace("-", "_")
+            if field in _CONFIGURED_FLAGS:
+                safe[f"{key}_configured"] = bool(item)
+            elif field not in _PRIVATE_CONFIG_FIELDS and not field.endswith(
+                ("token", "secret", "password", "api_key", "apikey", "private_key", "_secret_key", "_admin_key")
+            ):
+                safe[key] = sanitize(item)
+        return safe
+
+    return sanitize(config)
+
+
+# Export only explicitly supported settings. A mapping describes fixed fields,
+# a one-element list describes a list, and a type or tuple of types describes a scalar.
+_MODEL_SELECTION = {"provider": str, "model": str}
+_PROVIDER_EXPORT = {"enabled": bool, "models": [str], "default_model": str}
+_KB_EXPORT = {
+    "embedding_model": str,
+    "collection_defaults": {"chunk_size": int, "chunk_overlap": int},
+}
+_ORGANIZATION_EXPORT = {
+    "version": str,
+    "features": {
+        "api_access": bool, "mcp_enabled": bool, "lti_publishing": bool,
+        "rag_enabled": bool, "sharing_enabled": bool, "signup_enabled": bool,
+    },
+    "limits": {"usage": {
+        "tokens_per_month": int, "max_assistants": int,
+        "max_assistants_per_user": int, "storage_gb": (int, float),
+    }},
+    "metadata": {"created_from_system": bool, "system_managed": bool},
+    "assistant_defaults": {
+        "connector": str, "llm": str, "prompt_processor": str, "rag_processor": str,
+    },
+    "kb_server": _KB_EXPORT,
+    "models": {"available": [str]},
+}
+_SETUP_EXPORT = {
+    "name": str, "is_default": bool, "global_default_model": _MODEL_SELECTION,
+    "small_fast_model": _MODEL_SELECTION, "knowledge_base": _KB_EXPORT,
+    "library": {"allowed_import_plugins": [str]},
+    "providers": {name: _PROVIDER_EXPORT for name in (
+        "openai", "ollama", "anthropic", "google", "openrouter", "llm",
+    )},
+}
+
+
+def _export_fields(value, fields):
+    if not isinstance(value, dict):
+        return {}
+
+    output = {}
+    for key, schema in fields.items():
+        field = value.get(key)
+        if isinstance(schema, dict) and isinstance(field, dict):
+            output[key] = _export_fields(field, schema)
+        elif isinstance(schema, list) and isinstance(field, list):
+            output[key] = [item for item in field if type(item) is schema[0]]
+        elif type(field) in (schema if isinstance(schema, tuple) else (schema,)):
+            output[key] = field
+    return output
+
+
+def export_org_config(config: Dict[str, Any]) -> Dict[str, Any]:
+    """Project saved settings onto the public export format."""
+    exported = _export_fields(config, _ORGANIZATION_EXPORT)
+    setups = config.get("setups") if isinstance(config, dict) else None
+    if isinstance(setups, dict):
+        exported["setups"] = {
+            name: _export_fields(setup, _SETUP_EXPORT)
+            for name, setup in setups.items()
+            if isinstance(setup, dict)
+        }
+    return exported
 
 
 def sanitize_organization(org: Dict[str, Any]) -> Dict[str, Any]:
@@ -1479,7 +1508,7 @@ async def get_organization_usage(
     "/organizations/{slug}/export",
     tags=["Organization Management"],
     summary="Export Organization Configuration",
-    description="""Export organization configuration as JSON.
+    description="""Export portable organization settings and resource counts as JSON.
 
 Example Request:
 ```bash
@@ -1535,7 +1564,7 @@ async def export_organization(
             "organization": {
                 "slug": org['slug'],
                 "name": org['name'],
-                "config": org['config']
+                "config": export_org_config(org['config'])
             },
             "statistics": db_manager.count_organization_resources(org['id'])
         }
@@ -1544,9 +1573,9 @@ async def export_organization(
             
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error(f"Error exporting organization: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Error exporting organization")
+        raise HTTPException(status_code=500, detail="Failed to export organization") from None
 
 @router.post(
     "/organizations/system/sync",
@@ -1605,7 +1634,7 @@ async def sync_system_organization(
 
         return {
             "message": "System organization synced successfully",
-            "organization": updated_org
+            "organization": sanitize_organization(updated_org)
         }
             
     except HTTPException:
