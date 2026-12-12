@@ -15,7 +15,6 @@ import urllib.parse
 from typing import Optional, Dict, List, Any, Tuple
 
 from lamb.database_manager import LambDatabaseManager
-from lamb.owi_bridge.owi_users import OwiUserManager
 from lamb.logging_config import get_logger
 from lamb.lti_oauth import signing_key as oauth_signing_key
 
@@ -28,7 +27,6 @@ class LtiActivityManager:
 
     def __init__(self):
         self.db_manager = LambDatabaseManager()
-        self.owi_user_manager = OwiUserManager()
 
     # =========================================================================
     # Credential Resolution

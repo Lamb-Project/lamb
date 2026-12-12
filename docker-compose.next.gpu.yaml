@@ -6,19 +6,6 @@
 #   docker compose -f docker-compose.next.yaml up -d --build
 
 services:
-  openwebui:
-    build:
-      args:
-        USE_CUDA: "true"
-        USE_CUDA_VER: ${OWI_CUDA_VER:-cu124}
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-
   ollama:
     deploy:
       resources:

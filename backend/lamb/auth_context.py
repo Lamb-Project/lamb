@@ -307,13 +307,12 @@ def apply_account_state(creator_user: Optional[Dict[str, Any]], token_role: Opti
 def _build_auth_context(token: str) -> Optional[AuthContext]:
     """Authenticate user from a Bearer token and build a full AuthContext.
 
-    Tries LAMB native JWT first; falls back to OWI token validation for
-    pre-migration tokens.
+    Authenticates a native LAMB Creator session.
 
     Returns:
         An ``AuthContext`` instance, or ``None`` if the token is invalid.
     """
-    # --- 1. Decode token (LAMB JWT first, OWI fallback) ---
+    # Decode the native session token.
     from lamb.auth import decode_token as lamb_decode, is_creator_session
 
     payload = lamb_decode(token)
@@ -331,32 +330,8 @@ def _build_auth_context(token: str) -> Optional[AuthContext]:
             return None
         logger.debug(f"LAMB JWT authenticated: {user_email}")
     else:
-        # An ended or expired takeover token (#523) must not fall through to OWI.
-        try:
-            import jwt as _jwt
-            if "takeover" in _jwt.decode(token, options={"verify_signature": False}):
-                return None
-        except Exception:
-            pass
-        # OWI fallback
-        try:
-            from lamb.owi_bridge.owi_users import OwiUserManager
-            owi = OwiUserManager()
-            owi_user = owi.get_user_auth(token)
-            if not owi_user:
-                logger.debug("Both LAMB JWT and OWI token validation failed")
-                return None
-            user_email = owi_user.get("email", "")
-            jwt_role = owi_user.get("role")
-            if not user_email:
-                logger.error("No email in OWI token response")
-                return None
-            # Construct a minimal payload dict for consistency
-            payload = {"email": user_email, "role": jwt_role, "sub": owi_user.get("id")}
-            logger.debug(f"OWI token authenticated: {user_email}")
-        except Exception as e:
-            logger.error(f"OWI fallback failed: {e}")
-            return None
+        logger.debug("Invalid Creator session")
+        return None
 
     # --- 2. Load creator user from DB ---
     creator_user = apply_account_state(_db.get_creator_user_by_email(user_email), jwt_role)

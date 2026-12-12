@@ -1,0 +1,221 @@
+import assert from 'node:assert/strict';
+import { checkMarkdown } from './native-chat-markdown.mjs';
+import { createHmac, randomUUID } from 'node:crypto';
+import { chromium, request as apiRequest } from 'playwright';
+
+const base = new URL(process.env.NATIVE_FIXTURE_URL || 'http://127.0.0.1:19864');
+assert(['localhost','127.0.0.1'].includes(base.hostname));
+const secret = process.env.NATIVE_FIXTURE_SECRET;
+assert(secret, 'Set the secret for the disposable LTI fixture');
+const encode = value => encodeURIComponent(value).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+const launchUrl = new URL('/lamb/v1/lti/launch',base).href;
+function sign(resource, role, subject, url=launchUrl, consumer='native-chat-fixture') {
+    const fields = {
+        oauth_consumer_key:consumer, oauth_nonce:randomUUID(),
+        oauth_signature_method:'HMAC-SHA1', oauth_timestamp:String(Math.floor(Date.now()/1000)),oauth_version:'1.0',
+        resource_link_id:resource, roles:role, user_id:subject,lis_person_name_full:subject,
+        lis_person_contact_email_primary:subject.toLowerCase().replaceAll(' ','-')+'@example.invalid',
+        lti_message_type:'basic-lti-launch-request',lti_version:'LTI-1p0',
+        tool_consumer_instance_guid:'local-fixture',context_id:'synthetic-course'
+    };
+    const parameters = Object.keys(fields).sort().map(key => encode(key)+'='+encode(fields[key])).join('&');
+    const signature = ['POST',url,parameters].map(encode).join('&');
+    return {...fields, oauth_signature:createHmac('sha1',encode(secret)+'&').update(signature).digest('base64')};
+}
+async function launch(page, resource, role, subject) {
+    await page.goto(base.href);
+    await page.evaluate(({action,fields}) => {
+        const form=document.createElement('form');
+        form.method='POST'; form.action=action;
+        for (const [name,value] of Object.entries(fields)) {
+            const field=document.createElement('input');field.type='hidden';field.name=name;field.value=value;form.append(field);
+        }
+        document.body.append(form); form.submit();
+    },{action:launchUrl,fields:sign(resource,role,subject)});
+    if(role==='Learner'){
+        await page.waitForURL(url=>url.pathname.endsWith('/student') || url.pathname.endsWith('/launch'));
+        const accept=page.getByRole('button',{name:'Enter the chat'});
+        if(!page.url().includes('/student')) await accept.click();
+        await page.waitForURL('**/student?activity=*');
+    } else await page.waitForURL('**/dashboard?**');
+}
+const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL || 'chrome',headless:true});
+try {
+    for(const [resource,named,mobile] of [['named-seminar',true,false],['anonymous-seminar',false,true]]) {
+        const ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1024,height:768}});
+        // Keep these launch credentials confined to the synthetic installation.
+        await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin?r.continue():r.abort());
+        const page=await ctx.newPage();
+        page.setDefaultTimeout(10000);
+        page.on('pageerror', e => console.error('Browser error:',e.message));
+        const learner=named?'River Student':'Grove Student';
+        await launch(page,resource,'Learner',learner);
+        const api='/lamb/v1/modules/chat/student/'+new URL(page.url()).searchParams.get('activity');
+        const prompt=resource+' exercise '+randomUUID().slice(0,8);
+        const message=page.getByRole('textbox',{name:'Message',exact:true});
+        await page.getByLabel('Assistant',{exact:true}).selectOption({label:'Geometry tutor'});
+        await message.fill(prompt);
+        await message.press('Enter');
+        await page.getByRole('button',{name:'Copy',exact:true}).waitFor();
+        assert((await page.locator('article').last().innerText()).includes(prompt));
+        await page.getByRole('button',{name:'Rename',exact:true}).click();
+        await page.getByRole('textbox',{name:'Conversation title'}).fill(prompt+' saved');
+        await page.getByRole('button',{name:'Save',exact:true}).click();
+        await page.getByText(prompt+' saved',{exact:true}).last().waitFor();
+        await page.getByRole('button',{name:'Archive chat'}).click();
+        await page.getByRole('button',{name:'Restore',exact:true}).waitFor();
+        let {chats} = await (await ctx.request.get(new URL(api+'/history',base).href)).json();
+        const chat=chats.find(c=>c.title===prompt+' saved');
+        assert.equal(chat.archived,1);
+        assert.equal((await ctx.request.delete(new URL(api+'/chats/'+chat.id,base).href)).status(),405);
+        await page.reload();
+        if(mobile) await page.getByRole('button',{name:'History',exact:true}).click();
+        await page.getByRole('button',{name:'Archive',exact:true}).click();
+        await page.getByRole('button',{name:chat.title,exact:true}).click();
+        assert.equal(await message.isDisabled(),true);
+        const peer=await browser.newContext();
+        const other=await peer.newPage();
+        await launch(other,resource,'Learner','Second Student');
+        assert.equal((await peer.request.get(new URL(api+'/chats/'+chat.id,base).href)).status(),404);
+        await peer.close();
+        const teacher=await browser.newContext();
+        const monitor=await teacher.newPage();
+        await launch(monitor,resource,'Instructor','Synthetic Teacher');
+        const row=monitor.getByRole('button').filter({hasText:chat.title});
+        await row.waitFor(); assert.equal((await row.innerText()).includes(learner),named);
+        await row.click();
+        await monitor.getByText(prompt,{exact:true}).first().waitFor();
+        await teacher.close(); await ctx.close();
+        console.log(resource+' verified launch, student work, archive, peer isolation and teacher transcript');
+    }
+    for (const [locale, newChat, message, send] of [
+        ['en','New chat','Message','Send'], ['ca','Xat nou','Missatge','Envia'],
+        ['es','Nuevo chat','Mensaje','Enviar'], ['eu','Txat berria','Mezua','Bidali']
+    ]) {
+        const ctx = await browser.newContext();
+        await ctx.addInitScript(lang => localStorage.setItem('lang', lang), locale);
+        const page = await ctx.newPage();
+        await launch(page, 'named-seminar', 'Learner', 'Language fixture ' + locale);
+        const compose = page.getByRole('textbox', {name:message, exact:true});
+        await page.getByRole('button', {name:newChat, exact:true}).waitFor();
+        await compose.waitFor();
+        assert.equal(await page.locator('html').getAttribute('lang'), locale);
+        await compose.focus();
+        await compose.pressSequentially('One');
+        await compose.press('Shift+Enter');
+        await compose.pressSequentially('Two');
+        assert.equal(await compose.inputValue(), 'One\nTwo');
+        await compose.press('Tab');
+        assert(await page.getByRole('button', {name:send, exact:true}).evaluate(button => document.activeElement === button));
+        await ctx.close();
+    }
+    console.log('English, Catalan, Spanish and Basque composer labels, keyboard navigation and multiline entry verified.');
+    await checkMarkdown(browser,base,launch);
+    const returning=await browser.newContext();
+    const page=await returning.newPage();
+    await launch(page,'previous-term','Learner','Returning Student');
+    await page.getByRole('button',{name:'Last term',exact:true}).click();
+    await page.getByText('Retained branch',{exact:true}).waitFor();
+    assert.equal(await page.getByText('Other branch',{exact:true}).count(),0);
+    const attachment=await page.getByRole('link',{name:'lesson.txt'}).getAttribute('href');
+    assert.equal(await (await returning.request.get(new URL(attachment,base).href)).text(),'Last term worksheet\n');
+    const text=page.getByRole('textbox',{name:'Message',exact:true});
+    await text.fill('Continue from last term'); await text.press('Enter');
+    await page.locator('article').filter({has:page.getByRole('button',{name:'Copy',exact:true})})
+        .filter({hasText:'Continue from last term'}).waitFor();
+    const continuation=await page.locator('article').last().innerText();
+    assert(continuation.includes('Retained teaching instructions') && continuation.includes('Retained branch') && !continuation.includes('Other branch'));
+    await returning.close();
+    console.log('Populated upgrade verified original link, selected branch, attachment and continued conversation.');
+    const legacy=await browser.newContext();
+    const legacyPage=await legacy.newPage();
+    const pubUrl=new URL('/lamb/v1/lti_users/lti',base).href;
+    const pub=await legacy.request.post(pubUrl,{maxRedirects:0,form:sign('single-link','Learner','Published Learner',pubUrl,'legacy-publication')});
+    assert.equal(pub.status(),303);
+    await legacyPage.goto(pub.headers().location);
+    await legacyPage.getByRole('button',{name:'Published history',exact:true}).click();
+    await legacyPage.getByRole('button',{name:'Rename',exact:true}).waitFor();
+    const pending='Practice this sentence '.repeat(60).trim();
+    const composer=legacyPage.getByRole('textbox',{name:'Message',exact:true});
+    await composer.fill(pending); await composer.press('Enter');
+    await legacyPage.getByRole('button',{name:'Stop',exact:true}).click();
+    await legacyPage.getByText('Answer stopped. You can resend your message.').waitFor();
+    assert.equal(await composer.inputValue(),pending);
+    await composer.fill('Retry a shorter question'); await composer.press('Enter');
+    await legacyPage.getByRole('button',{name:'Copy',exact:true}).waitFor();
+    assert.equal(await legacyPage.locator('article').count(),2);
+    await legacy.close();
+    const tlsBase = new URL(process.env.NATIVE_OIDC_BASE);
+    const issuer = new URL(process.env.NATIVE_OIDC_ISSUER);
+    assert.equal(tlsBase.hostname, '127.0.0.1');
+    assert.equal(issuer.hostname, '127.0.0.1');
+    const oidc = await browser.newContext({ignoreHTTPSErrors:true});
+    await oidc.route('**/*', route => [tlsBase.origin,issuer.origin].includes(new URL(route.request().url()).origin)
+        ? route.continue() : route.abort());
+    const oidcPage = await oidc.newPage();
+    const initiate = new URL('/lamb/v1/lti/login', tlsBase);
+    initiate.search = new URLSearchParams({iss:issuer.origin,login_hint:'Published Learner',
+        target_link_uri:new URL('/lamb/v1/lti/launch',tlsBase).href,client_id:'native-test-client'});
+    const authorized = oidcPage.waitForResponse(res => new URL(res.url()).origin === issuer.origin
+        && new URL(res.url()).pathname === '/authorize' && res.status() === 200);
+    await oidcPage.goto(initiate.href);
+    await authorized;
+    await oidcPage.waitForURL('**/student?activity=*');
+    assert.equal(new URL(oidcPage.url()).searchParams.get('activity'), new URL(pub.headers().location,base).searchParams.get('activity'));
+    await oidcPage.getByRole('button',{name:'Published history',exact:true}).click();
+    await oidcPage.getByText('Retry a shorter question',{exact:true}).first().waitFor();
+    await oidc.close();
+    console.log('Signed LTI 1.3 OIDC round trip reopened the same migrated conversation and LTI 1.1 follow-up.');
+    const direct=await browser.newContext();
+    const login=await direct.request.post(new URL('/creator/login',base).href,{form:{email:'direct@example.invalid',password:process.env.NATIVE_FIXTURE_PASSWORD}});
+    const signed=await login.json();
+    assert(signed.success && signed.data.launch_url.startsWith('/m/chat/student?activity='));
+    const directPage=await direct.newPage();
+    await directPage.goto(new URL(signed.data.launch_url,base).href);
+    const picker=directPage.getByLabel('Assistant',{exact:true});
+    await picker.waitFor(); assert.deepEqual(await picker.locator('option').allTextContents(),['Algebra tutor']);
+    const formula = String.raw`$$x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$$`;
+    const mathComposer = directPage.getByRole('textbox',{name:'Message',exact:true});
+    await mathComposer.fill(formula);
+    await mathComposer.press('Enter');
+    await directPage.getByRole('button',{name:'Copy',exact:true}).waitFor();
+    await directPage.reload();
+    await directPage.getByRole('button',{name:formula.slice(0,40),exact:false}).first().click();
+    const radical = directPage.locator('article').first().locator('.katex-html .sqrt svg path').first();
+    await radical.waitFor({state:'attached'});
+    assert(await radical.evaluate(path => path.getAttribute('d')?.length > 20 &&
+        path.ownerSVGElement.viewBox.baseVal.width > 0 && path.getBoundingClientRect().height > 0));
+    assert.equal(await directPage.locator('article').first().locator('.katex-mathml math mfrac msqrt').count(),1);
+    await direct.close();
+    console.log('Legacy single-assistant publication and direct user assignment verified.');
+    const count=24;
+    const started=Date.now();
+    const participants=await Promise.all(Array.from({length:count},async (_,i)=>{
+        const client=await apiRequest.newContext({baseURL:base.href});
+        try {
+            const response=await client.post(launchUrl,{form:sign('class-load','Learner','class-member-'+i),maxRedirects:0});
+            assert.equal(response.status(),303);
+            const activity=new URL(response.headers().location,base).searchParams.get('activity');
+            const path='/lamb/v1/modules/chat/student/'+activity;
+            const history=await (await client.get(path+'/history')).json();
+            assert.equal(history.chats.length,0);
+            const headers={'X-Lamb-Chat':'1'};
+            const created=await client.post(path+'/chats',{headers,data:{assistant_id:history.assistants[0].id}});
+            const {id}=await created.json();
+            const endpoint=path+'/chats/'+id;
+            const content='Classroom question '+i;
+            const send=()=>client.post(endpoint+'/turn',{headers,data:{content,request_id:key,revision:0}});
+            const key=randomUUID();
+            if(i===0) {
+                const duplicate=await Promise.all([send(),send()]);
+                assert.deepEqual(duplicate.map(r=>r.status()).sort(),[200,409]);
+            } else assert.equal((await send()).status(),200);
+            const saved=await (await client.get(endpoint)).json();
+            assert.equal(saved.revision,1); assert.equal(saved.messages.length,2);
+            assert.equal(saved.messages[0].content,content); assert(saved.messages[1].content.includes(content));
+            return id;
+        } finally {await client.dispose();}
+    }));
+    assert.equal(new Set(participants).size,count);
+    console.log(count+' concurrent signed learners verified separate, persisted turns in '+(Date.now()-started)+' ms; duplicate turn committed once.');
+} finally { await browser.close(); }

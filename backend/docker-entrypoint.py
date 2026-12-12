@@ -30,8 +30,6 @@ def patch_frontend_config() -> None:
 
     base_url = config.LAMB_FRONTEND_BASE_URL
     lamb_server = config.LAMB_FRONTEND_LAMB_SERVER
-    openwebui_server = config.LAMB_FRONTEND_OPENWEBUI_SERVER
-    enable_openwebui = config.LAMB_ENABLE_OPENWEBUI
     enable_debug = config.LAMB_ENABLE_DEBUG
     enable_libraries = config.LAMB_ENABLE_LIBRARIES
 
@@ -40,11 +38,9 @@ def patch_frontend_config() -> None:
             "api": {
                 "baseUrl": base_url,
                 "lambServer": lamb_server,
-                "openWebUiServer": openwebui_server,
             },
             "assets": {"path": "/static"},
             "features": {
-                "enableOpenWebUi": enable_openwebui,
                 "enableDebugMode": enable_debug,
                 "enableLibraries": enable_libraries,
             },
@@ -57,8 +53,6 @@ def patch_frontend_config() -> None:
     updates = [
         ("baseUrl", base_url, replace_string),
         ("lambServer", lamb_server, replace_string),
-        ("openWebUiServer", openwebui_server, replace_string),
-        ("enableOpenWebUi", enable_openwebui, replace_bool),
         ("enableDebugMode", enable_debug, replace_bool),
         ("enableLibraries", enable_libraries, replace_bool),
     ]

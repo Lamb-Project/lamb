@@ -28,3 +28,4 @@ frontend/module-*/static/config.js
 
 frontend/build/
 backend/test_output/
+archive/0.8-open-webui/

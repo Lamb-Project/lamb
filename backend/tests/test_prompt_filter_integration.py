@@ -95,15 +95,6 @@ def test_facade_preserves_verified_conversation_and_multimodal_content():
     assert completion.call_args.kwargs['request']['messages'] == messages
 
 
-def test_owi_pipeline_signs_identity_and_rejects_creator_keys():
+def test_retired_pipeline_callback_is_absent():
     import main as facade
-    from lamb.completions.conversation_bridge import unseal
-    body = {'model': 'lamb_assistant.5', 'metadata': {'chat_id': 'native-chat'}, 'lamb_conversation': 'forged'}
-    client = TestClient(facade.app)
-    with patch.object(facade, '_resolve_facade_identity', return_value={'kind': 'system'}), \
-         patch.object(facade, 'helper_get_assistant_id', return_value=5):
-        response = client.post('/v1/lamb_assistant.5/filter/inlet', json={'body': body, 'user': {'id': 'student'}})
-    assert response.status_code == 200
-    assert unseal(response.json()['lamb_conversation'], 5, facade.config.API_KEY) == Conversation('owi', 'native-chat', 'student')
-    with patch.object(facade, '_resolve_facade_identity', return_value={'kind': 'creator', 'user_id': 7}):
-        assert client.post('/v1/lamb_assistant.5/filter/inlet', json={'body': body}).status_code == 403
+    assert not any(route.path.endswith("/filter/inlet") for route in facade.app.routes)

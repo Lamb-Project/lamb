@@ -1,0 +1,38 @@
+name: Native student chat
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'docker-compose.next*.yaml'
+      - 'testing/native-chat/**'
+      - 'testing/playwright/tests/native-chat*.mjs'
+      - '.github/workflows/native-student-chat.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fresh-and-upgraded:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline migration regression
+        run: PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_student_chat_import.py
+      - name: Build native LAMB
+        run: docker build -f backend/Dockerfile -t lamb:native-test .
+      - name: Install Chromium
+        working-directory: testing/playwright
+        run: |
+          npm install
+          npx playwright install --with-deps chromium
+      - name: Student, teacher and upgrade journeys
+        env:
+          CHROME_CHANNEL: chromium
+        run: python testing/native-chat/run.py --packaged --image lamb:native-test

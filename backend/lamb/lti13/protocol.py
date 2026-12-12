@@ -4,7 +4,6 @@ Unverified JWT contents never select a platform key or change activity state.
 The persisted login transaction determines the registration and expected nonce.
 """
 import json
-import os
 import secrets
 import threading
 import time
@@ -94,14 +93,7 @@ def begin_login(params, store=None):
 def browser_response(id_token, state):
     text(id_token, 'id_token', 65536)
     text(state, 'state', 128)
-    # Browsers apply form-action to the final 303 destination too. A repeat chat
-    # launch can go directly to the separately hosted, operator-configured OWI.
-    import config
-    owi = os.getenv('OWI_PUBLIC_BASE_URL') or os.getenv('OWI_BASE_URL') or config.OWI_PUBLIC_BASE_URL
-    try:
-        redirect_origin = network.origin(owi)
-    except ValueError:
-        redirect_origin = ''
+    redirect_origin = ""
     # No authentication or resource mutation occurs here. The browser must prove
     # it initiated this exact transaction before the server verifies the ID token.
     return script_page('try { const key=' + js('lamb-lti13:' + state) + ';'
@@ -232,6 +224,7 @@ def validate_launch(form, store=None):
     # session carries a handle that names the registration it came through.
     installation = store.installation_for(reg, guid)
     return {'resource_link_id': store.activity_key(reg, deployment, installation, resource_id),
+            'external_resource_link_id': resource_id, 'installation': installation,
             'lms_user_id': subject, 'username': login or subject,
             'lms_instance': store.instance_handle(reg['id'], deployment, installation),
             'lms_email': email, 'display_name': name, 'roles': ','.join(roles),

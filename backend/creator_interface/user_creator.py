@@ -1,9 +1,7 @@
 from typing import Dict, Any
 import config
-from starlette.concurrency import run_in_threadpool
 from lamb.database_manager import LambDatabaseManager
 from lamb.services import CreatorUserService
-from lamb.owi_bridge.owi_users import OwiUserManager
 from lamb.logging_config import get_logger
 
 logger = get_logger(__name__, component="API")
@@ -17,7 +15,6 @@ class UserCreatorManager:
         
         # Initialize services
         self.creator_user_service = CreatorUserService()
-        self.owi_user_manager = OwiUserManager()
         
         if not self.pipelines_host or not self.pipelines_bearer_token:
             raise ValueError(
@@ -63,12 +60,6 @@ class UserCreatorManager:
                     "error": "Failed to update password",
                     "data": None
                 }
-
-            # OWI mirror (best-effort, non-fatal)
-            try:
-                self.owi_user_manager.update_user_password(email, new_password)
-            except Exception as owi_err:
-                logger.warning(f"OWI password mirror failed for {email} (non-fatal): {owi_err}")
 
             return {
                 "success": True,
@@ -116,14 +107,6 @@ class UserCreatorManager:
                 db_mgr = LambDatabaseManager()
                 db_mgr.update_creator_user_role(email, "admin")
 
-                # OWI mirror (best-effort)
-                try:
-                    owi_user = self.owi_user_manager.get_user_by_email(email)
-                    if owi_user:
-                        self.owi_user_manager.update_user_role(owi_user['id'], 'admin')
-                except Exception as owi_err:
-                    logger.warning(f"OWI role mirror failed for {email}: {owi_err}")
-
             return {"success": True, "error": None, "user_id": user_id}
             
         except ValueError as e:
@@ -145,39 +128,7 @@ class UserCreatorManager:
             # Try to verify using the service
             user_info = self.creator_user_service.verify_user(email, password)
             
-            # If verification failed, check if this is the admin user trying to log in
-            if not user_info:
-                import config
-                admin_email = config.OWI_ADMIN_EMAIL
-                
-                if email == admin_email:
-                    logger.info(f"Admin user {email} attempted login but is not a creator user. Checking OWI credentials...")
-                    
-                    # Verify against OWI directly
-                    owi_user = self.owi_user_manager.verify_user(email, password)
-                    
-                    if owi_user and owi_user.get('role') == 'admin':
-                        logger.info(f"Verified admin user {email}. Creating creator user account...")
-                        
-                        # Create a creator user for the admin
-                        user_id = self.creator_user_service.create_user(
-                            email=email,
-                            name=owi_user.get('name', 'Admin User'),
-                            password=password
-                        )
-                        
-                        if user_id:
-                            logger.info(f"Successfully created creator user for admin {email}")
-                            # Try verification again
-                            user_info = self.creator_user_service.verify_user(email, password)
-                        else:
-                            logger.error(f"Failed to create creator user for admin {email}")
-            
             if user_info:
-                # Get OWI launch URL using manager directly
-                launch_url = await run_in_threadpool(self.owi_user_manager.get_login_url, email, user_info.get("name"))
-                logger.debug(f"Launch URL: {launch_url}")
-                
                 # Fetch organization role if user belongs to an organization
                 organization_role = None
                 db_manager = LambDatabaseManager()
@@ -196,7 +147,6 @@ class UserCreatorManager:
                         "token": user_info.get("token"),
                         "name": user_info.get("name"),
                         "email": user_info.get("email"),
-                        "launch_url": launch_url,
                         "user_id": user_info.get("id"),
                         "role": user_info.get("role", "user"),
                         "user_type": user_info.get("user_type", "creator"),

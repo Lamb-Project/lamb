@@ -3083,7 +3083,7 @@
                     <li>In your LMS, create a new <strong>External Tool (LTI 1.1)</strong>.</li>
                     <li>Paste the <strong>Launch URL</strong>, <strong>Consumer Key</strong>, and <strong>Secret</strong> from above.</li>
                     <li>When an <strong>instructor</strong> launches the tool for the first time, they choose which assistants to assign.</li>
-                    <li>Subsequent <strong>student</strong> launches go directly to Open WebUI with those assistants available.</li>
+                    <li>Subsequent <strong>student</strong> launches go directly to LAMB chat with those assistants available.</li>
                 </ol>
             </div>
         {/if}

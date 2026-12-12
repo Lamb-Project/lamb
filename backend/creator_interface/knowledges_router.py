@@ -2,7 +2,6 @@ from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Depends
 from fastapi.security import HTTPBearer
 import os
 from dotenv import load_dotenv
-from lamb.owi_bridge.owi_users import OwiUserManager
 from lamb.database_manager import LambDatabaseManager
 from typing import Optional, List, Dict, Any, Union
 from pydantic import BaseModel, Field
@@ -250,7 +249,6 @@ KB_SERVER_CONFIGURED = LAMB_KB_SERVER is not None and LAMB_KB_SERVER.strip() != 
 router = APIRouter()
 security = HTTPBearer()
 
-owi_user_manager = OwiUserManager()
 db_manager = LambDatabaseManager()
 kb_server_manager = KBServerManager()
 

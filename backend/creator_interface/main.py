@@ -12,7 +12,7 @@ from .lti_onboarding_router import router as lti_onboarding_router
 from fastapi import APIRouter, Query, Request, Form, HTTPException, File, UploadFile, Depends, BackgroundTasks
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from starlette.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pathlib import Path
 import gettext
 import os
@@ -21,7 +21,6 @@ from dotenv import load_dotenv
 from typing import Optional, List
 from .user_creator import UserCreatorManager
 from lamb.database_manager import LambDatabaseManager
-from lamb.owi_bridge.owi_users import OwiUserManager
 from .assistant_router import router as assistant_router
 from .api_keys_router import router as api_keys_router
 from .takeover_router import router as takeover_router
@@ -499,19 +498,22 @@ Example Error Response:
         400: {"model": LoginErrorResponse, "description": "Login failed"},
     },
 )
-async def login(email: str = Form(...), password: str = Form(...)):
+async def login(response: Response, email: str = Form(...), password: str = Form(...)):
     """Handle login form submission"""
     user_creator = UserCreatorManager()
     result = await user_creator.verify_user(email, password)
 
     if result["success"]:
+        if result["data"].get("user_type") == "end_user":
+            from lamb.modules.chat.student import direct_login
+            result["data"]["launch_url"] = direct_login(response, result["data"])
         return {
             "success": True,
             "data": {
                 "token": result["data"]["token"],
                 "name": result["data"]["name"],
                 "email": result["data"]["email"],
-                "launch_url": result["data"]["launch_url"],
+                "launch_url": result["data"].get("launch_url"),
                 "user_id": result["data"]["user_id"],
                 "role": result["data"]["role"],
                 # Include user_type
@@ -541,8 +543,6 @@ async def get_current_user(auth: AuthContext = Depends(get_auth_context)):
     """Return the current user's profile based on their auth token."""
     email = auth.user.get("email", "")
     name = auth.user.get("name", "")
-    owi_manager = OwiUserManager()
-    launch_url = await run_in_threadpool(owi_manager.get_login_url, email, name)
 
     return {
         "success": True,
@@ -553,7 +553,6 @@ async def get_current_user(auth: AuthContext = Depends(get_auth_context)):
             "role": auth.user.get("role", "user"),
             "user_type": auth.user.get("user_type", "creator"),
             "organization_role": auth.organization_role,
-            "launch_url": launch_url,
             # Shown at the top right of LAMB Creator; the switcher appears with more than one (#562)
             "organization": {"id": auth.organization.get("id"), "name": auth.organization.get("name")},
             "lti_organizations": await run_in_threadpool(_lti_organizations, auth),
@@ -1570,13 +1569,6 @@ async def update_user_role_by_email(
                 detail=f"Failed to update user role in database. User may not exist."
             )
 
-        # OWI mirror (best-effort)
-        try:
-            from lamb.owi_bridge.owi_users import OwiUserManager
-            user_manager = OwiUserManager()
-            user_manager.update_user_role_by_email(role_update.email, new_role)
-        except Exception as owi_err:
-            logger.warning(f"OWI role mirror failed for {role_update.email}: {owi_err}")
 
         return {
             "success": True,
@@ -1754,13 +1746,6 @@ async def update_user_role_admin(
                         detail=f"Failed to update user role in database. User may not exist."
                     )
 
-                # OWI mirror (best-effort)
-                try:
-                    from lamb.owi_bridge.owi_users import OwiUserManager
-                    user_manager = OwiUserManager()
-                    user_manager.update_user_role_by_email(user_email, new_role)
-                except Exception as owi_err:
-                    logger.warning(f"OWI role mirror failed for {user_email}: {owi_err}")
 
                 return {
                     "success": True,
@@ -1866,8 +1851,8 @@ async def update_user_status_admin(
             )
 
         # Update user status in OWI auth system
-        owi_manager = OwiUserManager()
-        if not owi_manager.update_user_status(user.get('user_email'), enabled):
+        change_status = db_manager.enable_user if enabled else db_manager.disable_user
+        if db_manager.is_user_enabled(user_id) != enabled and not change_status(user_id):
             raise HTTPException(
                 status_code=500,
                 detail="Failed to update user status"

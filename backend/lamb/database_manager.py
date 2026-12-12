@@ -22,7 +22,6 @@ import json
 import time
 from typing import Optional, List, Dict, Any, Tuple
 from dotenv import load_dotenv
-from .owi_bridge.owi_users import OwiUserManager
 import jwt
 import config
 import threading
@@ -619,9 +618,9 @@ class LambDatabaseManager:
         # Validate before writing organization or account settings.
         lti_pair = policy.lti_credentials(self.get_lti_global_config())
         if policy.overrides["ADMIN"]:
-            if not config.OWI_ADMIN_EMAIL or not config.OWI_ADMIN_PASSWORD:
+            if not config.LAMB_ADMIN_EMAIL or not config.LAMB_ADMIN_PASSWORD:
                 raise ValueError("ADMIN recovery requires an email and nonempty password")
-            if len(config.OWI_ADMIN_PASSWORD.encode("utf-8")) > 72:
+            if len(config.LAMB_ADMIN_PASSWORD.encode("utf-8")) > 72:
                 raise ValueError("ADMIN recovery password exceeds bcrypt's 72-byte limit")
         if org:
             self.sync_system_org_with_env(org['id'], policy)
@@ -644,67 +643,39 @@ class LambDatabaseManager:
         becomes system admin and admin of its own organization; former admins are
         untouched. Only explicit recovery resets existing passwords/enabled state.
         """
-        mirror = OwiUserManager()
-        admin = self.get_creator_user_by_email(config.OWI_ADMIN_EMAIL)
+        admin = self.get_creator_user_by_email(config.LAMB_ADMIN_EMAIL)
         created = not admin
         if created:
             user_id = self.create_creator_user(
-                config.OWI_ADMIN_EMAIL, config.OWI_ADMIN_NAME,
-                config.OWI_ADMIN_PASSWORD, organization_id=system_org_id)
+                config.LAMB_ADMIN_EMAIL, config.LAMB_ADMIN_NAME,
+                config.LAMB_ADMIN_PASSWORD, organization_id=system_org_id)
             if not user_id:
                 raise RuntimeError("Could not create the designated LAMB administrator")
-            admin = self.get_creator_user_by_email(config.OWI_ADMIN_EMAIL)
+            admin = self.get_creator_user_by_email(config.LAMB_ADMIN_EMAIL)
         if not recover and not created:
             return
         if recover:
-            self._recover_startup_admin(admin, mirror)
+            self._recover_startup_admin(admin)
         else:
-            if not self.update_creator_user_role(config.OWI_ADMIN_EMAIL, "admin"):
+            if not self.update_creator_user_role(config.LAMB_ADMIN_EMAIL, "admin"):
                 raise RuntimeError("Could not set the initial administrator role")
-            owi = mirror.get_user_by_email(config.OWI_ADMIN_EMAIL)
-            if not owi:
-                owi = mirror.create_user(config.OWI_ADMIN_NAME, config.OWI_ADMIN_EMAIL,
-                                         config.OWI_ADMIN_PASSWORD, "admin")
-            if not owi:
-                logger.warning("Open WebUI administrator mirror unavailable during initial setup")
-            elif owi.get("role") != "admin" and not mirror.update_user_role_by_email(
-                    config.OWI_ADMIN_EMAIL, "admin"):
-                logger.warning("Could not set the initial Open WebUI administrator role")
         organization_id = admin.get("organization_id") or system_org_id
         if self.get_user_organization_role(admin['id'], organization_id) != "admin":
             if not self.assign_organization_role(organization_id, admin['id'], "admin"):
                 raise RuntimeError("Could not set the administrator organization role")
 
-    def _recover_startup_admin(self, admin, mirror):
-        """Write both password hashes in one attached SQLite transaction.
-
-        SQLite rolls back both on an ordinary SQL failure. With WAL, a host crash
-        is not guaranteed atomic across attached databases; recovery is repeatable
-        on the next startup. No network call or long-running work in the write.
-        """
+    def _recover_startup_admin(self, admin):
         from .auth import hash_password
-        hashed = hash_password(config.OWI_ADMIN_PASSWORD)
-        owi = mirror.get_user_by_email(config.OWI_ADMIN_EMAIL)
-        if not owi:
-            owi = mirror.create_user(admin['name'], config.OWI_ADMIN_EMAIL,
-                                     config.OWI_ADMIN_PASSWORD, "admin")
-        if not owi:
-            raise RuntimeError("Could not create the recovery Open WebUI account")
+        hashed = hash_password(config.LAMB_ADMIN_PASSWORD)
         connection = self.get_connection()
         if connection is None:
             raise RuntimeError("Could not open administrator recovery transaction")
         try:
-            connection.execute("ATTACH DATABASE ? AS recovery_owi", (mirror.db.db_path,))
             with connection:
                 connection.execute(
                     f"UPDATE {self.table_prefix}Creator_users SET password_hash=?, "
                     "enabled=1, role='admin', auth_provider='password', updated_at=? WHERE id=?",
                     (hashed, int(time.time()), admin['id']))
-                connection.execute("UPDATE recovery_owi.user SET role='admin' WHERE id=?", (owi['id'],))
-                connection.execute("INSERT INTO recovery_owi.auth (id, email, password, active) "
-                                   "VALUES (?, ?, ?, 1) ON CONFLICT(id) DO UPDATE SET "
-                                   "password=excluded.password, active=1, email=excluded.email",
-                                   (owi['id'], config.OWI_ADMIN_EMAIL, hashed))
         except Exception:
             # Never include passwords, hashes or SQL parameters in diagnostics.
             raise RuntimeError("Administrator recovery failed; password transaction rolled back") from None
@@ -1962,7 +1933,7 @@ class LambDatabaseManager:
                     SELECT u.id, u.user_email, u.user_name, 
                            COALESCE(r.role, 'member') as role, 
                            COALESCE(r.created_at, u.created_at) as joined_at,
-                           u.user_type, u.auth_provider, u.lti_user_id, u.user_config
+                           u.user_type, u.auth_provider, u.lti_user_id, u.user_config, u.enabled
                     FROM {self.table_prefix}Creator_users u
                     LEFT JOIN {self.table_prefix}organization_roles r ON u.id = r.user_id AND r.organization_id = ?
                     WHERE u.organization_id = ?
@@ -1980,7 +1951,8 @@ class LambDatabaseManager:
                         'user_type': row[5],
                         'auth_provider': row[6] or 'password',
                         'lti_user_id': row[7],
-                        'user_config': row[8]
+                        'user_config': row[8],
+                        'enabled': bool(row[9])
                     })
 
                 return users
@@ -2377,23 +2349,10 @@ class LambDatabaseManager:
             connection.close()
 
     def is_system_admin(self, user_email: str) -> bool:
-        """
-        Check if a user is a system admin by verifying:
-        1. They have admin role in OWI
-        2. They have admin role in the system organization ("lamb")
-
-        This handles the dual admin requirement in our evolving system.
-        """
         try:
-            # Check OWI admin status
-            owi_manager = OwiUserManager()
-            owi_user = owi_manager.get_user_by_email(user_email)
-            if not owi_user or owi_user.get('role') != 'admin':
-                return False
-
             # Check LAMB system organization admin status
             creator_user = self.get_creator_user_by_email(user_email)
-            if not creator_user:
+            if not creator_user or not creator_user.get('enabled') or creator_user.get('role') != 'admin':
                 return False
 
             # Get system organization
@@ -2629,24 +2588,6 @@ class LambDatabaseManager:
             # Hash password locally (LAMB is source of truth)
             from lamb.auth import hash_password
             local_hash = hash_password(password)
-
-            # Create OWI mirror user (best-effort, non-fatal during dual-write)
-            try:
-                owi_manager = OwiUserManager()
-                owi_user = owi_manager.get_user_by_email(user_email)
-
-                if not owi_user:
-                    logger.debug(f"Creating OWI mirror user for {user_email}")
-                    owi_user = owi_manager.create_user(
-                        name=user_name,
-                        email=user_email,
-                        password=password,
-                        role="user"
-                    )
-                    if not owi_user:
-                        logger.warning(f"Failed to create OWI mirror user for {user_email} (non-fatal)")
-            except Exception as owi_err:
-                logger.warning(f"OWI mirror user creation failed for {user_email} (non-fatal): {owi_err}")
 
             # If no organization_id provided, use system organization
             if organization_id is None:
@@ -4854,25 +4795,6 @@ class LambDatabaseManager:
             if existing_by_email:
                 logger.warning(f"User with email {user_email} already exists")
                 return None
-
-            # Create OWI user (with random password since LTI users don't use password)
-            import secrets
-            random_password = secrets.token_urlsafe(32)
-            
-            owi_manager = OwiUserManager()
-            owi_user = owi_manager.get_user_by_email(user_email)
-            
-            if not owi_user:
-                logger.debug(f"Creating OWI user for LTI creator: {user_email}")
-                owi_user = owi_manager.create_user(
-                    name=user_name,
-                    email=user_email,
-                    password=random_password,
-                    role="user"
-                )
-                if not owi_user:
-                    logger.error(f"Failed to create OWI user for LTI creator: {user_email}")
-                    return None
 
             # Create the creator user (password_hash NULL for LTI users, role defaults to 'user')
             now = int(time.time())

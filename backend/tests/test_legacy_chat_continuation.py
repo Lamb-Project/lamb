@@ -20,30 +20,32 @@ HISTORY = {"history": {"messages": {
     "a": {"role": "assistant", "content": "Tell me about the hive."}}}}
 
 
-@pytest.mark.parametrize("owi", [False, True])
+@pytest.mark.parametrize("student", [False, True])
 @pytest.mark.parametrize("sentinel", [False, True])
-def test_legacy_chat_initializes_once_and_preserves_history(tmp_path, owi, sentinel):
+def test_legacy_chat_initializes_once_and_preserves_history(tmp_path, student, sentinel):
     path = tmp_path / "legacy.db"
-    prefix, context = database(path, owi)
-    table = "chat" if owi else "T_lamb_chats"
+    prefix, context = database(path, student)
+    states = prefix + ("student_prompt_filter_states" if student else "prompt_filter_states")
+    table = "T_student_chats" if student else "T_lamb_chats"
     transcript = json.dumps(HISTORY)
     with sqlite3.connect(path) as conn:
         conn.execute(f"UPDATE {table} SET chat=?", (transcript,))
         if sentinel:
-            conn.execute(f"INSERT INTO {prefix}prompt_filter_states VALUES ('a',5,'7',9,'','null')")
+            conn.execute(f"INSERT INTO {states} VALUES ('a',5,'7',9,'','null')")
     assert execute(path, prefix, context, assistant(system_prompt="Current instructions"), {}).system_prompt == "Current instructions"
     # Each execute opens a new connection, including after the assistant has changed.
     assert execute(path, prefix, context, assistant(system_prompt="Later instructions"), {}).system_prompt == "Current instructions"
     with sqlite3.connect(path) as conn:
         assert conn.execute(f"SELECT chat FROM {table}").fetchone()[0] == transcript
-        assert conn.execute(f"SELECT system_prompt, definition FROM {prefix}prompt_filter_states").fetchall() == [
+        assert conn.execute(f"SELECT system_prompt, definition FROM {states}").fetchall() == [
             ("Current instructions", json.dumps({"version": 1, "items": []}))]
 
 
-@pytest.mark.parametrize("owi", [False, True])
-def test_concurrent_legacy_continuations_agree(tmp_path, owi):
+@pytest.mark.parametrize("student", [False, True])
+def test_concurrent_legacy_continuations_agree(tmp_path, student):
     path = tmp_path / "concurrent.db"
-    prefix, context = database(path, owi)
+    prefix, context = database(path, student)
+    states = prefix + ("student_prompt_filter_states" if student else "prompt_filter_states")
     barrier = Barrier(6)
     def worker(index):
         barrier.wait()
@@ -53,23 +55,7 @@ def test_concurrent_legacy_continuations_agree(tmp_path, owi):
         prompts = list(pool.map(worker, range(6)))
     assert len(set(prompts)) == 1
     with sqlite3.connect(path) as conn:
-        assert conn.execute(f"SELECT count(*) FROM {prefix}prompt_filter_states").fetchone()[0] == 1
-
-
-@pytest.mark.parametrize("sentinel", [False, True])
-def test_legacy_owi_fork_respects_missing_random_scenario(tmp_path, sentinel):
-    path = tmp_path / "fork.db"
-    prefix, _ = database(path, True)
-    with sqlite3.connect(path) as conn:
-        conn.execute("UPDATE chat SET chat=?", (json.dumps(HISTORY),))
-        if sentinel:
-            conn.execute("INSERT INTO lamb_prompt_filter_states VALUES ('a',5,'7',9,'','null')")
-        conn.execute("INSERT INTO chat VALUES ('fork','7',?,5,NULL)", (json.dumps({"originalChatId": "a"}),))
-    context = Conversation("owi", "fork", "7")
-    with pytest.raises(HTTPException) as error:
-        execute(path, prefix, context, metadata=config())
-    assert error.value.status_code == 409
-    assert execute(path, prefix, context, assistant(system_prompt="Current"), {}).system_prompt == "Current"
+        assert conn.execute(f"SELECT count(*) FROM {states}").fetchone()[0] == 1
 
 
 @pytest.mark.parametrize("sentinel", [False, True])

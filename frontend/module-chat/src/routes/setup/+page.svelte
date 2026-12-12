@@ -46,7 +46,7 @@
                 selectedOrg = String(activity.organization_id);
                 selectedActivity = activity.activity_type;
                 includeRubricAssistants = true;
-                dynamicOptions = { ...activity.setup_config, chat_visibility_enabled: activity.chat_visibility_enabled };
+                dynamicOptions = { ...activity.setup_config, chat_visibility_enabled: activity.chat_visibility_enabled, identify_chat_originator: activity.identify_chat_originator };
             }
         } catch (e) {
             error = e instanceof Error ? e.message : String(e);
@@ -344,7 +344,7 @@
                                     <label class="flex items-start gap-3 p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition-colors">
                                         <input type="checkbox" 
                                             name={f.name}
-                                            disabled={!!setupData.existing_activity && f.name === 'chat_visibility_enabled'}
+                                            disabled={!!setupData.existing_activity && ['chat_visibility_enabled','identify_chat_originator'].includes(f.name)}
                                             bind:checked={dynamicOptions[f.name]}
                                             class="mt-1 text-blue-600 rounded focus:ring-blue-500">
                                         <div>

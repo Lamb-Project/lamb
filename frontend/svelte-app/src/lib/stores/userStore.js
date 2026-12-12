@@ -33,15 +33,14 @@ function getUrlToken() {
 const bootstrapToken = getUrlToken();
 const storedUser = browser 
   ? (bootstrapToken
-    ? { token: null, name: null, email: null, owiUrl: null, data: null }
+    ? { token: null, name: null, email: null, data: null }
     : {
       token: localStorage.getItem('userToken'),
       name: localStorage.getItem('userName'),
       email: localStorage.getItem('userEmail'),
-      owiUrl: localStorage.getItem('OWI_url'),
       data: getStoredJson('userData') // Use safe parse function
     })
-  : { token: null, name: null, email: null, owiUrl: null, data: null };
+  : { token: null, name: null, email: null, data: null };
 
 // Create the user store
 const createUserStore = () => {
@@ -59,7 +58,6 @@ const createUserStore = () => {
      * @param {string} userData.token - Authentication token.
      * @param {string} userData.name - User's name.
      * @param {string} userData.email - User's email.
-     * @param {string} [userData.launch_url] - Optional OpenWebUI launch URL.
      * @param {any} [userData.role] - User role (within nested data, actual structure might vary)
      */
     login: (userData) => {
@@ -68,9 +66,6 @@ const createUserStore = () => {
         localStorage.setItem('userToken', userData.token);
         localStorage.setItem('userName', userData.name);
         localStorage.setItem('userEmail', userData.email);
-        if (userData.launch_url) {
-          localStorage.setItem('OWI_url', userData.launch_url);
-        }
         localStorage.setItem('userData', JSON.stringify(userData)); // Store the whole object again
       }
       
@@ -80,7 +75,6 @@ const createUserStore = () => {
         token: userData.token,
         name: userData.name,
         email: userData.email,
-        owiUrl: userData.launch_url || null, // Handle potential undefined
         data: userData
       });
     },
@@ -103,7 +97,6 @@ const createUserStore = () => {
         token: token,
         name: null,
         email: null,
-        owiUrl: null,
         data: null
       });
     },
@@ -130,9 +123,6 @@ const createUserStore = () => {
         if (browser) {
           localStorage.setItem('userName', userData.name);
           localStorage.setItem('userEmail', userData.email);
-          if (userData.launch_url) {
-            localStorage.setItem('OWI_url', userData.launch_url);
-          }
           localStorage.setItem('userData', JSON.stringify(userData));
         }
         set({
@@ -140,7 +130,6 @@ const createUserStore = () => {
           token: token,
           name: userData.name,
           email: userData.email,
-          owiUrl: userData.launch_url || null,
           data: userData
         });
         return result;
@@ -175,7 +164,6 @@ const createUserStore = () => {
         token: null,
         name: null,
         email: null,
-        owiUrl: null,
         data: null
       });
     }

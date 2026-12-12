@@ -1,5 +1,7 @@
 # LAMB NEXT — Local Deployment Guide
 
+For 0.9 native chat, follow the [0.9 installation and upgrade guide](../native-student-chat-upgrade.md). The instructions below describe the earlier Open WebUI deployment.
+
 This document is designed to be fed to an AI coding agent (like GitHub Copilot) that will autonomously deploy LAMB NEXT locally for development or testing purposes.
 
 **Assumptions:**

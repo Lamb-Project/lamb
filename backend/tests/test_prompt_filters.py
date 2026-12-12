@@ -11,7 +11,7 @@ import pytest
 from fastapi import HTTPException
 from lamb.completions import prompt_filters as filters
 from lamb.completions.filter_state import Conversation, migrate, resolve
-from lamb.completions.conversation_bridge import seal, unseal, facade_conversation
+from lamb.completions.conversation_bridge import facade_conversation
 
 
 def config(**changes):
@@ -31,14 +31,20 @@ def assistant(**changes):
                                 prompt_template="Raw {{RANDOM:1-2}} {user_input} {context}"), **changes})
 
 
-def database(path, owi=False):
-    prefix = "lamb_" if owi else "T_"
+def database(path, student=False):
+    from lamb.native_chat import migrate as migrate_student
+    prefix="T_"
     with sqlite3.connect(path) as conn:
-        name = "chat" if owi else "T_lamb_chats"
-        conn.execute(f"CREATE TABLE {name} (id TEXT PRIMARY KEY, user_id TEXT, chat TEXT, assistant_id INTEGER, share_id TEXT)")
-        migrate(conn.cursor(), prefix, owi=owi)
-        conn.execute(f"INSERT INTO {name} VALUES ('a', '7', ?, 5, NULL)", (json.dumps({"history": {"messages": {}}}),))
-    return prefix, Conversation("owi" if owi else "creator", "a", "7")
+        conn.execute("CREATE TABLE T_lamb_chats (id TEXT PRIMARY KEY, user_id TEXT, chat TEXT, assistant_id INTEGER, share_id TEXT)")
+        conn.execute("CREATE TABLE T_assistants(id INTEGER PRIMARY KEY)")
+        conn.execute("CREATE TABLE T_lti_activity_users(id INTEGER PRIMARY KEY)")
+        migrate(conn.cursor(),prefix)
+        migrate_student(conn.cursor(),prefix)
+        if student:
+            conn.execute("INSERT INTO T_student_chats(id,activity_user_id,assistant_id,title,chat,created_at,updated_at) VALUES ('a',7,5,'','{}',0,0)")
+        else:
+            conn.execute("INSERT INTO T_lamb_chats VALUES ('a','7','{}',5,NULL)")
+    return prefix,Conversation("student" if student else "creator","a","7")
 
 
 def execute(path, prefix, context, model=None, metadata=None, messages=None):
@@ -86,10 +92,10 @@ def test_order_and_single_pass(monkeypatch):
     first.assert_called_once(); second.assert_called_once()
 
 
-@pytest.mark.parametrize("owi", [False, True])
-def test_resume_retries_restart_edits_and_deletion(tmp_path, owi):
+@pytest.mark.parametrize("student", [False, True])
+def test_resume_retries_restart_edits_and_deletion(tmp_path, student):
     path = tmp_path / "chat.db"
-    prefix, context = database(path, owi)
+    prefix, context = database(path, student)
     original = assistant()
     with patch.object(filters.secrets, "randbelow", return_value=5) as draw:
         assert execute(path, prefix, context, original).system_prompt == "Age 30"
@@ -99,8 +105,10 @@ def test_resume_retries_restart_edits_and_deletion(tmp_path, owi):
         draw.assert_called_once()
     assert original.system_prompt == "Age {{RANDOM:25-70}}"
     with sqlite3.connect(path) as conn:
-        conn.execute(f"DELETE FROM {'chat' if owi else 'T_lamb_chats'} WHERE id='a'")
-        assert conn.execute(f"SELECT count(*) FROM {prefix}prompt_filter_states").fetchone()[0] == 0
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute(f"DELETE FROM {'T_student_chats' if student else 'T_lamb_chats'} WHERE id='a'")
+        table="student_prompt_filter_states" if student else "prompt_filter_states"
+        assert conn.execute(f"SELECT count(*) FROM {prefix}{table}").fetchone()[0] == 0
 
 
 def test_concurrent_initialization_draws_once(tmp_path):
@@ -126,19 +134,15 @@ def test_ownership_assistant_and_organization_isolation(tmp_path):
         assert error.value.status_code == 404
 
 
-def test_new_chat_draws_again_and_native_fork_inherits(tmp_path):
-    path = tmp_path / "chat.db"
-    prefix, context = database(path, True)
-    with patch.object(filters.secrets, "randbelow", side_effect=[3, 9]) as draw:
-        assert execute(path, prefix, context).system_prompt == "Age 28"
-        with sqlite3.connect(path) as conn:
-            conn.execute("INSERT INTO chat VALUES ('fork', '7', ?, 5, NULL)", (json.dumps({"originalChatId": "a"}),))
-            # Fork state is copied at insertion, even if its parent is deleted before the next turn.
-            conn.execute("DELETE FROM chat WHERE id='a'")
-            conn.execute("INSERT INTO chat VALUES ('new', '7', '{}', 5, NULL)")
-        assert execute(path, prefix, Conversation("owi", "fork", "7")).system_prompt == "Age 28"
-        assert execute(path, prefix, Conversation("owi", "new", "7")).system_prompt == "Age 34"
-        assert draw.call_count == 2
+def test_creator_and_student_can_have_same_id_with_independent_prompt_state(tmp_path):
+    path=tmp_path/"chats.db"
+    prefix, creator=database(path)
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO T_student_chats(id,activity_user_id,assistant_id,title,chat,created_at,updated_at) VALUES ('a',7,5,'','{}',0,0)")
+    with patch.object(filters.secrets,"randbelow",side_effect=[3,9]) as draw:
+        assert execute(path,prefix,creator).system_prompt=="Age 28"
+        assert execute(path,prefix,Conversation("student","a","7")).system_prompt=="Age 34"
+        assert draw.call_count==2
 
 
 def test_older_interview_requires_new_chat(tmp_path):
@@ -151,20 +155,6 @@ def test_older_interview_requires_new_chat(tmp_path):
         assert conn.execute("SELECT count(*) FROM T_prompt_filter_states").fetchone()[0] == 0
 
 
-def test_shared_fork_inherits_only_a_current_public_share(tmp_path):
-    path = tmp_path / 'shared.db'
-    prefix, context = database(path, True)
-    result = execute(path, prefix, context).system_prompt
-    with sqlite3.connect(path) as conn:
-        conn.execute("INSERT INTO chat VALUES ('shared', 'shared-a', '{}', 5, NULL)")
-        conn.execute("UPDATE chat SET share_id='shared' WHERE id='a'")
-        conn.execute("INSERT INTO chat VALUES ('fork', '8', ?, 5, NULL)", (json.dumps({'originalChatId': 'shared'}),))
-        conn.execute("INSERT INTO chat VALUES ('forged', '8', ?, 5, NULL)", (json.dumps({'originalChatId': 'a'}),))
-    assert execute(path, prefix, Conversation('owi', 'fork', '8')).system_prompt == result
-    with pytest.raises(HTTPException):
-        execute(path, prefix, Conversation('owi', 'forged', '8'))
-
-
 def test_unfiltered_assistants_retain_initial_system_prompt(tmp_path):
     path = tmp_path / "chat.db"
     prefix, context = database(path)
@@ -173,11 +163,11 @@ def test_unfiltered_assistants_retain_initial_system_prompt(tmp_path):
     assert execute(path, prefix, context).system_prompt == assistant().system_prompt
 
 
-def test_empty_owi_assistant_placeholder_is_a_new_chat(tmp_path):
+def test_empty_student_assistant_placeholder_is_a_new_chat(tmp_path):
     path = tmp_path / "chat.db"
     prefix, context = database(path, True)
     with sqlite3.connect(path) as conn:
-        conn.execute("UPDATE chat SET chat=?", (json.dumps({"history": {"messages": {
+        conn.execute("UPDATE T_student_chats SET chat=?", (json.dumps({"history": {"messages": {
             "draft": {"role": "assistant", "content": ""}}}}),))
     assert "{{RANDOM" not in execute(path, prefix, context).system_prompt
 
@@ -202,14 +192,6 @@ def test_processor_only_receives_changed_system_prompt(tmp_path):
     assert resolved.prompt_template == original.prompt_template
 
 
-def test_signed_transport_bound_to_assistant_and_identity():
-    token = seal("user", "chat", 5, "secret")
-    assert unseal(token, 5, "secret") == Conversation("owi", "chat", "user")
-    for value, model, secret in [(token + "x", 5, "secret"), (token, 6, "secret"), (token, 5, "wrong")]:
-        with pytest.raises(HTTPException):
-            unseal(value, model, secret)
-    with patch('lamb.completions.conversation_bridge.time.time', return_value=10**12):
-        with pytest.raises(HTTPException):
-            unseal(token, 5, "secret")
-    assert facade_conversation({"kind": "creator", "user_id": 8},
-        {"lamb_conversation": token, "conversation_id": "own"}, 5, "secret") == Conversation("creator", "own", "8")
+def test_facade_binds_creator_history_to_authenticated_user():
+    assert facade_conversation({"kind":"creator","user_id":8},{"conversation_id":"own"},5,"secret")==Conversation("creator","own","8")
+    assert facade_conversation({"kind":"system"},{"conversation_id":"own"},5,"secret") is None

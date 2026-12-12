@@ -1,3 +1,4 @@
+import re
 import json
 import asyncio
 from typing import Dict, Any, Optional
@@ -63,7 +64,7 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
 
             # Simulate streaming response
             response_text = content  # Use the formatted content
-            for word in response_text.split():
+            for chunk_text in re.findall(r"\s+|\S+\s*", response_text):
                 chunk = {
                     "id": "chatcmpl-123",
                     "object": "chat.completion.chunk",
@@ -72,7 +73,7 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
                     "choices": [{
                         "index": 0,
                         "delta": {
-                            "content": word + " "
+                            "content": chunk_text
                         },
                         "finish_reason": None
                     }]

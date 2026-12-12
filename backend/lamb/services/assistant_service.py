@@ -134,17 +134,6 @@ class AssistantService:
             None
         ) if published_info else None
         
-        # If published, remove users from group
-        if published_record:
-            from lamb.owi_bridge.owi_group import OwiGroupManager
-            group_id = published_record['group_id']
-            group_manager = OwiGroupManager()
-            
-            group_users = group_manager.get_group_users(group_id)
-            if group_users:
-                for user in group_users:
-                    group_manager.remove_user_from_group(group_id, user['id'])
-        
         # Make name unique and change owner
         unique_suffix = f"_deleted_{int(time.time())}"
         deleted_name = f"{assistant.name}{unique_suffix}"

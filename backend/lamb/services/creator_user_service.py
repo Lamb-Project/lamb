@@ -7,7 +7,6 @@ This service is used by both the creator_interface API and internal operations.
 
 from typing import Any, Dict, List, Optional
 from lamb.database_manager import LambDatabaseManager
-from lamb.owi_bridge.owi_users import OwiUserManager
 from lamb.logging_config import get_logger
 
 logger = get_logger(__name__, component="SERVICE")
@@ -18,7 +17,6 @@ class CreatorUserService:
     
     def __init__(self):
         self.db_manager = LambDatabaseManager()
-        self.owi_user_manager = OwiUserManager()
     
     def create_user(
         self, 
@@ -111,47 +109,15 @@ class CreatorUserService:
             password_hash = user.get('password_hash')
             user_role = user.get('role', 'user')
 
-            if password_hash:
-                # Primary path: verify against LAMB's own hash
-                if not lamb_auth.verify_password(password, password_hash):
-                    logger.warning(f"Invalid password for user: {email}")
-                    return None
-                logger.debug(f"Password verified via LAMB hash for {email}")
-            else:
-                # Fallback path: verify via OWI (pre-migration users)
-                logger.info(f"No LAMB hash for {email}, falling back to OWI verification")
-                owi_user = self.owi_user_manager.verify_user(
-                    email=email,
-                    password=password
-                )
-
-                if not owi_user:
-                    logger.warning(f"Invalid password for user: {email}")
-                    return None
-
-                # Backfill: write hash to LAMB DB so next login uses primary path
-                try:
-                    new_hash = lamb_auth.hash_password(password)
-                    self.db_manager.update_creator_user_password_hash(email, new_hash)
-                    logger.info(f"Backfilled password hash for {email}")
-                except Exception as backfill_err:
-                    logger.warning(f"Hash backfill failed for {email}: {backfill_err}")
-
-                # Also sync role from OWI if available
-                if owi_user and "role" in owi_user:
-                    owi_role = owi_user["role"]
-                    if owi_role == "admin":
-                        user_role = "admin"
-                        try:
-                            self.db_manager.update_creator_user_role(email, "admin")
-                        except Exception:
-                            pass
+            if not password_hash or not lamb_auth.verify_password(password, password_hash):
+                return None
 
             # Generate LAMB JWT
             auth_token = lamb_auth.create_token({
                 "sub": str(user["id"]),
                 "email": user["email"],
-                "role": user_role
+                "role": user_role,
+                **({"scope": "direct_chat"} if user.get("user_type") == "end_user" else {})
             })
 
             logger.info(f"User {email} verified successfully with role: {user_role}")

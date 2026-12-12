@@ -3,10 +3,6 @@ from fastapi.security import HTTPBearer
 from pydantic import BaseModel, ValidationError
 import httpx
 from dotenv import load_dotenv
-from lamb.owi_bridge.owi_users import OwiUserManager
-from lamb.owi_bridge.owi_group import OwiGroupManager
-from lamb.owi_bridge.owi_database import OwiDatabaseManager
-from lamb.owi_bridge.owi_model import OWIModel
 from creator_interface.openai_connect import OpenAIConnector
 from lamb.database_manager import LambDatabaseManager
 # Replaced HTTP endpoint imports with service layer
@@ -20,12 +16,10 @@ from typing import Optional, List, Dict, Any, Tuple, Union
 import re
 from .openai_connect import OpenAIConnector
 import json
-import time
 from fastapi.responses import JSONResponse
 import unicodedata
 from lamb.lamb_classes import Assistant
 import config
-from starlette.concurrency import run_in_threadpool
 from utils.name_sanitizer import sanitize_assistant_name_with_prefix
 from lamb.logging_config import get_logger
 
@@ -33,6 +27,7 @@ from lamb.logging_config import get_logger
 # Use LAMB_BACKEND_HOST for internal server-to-server requests
 PIPELINES_HOST = config.LAMB_BACKEND_HOST
 LAMB_BEARER_TOKEN = config.LAMB_BEARER_TOKEN
+db_manager = LambDatabaseManager()
 
 # --- Pydantic Models for Assistant Router --- #
 
@@ -147,12 +142,6 @@ router = APIRouter()
 # Initialize security context for dependency injection
 security = HTTPBearer()
 
-owi_user_manager = OwiUserManager()
-db_manager = LambDatabaseManager()
-# Add OWI Manager instances
-owi_group_manager = OwiGroupManager()
-owi_db_manager = OwiDatabaseManager() # Assuming connection details are handled internally
-owi_model_manager = OWIModel(owi_db_manager) # Pass the OWI DB manager
 # --- End OWI Manager instances ---
 openai_connector = OpenAIConnector()
 
@@ -713,6 +702,8 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
                     detail=f"An assistant named '{original_name}' already exists for this owner. Please choose a different name."
                 )
             logger.info(f"Successfully created assistant {assistant_id} via direct DB call.")
+        except HTTPException:
+            raise
         except ValidationError as ve:
             logger.error(f"Validation error creating Assistant object: {str(ve)}")
             raise HTTPException(status_code=422, detail=f"Validation error: {str(ve)}")
@@ -720,151 +711,20 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
             logger.error(f"Error during direct DB create: {str(e)}", exc_info=True)
             raise HTTPException(status_code=500, detail=f"Database error during assistant creation: {str(e)}")
 
-        # --- Start OWI Integration ---
-        logger.info(f"Starting OWI integration for assistant {assistant_id}")
-        try:
-            # Get admin token for OWI operations
-            admin_token = await run_in_threadpool(owi_user_manager.get_admin_user_token)
-            if not admin_token:
-                logger.error("Failed to get OWI admin token during assistant creation.")
-                # Don't fail the whole process, but log the error. Assistant is created locally.
-                # We might want to raise an error or have a retry mechanism later.
-                raise HTTPException(status_code=500, detail="Internal configuration error: OWI admin token unavailable.")
-
-            # Get OWI user details for the creator
-            owi_owner_user = owi_user_manager.get_user_by_email(creator_user['email'])
-            if not owi_owner_user or 'id' not in owi_owner_user:
-                logger.error(f"Could not find OWI user for email {creator_user['email']}")
-                # Don't fail, proceed with local publish but log issue.
-                raise HTTPException(status_code=404, detail=f"OWI User not found for owner email {creator_user['email']}. Cannot complete OWI setup.")
-
-            owi_owner_id = owi_owner_user['id']
-
-            # Define OWI group and model names
-            owi_group_name = f"assistant_{assistant_id}" # Use assistant ID for uniqueness
-            owi_model_id = str(assistant_id) # Use assistant ID for OWI model ID
-            owi_model_name = f"LAMB:{assistant_name}" # Use prefixed assistant name for display
-
-            # Create or get OWI group
-            owi_group = owi_group_manager.get_group_by_name(owi_group_name)
-            if not owi_group:
-                logger.info(f"OWI Group '{owi_group_name}' not found, creating...")
-                owi_group = owi_group_manager.create_group(
-                    name=owi_group_name,
-                    user_id=owi_owner_id,
-                    description=f"Group for assistant: {assistant_name}"
-                )
-                if not owi_group:
-                    logger.error(f"Failed to create OWI group '{owi_group_name}' for assistant {assistant_id}.")
-                    raise HTTPException(status_code=500, detail="Failed to create OWI group for assistant.")
-                logger.info(f"Successfully created OWI Group '{owi_group_name}' with ID: {owi_group.get('id')}")
-            else:
-                 logger.info(f"Found existing OWI Group '{owi_group_name}' with ID: {owi_group.get('id')}")
-
-            owi_group_id = owi_group.get('id')
-            if not owi_group_id:
-                 logger.error(f"OWI Group ID is missing for group '{owi_group_name}'.")
-                 raise HTTPException(status_code=500, detail="Failed to obtain OWI group ID.")
-
-            # Add creator user to the OWI group
-            add_user_success = owi_group_manager.add_user_to_group_by_email(owi_group_id, creator_user['email'])
-            if not add_user_success:
-                # Log error but proceed - maybe user was already added?
-                logger.warning(f"Failed to add user {creator_user['email']} to OWI group {owi_group_id}. User might already be a member.")
-
-            # Create or update OWI model with group permissions
-            created_at_ts = int(time.time())
-            
-            # Extract capabilities from assistant metadata
-            owi_capabilities = {"vision": False, "citations": True}  # Defaults
-            try:
-                metadata_str = new_body.get("metadata") or new_body.get("api_callback", "")
-                if metadata_str:
-                    metadata = json.loads(metadata_str) if isinstance(metadata_str, str) else metadata_str
-                    assistant_capabilities = metadata.get("capabilities", {})
-                    # Map assistant capabilities to OWI model capabilities
-                    owi_capabilities["vision"] = assistant_capabilities.get("vision", False)
-                    # Include image_generation if the assistant has it enabled
-                    if assistant_capabilities.get("image_generation", False):
-                        owi_capabilities["image_generation"] = True
-                    logger.info(f"Extracted capabilities for OWI model: {owi_capabilities}")
-            except (json.JSONDecodeError, AttributeError) as e:
-                logger.warning(f"Could not parse assistant metadata for capabilities: {e}. Using defaults.")
-            
-            model_created = owi_model_manager.create_model_api(
-                token=admin_token,
-                model_id=owi_model_id,
-                name=owi_model_name,
-                group_id=owi_group_id,
-                created_at=created_at_ts,
-                owned_by="lamb_v4", # System owner
-                description=new_body.get("description", ""),
-                suggestion_prompts=None,
-                capabilities=owi_capabilities,
-                params={}
-            )
-
-            if model_created:
-                logger.info(f"Successfully created OWI model '{owi_model_name}' ({owi_model_id}) linked to group {owi_group_id}.")
-            else:
-                logger.info(f"OWI model '{owi_model_name}' ({owi_model_id}) may already exist or failed to create via API. Attempting to update permissions.")
-                # If model creation failed, try adding the group to the existing model
-                model_updated = owi_model_manager.add_group_to_model_by_name(
-                    user_id=owi_owner_id, # Use owner's ID for permission check context? Old code used this.
-                    model_name=owi_model_name,
-                    group_id=owi_group_id,
-                    permission_type="read"
-                )
-                if not model_updated:
-                    logger.error(f"Failed to add group {owi_group_id} to existing OWI model '{owi_model_name}'. Manual intervention might be needed.")
-                    # Don't fail the entire process, but log the significant issue.
-                    # raise HTTPException(status_code=500, detail="Failed to update existing OWI model permissions.")
-                else:
-                    logger.info(f"Successfully added group {owi_group_id} permissions to existing OWI model '{owi_model_name}'.")
-
-        except Exception as owi_error:
-            logger.exception(f"Error during OWI integration for assistant {assistant_id}: {str(owi_error)}")
-            # Allow process to continue to local publish, but raise an error indicating partial success.
-            raise HTTPException(status_code=500, detail=f"Assistant created locally, but failed during OWI integration: {str(owi_error)}")
-        # --- End OWI Integration ---
-
-
-        # 6. Publish Assistant in DB (Local Record)
-        # Use the OWI group ID obtained above
-        # group_id = f"assistant_{assistant_id}" # Old way
-        local_group_id = owi_group_id # Use OWI group ID for local publish record consistency
-        local_group_name = owi_group_name # Use OWI group name
-        oauth_consumer_name = "" # create the assitant as unpublished 
-
-        logger.info(f"Attempting direct DB publish for assistant {assistant_id} using OWI Group ID {local_group_id}")
         try:
             publish_success = db_manager.publish_assistant(
                 assistant_id=assistant_id,
-                assistant_name=assistant_name, # This seems correct based on old code's usage
+                assistant_name=assistant_name,
                 assistant_owner=creator_user['email'],
-                group_id=local_group_id,
-                group_name=local_group_name,
-                oauth_consumer_name=None # This is used for the OAuth mapping in OWI
+                group_id=f"assistant_{assistant_id}",
+                group_name=f"assistant_{assistant_id}",
+                oauth_consumer_name=None,
             )
-            if not publish_success:
-                # Check if it failed due to existing OAuth name conflict
-                existing_pub = db_manager.get_published_assistant_by_oauth_consumer(oauth_consumer_name)
-                if existing_pub:
-                     error_detail = f"Assistant created and OWI setup possibly done, but local publish failed: OAuth Consumer Name '{oauth_consumer_name}' is already in use locally."
-                     logger.error(error_detail)
-                     # Return a 409 conflict, but the assistant IS created.
-                     # Maybe return the created assistant ID with an error message?
-                     # For now, stick to raising 409.
-                     raise HTTPException(status_code=409, detail=error_detail) # Conflict
-                else:
-                     error_detail = f"Assistant created and OWI setup possibly done, but local publish failed: Database error during publish for assistant {assistant_id}."
-                     logger.error(error_detail)
-                     raise HTTPException(status_code=500, detail=error_detail)
-            logger.info(f"Successfully published assistant {assistant_id} via direct DB call.")
-        except Exception as e:
-            logger.exception(f"Error during direct DB publish for assistant {assistant_id} (after OWI setup): {str(e)}")
-            # The assistant and OWI parts are likely done, but the final local publish failed.
-            raise HTTPException(status_code=500, detail=f"Assistant created and OWI setup possibly done, but database error during final local publish step: {str(e)}")
+        except Exception as exc:
+            logger.exception("Could not publish new assistant %s", assistant_id)
+            raise HTTPException(500, f"Assistant {assistant_id} was created, but publication failed.") from exc
+        if not publish_success:
+            raise HTTPException(500, f"Assistant {assistant_id} was created, but publication failed.")
 
         # 7. Fetch Final State from DB
         logger.info(f"Fetching final state for assistant {assistant_id} directly from DB.")
@@ -1532,212 +1392,9 @@ async def delete_assistant_proxy(assistant_id: int, request: Request, auth: Auth
             status_code=500, detail=f"Internal server error: {str(e)}")
 
 
-@router.post(
-    "/upload_files",
-    tags=["Knowledge Base Management"],
-    summary="Upload Files",
-    description="""Upload files to a specified knowledge base in OpenWebUI using admin credentials.
-    Requires multipart/form-data with 'files' (one or more file uploads) and 'kb_id' fields.
-
-Example Request:
-```bash
-curl -X POST 'http://localhost:8000/creator/assistant/upload_files' \\
-  -H 'Authorization: Bearer <user_token>' \\
-  -F 'kb_id=kb_uuid_xyz' \\
-  -F 'files=@/path/to/document1.pdf' \\
-  -F 'files=@/path/to/document2.txt'
-```
-
-Example Success Response:
-```json
-{
-  "message": "Files processed",
-  "files": [
-    {
-      "filename": "document1.pdf",
-      "file_id": "file_uuid_123",
-      "status": "success",
-      "error": null
-    },
-    {
-      "filename": "document2.txt",
-      "file_id": "file_uuid_456",
-      "status": "success",
-      "error": null
-    }
-  ]
-}
-```
-Example Response with Errors:
-```json
-{
-  "message": "Files processed",
-  "files": [
-    {
-      "filename": "document1.pdf",
-      "file_id": "file_uuid_123",
-      "status": "success",
-      "error": null
-    },
-    {
-      "filename": "unsupported.zip",
-      "status": "error",
-      "error": "Upload failed: {"detail":"File type not supported"}",
-      "file_id": null
-    }
-  ]
-}
-```
-    """,
-    response_model=FileUploadResponse,
-    dependencies=[Depends(security)],
-    responses={
-})
-async def upload_files(request: Request, auth: AuthContext = Depends(get_auth_context)):
-    """
-    Upload files to a knowledge base using admin credentials.
-    Workflow:
-    1. Authenticate user
-    2. Upload files to OWI API
-    3. Add files to the specified knowledge base
-    """
-    logger.info("Received request to upload files")
-    try:
-        creator_user = auth.user
-        logger.info(f"Creator user authenticated: {creator_user.get('email')}")
-
-        # Get admin token for OWI API operations
-        logger.info("Getting admin token...")
-        admin_token = await run_in_threadpool(owi_user_manager.get_admin_user_token)
-        if not admin_token:
-            logger.error("Failed to get admin token")
-            raise HTTPException(
-                status_code=500,
-                detail="Failed to get admin token"
-            )
-        logger.info("Successfully got admin token")
-
-        # Parse multipart form data
-        form = await request.form()
-        files = form.getlist('files')
-        kb_id = form.get('kb_id')
-
-        if not files:
-            raise HTTPException(status_code=400, detail="No files provided")
-        if not kb_id:
-            raise HTTPException(
-                status_code=400, detail="No knowledge base ID provided")
-
-        logger.info(f"Uploading {len(files)} files to knowledge base {kb_id}")
-
-        # Process each file
-        uploaded_files = []
-        async with httpx.AsyncClient() as client:
-            for file in files:
-                try:
-                    # Prepare the file for upload
-                    file_content = await file.read()  # Read the file content
-                    files_data = {
-                        'file': (
-                            file.filename,
-                            file_content,
-                            file.content_type
-                        )
-                    }
-
-                    # First, upload the file to get a file ID
-                    # Add trailing slash
-                    file_upload_url = f"{owi_user_manager.OWI_API_BASE_URL}/files/"
-                    upload_response = await client.post(
-                        file_upload_url,
-                        headers={
-                            "Authorization": f"Bearer {admin_token}",
-                            "Accept": "application/json"
-                        },
-                        files=files_data
-                    )
-
-                    if not upload_response.is_success:
-                        logger.error(
-                            f"Failed to upload file {file.filename}: {upload_response.text}")
-                        uploaded_files.append({
-                            'filename': file.filename,
-                            'status': 'error',
-                            'error': f"Upload failed: {upload_response.text}"
-                        })
-                        continue
-
-                    file_data = upload_response.json()
-                    # OpenWebUI returns 'id' not 'file_id'
-                    file_id = file_data.get('id')
-
-                    if not file_id:
-                        error_msg = "No file ID received in response"
-                        logger.error(f"{error_msg} for {file.filename}")
-                        uploaded_files.append({
-                            'filename': file.filename,
-                            'status': 'error',
-                            'error': error_msg
-                        })
-                        continue
-
-                    # Add file to knowledge base
-                    kb_response = await client.post(
-                        f"{owi_user_manager.OWI_API_BASE_URL}/knowledge/{kb_id}/file/add",
-                        headers={
-                            "Authorization": f"Bearer {admin_token}",
-                            "Content-Type": "application/json",
-                            "Accept": "application/json"
-                        },
-                        json={"file_id": file_id}
-                    )
-
-                    if not kb_response.is_success:
-                        error_msg = f"Failed to add to knowledge base: {kb_response.text}"
-                        logger.error(f"{error_msg} for file {file_id}")
-                        uploaded_files.append({
-                            'filename': file.filename,
-                            'file_id': file_id,
-                            'status': 'error',
-                            'error': error_msg
-                        })
-                        continue
-
-                    uploaded_files.append({
-                        'filename': file.filename,
-                        'file_id': file_id,
-                        'status': 'success'
-                    })
-                    logger.info(f"Successfully processed file {file.filename}")
-
-                except Exception as e:
-                    logger.error(
-                        f"Error processing file {file.filename}: {str(e)}")
-                    uploaded_files.append({
-                        'filename': file.filename,
-                        'status': 'error',
-                        'error': str(e)
-                    })
-
-        if not uploaded_files:
-            raise HTTPException(
-                status_code=500,
-                detail="Failed to upload any files"
-            )
-
-        return {
-            "message": "Files processed",
-            "files": uploaded_files
-        }
-
-    except HTTPException as he:
-        raise he
-    except Exception as e:
-        logger.error(f"Unexpected error in upload_files: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Error uploading files: {str(e)}"
-        )
+@router.post("/upload_files", deprecated=True, dependencies=[Depends(get_auth_context)])
+async def upload_files():
+    raise HTTPException(410, "Use the knowledge base ingestion API for this collection.")
 
 
 @router.get(

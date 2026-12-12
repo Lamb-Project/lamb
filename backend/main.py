@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request, Depends, status, HTTPException
+from fastapi import FastAPI, Request, status, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from fastapi.openapi.utils import get_openapi
@@ -7,7 +7,6 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response, FileResponse, JSONResponse
 
 
-from utils.pipelines.auth import get_current_user
 
 from utils.main_helpers import completions_get_form_data, helper_get_assistant_id, helper_get_all_assistants
 
@@ -18,10 +17,7 @@ import config
 
 
 from contextlib import asynccontextmanager
-from schemas import FilterForm
-from urllib.parse import urlparse
 
-import aiohttp
 import hashlib
 import hmac
 import os
@@ -545,171 +541,6 @@ async def get_api_status():
     ```
     """
     return {"status": True}
-
-
-
-
-async def download_file(url: str, dest_folder: str):
-    filename = os.path.basename(urlparse(url).path)
-    if not filename.endswith(".py"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="URL must point to a Python file",
-        )
-
-    file_path = os.path.join(dest_folder, filename)
-
-    async with aiohttp.ClientSession() as session:
-        async with session.get(url) as response:
-            if response.status != 200:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Failed to download file",
-                )
-            with open(file_path, "wb") as f:
-                f.write(await response.read())
-
-    return file_path
-
-
-## This one is very important
-## we need to keep this 
-@app.post("/v1/pipelines/reload")
-@app.post("/pipelines/reload")
-async def reload_pipelines(user: str = Depends(get_current_user)):
-    """
-    Reload Pipelines.
- 
-    Triggers a reload of all pipelines from the `PIPELINES_DIR`. This involves shutting down existing pipelines
-    and loading them again, picking up any changes in the pipeline files or `valves.json`.
-    Requires API key authentication.
-
-    **Example curl:**
-    ```bash
-    curl -X POST "http://localhost:8000/v1/pipelines/reload" -H "Authorization: Bearer YOUR_API_KEY"
-    ```
-
-    **Example Response:**
-    ```json
-    {
-      "message": "Pipelines reloaded successfully."
-    }
-    ```
-    """
-    if user == API_KEY:
-        await reload()
-        return {"message": "Pipelines reloaded successfully."}
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid API key",
-        )
-
-
-
-
-# Standard OWI pipeline hooks carry identity; prompt transforms run inside LAMB.
-@app.post("/v1/{pipeline_id}/filter/inlet")
-@app.post("/{pipeline_id}/filter/inlet")
-async def conversation_inlet(pipeline_id: str, form_data: FilterForm, request: Request):
-    identity = _resolve_facade_identity(request)
-    if not identity or identity["kind"] != "system":
-        raise HTTPException(403, "Only the authenticated chat service may forward conversation identity.")
-    from lamb.completions.conversation_bridge import seal
-    body = dict(form_data.body)
-    body.pop("lamb_conversation", None)
-    body.pop("prompt_context", None)
-    body.pop("return_prompt_context", None)
-    metadata = body.get("metadata") or {}
-    chat_id = metadata.get("chat_id")
-    user = form_data.user or {}
-    if chat_id and user.get("id") and not metadata.get("task"):
-        assistant_id = helper_get_assistant_id(body["model"])
-        body["lamb_conversation"] = seal(user["id"], chat_id, assistant_id, config.API_KEY)
-    # OWI strips metadata at its OpenAI transport boundary; retain only task classification.
-    if metadata.get("task"):
-        body["lamb_task"] = metadata["task"]
-    else:
-        body.pop("lamb_task", None)
-    return body
-
-
-@app.post("/v1/{pipeline_id}/filter/outlet")
-@app.post("/{pipeline_id}/filter/outlet")
-async def conversation_outlet(pipeline_id: str, form_data: FilterForm, request: Request):
-    identity = _resolve_facade_identity(request)
-    if not identity or identity["kind"] != "system":
-        raise HTTPException(403, "Only the authenticated chat service may use this hook.")
-    body = dict(form_data.body)
-    body.pop("lamb_conversation", None)
-    body.pop("lamb_task", None)
-    return body
-
-
-# Legacy, unregistered pipeline-plugin implementation.
-#@app.post("/v1/{pipeline_id}/filter/inlet")
-#@app.post("/{pipeline_id}/filter/inlet")
-async def filter_inlet(pipeline_id: str, form_data: FilterForm):
-    if pipeline_id not in app.state.PIPELINES:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Filter {pipeline_id} not found",
-        )
-
-    try:
-        pipeline = app.state.PIPELINES[form_data.body["model"]]
-        if pipeline["type"] == "manifold":
-            pipeline_id = pipeline_id.split(".")[0]
-    except:
-        pass
-
-    pipeline = PIPELINE_MODULES[pipeline_id]
-
-    try:
-        if hasattr(pipeline, "inlet"):
-            body = await pipeline.inlet(form_data.body, form_data.user)
-            return body
-        else:
-            return form_data.body
-    except Exception as e:
-        logger.error(f"Error in pipeline inlet: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"{str(e)}",
-        )
-
-
-# Filter endpoints: not mounted (their decorators are commented out)
-#@app.post("/v1/{pipeline_id}/filter/outlet")
-#@app.post("/{pipeline_id}/filter/outlet")
-async def filter_outlet(pipeline_id: str, form_data: FilterForm):
-    if pipeline_id not in app.state.PIPELINES:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Filter {pipeline_id} not found",
-        )
-
-    try:
-        pipeline = app.state.PIPELINES[form_data.body["model"]]
-        if pipeline["type"] == "manifold":
-            pipeline_id = pipeline_id.split(".")[0]
-    except:
-        pass
-
-    pipeline = PIPELINE_MODULES[pipeline_id]
-
-    try:
-        if hasattr(pipeline, "outlet"):
-            body = await pipeline.outlet(form_data.body, form_data.user)
-            return body
-        else:
-            return form_data.body
-    except Exception as e:
-        logger.error(f"Error in pipeline outlet: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"{str(e)}",
-        )
 
 
 

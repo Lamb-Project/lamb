@@ -70,32 +70,10 @@ OPENAI_MODEL = os.getenv('OPENAI_MODEL')
 if not OPENAI_MODEL:
     raise ValueError("OPENAI_MODEL environment variable is required")
 
-# Openwebui Authentication
-OWI_PATH = os.getenv('OWI_PATH')
-# OWI_BASE_URL: Internal URL for backend-to-OpenWebUI API calls
-OWI_TRUSTED_EMAIL_HEADER = os.getenv("WEBUI_AUTH_TRUSTED_EMAIL_HEADER") or "X-User-Email"
-OWI_TRUSTED_NAME_HEADER = os.getenv("WEBUI_AUTH_TRUSTED_NAME_HEADER") or "X-User-Name"
-OWI_BASE_URL = os.getenv('OWI_BASE_URL')
-if not OWI_BASE_URL:
-    raise ValueError("OWI_BASE_URL environment variable is required")
-# OWI_PUBLIC_BASE_URL: Public URL for browser-facing redirects and login URLs
-# Falls back to OWI_BASE_URL if not explicitly set
-OWI_PUBLIC_BASE_URL = os.getenv('OWI_PUBLIC_BASE_URL') or OWI_BASE_URL
-# Seconds LAMB waits for Open WebUI to answer one of LAMB's own service calls
-# (sign-in tokens, token checks). Open WebUI calls LAMB back on every chat turn;
-# a call without a limit, made while Open WebUI waits for LAMB, never returns.
-OWI_HTTP_TIMEOUT_SECONDS = _env_float('OWI_HTTP_TIMEOUT_SECONDS', 10.0)
-CHROMA_PATH = os.path.join(OWI_PATH, "vector_db")
-
 # Frontend Runtime Configuration
 LAMB_FRONTEND_BASE_URL = os.getenv('LAMB_FRONTEND_BASE_URL', '/creator')
 LAMB_FRONTEND_LAMB_SERVER = os.getenv(
     'LAMB_FRONTEND_LAMB_SERVER') or LAMB_WEB_HOST or 'http://localhost:9099'
-LAMB_FRONTEND_OPENWEBUI_SERVER = (
-    os.getenv(
-        'LAMB_FRONTEND_OPENWEBUI_SERVER') or OWI_PUBLIC_BASE_URL or 'http://localhost:8080'
-)
-LAMB_ENABLE_OPENWEBUI = _env_bool('LAMB_ENABLE_OPENWEBUI', True)
 LAMB_ENABLE_DEBUG = _env_bool('LAMB_ENABLE_DEBUG', False)
 # Feature flag for the Library Manager microservice.
 # Disabled by default since 0.9 (no 0.7+ feature uses it; production runs it off);
@@ -116,7 +94,6 @@ API_LOG_LEVEL = os.getenv('API_LOG_LEVEL', GLOBAL_LOG_LEVEL)
 DB_LOG_LEVEL = os.getenv('DB_LOG_LEVEL', GLOBAL_LOG_LEVEL)
 RAG_LOG_LEVEL = os.getenv('RAG_LOG_LEVEL', GLOBAL_LOG_LEVEL)
 EVALUATOR_LOG_LEVEL = os.getenv('EVALUATOR_LOG_LEVEL', GLOBAL_LOG_LEVEL)
-OWI_LOG_LEVEL = os.getenv('OWI_LOG_LEVEL', GLOBAL_LOG_LEVEL)
 
 
 # Signup Configuration
@@ -148,16 +125,16 @@ if LAMB_ENVIRONMENT == "production":
 elif not LAMB_JWT_SECRET.strip() or LAMB_JWT_SECRET == "t0p-s3cr3t":
     LAMB_JWT_SECRET = secrets.token_hex(32)
 
-# OWI Admin Configuration
-OWI_ADMIN_NAME = os.getenv('OWI_ADMIN_NAME')
-if not OWI_ADMIN_NAME:
-    raise ValueError("OWI_ADMIN_NAME environment variable is required")
-OWI_ADMIN_EMAIL = os.getenv('OWI_ADMIN_EMAIL')
-if not OWI_ADMIN_EMAIL:
-    raise ValueError("OWI_ADMIN_EMAIL environment variable is required")
-OWI_ADMIN_PASSWORD = os.getenv('OWI_ADMIN_PASSWORD')
-if not OWI_ADMIN_PASSWORD:
-    raise ValueError("OWI_ADMIN_PASSWORD environment variable is required")
+# Native administrator bootstrap
+LAMB_ADMIN_NAME = os.getenv('LAMB_ADMIN_NAME')
+if not LAMB_ADMIN_NAME:
+    raise ValueError("LAMB_ADMIN_NAME environment variable is required")
+LAMB_ADMIN_EMAIL = os.getenv('LAMB_ADMIN_EMAIL')
+if not LAMB_ADMIN_EMAIL:
+    raise ValueError("LAMB_ADMIN_EMAIL environment variable is required")
+LAMB_ADMIN_PASSWORD = os.getenv('LAMB_ADMIN_PASSWORD')
+if not LAMB_ADMIN_PASSWORD:
+    raise ValueError("LAMB_ADMIN_PASSWORD environment variable is required")
 
 # Google Gemini Image Generation Configuration
 # GEMINI_MODELS: Comma-separated list of available Gemini image generation models
@@ -173,10 +150,3 @@ LLM_REQUEST_TIMEOUT = int(os.getenv('LLM_REQUEST_TIMEOUT', '120'))
 LLM_CONNECT_TIMEOUT = int(os.getenv('LLM_CONNECT_TIMEOUT', '10'))
 LLM_MAX_CONNECTIONS = int(os.getenv('LLM_MAX_CONNECTIONS', '50'))
 OLLAMA_REQUEST_TIMEOUT = int(os.getenv('OLLAMA_REQUEST_TIMEOUT', '120'))
-
-# Validate required environment variables
-required_vars = ['OWI_PATH']
-missing_vars = [var for var in required_vars if not os.getenv(var)]
-if missing_vars:
-    raise ValueError(
-        f"Missing required environment variables: {', '.join(missing_vars)}")

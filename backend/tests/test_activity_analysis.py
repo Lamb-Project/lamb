@@ -140,27 +140,25 @@ def test_route_roundtrip_and_revoked_access(fixture):
 
 def test_inventory_counts_beyond_100_and_reports_unavailable_source(tmp_path):
     from lamb.services.chat_analytics_service import ChatAnalyticsService
-    paths = [tmp_path / 'owi.db', tmp_path / 'lamb.db']
-    with sqlite3.connect(paths[0]) as c:
-        c.execute('CREATE TABLE chat(id TEXT, created_at INTEGER, chat TEXT)')
-        c.execute('INSERT INTO chat VALUES (?,?,?)', ('owi', 9, json.dumps({'models': ['lamb_assistant.7']})))
-        c.execute('INSERT INTO chat VALUES (?,?,?)', ('foreign', 10, json.dumps({'models': ['lamb_assistant.70']})))
-    with sqlite3.connect(paths[1]) as c:
+    from tests.native_chat_analytics_fixture import create_reports,create_reviewer
+    path=tmp_path/"lamb.db"
+    with sqlite3.connect(path) as c:
+        create_reports(c,"QA_")
+        reviewer=create_reviewer(c,"QA_")
+        c.execute("INSERT INTO QA_activity_chat_reports(id,created_at,assistant_id,activity_id) VALUES ('activity',9,7,1),('foreign',10,70,1)")
         c.execute('CREATE TABLE QA_lamb_chats(id TEXT, created_at INTEGER, assistant_id INTEGER)')
         c.executemany('INSERT INTO QA_lamb_chats VALUES (?,?,7)', [(f'c{i}', i) for i in range(130)])
     service = ChatAnalyticsService.__new__(ChatAnalyticsService)
-    service.owi_db = SimpleNamespace(get_connection=lambda: sqlite3.connect(paths[0]))
-    service.lamb_db = SimpleNamespace(get_connection=lambda: sqlite3.connect(paths[1]), table_prefix='QA_')
-    result = service.analysis_inventory(7, limit=20)
-    assert result['total'] == 131
-    assert result['total_by_source'] == {'owi': 1, 'lamb_internal': 130}
-    assert result['sources_complete']
-    assert result['chats'][0]['id'] == 'c129'
-    service.owi_db.get_connection = lambda: None
-    partial = service.analysis_inventory(7)
-    assert partial['total'] == 130
-    assert not partial['sources_complete']
-    assert partial['source_status']['owi'] == 'unavailable'
+    service.lamb_db = SimpleNamespace(get_connection=lambda: sqlite3.connect(path), table_prefix="QA_")
+    service.reviewer=reviewer
+    result=service.analysis_inventory(7,limit=20)
+    assert result["total_by_source"]=={"activity":1,"lamb_internal":130} and result["total"]==131
+    assert result["sources_complete"] and result["chats"][0]["id"]=="c129"
+    with sqlite3.connect(path) as c:
+        c.execute("DROP TABLE QA_activity_chat_reports")
+    partial=service.analysis_inventory(7)
+    assert partial["total"]==130 and not partial["sources_complete"]
+    assert partial["source_status"]["activity"]=="unavailable"
 
 
 def test_system_admin_reports_belong_to_assistant_org(fixture):

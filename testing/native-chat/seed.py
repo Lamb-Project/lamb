@@ -1,0 +1,249 @@
+"""Populate a disposable browser-test database before starting the application."""
+
+from pathlib import Path
+import json
+import os
+
+if Path(os.environ["LAMB_DB_PATH"]) != Path("/tmp/native-chat-acceptance"):
+    raise RuntimeError("The fixture requires its own disposable SQLite directory")
+if (Path(os.environ["LAMB_DB_PATH"]) / "lamb_v4.db").exists():
+    raise RuntimeError("This fixture must start with an empty database")
+
+from lamb.database_manager import LambDatabaseManager
+from lamb.lamb_classes import Assistant
+from lamb.lti_activity_manager import LtiActivityManager
+from lamb.modules.chat import module
+import config
+
+db = LambDatabaseManager()
+system = db.get_creator_user_by_email(config.LAMB_ADMIN_EMAIL)
+for account in ["teacher", "colleague"]:
+    db.create_creator_user(
+        account + "@example.invalid",
+        account.title(),
+        os.environ["NATIVE_FIXTURE_PASSWORD"],
+        organization_id=system["organization_id"],
+    )
+owner = db.get_creator_user_by_email("teacher@example.invalid")
+db.set_lti_global_config("native-chat-fixture", os.environ["NATIVE_FIXTURE_SECRET"])
+ids = []
+for name in ("Algebra tutor", "Geometry tutor"):
+    assistant = Assistant(
+        name=name,
+        organization_id=owner["organization_id"],
+        owner=owner["email"],
+        api_callback=json.dumps(
+            {
+                "prompt_processor": "simple_augment",
+                "rag_processor": "no_rag",
+                "connector": "bypass",
+                "llm": "full-conversation-bypass"
+                if name == "Algebra tutor"
+                else "simple-bypass",
+            }
+        ),
+        description="",
+        system_prompt="Teach maths.",
+        prompt_template="{user_input}",
+        pre_retrieval_endpoint="",
+        post_retrieval_endpoint="",
+        RAG_endpoint="",
+        RAG_Top_k=0,
+        RAG_collections="",
+    )
+    ids.append(db.add_assistant(assistant))
+assert all(ids)
+for resource, identify in (("named-seminar", True), ("anonymous-seminar", False)):
+    activity = LtiActivityManager().configure_activity(
+        resource,
+        owner["organization_id"],
+        ids,
+        owner["email"],
+        activity_name=resource,
+        chat_visibility_enabled=True,
+    )
+    module.on_activity_configured(
+        activity["id"], {"identify_chat_originator": identify}
+    )
+print("Two synthetic seminars ready", flush=True)
+
+# Simulate the records and saved volume supplied by a previous release.
+# The same resource_link_id and LMS subject must recover this enrollment.
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+activity = LtiActivityManager().configure_activity(
+    "previous-term",
+    owner["organization_id"],
+    ids,
+    owner["email"],
+    activity_name="Previous term",
+    chat_visibility_enabled=True,
+)
+participant = db.create_lti_activity_user(
+    activity["id"],
+    "old-enrollment@example.invalid",
+    user_name="Returning Student",
+    user_display_name="Returning Student",
+    lms_user_id="Returning Student",
+    owi_user_id="historic-account",
+)
+assert participant
+model = "lamb_assistant." + str(ids[0])
+graph = {
+    "models": [model],
+    "history": {
+        "currentId": "chosen",
+        "messages": {
+            "first": {
+                "id": "first",
+                "parentId": None,
+                "childrenIds": ["old", "chosen"],
+                "role": "user",
+                "content": "Last term question",
+                "files": [{"id": "course-file", "type": "file"}],
+            },
+            "old": {
+                "id": "old",
+                "parentId": "first",
+                "childrenIds": [],
+                "role": "assistant",
+                "content": "Other branch",
+            },
+            "chosen": {
+                "id": "chosen",
+                "parentId": "first",
+                "childrenIds": [],
+                "role": "assistant",
+                "content": "Retained branch",
+            },
+        },
+    },
+}
+publication_key = "legacy-publication"
+assert db.publish_assistant(
+    ids[0],
+    "Algebra tutor",
+    owner["email"],
+    "old-grant-group",
+    "Algebra",
+    publication_key,
+)
+with db.get_connection() as conn:
+    p = db.table_prefix
+    old_learner = conn.execute(
+        f"""INSERT INTO {p}lti_users
+        (assistant_id,assistant_name,assistant_owner,user_email,user_name,user_display_name,lti_context_id,lti_app_id)
+        VALUES (?,?,?,?,?,?,?,?)""",
+        (
+            str(ids[0]),
+            "Algebra tutor",
+            owner["email"],
+            "old-publication@example.invalid",
+            "Published Learner",
+            "Published Learner",
+            publication_key,
+            publication_key,
+        ),
+    ).lastrowid
+direct_user = db.create_creator_user(
+    "direct@example.invalid",
+    "Direct learner",
+    os.environ["NATIVE_FIXTURE_PASSWORD"],
+    organization_id=owner["organization_id"],
+    user_type="end_user",
+)
+with db.get_connection() as conn:
+    conn.execute(
+        f"INSERT INTO {db.table_prefix}assistant_chat_grants VALUES (?,?)",
+        (ids[0], direct_user),
+    )
+with tempfile.TemporaryDirectory() as folder:
+    snapshot = Path(folder)
+    (snapshot / "course-file-lesson.txt").write_bytes(b"Last term worksheet\n")
+    legacy = snapshot / "webui.db"
+    with sqlite3.connect(legacy) as conn:
+        conn.executescript("""CREATE TABLE chat(id,user_id,title,chat,archived,created_at,updated_at);
+            CREATE TABLE file(id,user_id,filename,path,meta);
+            CREATE TABLE lamb_prompt_filter_states(chat_id,assistant_id,owner,organization_id,system_prompt,definition)""")
+        conn.execute(
+            "INSERT INTO chat VALUES (?,?,?,?,0,100,101)",
+            ("legacy-thread", "historic-account", "Last term", json.dumps(graph)),
+        )
+        conn.execute(
+            "INSERT INTO file VALUES ('course-file','historic-account','lesson.txt','/data/uploads/course-file-lesson.txt','{}')"
+        )
+        conn.execute(
+            "INSERT INTO lamb_prompt_filter_states VALUES (?,?,?,?,?,?)",
+            (
+                "legacy-thread",
+                ids[0],
+                "historic-account",
+                owner["organization_id"],
+                "Retained teaching instructions",
+                "{}",
+            ),
+        )
+        conn.execute("CREATE TABLE user(id,email)")
+        conn.execute(
+            "INSERT INTO user VALUES ('old-publication-account','old-publication@example.invalid')"
+        )
+        conn.execute(
+            "INSERT INTO chat VALUES (?,?,?,?,0,100,101)",
+            (
+                "legacy-publication-thread",
+                "old-publication-account",
+                "Published history",
+                json.dumps(
+                    {"models": [model], "history": {"currentId": None, "messages": {}}}
+                ),
+            ),
+        )
+    mapping = snapshot / "publication-map.json"
+    mapping.write_text(
+        json.dumps(
+            {
+                "legacy-publication-thread": {
+                    "publication": publication_key,
+                    "legacy_id": old_learner,
+                    "webui_user": "old-publication-account",
+                    "installation": "local-fixture",
+                    "resource": "single-link",
+                    "subject": "Published Learner",
+                }
+            }
+        )
+    )
+    command = [
+        sys.executable,
+        "scripts/migrate_student_chats.py",
+        "--source-id",
+        "previous-deployment",
+        "--webui-db",
+        str(legacy),
+        "--lamb-db",
+        db.db_path,
+        "--uploads",
+        str(snapshot),
+        "--publication-map",
+        str(mapping),
+    ]
+    for extra, expected in [
+        ([], "would_import"),
+        (["--apply"], "imported"),
+        (["--apply"], "already_imported"),
+    ]:
+        result = json.loads(subprocess.check_output([*command, *extra], text=True))
+        assert result[expected] == 2, result
+
+load_activity = LtiActivityManager().configure_activity(
+    "class-load",
+    owner["organization_id"],
+    ids,
+    owner["email"],
+    activity_name="Class load",
+    chat_visibility_enabled=False,
+)
+assert load_activity

@@ -9,8 +9,8 @@ which never trusts form fields for identity.
 import os
 from datetime import timedelta
 
-from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import HTTPException, APIRouter, Form, Request
+from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from lamb import auth as lamb_auth
@@ -26,12 +26,15 @@ PREFIX = '/lamb/v1/modules/chat'
 TOKEN_TTL = 1800
 
 
-def needs_notice(db_manager, activity, student_email) -> bool:
+def needs_notice(db_manager, activity, subject) -> bool:
     """True when the teacher can read transcripts and this student has not entered yet."""
     if not activity.get('chat_visibility_enabled'):
         return False
-    row = db_manager.get_activity_user(activity['id'], student_email)
-    return not (row and row.get('consent_given_at'))
+    from lamb.modules.chat.student import database
+    with database() as (db,p):
+        row=db.execute(f"SELECT consent_given_at FROM {p}lti_activity_users WHERE activity_id=? AND lms_user_id=?",
+                       (activity["id"],subject)).fetchone()
+    return not (row and row[0])
 
 
 def make_token(activity, ctx) -> str:
@@ -53,6 +56,7 @@ def read_token(token):
 def notice_page(activity, ctx) -> HTMLResponse:
     # Rendered from module dispatch, without a request at hand.
     return HTMLResponse(templates.get_template('chat_transcript_notice.html').render(
+        identify=bool(activity.get("identify_chat_originator")),
         title=activity.get('activity_name') or ctx.context_title or 'this activity',
         action=f'{module_public_base()}{PREFIX}/enter',
         token=make_token(activity, ctx),
@@ -70,13 +74,7 @@ async def enter(request: Request, token: str = Form('')):
     activity = module.db_manager.get_lti_activity_by_resource_link(data['resource_link_id'])
     if not activity or activity['id'] != data['activity_id']:
         return HTMLResponse('<h2>Activity not found.</h2>', status_code=404)
-    redirect_url = module.launch_user(
-        activity=activity, username=data['username'], display_name=data['display_name'],
-        lms_user_id=data.get('lms_user_id'),
-    )
-    if not redirect_url:
-        return HTMLResponse('<h2>Error</h2><p>Failed to open the chat. Please try again.</p>', status_code=500)
-    email = module.service.generate_student_email(data['username'], activity['resource_link_id'])
-    if not module.db_manager.record_student_consent(activity['id'], email):
-        logger.error(f"Could not record transcript notice acceptance for {email} in activity {activity['id']}")
-    return RedirectResponse(url=redirect_url, status_code=303)
+    if activity.get("status") != "active":
+        raise HTTPException(403, "Activity unavailable")
+    from lamb.modules.chat.student import launch
+    return launch(activity,data["username"],data["display_name"],data["lms_user_id"],accepted=True,lms_instance=data.get("lms_instance",""))

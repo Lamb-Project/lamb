@@ -48,39 +48,31 @@ class DiscoveryAuth(unittest.TestCase):
 
     def test_native_jwt_and_legacy_owi_paths(self):
         for legacy in [False, True]:
-            with self.subTest(legacy=legacy), patch('lamb.auth._get_jwt_secret',return_value='test-signing-secret-long-enough-472'), patch('lamb.auth_context._db') as db, patch('lamb.owi_bridge.owi_users.OwiUserManager') as owi:
+            with self.subTest(legacy=legacy), patch('lamb.auth._get_jwt_secret',return_value='test-signing-secret-long-enough-472'), patch('lamb.auth_context._db') as db:
                 user={'id':7,'email':'test@example.test','organization_id':2}
                 db.get_creator_user_by_email.return_value=user
                 db.get_organization_by_id.return_value={'id':2,'config':{}}
                 db.get_user_organization_role.return_value='member'
                 token='legacy-token' if legacy else jwt.encode({'email':user['email'],'exp':time.time()+60},'test-signing-secret-long-enough-472',algorithm='HS256')
-                owi.return_value.get_user_auth.return_value={'email':user['email'],'role':'user'}
                 r=self.client.get('/discovery',headers={'Authorization':'Bearer '+token})
-                self.assertEqual(r.status_code,200)
-                self.assertEqual(r.json()['organization'],2)
-                if legacy: owi.return_value.get_user_auth.assert_called_once_with(token)
-                else: owi.assert_not_called()
+                # A token LAMB did not issue is refused and Open WebUI is never asked (December 2026).
+                if legacy:
+                    self.assertEqual(r.status_code,401)
+                else:
+                    self.assertEqual(r.status_code,200)
+                    self.assertEqual(r.json()['organization'],2)
 
     def test_expired_and_foreign_signed_tokens(self):
         for secret,expiration in [('test-signing-secret-long-enough-472',time.time()-60),('foreign-signing-secret-long-enough',time.time()+60)]:
             token=jwt.encode({'email':'test@example.test','exp':expiration},secret,algorithm='HS256')
-            with patch('lamb.auth._get_jwt_secret',return_value='test-signing-secret-long-enough-472'), patch('lamb.owi_bridge.owi_users.OwiUserManager') as owi:
-                owi.return_value.get_user_auth.return_value=None
+            with patch('lamb.auth._get_jwt_secret',return_value='test-signing-secret-long-enough-472'):
                 r=self.client.get('/discovery',headers={'Authorization':'Bearer '+token})
                 self.assertEqual(r.status_code,401)
 
     def test_legacy_auth_failure_does_not_log_credentials(self):
-        from lamb.owi_bridge.owi_users import OwiUserManager
-        from unittest.mock import Mock
-        manager=object.__new__(OwiUserManager)
-        manager.OWI_API_BASE_URL='http://owi.test/api/v1'
-        response=Mock(status_code=401,text='SECRET_MARKER')
-        response.request.headers={'Authorization':'Bearer SECRET_MARKER'}
-        with patch('lamb.owi_bridge.owi_users.requests.get',return_value=response), self.assertLogs('lamb.owi_bridge.owi_users',level='ERROR') as logs:
-            self.assertIsNone(manager.get_user_auth('SECRET_MARKER'))
-        self.assertNotIn('SECRET_MARKER',' '.join(logs.output))
-        with self.assertLogs('lamb.owi_bridge.owi_users',level='ERROR') as logs:
-            self.assertIsNone(manager.get_user_auth({'unexpected':'SECRET_MARKER'}))
-        self.assertNotIn('SECRET_MARKER',' '.join(logs.output))
+        with self.assertLogs('lamb.auth_context', level='DEBUG') as logs:
+            response = self.client.get('/discovery', headers={'Authorization': 'Bearer SECRET_MARKER'})
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn('SECRET_MARKER', ' '.join(logs.output))
 
 if __name__=='__main__':unittest.main()

@@ -73,24 +73,23 @@ LAMB features a modular, extensible architecture:
 - **Backend**: FastAPI-based server handling assistant management, LTI integration, and model orchestration
 - **Frontend**: Modern Svelte 5 application providing intuitive UI for assistant creation and management
 - **Knowledge Base Server**: Dedicated service for document ingestion and vector search
-- **Integration Layer**: Bridges with Open WebUI for model management  https://github.com/open-webui/open-webui
+- The native student chat runs in the LTI app. It uses the activity session for assistant access, streaming replies, history and archive.
 
 ## 🚀 Installation
 
 For the easiest setup experience, we recommend using Docker Compose to run all LAMB services:
 
-📘 **[Docker Installation Guide](Documentation/installation/deployLocal.md)** - One-command deployment with all services configured
+Follow the [0.9 installation and upgrade guide](Documentation/native-student-chat-upgrade.md).
 
 Migrating from the old (pre-`next`) Docker stack? See the **[official 0.6 → 0.7 upgrade guide](Documentation/installation/migrating-to-lamb-next.md)** and [0.7 deployment release notes](Documentation/release-notes-0.7.md).
 
 ### Quick Overview
 
 LAMB runs these main services:
-1. **Open WebUI Server** (port 8080) - Model management interface
-2. **LAMB Knowledge Base Server** (port 9090) - Document processing and vector search
-3. **LAMB Backend Server** (port 9099) - Core API and business logic (also serves the built frontend)
-4. **Library Manager** (port 9091) - Document repository (optional; `DISABLE`d by default)
-5. **Frontend dev server** (port 5173) - Vite with hot reload, enabled by the development Compose overlay
+1. **LAMB Knowledge Base Server** (port 9090) - Document processing and vector search
+2. **LAMB Backend Server** (port 9099) - Core API and business logic (also serves the built frontend)
+3. **Library Manager** (port 9091) - Document repository (optional; `DISABLE`d by default)
+4. **Frontend dev server** (port 5173) - Vite with hot reload, enabled by the development Compose overlay
 
 ## 📖 Documentation
 
@@ -105,7 +104,7 @@ Visit our [official website](http://www.lamb-project.org) for:
 Comprehensive documentation is available in the [`/Documentation`](Documentation/) directory:
 
 - [Architecture Reference](Documentation/architecture/lamb_architecture_v2.md)
-- [Local Docker Deployment](Documentation/installation/deployLocal.md)
+- [0.9 native chat deployment and migration](Documentation/native-student-chat-upgrade.md)
 - [Development Environment (Docker Compose dev overlay)](Documentation/installation/deployLocal.md#45--development-overlay-hot-reload)
 - [Production Deployment (Hetzner)](Documentation/installation/deployNext.md)
 
@@ -122,7 +121,7 @@ lamb/
 ├── lamb-kb-server-stable/    # Knowledge base server
 ├── library-manager/          # Document repository service
 ├── lamb-cli/                 # Command-line client
-├── open-webui/               # Vendored Open WebUI snapshot
+├── frontend/module-chat/      # Student chat, activity setup and teacher monitoring
 ├── Documentation/            # Project documentation
 ├── docker-compose.next.yaml      # Container orchestration
 ├── docker-compose.next.dev.yaml  # Development overlay with hot reload

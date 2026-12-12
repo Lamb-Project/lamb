@@ -62,8 +62,8 @@ class ChatListResponse(BaseModel):
 
 
 class ChatUser(BaseModel):
-    id: str
-    name: str
+    id: Optional[str] = None
+    name: Optional[str] = None
     email: Optional[str] = None
 
 

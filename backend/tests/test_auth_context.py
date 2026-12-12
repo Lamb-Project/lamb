@@ -165,40 +165,11 @@ class TestBuildAuthContext:
 
     @patch("lamb.auth_context._db")
     @patch("lamb.auth.decode_token")
-    def test_owi_fallback(self, mock_decode, mock_db):
-        """When LAMB JWT fails, OWI fallback is used."""
-        mock_decode.return_value = None  # LAMB JWT fails
-
-        with patch("lamb.owi_bridge.owi_users.OwiUserManager") as MockOwi:
-            owi_instance = MockOwi.return_value
-            owi_instance.get_user_auth.return_value = {
-                "email": "owi@example.com",
-                "role": "user",
-                "id": "owi-123",
-            }
-            mock_db.get_creator_user_by_email.return_value = _make_user(email="owi@example.com")
-            mock_db.get_organization_by_id.return_value = _make_organization()
-            mock_db.get_user_organization_role.return_value = "admin"
-
-            ctx = _build_auth_context("owi-token")
-
-        assert ctx is not None
-        assert ctx.user["email"] == "owi@example.com"
-        assert ctx.is_org_admin is True
-
-    @patch("lamb.auth_context._db")
-    @patch("lamb.auth.decode_token")
-    def test_both_auth_fail(self, mock_decode, mock_db):
-        """When both LAMB JWT and OWI fail, returns None."""
+    def test_unrecognized_token(self, mock_decode, mock_db):
+        """Only native Creator sessions resolve to a user."""
         mock_decode.return_value = None
-
-        with patch("lamb.owi_bridge.owi_users.OwiUserManager") as MockOwi:
-            owi_instance = MockOwi.return_value
-            owi_instance.get_user_auth.return_value = None
-
-            ctx = _build_auth_context("garbage-token")
-
-        assert ctx is None
+        assert _build_auth_context("unrecognized-token") is None
+        mock_db.get_creator_user_by_email.assert_not_called()
 
     @patch("lamb.auth_context._db")
     @patch("lamb.auth.decode_token")

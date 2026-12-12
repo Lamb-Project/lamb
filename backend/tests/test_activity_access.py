@@ -170,23 +170,15 @@ def test_assistant_analytics_cannot_reveal_other_owners_activity_chats(env, tmp_
     import sqlite3
     from lamb.services.chat_analytics_service import ChatAnalyticsService
     with env.db.get_connection() as c:
-        c.execute('CREATE TABLE T_lti_activity_users (activity_id INTEGER, owi_user_id TEXT)')
-        c.execute("INSERT INTO T_lti_activity_users VALUES (1,'student')")
-        c.execute('UPDATE T_lti_activities SET chat_visibility_enabled=1 WHERE id=1')
-    path = tmp_path / 'owi.db'
-    with sqlite3.connect(path) as c:
-        c.executescript('CREATE TABLE chat(id TEXT,user_id TEXT,title TEXT,created_at INTEGER,updated_at INTEGER,chat TEXT); CREATE TABLE user(id TEXT,name TEXT,email TEXT);')
-        c.execute('INSERT INTO chat VALUES (?,?,?,?,?,?)', ('private', 'student', 'Private', 1, 1,
-            json.dumps({'models': ['lamb_assistant.11'], 'history': {'messages': {'q': {'role': 'user', 'content': 'private work'}}}})))
+        from tests.native_chat_analytics_fixture import create_reports
+        create_reports(c,"T_")
+        c.execute("UPDATE T_lti_activities SET chat_visibility_enabled=1 WHERE id=1")
+        c.execute("INSERT INTO T_activity_chat_reports VALUES (?,?,?,?,?,?,?,?,?)",("private",7,"Private",1,1,
+                  json.dumps({"history":{"messages":{"q":{"role":"user","content":"private work"}}}}),11,1,None))
     service = ChatAnalyticsService.__new__(ChatAnalyticsService)
     service.lamb_db = env.db
-    service._get_lamb_internal_chats = lambda *a, **kw: []
-    service._get_lamb_chat_detail = lambda *a, **kw: None
-    def query(sql, params=(), fetch_one=False):
-        with sqlite3.connect(path) as c:
-            cursor = c.execute(sql, params)
-            return cursor.fetchone() if fetch_one else cursor.fetchall()
-    service._execute_query = query
+    service._get_lamb_internal_chats = lambda *a, **k: []
+    service._get_lamb_chat_detail = lambda *a, **k: None
     def scoped(index):
         return service.for_auth(AuthContext(user=env.db.get_creator_user_by_id(env.users[index]),
             token_payload={}, organization={'id': ORG_A}))

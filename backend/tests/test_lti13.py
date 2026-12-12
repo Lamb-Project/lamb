@@ -431,9 +431,9 @@ def test_service_failure_does_not_report_grade_success(env, monkeypatch):
     assert not result['success'] and '503' in result['error_message']
 
 
-def test_relay_csp_allows_only_self_and_configured_chat_origin(env, monkeypatch):
+def test_relay_csp_only_submits_to_native_origin(env, monkeypatch):
     monkeypatch.setenv('OWI_PUBLIC_BASE_URL', 'https://chat.example:9443/some/path')
     response = protocol.browser_response('synthetic-id-token', 'state')
     policy = response.headers['content-security-policy']
-    assert "form-action 'self' https://chat.example:9443;" in policy
+    assert "form-action 'self'" in policy and "chat.example" not in policy
     assert 'platform.example' not in policy

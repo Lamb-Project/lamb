@@ -16,7 +16,6 @@ from lamb.auth_context import AuthContext, get_auth_context, _build_auth_context
 import config
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
-from lamb.owi_bridge.owi_users import OwiUserManager
 from lamb.services import OrganizationService
 from schemas import BulkUserActionRequest
 
@@ -71,8 +70,8 @@ def get_user_organization_admin_info(auth_header: str) -> Optional[Dict[str, Any
         
         return {
             'user_id': user_id,
-            'user_email': user_details['user_email'],
-            'user_name': user_details['user_name'],
+            'user_email': creator_user['email'],
+            'user_name': creator_user['name'],
             'organization_id': org_id,
             'organization': organization,
             'role': 'admin'
@@ -1878,16 +1877,8 @@ async def list_organization_users(request: Request, org: Optional[str] = None):
         org_id = admin_info['organization_id']
         
         users = db_manager.get_organization_users(org_id)
-        owi_manager = OwiUserManager()
-        
-        # Get enabled status for each user from OWI auth system
         user_responses = []
         for user in users:
-            enabled_status = owi_manager.get_user_status(user['email'])
-            if enabled_status is None:
-                enabled_status = True  # Default to enabled if status can't be determined
-                logger.warning(f"Could not determine enabled status for user {user['email']}, defaulting to enabled")
-            
             # Parse user_config from JSON string if needed
             raw_config = user.get('user_config', {})
             if isinstance(raw_config, str):
@@ -1902,7 +1893,7 @@ async def list_organization_users(request: Request, org: Optional[str] = None):
                 id=user['id'],
                 email=user['email'],
                 name=user['name'],
-                enabled=enabled_status,
+                enabled=bool(user["enabled"]),
                 created_at=user.get('joined_at', 0),
                 role=user.get('role', 'member'),
                 user_type=user.get('user_type', 'creator'),
@@ -1972,12 +1963,8 @@ async def create_organization_user(request: Request, user_data: OrgAdminUserCrea
             logger.warning(f"Failed to assign member role to user {user_id}")
         
         # Set enabled status if needed
-        if not user_data.enabled:
-            # Disable the user in OWI auth system
-            owi_manager = OwiUserManager()
-            if not owi_manager.update_user_status(user_data.email, False):
-                logger.warning(f"Failed to disable user {user_data.email} after creation")
-                # Note: We don't fail the entire operation since the user was created successfully
+        if not user_data.enabled and not db_manager.disable_user(user_id):
+            raise HTTPException(500, "Failed to disable user")
         
         return OrgUserResponse(
             id=user_id,
@@ -2039,8 +2026,6 @@ async def update_organization_user(request: Request, user_id: int, user_data: Or
                 raise HTTPException(status_code=422, detail="The name must have between 1 and 255 characters")
             if not db_manager.update_creator_user_name(user_id, name):
                 raise HTTPException(status_code=500, detail="Failed to update user name")
-            if not OwiUserManager().update_user_name(user.get('user_email'), name):
-                logger.warning(f"Name of creator user {user_id} updated in LAMB but not in Open WebUI")
         
         # Update enabled status if provided
         if user_data.enabled is not None:
@@ -2052,9 +2037,8 @@ async def update_organization_user(request: Request, user_id: int, user_data: Or
                     detail="You cannot disable your own account. Please ask another administrator to disable your account if needed."
                 )
             
-            # Update user status in OWI auth system
-            owi_manager = OwiUserManager()
-            if not owi_manager.update_user_status(user.get('user_email'), user_data.enabled):
+            change_status = db_manager.enable_user if user_data.enabled else db_manager.disable_user
+            if db_manager.is_user_enabled(user_id) != user_data.enabled and not change_status(user_id):
                 logger.error(f"Failed to update enabled status for user {user.get('user_email')}")
                 raise HTTPException(status_code=500, detail="Failed to update user status")
         
@@ -2176,11 +2160,6 @@ async def delete_organization_user(request: Request, user_id: int, org: Optional
                 detail="Cannot delete an organization admin or owner. Please remove their admin privileges first."
             )
         
-        # Delete user from OWI auth system (if exists)
-        owi_manager = OwiUserManager()
-        owi_deleted = owi_manager.delete_user(user_email)
-        if not owi_deleted:
-            logger.warning(f"User {user_email} was not found in OWI auth system (may only exist in LAMB)")
         
         # Delete user from LAMB database
         if not db_manager.delete_creator_user(user_id):
@@ -3936,13 +3915,14 @@ async def get_assistant_access(request: Request, assistant_id: int, org: Optiona
                 detail="Assistant not found in this organization"
             )
         
-        # Get users with access (from OWI group)
-        users_with_access = []
-        if assistant.get('group_id'):
-            from lamb.owi_bridge.owi_group import OwiGroupManager
-            group_manager = OwiGroupManager()
-            users_with_access = group_manager.get_group_users_by_emails(assistant['group_id'])
-        
+        from lamb.modules.chat.student import database
+        with database() as (db, p):
+            users_with_access = [row[0] for row in db.execute(f"""
+                SELECT u.user_email FROM {p}Creator_users u
+                WHERE u.organization_id=? AND (u.user_email=? OR EXISTS (
+                    SELECT 1 FROM {p}assistant_chat_grants g WHERE g.account_id=u.id AND g.assistant_id=?))
+                ORDER BY u.user_email""", (org_id, assistant["owner"], assistant_id))]
+
         # Get all organization users
         org_users = db_manager.get_organization_users(org_id)
         organization_users = []
@@ -4056,57 +4036,32 @@ async def update_assistant_access(
                 detail="Assistant not found in this organization"
             )
         
-        # Check if assistant has a group
-        if not assistant.get('group_id'):
-            raise HTTPException(
-                status_code=400,
-                detail="Assistant does not have an OWI group. Only published assistants can have access managed."
-            )
-        
-        # Prevent owner from being removed
-        if access_update.action == 'revoke' and assistant['owner'] in access_update.user_emails:
-            raise HTTPException(
-                status_code=403,
-                detail="Cannot remove the assistant owner from access"
-            )
-        
-        # Verify all users belong to the organization
-        org_users = db_manager.get_organization_users(org_id)
-        org_user_emails = {user['email'] for user in org_users}
-        
-        for email in access_update.user_emails:
-            if email not in org_user_emails:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"User {email} does not belong to this organization"
-                )
-        
-        # Perform the action
-        from lamb.owi_bridge.owi_group import OwiGroupManager
-        group_manager = OwiGroupManager()
-        
-        if access_update.action == 'grant':
-            result = group_manager.add_users_to_group(
-                assistant['group_id'], 
-                access_update.user_emails
-            )
-        else:  # revoke
-            result = group_manager.remove_users_from_group(
-                assistant['group_id'], 
-                access_update.user_emails
-            )
-        
-        if result.get('status') == 'error':
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to update access: {result.get('error')}"
-            )
-        
-        return {
-            "message": "Access updated successfully",
-            "results": result.get('results', {})
-        }
-        
+        from lamb.modules.chat.student import database
+        with database() as (db, p):
+            db.execute("BEGIN IMMEDIATE")
+            published = db.execute(f"""SELECT a.owner FROM {p}assistants a
+                JOIN {p}assistant_publish pub ON pub.assistant_id=a.id
+                WHERE a.organization_id=? AND a.id=?""", (org_id, assistant_id)).fetchone()
+            if not published:
+                raise HTTPException(400, "Publish the assistant before assigning access")
+            results = {"added": [], "removed": [], "already_member": [], "not_found": [], "errors": []}
+            for email in dict.fromkeys(access_update.user_emails):
+                account = db.execute(f"SELECT id FROM {p}Creator_users WHERE user_email=? AND organization_id=?",
+                                     (email, org_id)).fetchone()
+                if not account:
+                    raise HTTPException(400, "Account does not belong to this organization")
+                if email == published["owner"] and access_update.action == "revoke":
+                    raise HTTPException(403, "Cannot remove the assistant owner from access")
+                if access_update.action == "grant":
+                    change = db.execute(f"INSERT OR IGNORE INTO {p}assistant_chat_grants VALUES (?,?)",
+                                        (assistant_id, account["id"]))
+                    results["added" if change.rowcount else "already_member"].append(email)
+                else:
+                    change = db.execute(f"DELETE FROM {p}assistant_chat_grants WHERE assistant_id=? AND account_id=?",
+                                        (assistant_id, account["id"]))
+                    results["removed" if change.rowcount else "not_found"].append(email)
+        return {"message": "Access updated successfully", "results": results}
+
     except HTTPException:
         raise
     except Exception as e:

@@ -8,10 +8,10 @@ const words = {
 };
 /** @param {string|null|undefined} language */
 const sources = {
-    en: ['Open WebUI chats', 'Creator chats', 'available', 'unavailable'],
-    es: ['Conversaciones de Open WebUI', 'Conversaciones de creadores', 'disponible', 'no disponible'],
-    ca: ['Converses d’Open WebUI', 'Converses de creadors', 'disponible', 'no disponible'],
-    eu: ['Open WebUI elkarrizketak', 'Sortzaileen elkarrizketak', 'eskuragarri', 'ez dago eskuragarri']
+    en: ['Activity chats', 'Creator chats', 'available', 'unavailable'],
+    es: ['Conversaciones de la actividad', 'Conversaciones de creadores', 'disponible', 'no disponible'],
+    ca: ['Converses de l’activitat', 'Converses de creadors', 'disponible', 'no disponible'],
+    eu: ['Jarduerako elkarrizketak', 'Sortzaileen elkarrizketak', 'eskuragarri', 'ez dago eskuragarri']
 };
 const incomplete = {
     en: ['Conversations that could not be loaded', 'Conversations with shortened text'],
@@ -24,5 +24,6 @@ export function analysisText(language) {
     const code = /** @type {keyof typeof sources} */ (language || 'en');
     return {...Object.fromEntries(keys.map((key, i) => [key, (words[code] || words.en)[i]])),
         ...Object.fromEntries(['missingChats','truncatedChats'].map((key,i)=>[key,(incomplete[code] || incomplete.en)[i]])),
-        ...Object.fromEntries(['owi','lamb_internal','available','unavailable'].map((key,i)=>[key,(sources[code] || sources.en)[i]]))};
+        owi: (sources[code] || sources.en)[0],
+        ...Object.fromEntries(['activity','lamb_internal','available','unavailable'].map((key,i)=>[key,(sources[code] || sources.en)[i]]))};
 }

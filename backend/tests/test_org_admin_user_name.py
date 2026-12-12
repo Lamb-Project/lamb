@@ -1,4 +1,4 @@
-"""An organization admin can rename a user (#597): LAMB and the student chat (Open WebUI) both get the name."""
+"""An organization admin can rename a user (#597): LAMB stores the account name."""
 import asyncio
 import sqlite3
 from unittest.mock import MagicMock, patch
@@ -16,23 +16,19 @@ async def _admin(*_args, **_kwargs):
     return ADMIN
 
 
-def _update(name, db=None, owi=None):
+def _update(name, db=None):
     db = db or MagicMock()
     db.get_creator_user_by_id.return_value = {"id": 5, "organization_id": 7, "user_email": "ana@example.test"}
     db.update_creator_user_name.return_value = True
-    owi = owi or MagicMock()
-    owi.update_user_name.return_value = True
-    with patch.object(r, "db_manager", db), patch.object(r, "verify_organization_admin_access", _admin), \
-         patch.object(r, "OwiUserManager", return_value=owi):
+    with patch.object(r, "db_manager", db), patch.object(r, "verify_organization_admin_access", _admin):
         out = asyncio.run(r.update_organization_user(MagicMock(), 5, r.OrgAdminUserUpdate(name=name)))
-    return out, db, owi
+    return out, db
 
 
-def test_the_name_reaches_lamb_and_the_student_chat_trimmed():
-    out, db, owi = _update("  Ana Ruiz ")
+def test_the_native_account_name_is_trimmed():
+    out, db = _update("  Ana Ruiz ")
     assert out == {"message": "User updated successfully"}
     db.update_creator_user_name.assert_called_once_with(5, "Ana Ruiz")
-    owi.update_user_name.assert_called_once_with("ana@example.test", "Ana Ruiz")
 
 
 @pytest.mark.parametrize("name", ["", "   ", "x" * 256])
@@ -43,13 +39,11 @@ def test_an_empty_or_too_long_name_is_refused(name):
 
 
 def test_no_name_leaves_the_name_alone():
-    db, owi = MagicMock(), MagicMock()
+    db = MagicMock()
     db.get_creator_user_by_id.return_value = {"id": 5, "organization_id": 7, "user_email": "ana@example.test"}
-    with patch.object(r, "db_manager", db), patch.object(r, "verify_organization_admin_access", _admin), \
-         patch.object(r, "OwiUserManager", return_value=owi):
+    with patch.object(r, "db_manager", db), patch.object(r, "verify_organization_admin_access", _admin):
         asyncio.run(r.update_organization_user(MagicMock(), 5, r.OrgAdminUserUpdate()))
     db.update_creator_user_name.assert_not_called()
-    owi.update_user_name.assert_not_called()
 
 
 def test_database_method_writes_the_name():

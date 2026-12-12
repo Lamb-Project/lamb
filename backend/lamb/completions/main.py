@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse, Response
-from utils.pipelines.auth import bearer_security
+from fastapi.security import HTTPBearer
+bearer_security = HTTPBearer()
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Any, Dict, Optional, Tuple
 import importlib
@@ -9,7 +10,6 @@ import glob
 from lamb.database_manager import LambDatabaseManager
 import json
 from lamb.logging_config import get_logger
-import config
 from lamb.auth_context import AuthContext, get_optional_auth_context
 from lamb.completions.task_routing import maybe_route_non_streaming_task
 from utils.langsmith_config import traceable_llm_call, add_trace_metadata, is_tracing_enabled
@@ -169,10 +169,8 @@ async def create_completion(
             return task_response
         
         from .conversation_state import prepare_assistant
-        from .conversation_bridge import unseal
-        conversation = unseal(request['lamb_conversation'], assistant, config.API_KEY) if request.get('lamb_conversation') else None
         if not request.get("metadata", {}).get("task"):
-            assistant_details = prepare_assistant(assistant_details, plugin_config, request, conversation)
+            assistant_details = prepare_assistant(assistant_details, plugin_config, request)
         pps, connectors, rag_processors = load_and_validate_plugins(plugin_config)
         logger.debug(f"Plugins loaded: {pps}, {connectors}, {rag_processors}")
         rag_context = await get_rag_context(request, rag_processors, plugin_config["rag_processor"], assistant_details)
@@ -527,6 +525,8 @@ async def run_lamb_assistant(
 
         connector = plugin_config["connector"]
         provider = _provider_for_connector(connector)
+        if connector != "ollama":
+            _check_quota(assistant, assistant_details)
 
         task_response = await maybe_route_non_streaming_task(
             request=request,

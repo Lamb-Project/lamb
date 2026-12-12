@@ -201,6 +201,7 @@
                 </div>
             </div>
 
+            {#if activityInfo.identify_chat_originator}
             <!-- Student Access Log -->
             <div class="bg-white rounded-xl shadow-sm border p-6 mb-6">
                 <div class="flex items-center justify-between mb-4">
@@ -237,6 +238,7 @@
                     </div>
                 {/if}
             </div>
+            {/if}
 
             <!-- Chat Transcripts -->
             {#if activityInfo.chat_visibility_enabled}
@@ -258,7 +260,7 @@
                     </div>
 
                     <p class="text-xs text-gray-500 mb-6 bg-blue-50 p-2 rounded text-blue-800">
-                        <strong>Privacy notice:</strong> students are named as your LMS sends them. Each student was told, the first time they opened this chat, that you can read their conversations.
+                        <strong>Privacy notice:</strong> {activityInfo.identify_chat_originator ? 'The LMS display name is visible for this activity.' : 'Student account identities are withheld for this activity.'}
                     </p>
 
                     <div class="space-y-3">
@@ -269,7 +271,7 @@
                                     <div>
                                         <span class="font-medium text-gray-900 text-sm group-hover:text-blue-700 transition-colors">{chat.title || 'Untitled Chat'}</span>
                                         <div class="text-xs text-gray-500 mt-1 flex items-center gap-2 flex-wrap">
-                                            <span class="bg-gray-200 text-gray-700 px-1.5 py-0.5 rounded font-mono">{chat.student_name}</span> 
+                                            <span class="bg-gray-200 text-gray-700 px-1.5 py-0.5 rounded font-mono">{chat.student_name || 'Student'}</span>
                                             <span class="text-gray-400">→</span> 
                                             <span class="font-medium text-gray-700">{chat.assistant_name}</span>
                                             <span class="text-gray-300">|</span>
@@ -299,7 +301,7 @@
                                                 {#each (chatTranscripts[chat.chat_id]?.messages || []) as msg}
                                                     {@const isUser = msg.role === 'user'}
                                                     {@const bubbleClass = isUser ? 'bg-blue-50 border-l-4 border-blue-500' : 'bg-green-50 border-l-4 border-green-500'}
-                                                    {@const speaker = msg.speaker || (isUser ? chatTranscripts[chat.chat_id].student_name : 'Assistant')}
+                                                    {@const speaker = msg.speaker || (isUser ? (chatTranscripts[chat.chat_id].student_name || 'Student') : 'Assistant')}
                                                     <div class="{bubbleClass} rounded-r-lg p-3 shadow-sm">
                                                         <div class="text-xs font-semibold {isUser ? 'text-blue-800' : 'text-green-800'} mb-1.5">{speaker}</div>
                                                         <div class="text-sm text-gray-800 whitespace-pre-wrap leading-relaxed">{msg.content}</div>

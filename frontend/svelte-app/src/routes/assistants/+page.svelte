@@ -217,7 +217,7 @@
     let canDelete = $derived.by(() => {
         if (isOwner) return true;
         // System admins have read_only access_level but can delete
-        // Check OWI admin role from login data
+        // Check administrator role from login data
         return $user.data?.role === 'admin';
     });
 
@@ -936,21 +936,7 @@
         >
             {currentLocale ? $_('promptTemplates.title', { default: 'Prompt Templates' }) : 'Prompt Templates'}
         </button>
-        <!-- OpenWebUI Tab (External Link) - Moved to the right -->
-        {#if $user.owiUrl}
-        <a
-            href={$user.owiUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm rounded-t-md transition-colors duration-150 border-transparent text-gray-800 hover:text-gray-900 hover:border-gray-400 inline-flex items-center gap-1"
-        >
-            {currentLocale ? $_('nav.openWebUI', { default: 'OpenWebUI' }) : 'OpenWebUI'}
-            <!-- External link icon - larger size -->
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
-            </svg>
-        </a>
-        {/if}
+
         <!-- Detail View Tab (Only visible when active) -->
         {#if currentView === 'detail' && (selectedAssistantData || loadingDetail)}
              <div class="relative">

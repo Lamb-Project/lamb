@@ -100,7 +100,10 @@ class AnalysisStore:
             ref = {'chat_id': summary['id'], 'label': f'Conversation {index + 1}', 'source': source,
                    'created_at': summary['created_at']}
             evidence.append(ref)
-            chats.append({**ref, 'messages': selected})
+            conversation = {**ref, 'messages': selected}
+            if source == 'activity' and detail.get('originator'):
+                conversation['originator'] = detail['originator']
+            chats.append(conversation)
         receipt = {'id': str(uuid.uuid4()), 'assistant_id': assistant_id, 'prepared_at': time.time(),
                    'period': {'start': start, 'end': end, 'basis': 'conversation creation time, inclusive; date-only end includes the whole day; UTC without a zone'},
                    'dimensions': dimensions, 'full_audit': set(dimensions) == set(DIMENSIONS),

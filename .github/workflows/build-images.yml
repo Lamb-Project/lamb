@@ -17,7 +17,6 @@ on:
           - all
           - lamb
           - lamb-kb
-          - openwebui
           - lamb-library-manager
       manual_tag:
         description: "Tag to publish for manual runs (for example: dev or v0.5.0)"
@@ -45,9 +44,6 @@ jobs:
           - image_name: lamb-kb
             dockerfile: lamb-kb-server-stable/Dockerfile
             context: lamb-kb-server-stable
-          - image_name: openwebui
-            dockerfile: open-webui/Dockerfile
-            context: open-webui
           - image_name: lamb-library-manager
             dockerfile: library-manager/Dockerfile
             context: library-manager

@@ -23,7 +23,7 @@ Updated: December 29, 2025 - Added LAMB internal chat support
 from typing import Optional, Dict, Any, List
 from datetime import datetime
 import json
-from lamb.owi_bridge.owi_database import OwiDatabaseManager
+from contextlib import closing
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
 
@@ -34,39 +34,33 @@ class ChatAnalyticsService:
     """Service for analyzing chat data from both OWI and LAMB internal chats"""
     
     def __init__(self):
-        self.owi_db = OwiDatabaseManager()
         self.lamb_db = LambDatabaseManager()
 
     def for_auth(self, auth):
         """A request-local view: assistant ownership does not grant activity access."""
         from copy import copy
-        from contextlib import closing
         scoped = copy(self)
-        with closing(self.lamb_db.get_connection()) as conn:
-            p = self.lamb_db.table_prefix
-            rows = conn.execute(f'''SELECT DISTINCT u.owi_user_id FROM {p}lti_activity_users u
-                JOIN {p}lti_activities a ON a.id=u.activity_id
-                WHERE u.owi_user_id IS NOT NULL AND u.owi_user_id != '' AND
-                (a.organization_id != ? OR a.status != 'active' OR a.chat_visibility_enabled != 1 OR
-                 (a.owner_email != ? AND NOT EXISTS (SELECT 1 FROM {p}activity_instructors i
-                    WHERE i.activity_id=a.id AND i.creator_user_id=?)))''',
-                (auth.organization.get('id'), auth.user.get('user_email') or auth.user.get('email') or '', auth.user['id'])).fetchall()
-        scoped._excluded_activity_users = [r[0] for r in rows]
+        scoped.reviewer = (auth.organization["id"], auth.user.get("user_email") or auth.user.get("email"), auth.user["id"])
         return scoped
 
     def _activity_filter(self):
-        excluded = getattr(self, '_excluded_activity_users', [])
-        return ('c.user_id NOT IN (SELECT value FROM json_each(?))', [json.dumps(excluded)]) if excluded else ('1=1', [])
+        if not getattr(self, "reviewer", None):
+            return "0", []
+        p = self.lamb_db.table_prefix
+        return (f"""EXISTS (SELECT 1 FROM {p}lti_activities a WHERE a.id=c.activity_id
+            AND a.organization_id=? AND a.status='active' AND a.chat_visibility_enabled=1
+            AND (a.owner_email=? OR EXISTS (SELECT 1 FROM {p}activity_instructors i
+                WHERE i.activity_id=a.id AND i.creator_user_id=?)))""", list(self.reviewer))
 
     def analysis_inventory(self, assistant_id, start_date=None, end_date=None, limit=20):
         """Bounded two-source sample with uncapped counts and explicit source failures."""
         from contextlib import closing
         candidates, source_status, totals = [], {}, {}
         for source, db, table, predicate, identifier in (
-            ('owi', self.owi_db, 'chat', "EXISTS (SELECT 1 FROM json_each(c.chat, '$.models') AS m WHERE m.value=?)", f'lamb_assistant.{assistant_id}'),
+            ('activity', self.lamb_db, f'{self.lamb_db.table_prefix}activity_chat_reports', 'c.assistant_id=?', assistant_id),
             ('lamb_internal', self.lamb_db, f'{self.lamb_db.table_prefix}lamb_chats', 'c.assistant_id=?', assistant_id)):
             params = [identifier]
-            if source == 'owi':
+            if source == 'activity':
                 boundary, boundary_params = self._activity_filter()
                 predicate += ' AND ' + boundary
                 params.extend(boundary_params)
@@ -93,7 +87,7 @@ class ChatAnalyticsService:
     # Backward compatibility alias
     @property
     def db(self):
-        return self.owi_db
+        return self.lamb_db
     
     def get_chats_for_assistant(
         self,
@@ -123,10 +117,10 @@ class ChatAnalyticsService:
             Dict with chats list, total count, and pagination info
         """
         try:
-            model_pattern = f'lamb_assistant.{assistant_id}'
+            model_pattern = assistant_id
             
             # Build WHERE clause
-            where_clauses = ["EXISTS (SELECT 1 FROM json_each(c.chat, '$.models') AS chat_model WHERE chat_model.value = ?)"]
+            where_clauses = ["c.assistant_id = ?"]
             params = [model_pattern]
 
             if start_date:
@@ -154,7 +148,7 @@ class ChatAnalyticsService:
             # Count total
             count_query = f"""
                 SELECT COUNT(*) 
-                FROM chat c
+                FROM {self.lamb_db.table_prefix}activity_chat_reports c
                 WHERE {where_sql}
             """
             count_result = self._execute_query(count_query, tuple(params), fetch_one=True)
@@ -170,10 +164,9 @@ class ChatAnalyticsService:
                     c.created_at,
                     c.updated_at,
                     c.chat,
-                    u.name as user_name,
-                    u.email as user_email
-                FROM chat c
-                LEFT JOIN user u ON c.user_id = u.id
+                    c.display_name as user_name,
+                    NULL as user_email
+                FROM {self.lamb_db.table_prefix}activity_chat_reports c
                 WHERE {where_sql}
                 ORDER BY c.created_at DESC, c.id DESC
                 LIMIT ? OFFSET ?
@@ -223,14 +216,13 @@ class ChatAnalyticsService:
                     "message_count": message_count,
                     "created_at": created_at_str,
                     "updated_at": updated_at_str,
-                    "source": "owi",  # Mark as OWI chat
+                    "source": "activity",  # Mark as OWI chat
                 }
                 
-                # Add user info - OWI chats are from end users, always anonymize
-                chat_summary["user_id"] = get_anon_id(user_id)
-                chat_summary["user_name"] = get_anon_id(user_id)
+                chat_summary["user_id"] = None
+                chat_summary["user_name"] = user_name
                 chat_summary["user_email"] = None
-                
+
                 chats.append(chat_summary)
             
             # Also get LAMB internal chats - creator users are never anonymized
@@ -296,9 +288,9 @@ class ChatAnalyticsService:
         """
         try:
             # First try OWI database (external chats)
-            owi_result = self._get_owi_chat_detail(chat_id, assistant_id, anonymize_users)
-            if owi_result:
-                return owi_result
+            activity_result = self._get_activity_chat_detail(chat_id, assistant_id, anonymize_users)
+            if activity_result:
+                return activity_result
 
             # If not found in OWI, try LAMB internal database
             lamb_result = self._get_lamb_chat_detail(chat_id, assistant_id, anonymize_users)
@@ -313,7 +305,7 @@ class ChatAnalyticsService:
             logger.error(f"Error getting chat detail {chat_id}: {e}")
             return None
 
-    def _get_owi_chat_detail(
+    def _get_activity_chat_detail(
         self,
         chat_id: str,
         assistant_id: int,
@@ -321,7 +313,7 @@ class ChatAnalyticsService:
     ) -> Optional[Dict[str, Any]]:
         """Get chat detail from OWI database"""
         try:
-            model_pattern = f'lamb_assistant.{assistant_id}'
+            model_pattern = assistant_id
 
             boundary, boundary_params = self._activity_filter()
             query = f"""
@@ -332,11 +324,10 @@ class ChatAnalyticsService:
                     c.created_at,
                     c.updated_at,
                     c.chat,
-                    u.name as user_name,
-                    u.email as user_email
-                FROM chat c
-                LEFT JOIN user u ON c.user_id = u.id
-                WHERE c.id = ? AND EXISTS (SELECT 1 FROM json_each(c.chat, '$.models') AS chat_model WHERE chat_model.value = ?) AND {boundary}
+                    c.display_name as user_name,
+                    NULL as user_email
+                FROM {self.lamb_db.table_prefix}activity_chat_reports c
+                WHERE c.id = ? AND c.assistant_id = ? AND {boundary}
             """
 
             result = self._execute_query(query, (chat_id, model_pattern, *boundary_params), fetch_one=True)
@@ -386,8 +377,8 @@ class ChatAnalyticsService:
 
             # Build user info - for OWI chats (end users/LTI users), always anonymize
             user_info = {
-                "id": "User_001",
-                "name": "User_001",
+                "id": None,
+                "name": user_name,
                 "email": None
             }
 
@@ -395,6 +386,7 @@ class ChatAnalyticsService:
                 "id": chat_id,
                 "title": title or "Untitled Chat",
                 "user": user_info,
+                **({"originator":user_name} if user_name else {}),
                 "created_at": created_at_str,
                 "updated_at": updated_at_str,
                 "messages": messages
@@ -513,10 +505,10 @@ class ChatAnalyticsService:
             Dict with statistics
         """
         try:
-            model_pattern = f'lamb_assistant.{assistant_id}'
+            model_pattern = assistant_id
             
             # Build WHERE clause
-            where_clauses = ["EXISTS (SELECT 1 FROM json_each(c.chat, '$.models') AS chat_model WHERE chat_model.value = ?)"]
+            where_clauses = ["c.assistant_id = ?"]
             params = [model_pattern]
             
             if start_date:
@@ -537,7 +529,7 @@ class ChatAnalyticsService:
                 SELECT 
                     COUNT(*) as chat_count,
                     COUNT(DISTINCT c.user_id) as unique_users
-                FROM chat c
+                FROM {self.lamb_db.table_prefix}activity_chat_reports c
                 WHERE {where_sql}
             """
             
@@ -549,7 +541,7 @@ class ChatAnalyticsService:
             # Get all chats to count messages (SQLite JSON functions are limited)
             chats_query = f"""
                 SELECT c.chat
-                FROM chat c
+                FROM {self.lamb_db.table_prefix}activity_chat_reports c
                 WHERE {where_sql}
             """
             
@@ -638,10 +630,10 @@ class ChatAnalyticsService:
             Dict with timeline data points
         """
         try:
-            model_pattern = f'lamb_assistant.{assistant_id}'
+            model_pattern = assistant_id
             
             # Build WHERE clause
-            where_clauses = ["EXISTS (SELECT 1 FROM json_each(c.chat, '$.models') AS chat_model WHERE chat_model.value = ?)"]
+            where_clauses = ["c.assistant_id = ?"]
             params = [model_pattern]
             
             if start_date:
@@ -670,7 +662,7 @@ class ChatAnalyticsService:
                 SELECT 
                     c.created_at,
                     c.chat
-                FROM chat c
+                FROM {self.lamb_db.table_prefix}activity_chat_reports c
                 WHERE {where_sql}
                 ORDER BY c.created_at ASC
             """
@@ -743,15 +735,11 @@ class ChatAnalyticsService:
             List of model identifiers
         """
         try:
-            # SQLite JSON functions to extract models array
-            query = """
-                SELECT DISTINCT value as model 
-                FROM chat, json_each(json_extract(chat, '$.models'))
-                WHERE value LIKE 'lamb_assistant.%'
-            """
-            
-            results = self._execute_query(query, ())
-            
+            boundary, params = self._activity_filter()
+            query = f"""SELECT DISTINCT 'lamb_assistant.' || c.assistant_id
+                FROM {self.lamb_db.table_prefix}activity_chat_reports c WHERE {boundary}"""
+            results = self._execute_query(query, params)
+
             return [row[0] for row in (results or [])]
             
         except Exception as e:
@@ -864,4 +852,6 @@ class ChatAnalyticsService:
         fetch_one: bool = False
     ) -> Optional[Any]:
         """Execute a query using the OWI database manager"""
-        return self.db.execute_query(query, params, fetch_one=fetch_one)
+        with closing(self.lamb_db.get_connection()) as db:
+            rows = db.execute(query, params)
+            return rows.fetchone() if fetch_one else rows.fetchall()

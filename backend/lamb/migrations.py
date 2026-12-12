@@ -26,7 +26,7 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # account_takeovers (this line, #523). 34 adds unified LTI 1.3 registrations and transaction state;
 # 35 persists prompt-filter scenarios (#553); 36 adds creator codes for LTI instructor onboarding (#562).
 # tests/test_migration_runner.py enforces this.
-LATEST_VERSION = 38
+LATEST_VERSION = 39
 
 # Numbers another line has applied to real databases; this line must never define them.
 RESERVED_ON_OTHER_LINES = {
@@ -50,7 +50,6 @@ class MigrationRunner:
                         and table_prefix).
         """
         self.db = db_manager
-        self._owi_db = None  # Lazy-loaded OWI DB for password migration
 
     # ── Public API ──────────────────────────────────────────────────────
 
@@ -99,15 +98,6 @@ class MigrationRunner:
             raise
         finally:
             connection.close()
-            # Clean up OWI connection if it was opened
-            if self._owi_db is not None:
-                try:
-                    owi_conn = self._owi_db.get_connection()
-                    if owi_conn:
-                        owi_conn.close()
-                except Exception:
-                    pass
-                self._owi_db = None
 
     # ── Schema version tracking ─────────────────────────────────────────
 
@@ -786,69 +776,8 @@ class MigrationRunner:
     def _migration_19(self, cursor):
         """Copy password hashes and roles from OWI database to Creator_users.
 
-        NOTE: This is an expensive migration — it opens a connection to the
-        OWI database. The schema_version table ensures it only runs once.
+        Historical migration identity retained. Legacy credential reconciliation is offline.
         """
-        tp = self.db.table_prefix
-        cursor.execute(f"""
-            SELECT id, user_email FROM {tp}Creator_users
-            WHERE auth_provider = 'password' AND password_hash IS NULL
-        """)
-        users_to_migrate = cursor.fetchall()
-
-        if not users_to_migrate:
-            logger.info("Migration 19: No users need OWI hash migration")
-            return
-
-        logger.info(
-            f"Migration 19: Migrating {len(users_to_migrate)} "
-            f"password hashes from OWI")
-
-        try:
-            from .owi_bridge.owi_database import OwiDatabaseManager
-            owi_db = OwiDatabaseManager()
-            owi_conn = owi_db.get_connection()
-
-            if not owi_conn:
-                logger.warning(
-                    "Migration 19: Could not connect to OWI DB, "
-                    "skipping hash migration")
-                return
-
-            try:
-                owi_cursor = owi_conn.cursor()
-                for user_id, user_email in users_to_migrate:
-                    try:
-                        owi_cursor.execute(
-                            "SELECT password FROM auth WHERE email = ?",
-                            (user_email,))
-                        auth_row = owi_cursor.fetchone()
-
-                        owi_cursor.execute(
-                            "SELECT role FROM user WHERE email = ?",
-                            (user_email,))
-                        role_row = owi_cursor.fetchone()
-
-                        pw_hash = auth_row[0] if auth_row else None
-                        owi_role = role_row[0] if role_row else 'user'
-
-                        if pw_hash:
-                            cursor.execute(
-                                f"UPDATE {tp}Creator_users "
-                                f"SET password_hash = ?, role = ? "
-                                f"WHERE id = ?",
-                                (pw_hash, owi_role, user_id))
-                            logger.debug(f"Migrated hash for {user_email}")
-                    except Exception as row_err:
-                        logger.warning(
-                            f"Migration 19: Skipping {user_email}: {row_err}")
-            finally:
-                owi_conn.close()
-
-            logger.info("Migration 19 (OWI password) complete")
-        except Exception as owi_err:
-            logger.warning(
-                f"Migration 19: OWI DB unavailable, skipping: {owi_err}")
 
     def _migration_20(self, cursor):
         """Add model_name + provider columns to usage_logs, create model_pricing
@@ -1367,3 +1296,20 @@ class MigrationRunner:
         """One installation for LTI 1.1 and LTI 1.3: registration installations and learner grade services (#579)."""
         from lamb.lti13.store import migrate_installations
         migrate_installations(cursor, self.db.table_prefix)
+
+
+    def _migration_39(self, cursor):
+        """Native activity chats and restartable offline import receipts (#640)."""
+        from lamb.native_chat import migrate
+        migrate(cursor, self.db.table_prefix)
+        if not self._column_exists(cursor, 'lti_activities', 'identify_chat_originator'):
+            cursor.execute(f"ALTER TABLE {self.db.table_prefix}lti_activities "
+                           "ADD COLUMN identify_chat_originator INTEGER NOT NULL DEFAULT 0")
+        p = self.db.table_prefix
+        cursor.execute(f"""CREATE VIEW IF NOT EXISTS {p}activity_chat_reports AS
+            SELECT c.id,c.title,c.chat,c.created_at,c.updated_at,refs.assistant_id,
+                   u.id AS user_id,u.activity_id,
+                   CASE WHEN a.identify_chat_originator=1 THEN u.user_display_name END AS display_name
+            FROM {p}student_chats c JOIN (SELECT id AS chat_id,assistant_id FROM {p}student_chats
+                UNION SELECT chat_id,assistant_id FROM {p}student_chat_assistants) refs ON refs.chat_id=c.id
+            JOIN {p}lti_activity_users u ON u.id=c.activity_user_id JOIN {p}lti_activities a ON a.id=u.activity_id""")

@@ -19,8 +19,8 @@ def entries(lms, monkeypatch):
                         lambda key: lms.db.get_organization_by_id({'pub-alpha': ORG_A, 'pub-beta': ORG_B}[key]))
     opened = []
 
-    async def open_published_assistant(username, key):
-        opened.append((username, key))
+    async def open_published_assistant(username, key, *, subject, installation, resource, session_instance):
+        opened.append((username, key, subject, installation, resource, session_instance))
         return JSONResponse({'opened': key})
     monkeypatch.setattr(lti_users_router, 'open_published_assistant', open_published_assistant)
     return SimpleNamespace(lms=lms, opened=opened)
@@ -64,10 +64,13 @@ def test_a_student_cannot_open_lamb_creator(entries):
 
 def test_a_student_opens_one_published_assistant_as_on_lti11(entries):
     response = entries.lms.on13('assistant-link', login='ana', custom={'lamb_tool': 'assistant', 'assistant': 'pub-alpha'})
-    assert response.json() == {'opened': 'pub-alpha'} and entries.opened == [('ana', 'pub-alpha')]
+    assert response.json() == {'opened': 'pub-alpha'}
+    username, key, subject, installation, resource, handle = entries.opened[0]
+    assert (username, key, subject, installation, resource) == ('ana', 'pub-alpha', '42', 'moodle.school.example', 'assistant-link')
+    assert entries.lms.store.instance(handle)[0] == installation
     # Without a login name the LMS user id is the name, as on LTI 1.1.
     entries.lms.on13('assistant-link', user='77', login='', custom={'lamb_tool': 'assistant', 'assistant': 'pub-alpha'})
-    assert entries.opened[-1] == ('77', 'pub-alpha')
+    assert entries.opened[-1][:3] == ('77', 'pub-alpha', '77')
 
 
 @pytest.mark.parametrize('key', ['pub-beta', 'nothing-published', ''])
@@ -83,9 +86,14 @@ def test_without_custom_parameters_the_launch_is_an_activity_as_before(entries):
 
 @pytest.mark.asyncio
 async def test_one_published_assistant_signs_in_the_same_student_on_both_versions(monkeypatch):
-    monkeypatch.setattr(lti_users_router.db_manager, 'get_lti_user_by_email', lambda email: {'user_email': email})
+    from lamb.modules.chat import student
     seen = []
-    monkeypatch.setattr(lti_users_router.owi_user_manager, 'get_auth_token', lambda email, name: seen.append((email, name)) or 'chat-token')
-    response = await lti_users_router.open_published_assistant('ana', 'pub-alpha')
-    assert seen == [('ana-pub-alpha@lamb-project.org', 'ana')]
-    assert response.status_code == 303 and response.headers['location'].endswith('/api/v1/auths/complete?token=chat-token')
+    def native_launch(username, key, subject, installation, resource, *, session_instance):
+        seen.append((subject, installation, resource))
+        return session_instance or installation
+    monkeypatch.setattr(student, 'published_launch', native_launch)
+    args = dict(subject='42', installation='school', resource='lesson')
+    old = await lti_users_router.open_published_assistant('ana', 'pub-alpha', **args)
+    modern = await lti_users_router.open_published_assistant('ana', 'pub-alpha', **args, session_instance='registered-handle')
+    assert seen == [('42', 'school', 'lesson')] * 2
+    assert (old, modern) == ('school', 'registered-handle')

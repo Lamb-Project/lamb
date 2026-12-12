@@ -12,51 +12,33 @@ class Conversation:
     owner: str
 
 
-def migrate(cursor, prefix="", *, owi=False):
+def migrate(cursor, prefix=""):
     table = f"{prefix}prompt_filter_states"
-    chats = "chat" if owi else f"{prefix}lamb_chats"
+    chats = f"{prefix}lamb_chats"
     cursor.execute(f"""CREATE TABLE IF NOT EXISTS {table} (
         chat_id TEXT NOT NULL, assistant_id INTEGER NOT NULL,
         owner TEXT NOT NULL, organization_id INTEGER NOT NULL,
         system_prompt TEXT NOT NULL, definition TEXT NOT NULL,
         PRIMARY KEY (chat_id, assistant_id))""")
-    # OWI's connections need not enable foreign_keys. A trigger also handles bulk deletion.
     cursor.execute(f"""CREATE TRIGGER IF NOT EXISTS {table}_delete
         AFTER DELETE ON {chats} BEGIN
         DELETE FROM {table} WHERE chat_id = OLD.id; END""")
-    if owi:
-        cursor.execute(f"""CREATE TRIGGER IF NOT EXISTS {table}_fork
-            AFTER INSERT ON chat WHEN json_valid(NEW.chat) BEGIN
-            INSERT OR IGNORE INTO {table}
-            SELECT NEW.id, assistant_id, CAST(NEW.user_id AS TEXT), organization_id, system_prompt, definition
-            FROM {table} WHERE chat_id = json_extract(NEW.chat, '$.originalChatId')
-                AND (owner = CAST(NEW.user_id AS TEXT) OR EXISTS (
-                    SELECT 1 FROM chat original WHERE original.share_id = {table}.chat_id
-                    AND {table}.owner = 'shared-' || original.id)); END""")
-        cursor.execute(f"""CREATE TRIGGER IF NOT EXISTS {table}_share
-            AFTER UPDATE OF share_id ON chat WHEN NEW.share_id IS NOT NULL BEGIN
-            INSERT OR REPLACE INTO {table}
-            SELECT NEW.share_id, assistant_id, 'shared-' || NEW.id, organization_id, system_prompt, definition
-            FROM {table} WHERE chat_id = NEW.id AND owner = CAST(NEW.user_id AS TEXT)
-                AND EXISTS (SELECT 1 FROM chat shared WHERE shared.id = NEW.share_id
-                            AND shared.user_id = 'shared-' || NEW.id); END""")
 
-
-def _chat(cursor, prefix, context, chat_id, assistant_id, *, ancestor=False):
-    owi = context.source == "owi"
-    table = "chat" if owi else f"{prefix}lamb_chats"
-    columns = "user_id, chat" if owi else "user_id, chat, assistant_id"
-    row = cursor.execute(f"SELECT {columns} FROM {table} WHERE id = ?", (chat_id,)).fetchone()
-    shared = bool(owi and ancestor and row and cursor.execute(
-        "SELECT 1 FROM chat WHERE share_id = ? AND ? = 'shared-' || id", (chat_id, row[0])).fetchone())
-    if not row or (str(row[0]) != context.owner and not shared) or (not owi and row[2] != assistant_id):
-        raise HTTPException(404, "Conversation not found for this user and assistant.")
-    return json.loads(row[1])
+def _chat(cursor, prefix, context, chat_id, assistant_id):
+    if context.source == "student":
+        table, owner = f"{prefix}student_chats", "activity_user_id"
+    else:
+        table, owner = f"{prefix}lamb_chats", "user_id"
+    row = cursor.execute(f"SELECT chat FROM {table} WHERE id=? AND {owner}=? AND assistant_id=?",
+                         (chat_id, context.owner, assistant_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "Conversation unavailable")
+    return json.loads(row[0])
 
 
 def resolve(connection, prefix, context, assistant, config, request):
     """Check ownership and atomically read/initialize before any provider call."""
-    table = f"{prefix}prompt_filter_states"
+    table = f"{prefix}student_prompt_filter_states" if context.source == "student" else f"{prefix}prompt_filter_states"
     org = assistant.organization_id
     if org is None:
         raise HTTPException(400, "The assistant must belong to an organization.")
@@ -73,32 +55,11 @@ def resolve(connection, prefix, context, assistant, config, request):
         else:
             history = chat.get("history", {}).get("messages", {})
             continuing = bool(row) or has_prior_answer(history.values()) or has_prior_answer(request.get("messages", []))
-            # Native OWI forks carry an originalChatId. Only inherit a verified owner's scenario.
-            parent = chat.get("originalChatId") if context.source == "owi" else None
-            inherited = None
-            seen = {context.id}
-            while parent:
-                if parent in seen or len(seen) > 32:
-                    raise HTTPException(409, "Invalid conversation ancestry.")
-                seen.add(parent)
-                ancestor = _chat(cursor, prefix, context, parent, assistant.id, ancestor=True)
-                continuing = continuing or has_prior_answer(ancestor.get("history", {}).get("messages", {}).values())
-                inherited = cursor.execute(f"SELECT system_prompt, definition FROM {table} "
-                    "WHERE chat_id = ? AND assistant_id = ? AND organization_id = ?",
-                    (parent, assistant.id, org)).fetchone()
-                if inherited:
-                    break
-                parent = ancestor.get("originalChatId")
-            if inherited and inherited[1] != "null":
-                result, definition = inherited
-            else:
-                items = validated_items(config, assistant.system_prompt)
-                if (continuing or inherited) and any(item["enabled"] for item in items):
-                    raise HTTPException(409, "This conversation has no retained system prompt. Start a new conversation.")
-                # Pre-lifecycle chats retain their transcript and initialize the current
-                # plain instructions once. Never invent a missing randomized scenario.
-                result = run_filters(assistant.system_prompt or "", items)
-                definition = json.dumps(config.get("prompt_filters") or {"version": 1, "items": []})
+            items = validated_items(config, assistant.system_prompt)
+            if continuing and any(item["enabled"] for item in items):
+                raise HTTPException(409, "This conversation has no retained system prompt. Start a new conversation.")
+            result = run_filters(assistant.system_prompt or "", items)
+            definition = json.dumps(config.get("prompt_filters") or {"version":1,"items":[]})
             if row:
                 cursor.execute(f"UPDATE {table} SET system_prompt=?, definition=? WHERE chat_id=? AND assistant_id=?",
                                (result, definition, context.id, assistant.id))
@@ -160,23 +121,15 @@ def prepare_assistant(assistant, config, request, context=None, *, prompt_contex
         return (prompt_context or PromptContext()).prepare(assistant, config)
     if prompt_context is not None:
         raise HTTPException(400, "Do not combine prompt_context with a saved conversation.")
-    if context.source == "owi":
-        from lamb.owi_bridge.owi_database import OwiDatabaseManager
-        manager = OwiDatabaseManager()
-        prefix = "lamb_"
-    elif context.source == "creator":
-        from lamb.database_manager import LambDatabaseManager
-        manager = LambDatabaseManager()
-        prefix = manager.table_prefix
-    else:
-        raise HTTPException(400, "Unsupported conversation source.")
+    if context.source not in ("creator", "student"):
+        raise HTTPException(400, "Unsupported conversation source")
+    from lamb.database_manager import LambDatabaseManager
+    manager = LambDatabaseManager()
+    prefix = manager.table_prefix
     connection = manager.get_connection()
     if connection is None:
         raise HTTPException(503, "Conversation state storage is unavailable.")
     try:
-        if context.source == "owi":
-            migrate(connection.cursor(), prefix, owi=True)
-            connection.commit()
         return resolve(connection, prefix, context, assistant, config, request)
     except HTTPException:
         raise

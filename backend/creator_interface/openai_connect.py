@@ -14,10 +14,7 @@ load_dotenv()
 
 class OpenAIConnector:
     def __init__(self):
-        self.client = AsyncOpenAI(
-            api_key=os.getenv('OPENAI_API_KEY'),
-            base_url=os.getenv('OPENAI_BASE_URL')
-        )
+        self.client = None
         import config
         self.model = os.getenv('OPENAI_MODEL') or config.OPENAI_MODEL
 
@@ -35,6 +32,11 @@ class OpenAIConnector:
             HTTPException: If the OpenAI service is unavailable or other errors occur
         """
         try:
+            if self.client is None:
+                key = os.getenv('OPENAI_API_KEY')
+                if not key:
+                    raise HTTPException(503, "Configure the description provider or enter a description manually.")
+                self.client = AsyncOpenAI(api_key=key, base_url=os.getenv('OPENAI_BASE_URL'))
             # Extract relevant information
             name = assistant_data.get("name", "")
             system_prompt = assistant_data.get("instructions", "")

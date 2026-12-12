@@ -1,6 +1,6 @@
 from lamb.modules.base import ActivityModule, SetupField, LTIContext, module_public_base
 from lamb.modules.chat.service import ChatModuleService
-from lamb.modules.chat import notice
+from lamb.modules.chat import notice, student
 from fastapi.responses import RedirectResponse
 from fastapi import HTTPException
 from lamb.database_manager import LambDatabaseManager
@@ -20,19 +20,11 @@ class ChatModule(ActivityModule):
         self.service = ChatModuleService()
         self.db_manager = LambDatabaseManager()
 
-    def _get_owi_redirect_url(self, owi_token: str) -> str:
-        """Build the OWI redirect URL with token."""
-        import config
-        owi_public = (os.getenv("OWI_PUBLIC_BASE_URL")
-                      or os.getenv("OWI_BASE_URL")
-                      or config.OWI_PUBLIC_BASE_URL)
-        return f"{owi_public}/api/v1/auths/complete?token={owi_token}"
-
     def get_migrations(self):
         return []
 
     def get_routers(self):
-        return [notice.router]
+        return [notice.router, student.router]
 
     def get_setup_fields(self):
         return [
@@ -41,50 +33,27 @@ class ChatModule(ActivityModule):
                 label="Allow instructors to review chat transcripts",
                 field_type="checkbox",
                 required=False
-            )
+            ),
+            SetupField(name="identify_chat_originator", label="Identify students in teacher and LEGATUS chat analysis",
+                       field_type="checkbox", required=False)
         ]
 
     def on_activity_configured(self, activity_id, setup_data):
-        """Called after the router saves the activity DB record.
-        Creates the OWI group and adds assistant model permissions.
-        """
-        self.service.configure_activity(activity_id, setup_data)
+        with student.database() as (db, p):
+            db.execute(f"UPDATE {p}lti_activities SET identify_chat_originator=? WHERE id=?",
+                       (int(setup_data.get("identify_chat_originator") is True), activity_id))
 
     def on_activity_reconfigured(self, activity, added_ids, removed_ids):
-        """Update OWI model permissions when assistants change."""
-        from lamb.owi_bridge.owi_database import OwiDatabaseManager
-        from lamb.owi_bridge.owi_model import OWIModel
-
-        owi_group_id = activity['owi_group_id']
-        owi_db = OwiDatabaseManager()
-        owi_model = OWIModel(owi_db)
-
-        for aid in added_ids:
-            owi_model.add_group_to_model(f"lamb_assistant.{aid}", owi_group_id, "read")
-        for aid in removed_ids:
-            owi_model.remove_group_from_model(f"lamb_assistant.{aid}", owi_group_id, "read")
+        # The activity router has already updated the native bindings.
+        pass
 
     def on_student_launch(self, ctx: LTIContext):
-        """Called when a student launches an activity of this type."""
         activity = self.db_manager.get_lti_activity_by_resource_link(ctx.resource_link_id)
         if not activity:
-             raise HTTPException(status_code=404, detail="Activity not found")
-
-        # Transcript review on: the first launch shows what the teacher can read; entering accepts.
-        email = self.service.generate_student_email(ctx.username, activity['resource_link_id'])
-        if notice.needs_notice(self.db_manager, activity, email):
+            raise HTTPException(404, "Activity not found")
+        if notice.needs_notice(self.db_manager, activity, ctx.lms_user_id):
             return notice.notice_page(activity, ctx)
-
-        owi_token = self.service.handle_student_launch(
-            activity=activity,
-            username=ctx.username,
-            display_name=ctx.display_name,
-            lms_user_id=ctx.lms_user_id
-        )
-        if not owi_token:
-            raise HTTPException(status_code=500, detail="Failed to process chat launch")
-
-        return RedirectResponse(url=self._get_owi_redirect_url(owi_token), status_code=303)
+        return student.launch(activity, ctx.username, ctx.display_name, ctx.lms_user_id, lms_instance=ctx.lms_instance)
 
     def on_instructor_launch(self, ctx: LTIContext):
         """Called when an instructor launches an activity of this type."""
@@ -129,17 +98,7 @@ class ChatModule(ActivityModule):
         is_instructor=False,
         lis_result_sourcedid=None,
     ):
-        """Launch a user into OWI. Returns redirect URL or None."""
-        owi_token = self.service.handle_student_launch(
-            activity=activity,
-            username=username,
-            display_name=display_name,
-            lms_user_id=lms_user_id,
-            is_instructor=is_instructor,
-        )
-        if not owi_token:
-            return None
-        return self._get_owi_redirect_url(owi_token)
+        return student.launch(activity, username, display_name, lms_user_id, is_instructor)
 
     def get_dashboard_stats(self, activity):
         return self.service.get_dashboard_stats(activity)

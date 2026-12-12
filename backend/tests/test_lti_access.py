@@ -55,18 +55,24 @@ def test_an_activity_of_the_system_organization_is_launched_like_any_other(clien
 def legacy_student_client(db, monkeypatch, organization_id):
     from lamb import lti_creator_router, lti_users_router
     monkeypatch.setattr(lti_users_router, 'db_manager', db)
-    monkeypatch.setenv('LTI_SECRET', 'secret')
+    from secrets import token_urlsafe
+    secret = token_urlsafe(32)
+    monkeypatch.setenv('LTI_SECRET', secret)
     monkeypatch.setattr(db, 'get_published_assistant_by_oauth_consumer',
                         lambda _: {'assistant_id': 5} if organization_id else None, raising=False)
     monkeypatch.setattr(db, 'get_assistant_by_id', lambda _: SimpleNamespace(organization_id=organization_id), raising=False)
     monkeypatch.setattr(db, 'get_lti_user_by_email', lambda _: {'id': 9}, raising=False)
-    monkeypatch.setattr(lti_users_router.owi_user_manager, 'get_auth_token', Mock(return_value='synthetic-token'))
+    from fastapi.responses import RedirectResponse
+    async def open_chat(username, publication, *, subject, installation, resource):
+        assert subject == 'student-1' and resource == 'course-link'
+        return RedirectResponse('/m/chat/student', status_code=303)
+    monkeypatch.setattr(lti_users_router, 'open_published_assistant', open_chat)
     app = FastAPI()
     app.include_router(lti_users_router.router, prefix='/legacy')
     test_client = TestClient(app, follow_redirects=False)
     def send(instance):
-        data = {'oauth_consumer_key': 'key', 'user_id': 'student-1', 'tool_consumer_instance_guid': instance}
-        data['oauth_signature'] = lti_creator_router.generate_oauth_signature(data, 'POST', 'http://testserver/legacy/lti', 'secret')
+        data = {'oauth_consumer_key': 'key', 'resource_link_id': 'course-link', 'user_id': 'student-1', 'tool_consumer_instance_guid': instance}
+        data['oauth_signature'] = lti_creator_router.generate_oauth_signature(data, 'POST', 'http://testserver/legacy/lti', secret)
         return test_client.post('/legacy/lti', data=data).status_code
     return send
 

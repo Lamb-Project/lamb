@@ -390,6 +390,7 @@ async def lti_setup_info(request: Request, token: str = ""):
             'organization_id': existing['organization_id'], 'activity_type': existing.get('activity_type') or 'chat',
             'assistant_ids': [a['id'] for a in db_manager.get_activity_assistants(existing['id'])],
             'setup_config': json.loads(existing.get('setup_config') or '{}'),
+            'identify_chat_originator': bool(existing.get('identify_chat_originator')),
             'chat_visibility_enabled': bool(existing.get('chat_visibility_enabled'))} if existing else None),
         "resource_link_id": resource_link_id,
         "context_title": data.get("lti_context_title", ""),
@@ -947,6 +948,7 @@ async def lti_dashboard_info(request: Request, resource_link_id: str = "", token
         "owner_name": activity.get('owner_name') or activity.get('owner_email'),
         "created_at": activity.get('created_at'),
         "chat_visibility_enabled": bool(activity.get('chat_visibility_enabled')),
+        "identify_chat_originator": bool(activity.get("identify_chat_originator")),
         "is_owner": is_owner,
         "creator_access": [] if data.get("activity_creator_id") else lti_onboarding.creator_access(db_manager, manager, data),
     })
@@ -989,7 +991,10 @@ async def lti_dashboard_students(resource_link_id: str = "", token: str = "",
     if not activity:
         raise HTTPException(status_code=404, detail="Activity not found")
 
-    return JSONResponse(manager.get_dashboard_students(activity['id'], page, per_page))
+    result = manager.get_dashboard_students(activity['id'], page, per_page)
+    if activity.get("activity_type") == "chat" and not activity.get("identify_chat_originator"):
+        result["students"] = []
+    return JSONResponse(result)
 
 
 @router.get("/dashboard/chats")
@@ -1076,6 +1081,8 @@ async def lti_enter_chat(request: Request, resource_link_id: str = "", token: st
         is_instructor=True,
     )
 
+    if isinstance(redirect_url, RedirectResponse):
+        return redirect_url
     if not redirect_url:
         return HTMLResponse("<h2>Error</h2><p>Failed to access chat. Please try again.</p>", status_code=500)
 

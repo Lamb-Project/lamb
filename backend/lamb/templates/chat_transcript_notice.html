@@ -12,7 +12,7 @@
     <h1 class="text-xl font-bold text-gray-900">Before you start · {{ title }}</h1>
     <div id="transcript-notice" class="p-4 rounded-lg border-2 border-amber-500 bg-amber-50 space-y-2">
         <p class="font-medium text-gray-900">Your teacher can read your conversations in this chat.</p>
-        <p class="text-gray-700">When this activity was set up, your teacher chose to review chat transcripts. Everything you write to the assistant here, and its answers, can be read by the teachers of this activity, with your name as your course sends it to LAMB.</p>
+        <p class="text-gray-700">When this activity was set up, your teacher chose to review chat transcripts. Everything you write to the assistant here, and its answers, can be read by the teachers of this activity, {% if identify %}with your course display name{% else %}with your account identity withheld{% endif %}. LEGATUS can analyze these chats on behalf of your teacher with the same permissions.</p>
         <p class="text-gray-700">By entering the chat you accept this. If you do not agree, do not enter, and talk to your teacher.</p>
     </div>
     <p class="text-sm text-gray-500">You see this notice only the first time you open this activity.</p>

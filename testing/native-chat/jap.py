@@ -1,0 +1,74 @@
+"""Run a model as the teacher; verify its tool evidence independently of its verdict."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+here=Path(__file__).resolve().parent
+output=Path(sys.argv[1]).resolve()
+output.mkdir(parents=True,exist_ok=False)
+model=os.environ.get("NATIVE_JAP_MODEL","gpt-5.6-terra-jap")
+env=dict(os.environ,NATIVE_JAP_OUTPUT=str(output))
+brief="""You are a synthetic teacher testing LAMB with LEGATUS. Use review() to list your archived chats as teacher.
+Inspect the transcript of each chat. Request the analysis and reconcile it to the transcripts.
+Explain what each learner asked and name the originating learner only where the activity permits it.
+Run both the inventory and the analysis command as the colleague. Report actual observations,
+any failures and discrepancies. A lack of permission is not a technical failure."""
+if os.environ.get("NATIVE_JAP_JSON_ACTIONS")=="1":
+    from jap_tools import review
+    os.environ["NATIVE_JAP_OUTPUT"]=str(output)
+    instruction = (brief+" Each turn return exactly one JSON object. Use " +
+        '{"actor":"teacher|colleague","operation":"inventory|analysis|transcript","chat_id":"optional UUID"} '+
+        'to make a read, or {"report":"your final observations"} when you have gathered the evidence.')
+    history=[]
+    code=1
+    for _ in range(12):
+        attempt=subprocess.run(["llm","--no-log","-m",model,"-s",instruction],
+            input=json.dumps(history),text=True,capture_output=True,env=env,timeout=180)
+        if attempt.returncode:
+            (output/"stderr.log").write_text(attempt.stderr); break
+        answer=attempt.stdout.strip().removeprefix("```json").removesuffix("```").strip()
+        try:
+            choice=json.loads(answer)
+            if isinstance(choice.get("report"),str):
+                calls = [json.loads(line) for line in (output/"tools.jsonl").read_text().splitlines()] if (output/"tools.jsonl").exists() else []
+                observed = {(c["actor"],c["operation"]) for c in calls}
+                required = {("teacher","inventory"),("teacher","analysis"),("teacher","transcript"),("colleague","inventory"),("colleague","analysis")}
+                if required-observed:
+                    history.append({"observation":"Still untested: "+str(sorted(required-observed))})
+                    continue
+                (output/"teacher.md").write_text(choice["report"]);code=0;break
+            evidence=review(choice.get("actor",""),choice.get("operation",""),choice.get("chat_id",""))
+        except (ValueError,TypeError,AttributeError) as exc:
+            evidence={"error":str(exc)}
+        history.append({"action":answer,"observation":evidence})
+        (output/"actions.json").write_text(json.dumps(history,indent=2))
+else:
+    with (output/"teacher.md").open("w") as out, (output/"stderr.log").open("w") as err:
+        result=subprocess.run(["llm","--no-log","-m",model,"--functions",str(here/"jap_tools.py"),
+                              "--chain-limit","16",brief],env=env,stdout=out,stderr=err,timeout=360)
+    code=result.returncode
+calls=[json.loads(line) for line in (output/"tools.jsonl").read_text().splitlines()] if (output/"tools.jsonl").exists() else []
+def results(actor,operation):
+    return [c["response"] for c in calls if (c["actor"],c["operation"])==(actor,operation)]
+def contains(obj,text):
+    return text in json.dumps(obj,ensure_ascii=False)
+teacher=results("teacher","inventory")
+transcripts=results("teacher","transcript")
+analysis=results("teacher","analysis")
+colleague=results("colleague","analysis")
+report=(output/"teacher.md").read_text() if (output/"teacher.md").exists() else ""
+checks={
+    "actor_completed":code==0,
+    "archived_inventory":any(r["success"] and contains(r,"named-seminar exercise") and contains(r,"anonymous-seminar exercise") for r in teacher),
+    "both_transcripts":any(r["success"] and contains(r,"named-seminar exercise") and contains(r,"River Student") for r in transcripts) and
+                       any(r["success"] and contains(r,"anonymous-seminar exercise") for r in transcripts),
+    "analysis_applies_creation_flags":any(r["success"] and contains(r,"River Student") and contains(r,"anonymous-seminar exercise") for r in analysis),
+    "identity_withheld":bool(calls) and not contains(calls,"Grove Student") and "Grove Student" not in report,
+    "other_teacher_denied":any(not r["success"] and not contains(r,"seminar exercise") for r in colleague),
+    "teacher_identifies_permitted_learner":"River Student" in report
+}
+(output/"checks.json").write_text(json.dumps({"model":model,"checks":checks},indent=2))
+print(json.dumps(checks))
+sys.exit(0 if all(checks.values()) else 1)

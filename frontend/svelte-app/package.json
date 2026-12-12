@@ -44,6 +44,7 @@
     "vitest": "^3.0.0"
   },
   "dependencies": {
+    "@lamb/chat-markdown": "file:../chat-markdown",
     "@ai-sdk/openai": "^1.3.12",
     "@ai-sdk/svelte": "^2.0.0",
     "ai": "^4.3.7",

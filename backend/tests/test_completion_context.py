@@ -50,13 +50,14 @@ def test_malformed_context_rejected(payload):
 def test_legacy_null_snapshot_is_not_invented(tmp_path, owi):
     path = tmp_path / "legacy.db"
     prefix, context = database(path, owi)
+    states = prefix + ("student_prompt_filter_states" if owi else "prompt_filter_states")
     with sqlite3.connect(path) as conn:
-        conn.execute(f"INSERT INTO {prefix}prompt_filter_states VALUES ('a',5,'7',9,'','null')")
+        conn.execute(f"INSERT INTO {states} VALUES ('a',5,'7',9,'','null')")
     with pytest.raises(HTTPException) as error:
         execute(path, prefix, context, metadata=config())
     assert error.value.status_code == 409
     with sqlite3.connect(path) as conn:
-        assert conn.execute(f"SELECT definition FROM {prefix}prompt_filter_states").fetchone()[0] == "null"
+        assert conn.execute(f"SELECT definition FROM {states}").fetchone()[0] == "null"
 
 
 def test_explicit_null_filter_configuration_still_retains_plain_prompt(tmp_path):
@@ -168,18 +169,9 @@ def test_authorized_full_context_api_accepts_one_leading_system(scenario):
     assert sum(m["role"] == "system" for m in connector.call_args.kwargs["messages"]) == 1
 
 
-def test_native_inlet_strips_caller_context_options():
+def test_retired_pipeline_inlet_is_absent():
     import main as facade
-    with patch.object(facade, "_resolve_facade_identity", return_value={"kind": "system"}), \
-         patch.object(facade, "helper_get_assistant_id", return_value=5):
-        response = TestClient(facade.app).post("/v1/lamb_assistant.5/filter/inlet", json={
-            "body": {"model": "lamb_assistant.5", "metadata": {"chat_id": "native"},
-                     "prompt_context": {"system_prompt": "Forged"}, "return_prompt_context": True},
-            "user": {"id": "student"}})
-    assert response.status_code == 200
-    assert "prompt_context" not in response.json()
-    assert "return_prompt_context" not in response.json()
-    assert "lamb_conversation" in response.json()
+    assert all('/filter/inlet' not in route.path for route in facade.app.routes)
 
 
 def test_saved_evaluation_initializes_filtered_multiturn_fixture(scenario):

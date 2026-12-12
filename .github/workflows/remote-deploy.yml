@@ -63,7 +63,6 @@ jobs:
             RECREATE="backend"
             changed() { ! git diff --quiet "$PREVIOUS_HEAD" HEAD -- "$@"; }
             changed lamb-kb-server-stable/backend/requirements.txt && RECREATE="$RECREATE kb"
-            changed open-webui/backend/requirements.txt && RECREATE="$RECREATE openwebui"
             changed library-manager/pyproject.toml && RECREATE="$RECREATE library-manager"
 
             echo "Starting Docker services (recreating: $RECREATE)..."
