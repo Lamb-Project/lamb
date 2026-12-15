@@ -38,8 +38,11 @@ class Installation(unittest.TestCase):
             self.assertFalse(any(folder.rglob("*.py")), f"retired code still present in {name}")
         self.assertIn("archive/0.8-open-webui export-ignore",
                       (ROOT / ".gitattributes").read_text().splitlines())
-        self.assertIn("archive/0.8-open-webui/",
-                      (ROOT / ".dockerignore").read_text().splitlines())
+        ignored = (ROOT / ".dockerignore").read_text().splitlines()
+        for name in ("archive/0.8-open-webui/", "frontend/chat-markdown/node_modules/",
+                     "frontend/svelte-app/static/config.js", "frontend/module-*/static/config.js",
+                     "frontend/svelte-app/src/lib/version.js", "frontend/module-*/src/lib/version.js"):
+            self.assertIn(name, ignored)
 
     def test_isolated_default_secrets_and_non_destructive_rerun(self):
         first = self.run_setup("--port", "7099")
