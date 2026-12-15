@@ -32,6 +32,14 @@ class Installation(unittest.TestCase):
             "-f", "docker-compose.next.yaml", *args, "config", "--format", "json"], cwd=ROOT, env=self.runtime)
         return json.loads(output)["services"]
 
+    def test_native_creator_configuration(self):
+        for name in ("frontend/svelte-app/static/config.js.sample", "frontend/svelte-app/src/lib/config.js"):
+            source = (ROOT / name).read_text().lower()
+            self.assertNotIn("openwebuiserver", source, name)
+            self.assertNotIn("enableopenwebui", source, name)
+        self.assertFalse(any((ROOT / "backend/static/frontend").rglob("*.js")),
+                         "Obsolete compiled clients must stay out of public static files")
+
     def test_release_uses_only_native_chat_sources(self):
         for name in ("open-webui", "backend/lamb/owi_bridge", "backend/utils/pipelines"):
             folder = ROOT / name

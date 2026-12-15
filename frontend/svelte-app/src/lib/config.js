@@ -13,7 +13,6 @@ const defaultConfig = {
 	},
 	// Feature flags
 	features: {
-		enableOpenWebUi: true,
 		enableDebugMode: true,
 		enableLibraries: false
 	}

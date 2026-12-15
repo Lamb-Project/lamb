@@ -9,7 +9,9 @@ it('uses relative routes without runtime config', () => {
 it('merges partial config and follows the Creator host and prefix', () => {
  window.LAMB_CONFIG = {api:{baseUrl:'https://example.test/heavy/creator/'},features:{enableLibraries:false}};
  expect(getLambApiUrl('/lamb/v1/completions/list')).toBe('https://example.test/heavy/lamb/v1/completions/list');
- expect(getConfig().features.enableOpenWebUi).toBe(true);
+ expect(getConfig().features.enableDebugMode).toBe(true);
+ expect(getConfig().features).not.toHaveProperty('enableOpenWebUi');
+ expect(getConfig().api).not.toHaveProperty('openWebUiServer');
  expect(getConfig().features.enableLibraries).toBe(false);
 });
 it('retains explicitly configured split-server routes', () => {

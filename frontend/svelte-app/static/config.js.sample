@@ -22,9 +22,6 @@ window.LAMB_CONFIG = {
 		// Production: https://lamb.yourdomain.com
 		// Omit lambServer to follow baseUrl (same instance, including proxies).
 
-		// Full URL to the OpenWebUI server (if applicable)
-		openWebUiServer: 'http://localhost:8080',
-
     // API key for LAMB server authentication
     // Note: lambApiKey removed for security - now using user authentication tokens
   },
@@ -38,7 +35,6 @@ window.LAMB_CONFIG = {
   // Feature flags
   features: {
     // Enable/disable features as needed
-    enableOpenWebUi: true,
     enableDebugMode: true,
     enableLibraries: false
   }

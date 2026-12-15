@@ -33,6 +33,11 @@ for page in ('/', '/m/chat/', '/m/file-eval/'):
     expected = (root / page.strip('/') / 'index.html').read_bytes()
     if not expected or get(host + page) != expected:
         raise SystemExit(1)
+config = get(host + '/config.js')
+if not config or config != (root / 'config.js').read_bytes():
+    raise SystemExit('Frontend configuration differs from the release')
+if any(key in config.lower() for key in (b'enableopenwebui', b'openwebuiserver')):
+    raise SystemExit('Obsolete chat settings found in the served configuration')
 get('http://kb:9090/health')
 get('http://library-manager:9091/health')
 """

@@ -2041,7 +2041,7 @@ async def update_organization_user(request: Request, user_id: int, user_data: Or
             raise HTTPException(status_code=404, detail="User not found in this organization")
         refuse_system_administrator_target(admin_info, user)
         
-        # Update the display name, in LAMB and in the student chat (Open WebUI)
+        # Update the user’s display name in LAMB.
         if user_data.name is not None:
             name = user_data.name.strip()
             if not name or len(name) > 255:

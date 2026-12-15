@@ -123,13 +123,11 @@ LAMB takes privacy seriously:
 
 ### The Chat Interface
 
-LAMB's chat interface is based on Open WebUI, an open-source chat interface designed for AI interactions. This provides:
-- A familiar chat-style interaction similar to popular messaging apps
-- Clear distinction between user questions and assistant responses
-- Easy access to chat history
-- Support for markdown formatting in responses
-- The ability to start new conversations or continue existing ones
-- A clean, intuitive design that works well on both desktop and mobile devices
+Students can open LAMB chat from their course. In the chat they can
+- Read questions and answers in separate messages
+- View formatted responses with Markdown, tables and formulas
+- Reopen a conversation from their activity history or start a new one
+- Continue on a phone or desktop
 
 End users will primarily interact with LAMB through this chat interface, which they can access either through their LMS course (via LTI integration) or through direct login if they have been provided credentials.
 
