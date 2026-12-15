@@ -159,6 +159,7 @@ try:
         "python",
         "/app/native-test/oidc_platform.py",
     )
+    docker("exec", name, "python", "/app/native-test/ready.py", str(args.port + 2))
     subprocess.run(
         ["node", str(root / "testing/playwright/tests/native-chat.mjs")],
         env=environment,
@@ -167,6 +168,7 @@ try:
     if args.jap:
         if not args.jap_output:
             parser.error("--jap requires --jap-output")
+        docker("exec", name, "python", "/app/native-test/named_review.py")
         environment["NATIVE_RUN_CONTAINER"] = name
         for key in ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "PYTHONPATH"]:
             if key in os.environ:

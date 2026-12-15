@@ -2,6 +2,7 @@
 import json
 
 import pytest
+from rich.text import Text
 from typer.testing import CliRunner
 
 from lamb_cli.main import app
@@ -56,7 +57,9 @@ def test_processor_flags_cannot_pin_the_default(httpx_mock, mock_token):
 def test_bad_options_rejected_before_fetch(httpx_mock, mock_token, command, flags):
     result = runner.invoke(app, ["assistant", command, "42", *flags])
     assert result.exit_code == 2, result.output
-    assert "model-role" in result.output.replace("─", "-").replace("­", "") or "model role" in result.output.lower()
+    # Rich can insert colour sequences inside an option name on CI runners.
+    message = Text.from_ansi(result.output).plain.replace("─", "-").replace("\u00ad", "").lower()
+    assert "model-role" in message or "model role" in message
     assert not httpx_mock.get_requests()
 
 

@@ -112,6 +112,8 @@ if __name__ == "__main__":
     pem = private / "cert.pem"
     keyfile = private / "key.pem"
     pem.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    # Share only the test certificate with the readiness probe in this container.
+    (Path(os.environ["LAMB_DB_PATH"]) / "synthetic.pem").write_bytes(pem.read_bytes())
     keyfile.write_bytes(
         key.private_bytes(
             serialization.Encoding.PEM,
