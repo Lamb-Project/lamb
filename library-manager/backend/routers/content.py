@@ -13,7 +13,7 @@ from database.connection import get_session
 from database.models import ContentItem
 from dependencies import verify_token
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from schemas.content import (
     ContentItemListResponse,
     ContentItemStatusResponse,
@@ -21,6 +21,7 @@ from schemas.content import (
     PageListResponse,
 )
 from services import content_service, export_service
+from services.file_cleanup import CleanupConflict
 from services.library_service import get_library
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -124,34 +125,18 @@ async def get_item_status(
 
 
 @router.delete("/{lib_id}/items/{item_id}")
-async def delete_item(
-    lib_id: str,
-    item_id: str,
-    db: Session = Depends(get_session),
-) -> dict:
-    """Delete a content item from disk and database.
-
-    LAMB validates usage (KB references) before calling this endpoint.
-
-    Args:
-        lib_id: Library UUID.
-        item_id: Content item UUID.
-        db: Database session.
-
-    Returns:
-        Confirmation message.
-    """
-    item = content_service.get_content_item(db, item_id)
-    if item is None or item.library_id != lib_id:
+def delete_item(lib_id: str, item_id: str, db: Session = Depends(get_session)) -> JSONResponse:
+    """Complete small removals promptly and queue larger ones."""
+    try:
+        receipt = content_service.delete_content_item(db, None, lib_id, item_id)
+    except CleanupConflict as exc:
+        raise HTTPException(status_code=409, detail="Check the item storage location.") from exc
+    if receipt is None:
         raise HTTPException(status_code=404, detail="Item not found.")
-
-    deleted = content_service.delete_content_item(
-        db, item.organization_id, lib_id, item_id
+    return JSONResponse(
+        status_code=200 if receipt.complete else 202,
+        content={"message": f"Item {item_id} removed.", **receipt.response()},
     )
-    if not deleted:
-        raise HTTPException(status_code=500, detail="Failed to delete item.")
-
-    return {"message": f"Item {item_id} deleted."}
 
 
 # ---------------------------------------------------------------------------

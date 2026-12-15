@@ -1,5 +1,31 @@
 {
+	"creatorAccess": {
+		"open": "Abrir LAMB Creator",
+		"openIn": "Abrir LAMB Creator en {organization}",
+		"code": "Introducir un código de Creator"
+	},
 	"fileEval": {
+		"interface": {
+			"activities": "Actividades",
+			"lms": "Campus aún sin registrar",
+			"course": "Curso aún sin registrar",
+			"scoreExample": "Por ejemplo, 8,5",
+			"groupExample": "Por ejemplo, ABC12345",
+			"launch": "Abre la evaluación desde el curso.",
+			"expired": "La sesión ha caducado. Vuelve a abrir la actividad desde el curso.",
+			"unavailable": "El servicio de evaluación no está disponible. Comprueba el estado antes de repetir una acción.",
+			"invalidView": "El servidor ha devuelto una actividad incompleta. Intenta cargarla de nuevo.",
+			"pdfOnly": "Exporta el documento como PDF antes de entregarlo.",
+			"leaderOnly": "Solo quien entregó este PDF puede sustituirlo.",
+			"noEvaluator": "Elige un evaluador antes de revisar las entregas.",
+			"syncFailed": "Ha fallado el envío de notas. Comprueba el libro de calificaciones antes de repetirlo.",
+			"missingFile": "Archivo no disponible",
+			"offline": "Se ha interrumpido la conexión. Comprueba la actividad antes de repetir una acción.",
+			"unexpected": "No se ha podido leer la respuesta. Comprueba la actividad antes de repetir una acción."
+		},
+		"incompleteDeadline": "Indica la fecha y la hora o deja ambos campos vacíos.",
+		"checkStatus": "Consultar el estado de la evaluación",
+		"retry": "Volver a intentarlo",
 		"activityName": "Evaluación supervisada",
 		"upload": {
 			"title": "Entrega de trabajo",
@@ -11,6 +37,7 @@
 			"submitting": "Enviando…",
 			"submitted": "Entrega guardada.",
 			"alreadySubmitted": "Ya has entregado",
+			"replacementNotice": "El nuevo PDF necesita una nueva revisión. El libro de calificaciones del curso puede conservar la nota anterior hasta que el docente envíe otra.",
 			"resubmit": "Reemplazar entrega",
 			"groupCode": "Código de grupo",
 			"groupCodeHint": "Comparte este código para que otros se unan al grupo.",
@@ -124,12 +151,14 @@
 			"selectAll": "Seleccionar todas para evaluar automáticamente",
 			"submissionsFound": "{count} entregas encontradas",
 			"noStudentNote": "Sin nota",
+			"previousReview": "Revisión anterior de un archivo sustituido",
 			"syncProblems": {
 				"no_grade_service": "El LMS no ha indicado a LAMB adónde enviar las calificaciones de esta actividad. En el LMS, permite que esta actividad envíe calificaciones y ábrela una vez desde el LMS.",
 				"no_targets": "Ningún estudiante calificado tiene todavía un lugar para la calificación. Cada estudiante debe abrir la actividad desde el LMS después de permitir las calificaciones.",
 				"lti_not_configured": "LAMB no tiene configurados la clave y el secreto LTI. Consulta al administrador de LAMB.",
 				"lms_unreachable": "El servidor de LAMB no ha podido llegar al LMS. El LMS necesita una dirección a la que el servidor de LAMB pueda llegar. Consulta a tus administradores.",
 				"lms_refused_signature": "El LMS ha rechazado la calificación. Si la herramienta LAMB se cambió a LTI 1.3 en el LMS, cada estudiante debe abrir de nuevo la actividad. Si no, el secreto del LMS no es el de LAMB.",
+				"stale_grade": "La entrega o la nota ha cambiado durante el envío de las notas. Revisa la entrega actual antes de volver a intentarlo.",
 				"student_must_reopen": "El LMS todavía no tiene un lugar para la calificación de este estudiante. El estudiante debe abrir la actividad desde el LMS.",
 				"grades_not_enabled": "El LMS no permite que esta actividad envíe calificaciones. Permítelo en el LMS y abre la actividad una vez desde el LMS.",
 				"detail": "Detalle"

@@ -6,6 +6,8 @@ required_context: []
 optional_context: [language]
 ---
 
+For a Supervised Assessment evaluator use design-evaluator to confirm the exact assignment, draft feedback examples and check the grading policy. Reuse an existing rubric only when the teacher agrees it fits the assignment.
+
 Ask what should be assessed, the scoring scheme, criteria, performance levels and weights. Inspect an existing rubric with `lamb rubric get ID` when editing. Use the complete schema example below or an existing rubric, and report validation errors accurately.
 
 Create with `lamb rubric create TITLE --criteria JSON`, optionally --description, --subject, --grade-level, --scoring-type and --max-score. Edit with `lamb rubric update ID` and only the fields the user requests. Both writes require approval. For weight-only edits prefer `lamb rubric update ID --weights '{"Evidence":60,"Reasoning":40}'`, using exact unique names read from the rubric. This patches only weights while preserving all criterion and level IDs. A rubric already totaling 100 must continue to do so; an existing invalid total can be repaired incrementally. Do not combine --weights and --criteria. Read the result back before claiming completion.

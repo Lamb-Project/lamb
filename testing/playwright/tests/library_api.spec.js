@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { randomUUID } = require("node:crypto");
 const path = require("path");
 const fs = require("fs");
 require("dotenv").config({ path: path.join(__dirname, "..", ".env"), quiet: true });
@@ -7,10 +8,12 @@ require("dotenv").config({ path: path.join(__dirname, "..", ".env"), quiet: true
  * E2E tests for the Library Manager integration (Creator Interface API).
  *
  * These tests exercise the /creator/libraries/ endpoints through LAMB,
- * which proxies to the Library Manager microservice. No Svelte UI exists
- * yet, so all interactions are API-level via page.evaluate + fetch.
+ * which proxies to the Library Manager microservice. This suite checks the
+ * API contract. See library_ui.spec.js for the equivalent Creator workflow.
  */
 test.describe.serial("Library Manager integration", () => {
+  const libraryName = "Playwright Test Library " + randomUUID();
+  const renamed = "Renamed " + libraryName;
   let token;
   let libraryId;
   let itemId;
@@ -65,12 +68,12 @@ test.describe.serial("Library Manager integration", () => {
 
   test("create a library", async ({ page }) => {
     const res = await apiCall(page, "POST", "/creator/libraries", {
-      body: { name: "Playwright Test Library", description: "Automated E2E test" },
+      body: { name: libraryName, description: "Automated E2E test" },
     });
 
     expect(res.status).toBe(200);
     expect(res.data).toHaveProperty("id");
-    expect(res.data.name).toBe("Playwright Test Library");
+    expect(res.data.name).toBe(libraryName);
     expect(res.data.description).toBe("Automated E2E test");
     expect(res.data.is_shared).toBe(false);
     libraryId = res.data.id;
@@ -84,7 +87,7 @@ test.describe.serial("Library Manager integration", () => {
     expect(libs.length).toBeGreaterThanOrEqual(1);
     const ours = libs.find((l) => l.id === libraryId);
     expect(ours).toBeTruthy();
-    expect(ours.name).toBe("Playwright Test Library");
+    expect(ours.name).toBe(libraryName);
   });
 
   test("get library details", async ({ page }) => {
@@ -122,19 +125,15 @@ test.describe.serial("Library Manager integration", () => {
   });
 
   test("poll item status until ready", async ({ page }) => {
-    let status = "processing";
-    for (let i = 0; i < 15; i++) {
-      await page.waitForTimeout(1000);
+    await expect.poll(async () => {
       const res = await apiCall(
         page,
         "GET",
         `/creator/libraries/${libraryId}/items/${itemId}/status`,
       );
       expect(res.status).toBe(200);
-      status = res.data.status;
-      if (status === "ready" || status === "failed") break;
-    }
-    expect(status).toBe("ready");
+      return res.data.status;
+    }, { timeout: 45_000 }).toBe("ready");
   });
 
   test("get item details with metadata", async ({ page }) => {
@@ -172,17 +171,24 @@ test.describe.serial("Library Manager integration", () => {
       `/creator/libraries/${libraryId}/import-url`,
       {
         body: {
-          url: "https://raw.githubusercontent.com/anthropics/anthropic-cookbook/main/README.md",
+          url: process.env.LAMB_LIBRARY_RESTRICTED === "1"
+            ? "https://example.invalid/lesson"
+            : "https://raw.githubusercontent.com/anthropics/anthropic-cookbook/main/README.md",
           plugin_name: "url_import",
           title: "URL Import Test",
         },
       },
     );
 
-    // URL import may fail if network is unavailable in CI, so accept 200 or 502
-    if (res.status === 200) {
-      expect(res.data).toHaveProperty("item_id");
+    if (process.env.LAMB_LIBRARY_RESTRICTED === "1" || res.status === 403) {
+      expect(res.status).toBe(403);
+      expect(res.data.detail).toContain("url_import");
+      expect(res.data.detail).toContain("allowed_import_plugins");
+      return;
     }
+    // A disconnected development manager can return a gateway error.
+    expect([200, 502]).toContain(res.status);
+    if (res.status === 200) expect(res.data).toHaveProperty("item_id");
   });
 
   test("update library name", async ({ page }) => {
@@ -191,12 +197,12 @@ test.describe.serial("Library Manager integration", () => {
       "PUT",
       `/creator/libraries/${libraryId}`,
       {
-        body: { name: "Renamed Playwright Library" },
+        body: { name: renamed },
       },
     );
 
     expect(res.status).toBe(200);
-    expect(res.data.name).toBe("Renamed Playwright Library");
+    expect(res.data.name).toBe(renamed);
   });
 
   test("share library with organization", async ({ page }) => {
@@ -265,6 +271,7 @@ test.describe.serial("Library Manager integration", () => {
 
     expect(res.status).toBe(200);
     expect(res.data.message).toContain(libraryId);
+    libraryId = null;
   });
 
   test("verify library is gone", async ({ page }) => {

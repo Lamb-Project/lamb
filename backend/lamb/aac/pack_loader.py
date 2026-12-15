@@ -165,9 +165,9 @@ def about(pack):
     return (match.group(1).strip(), text[match.end():].lstrip('\n')) if match else ('', text)
 
 
-def lines_view(root=None):
+def lines_view(root=None, *, lines=None):
     """What an administrator chooses from: each line with its version, summary and document."""
-    lines, warnings, rows = installed_lines(root), [], []
+    lines, warnings, rows = lines or installed_lines(root), [], []
     for line in LINES:
         row = {'line': line, 'version': lines[line], 'development': line in DEV_LINES, 'summary': '', 'about': ''}
         if lines[line]:
@@ -178,6 +178,28 @@ def lines_view(root=None):
                 warnings.append(f'The {line} knowledge pack could not be verified: {exc}')
         rows.append(row)
     return rows, warnings
+
+
+def settings_packs(settings, root=None):
+    """Report what new sessions will load without changing the saved selection."""
+    requested = selected_line(settings)
+    try:
+        lines = installed_lines(root)
+        rows, warnings = lines_view(root, lines=lines)
+    except (ValueError, OSError, yaml.YAMLError) as exc:
+        return {'pack_lines': [], 'warnings': [f'The knowledge packs are unavailable: {exc}'],
+                'pack_resolution': {'requested_line': requested, 'effective_line': None,
+                                    'effective_version': None, 'fallback_reason': 'manifest_unavailable'}}
+    effective = requested if lines[requested] else 'stable'
+    version = next(row['version'] for row in rows if row['line'] == effective)
+    # load_pack falls back only for an empty line. A broken installed pack is
+    # an error and must never be reported as a successful fallback.
+    reason = 'empty_line' if requested != effective else None
+    if not version:
+        effective, reason = None, 'verification_failed'
+    return {'pack_lines': rows, 'warnings': warnings,
+            'pack_resolution': {'requested_line': requested, 'effective_line': effective,
+                                'effective_version': version, 'fallback_reason': reason}}
 
 
 def allowed_skills(pack, layers, integrations=None):

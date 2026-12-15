@@ -114,15 +114,11 @@ The wizard walks you through each setting with numbered menus:
 ```
 --- Assistant Configuration Wizard ---
 
-Select a connector:
-  1. openai (default)
-  2. ollama
-Choose [openai]: 1
-
-Select an LLM model:
-  1. gpt-4o
-  2. gpt-4o-mini (default)
-Choose [gpt-4o-mini]: 2
+Select a model role
+  1. default (default)
+  2. fast
+  3. specific
+Choose [default]: 1
 
 Select a prompt processor:
   1. simple_augment (default)
@@ -145,7 +141,20 @@ You can also force the wizard with `--interactive` / `-i`:
 lamb assistant create "My Bot" -i
 ```
 
-### Create an assistant — Scripting with Flags
+### Choose the assistant model in a script
+
+An assistant follows the organization's Default or Fast model at each call. If Fast is unavailable, the assistant uses Default until Fast returns. To save a specific model, use both named options. The wizard shows the provider and model lists only after you choose `specific`.
+
+```bash
+lamb assistant create "Math Tutor" --model-role default
+lamb assistant create "Quick Bot" --model-role fast
+lamb assistant update 42 --model-role fast
+lamb assistant update 42 --connector openai --llm gpt-4o
+```
+
+A named model that the school disables falls back to the organization default at completion. The next edit in Creator proposes Default. A role survives export and import. A named assistant imported in Creator starts on the destination organization's Default.
+
+### Create an assistant with flags
 
 For CI/CD and scripts, pass configuration directly as flags:
 
@@ -208,7 +217,7 @@ lamb assistant update <assistant-id> --system-prompt "Updated instructions..."
 You can also update the LLM configuration. The CLI fetches the current metadata and merges your changes:
 
 ```bash
-# Switch to a different model (keeps connector and processors unchanged)
+# For an assistant with a named model, keep the same connector and processors
 lamb assistant update <assistant-id> --llm gpt-4o
 
 # Enable vision on an existing assistant

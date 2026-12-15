@@ -1,10 +1,18 @@
 <script>
+    import { workspace } from '$lib/session/team';
+    import { teamText } from '$lib/utils/teams';
+    import { locale } from '$lib/i18n';
     import { writable } from 'svelte/store';
+    import { _ } from '$lib/i18n';
+    import CreatorAttachments from '$lib/components/CreatorAttachments.svelte';
+    import { uploadFailure, withAttachments } from '$lib/utils/chatAttachments';
+    import { chatEvent } from '$lib/utils/visionInput';
     import { onMount, onDestroy } from 'svelte';
     import { marked } from 'marked';
     import { renderMarkdownWithMath } from '$lib/utils/renderMarkdown.js';
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
     import { apiFetch } from '$lib/services/apiClient';
+    import { logger } from '$lib/utils/logger.js';
 
     // Track mount status so async fetches that resolve after the user
     // navigates away don't write state to a destroyed component, and so
@@ -59,23 +67,23 @@
 
     /**
      * @typedef {Object} ChatInterfaceProps
-     * @property {string} apiUrl - Base URL for the creator interface API.
-     * @property {string} userToken - User authentication token.
      * @property {string | null} [initialModel] - Optional initial model to select.
      * @property {string} assistantId - Assistant ID to chat with (required).
+     * @property {string} [unavailableMessage]
      */
     
     // --- Component Props (using Svelte 5 runes) ---
     let { 
-        apiUrl = '',            // Base URL for creator interface
-        userToken = '',         // User authentication token (replaces apiKey)
         initialModel = null,
+        unavailableMessage = '',
         assistantId = null      // Required for new proxy endpoint
     } = $props();
 
     // --- Component State (using Svelte 5 runes) ---
     let messages = $state(/** @type {Message[]} */([]));
     let input = $state('');
+    let attachments = $state(/** @type {File[]} */ ([]));
+    let attachmentError = $state('');
     let isLoading = $state(false);
     let models = $state(/** @type {string[]} */([]));
     let selectedModel = $state(initialModel ?? 'gpt-3.5-turbo');
@@ -83,6 +91,7 @@
     let renderMarkdown = $state(true);
     let modelsError = $state(/** @type {string|null} */ (null));
     let isStreaming = $state(false);
+    let chatError = $state('');
     let chatContainer = $state(/** @type {HTMLElement | null} */(null));
 
     // --- Chat History State ---
@@ -90,6 +99,13 @@
     let currentChatId = $state(/** @type {string|null} */(null));
     let currentChatTitle = $state('New Chat');
     let isLoadingChats = $state(false);
+    let listFailed = $state(false);
+    let loadFailed = $state(false);
+    let deleteFailed = $state(false);
+    let savingTitle = $state(false);
+    /** @type {Record<string, string>} */
+    let pendingTitles = $state({});
+    let listRequest = 0;
     let isEditingTitle = $state(false);
     let editTitleInput = $state('');
     let showSidebar = $state(true);
@@ -106,8 +122,7 @@
      * @param {string} message - Message to log
      */
     function logWithTime(message) {
-        const timestamp = new Date().toISOString().split('T')[1].replace('Z', '');
-        console.log(`[${timestamp}] CHAT: ${message}`);
+        logger.debug('Chat', new Date().toISOString(), message);
     }
 
     /**
@@ -154,31 +169,24 @@
      * Fetch chat list for current assistant
      */
     async function fetchChatList() {
+        if (workspace) return;
         if (!assistantId) return;
 
         isLoadingChats = true;
-        logWithTime(`Fetching chat list for assistant ${assistantId}`);
-
+        listFailed = false;
+        const request = ++listRequest;
         try {
             const response = await apiFetch(`/chats?assistant_id=${assistantId}&per_page=50`);
-
-            if (!isMounted) return;
-            if (!response.ok) {
-                throw new Error(`Failed to fetch chats: ${response.status}`);
-            }
-
+            if (!response.ok) throw new Error('Chat history unavailable');
             const data = await response.json();
-            if (!isMounted) return;
-            chatList = data.chats || [];
+            if (!Array.isArray(data?.chats)) throw new Error('Incomplete history');
+            if (!isMounted || request !== listRequest) return;
+            chatList = data.chats;
             logWithTime(`Loaded ${chatList.length} chats`);
-
         } catch (error) {
-            if (!isMounted) return;
-            if (isSessionExpired(error)) return;
-            console.error('Error fetching chat list:', error);
-            chatList = [];
+            if (isMounted && request === listRequest && !isSessionExpired(error)) listFailed = true;
         } finally {
-            if (isMounted) isLoadingChats = false;
+            if (isMounted && request === listRequest) isLoadingChats = false;
         }
     }
 
@@ -187,7 +195,8 @@
      * @param {string} chatId
      */
     async function loadChat(chatId) {
-        logWithTime(`Loading chat ${chatId}`);
+        if (isLoading || isDeletingChat) return;
+        loadFailed = false;
         isLoading = true;
 
         try {
@@ -202,12 +211,19 @@
             if (!isMounted) return;
 
             // Convert messages from response to our format
-            messages = (data.messages || []).map((msg, idx) => ({
+            if (data?.id !== chatId || !Array.isArray(data.messages)) throw new Error('Incomplete chat');
+            /** @type {Message[]} */
+            const received = data.messages;
+            const history = received.map((msg, idx) => ({
                 id: msg.id || `msg-${idx}`,
                 role: msg.role,
                 content: msg.content
             }));
 
+            attachments = [];
+            attachmentError = '';
+            chatError = '';
+            messages = history;
             currentChatId = data.id;
             currentChatTitle = data.title;
 
@@ -216,7 +232,7 @@
         } catch (error) {
             if (!isMounted) return;
             if (isSessionExpired(error)) return;
-            console.error('Error loading chat:', error);
+            loadFailed = true;
         } finally {
             if (isMounted) isLoading = false;
         }
@@ -226,6 +242,11 @@
      * Start a new chat session
      */
     function startNewChat() {
+        if (isLoading) return;
+        attachments = [];
+        attachmentError = '';
+        chatError = '';
+        loadFailed = false;
         logWithTime('Starting new chat');
         messages = [];
         currentChatId = null;
@@ -233,40 +254,41 @@
         isEditingTitle = false;
     }
 
-    /**
-     * Update chat title
-     */
-    async function updateChatTitle() {
-        if (!currentChatId || !editTitleInput.trim()) {
+    /** @param {KeyboardEvent} event */
+    function titleKeydown(event) {
+        if (event.key === 'Enter') void updateChatTitle();
+        if (event.key === 'Escape') {
+            if (currentChatId) delete pendingTitles[currentChatId];
             isEditingTitle = false;
-            return;
         }
-        
+    }
+
+    async function updateChatTitle() {
+        if (!isEditingTitle || savingTitle) return;
+        // Enter may also trigger blur. Close the editor synchronously and
+        // remember its chat while the teacher continues using the sidebar.
+        isEditingTitle = false;
+        const id = currentChatId;
         const newTitle = editTitleInput.trim();
-        logWithTime(`Updating chat title to: ${newTitle}`);
-        
+        if (!id || !newTitle) return;
+        delete pendingTitles[id];
+        if (newTitle === currentChatTitle) return;
+        savingTitle = true;
         try {
-            const response = await apiFetch(`/chats/${currentChatId}`, {
+            const response = await apiFetch(`/chats/${id}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ title: newTitle })
             });
-
+            if (!response.ok || !(await response.json())?.success) throw new Error('Title update failed');
             if (!isMounted) return;
-            if (response.ok) {
-                currentChatTitle = newTitle;
-                // Update in chat list
-                chatList = chatList.map(c =>
-                    c.id === currentChatId ? { ...c, title: newTitle } : c
-                );
-                logWithTime('Title updated successfully');
-            }
+            if (id === currentChatId) currentChatTitle = newTitle;
+            chatList = chatList.map(c => c.id === id ? { ...c, title: newTitle } : c);
+            logWithTime('Title updated');
         } catch (error) {
-            if (!isMounted) return;
-            if (isSessionExpired(error)) return;
-            console.error('Error updating title:', error);
+            if (isMounted && !isSessionExpired(error)) pendingTitles[id] = newTitle;
         } finally {
-            if (isMounted) isEditingTitle = false;
+            if (isMounted) savingTitle = false;
         }
     }
 
@@ -275,6 +297,8 @@
      * @param {string} chatId
      */
     function deleteChat(chatId) {
+        if (isLoading || savingTitle || isDeletingChat) return;
+        deleteFailed = false;
         chatToDeleteId = chatId;
         showDeleteChatModal = true;
     }
@@ -287,7 +311,7 @@
         isDeletingChat = true;
         
         const deletingChatId = chatToDeleteId;
-        logWithTime(`Deleting chat ${deletingChatId}`);
+        deleteFailed = false;
         
         try {
             const response = await apiFetch(`/chats/${deletingChatId}`, {
@@ -295,19 +319,20 @@
             });
 
             if (!isMounted) return;
-            if (response.ok) {
-                chatList = chatList.filter(c => c.id !== deletingChatId);
-                if (currentChatId === deletingChatId) {
-                    startNewChat();
-                }
-                logWithTime('Chat deleted');
-                showDeleteChatModal = false;
-                chatToDeleteId = null;
+            if (!response.ok || !(await response.json())?.success) throw new Error('Delete failed');
+            if (!isMounted) return;
+            delete pendingTitles[deletingChatId];
+            chatList = chatList.filter(c => c.id !== deletingChatId);
+            if (currentChatId === deletingChatId) {
+                startNewChat();
             }
+            logWithTime('Chat deleted');
+            showDeleteChatModal = false;
+            chatToDeleteId = null;
         } catch (error) {
             if (!isMounted) return;
             if (isSessionExpired(error)) return;
-            console.error('Error deleting chat:', error);
+            deleteFailed = true;
         } finally {
             if (isMounted) isDeletingChat = false;
         }
@@ -372,9 +397,10 @@
      * Sends messages to the chat API and handles streaming response.
      */
     async function handleSubmit() {
-        if (!input.trim() || isLoading) return;
+        if (unavailableMessage || !input.trim() || isLoading) return;
 
         logWithTime(`Submitting message with model: ${selectedModel}`);
+        chatError = '';
         isLoading = true;
         isStreaming = true;
 
@@ -394,11 +420,13 @@
             messages: messages.map(({ role, content }) => ({ role, content })),
             stream: true,
             chat_id: currentChatId,  // Include chat_id for persistence
-            persist_chat: true
+            persist_chat: !workspace
         };
 
         logWithTime(`Using model: ${payload.model}, chat_id: ${currentChatId || 'new'}`);
 
+        const pending = attachments;
+        attachmentError = '';
         const userInput = input;
         input = '';
 
@@ -416,15 +444,26 @@
             logWithTime(`Sending request to ${endpoint}`);
             const response = await apiFetch(endpoint, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
+                body: withAttachments(payload, pending),
                 signal,
             });
 
             if (!response.ok) {
-                const errorText = await response.text();
-                throw new Error(`API Error: ${response.status} - ${errorText}`);
+                const problem = await response.json().catch(() => null);
+                const code = uploadFailure(problem?.detail?.code);
+                if (pending.length && (code || response.status === 413)) {
+                    // A refused upload has no stored turn. Keep the question and files for correction.
+                    if (isMounted && messages.some(msg => msg.id === assistantMessageId)) {
+                        messages = messages.filter(msg => msg.id !== newUserMessage.id && msg.id !== assistantMessageId);
+                        input = userInput;
+                        attachmentError = code || 'tooLarge';
+                    }
+                    return;
+                }
+                throw new Error(problem?.detail?.code === 'imageRejected' ? 'imageRejected' : 'failed');
             }
+
+            if (isMounted && attachments === pending) attachments = [];
 
             // Get chat_id from response header (for new chats)
             const responseChatId = response.headers.get('X-Chat-Id');
@@ -472,26 +511,23 @@
                             continue;
                         }
 
-                        try {
-                            const parsedData = JSON.parse(jsonData);
-                            if (parsedData.choices && parsedData.choices[0] && parsedData.choices[0].delta) {
-                                const deltaContent = parsedData.choices[0].delta.content;
-                                if (deltaContent) {
-                                    currentAssistantContent += deltaContent;
-                                    messages = messages.map(msg =>
-                                        msg.id === assistantMessageId
-                                        ? { ...msg, content: currentAssistantContent }
-                                        : msg
-                                    );
-                                }
+                        const parsedData = chatEvent(jsonData);
+                        if (!parsedData) continue;
+                        if (parsedData.choices && parsedData.choices[0] && parsedData.choices[0].delta) {
+                            const deltaContent = parsedData.choices[0].delta.content;
+                            if (deltaContent) {
+                                currentAssistantContent += deltaContent;
+                                messages = messages.map(msg =>
+                                    msg.id === assistantMessageId
+                                    ? { ...msg, content: currentAssistantContent }
+                                    : msg
+                                );
                             }
-                            // Check for chat_id in response
-                            if (parsedData.chat_id && !currentChatId) {
-                                currentChatId = parsedData.chat_id;
-                                logWithTime(`Chat ID from stream: ${currentChatId}`);
-                            }
-                        } catch (e) {
-                            // Ignore parse errors for incomplete chunks
+                        }
+                        // Check for chat_id in response
+                        if (parsedData.chat_id && !currentChatId) {
+                            currentChatId = parsedData.chat_id;
+                            logWithTime(`Chat ID from stream: ${currentChatId}`);
                         }
                     }
                 }
@@ -545,14 +581,10 @@
             if (error?.name === 'AbortError') return;
             // Session-expired errors from apiFetch are already redirecting.
             if (isSessionExpired(error)) return;
-            logWithTime(`Error during chat submission: ${error.message}`);
-            console.error('Chat error:', error);
-            if (isMounted) {
-                messages = messages.map(msg =>
-                    msg.id === assistantMessageId
-                    ? { ...msg, content: `Error: ${error.message}` }
-                    : msg
-                );
+            if (isMounted && messages.some(msg => msg.id === assistantMessageId)) {
+                chatError = error?.message === 'imageRejected' ? 'rejected' : 'failed';
+                // Keep actual text if a reply was interrupted. Never send an alert in later model context.
+                if (!currentAssistantContent) messages = messages.filter(msg => msg.id !== assistantMessageId);
             }
         } finally {
             if (isMounted) {
@@ -600,12 +632,13 @@
 
 <div class="flex h-full chat-max-height border border-gray-300 rounded-md overflow-hidden shadow-sm">
     <!-- Sidebar: Chat History -->
-    {#if showSidebar}
+    {#if !workspace && showSidebar}
     <div class="w-64 flex-shrink-0 border-r border-gray-200 bg-gray-50 flex flex-col">
         <!-- Sidebar Header -->
         <div class="p-3 border-b border-gray-200 flex items-center justify-between">
             <span class="font-medium text-gray-700 text-sm">Chat History</span>
             <button
+                disabled={isLoading}
                 onclick={() => startNewChat()}
                 class="px-2 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 flex items-center gap-1"
                 title="Start new chat"
@@ -621,6 +654,11 @@
         <div class="flex-grow overflow-y-auto">
             {#if isLoadingChats}
                 <div class="p-4 text-center text-gray-500 text-sm">Loading...</div>
+            {:else if listFailed}
+                <p class="p-3 text-red-700 text-sm" role="alert">
+                    {$_('assistants.detail.historyFailed')}
+                    <button class="underline" onclick={fetchChatList}>{$_('assistants.detail.retryHistory')}</button>
+                </p>
             {:else if chatList.length === 0}
                 <div class="p-4 text-center text-gray-500 text-sm">No chats yet</div>
             {:else}
@@ -633,6 +671,7 @@
                                     {currentChatId === chat.id ? 'bg-blue-100 text-blue-800' : 'text-gray-700'}"
                                 role="button"
                                 tabindex="0"
+                                aria-disabled={isLoading}
                                 onclick={() => loadChat(chat.id)}
                                 onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') loadChat(chat.id); }}
                             >
@@ -642,6 +681,7 @@
                                     onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); deleteChat(chat.id); } }}
                                     class="opacity-0 group-hover:opacity-100 p-1 text-gray-400 hover:text-red-600 transition-opacity"
                                     title="Delete chat"
+                                    disabled={isLoading || savingTitle || isDeletingChat}
                                 >
                                     <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
@@ -672,7 +712,10 @@
         <!-- Header -->
         <div class="p-2 border-b border-gray-200 bg-gray-50 flex items-center justify-between gap-2">
             <!-- Toggle Sidebar (when hidden) -->
-            {#if !showSidebar}
+            {#if workspace}
+                <button class="rounded border bg-white px-2 py-1 text-sm font-medium" disabled={isStreaming}
+                    onclick={() => startNewChat()}>{teamText($locale).newChat}</button>
+            {:else if !showSidebar}
                 <button
                     onclick={() => showSidebar = true}
                     class="p-1 text-gray-500 hover:text-gray-700"
@@ -686,21 +729,24 @@
             
             <!-- Chat Title (editable) -->
             <div class="flex-grow min-w-0">
-                {#if isEditingTitle}
+                {#if workspace}
+                    <p class="text-sm text-slate-600">{teamText($locale).temp}</p>
+                {:else if isEditingTitle}
                     <input
                        type="text"
+                       aria-label={$_('assistants.detail.editChatTitle')}
                        bind:value={editTitleInput}
                        onblur={() => updateChatTitle()}
-                       onkeydown={(e) => { if (e.key === 'Enter') updateChatTitle(); if (e.key === 'Escape') isEditingTitle = false; }}
+                       onkeydown={titleKeydown}
                        class="w-full px-2 py-1 text-lg font-semibold text-gray-700 border border-blue-500 rounded focus:outline-none"
                        use:focusOnMount
                    />
                 {:else}
                     <button
-                        onclick={() => { if (currentChatId) { editTitleInput = currentChatTitle; isEditingTitle = true; } }}
+                        onclick={() => { if (currentChatId) { editTitleInput = pendingTitles[currentChatId] ?? currentChatTitle; isEditingTitle = true; } }}
                         class="text-lg font-semibold text-gray-700 hover:text-blue-600 truncate block w-full text-left"
                         title={currentChatId ? "Click to edit title" : "Start chatting to create a new chat"}
-                        disabled={!currentChatId}
+                        disabled={!currentChatId || savingTitle || isLoading}
                     >
                         {currentChatTitle}
                     </button>
@@ -714,6 +760,12 @@
             </label>
         </div>
 
+        {#if loadFailed}
+            <p class="p-2 text-sm text-red-700" role="alert">{$_('assistants.detail.chatLoadFailed')}</p>
+        {/if}
+        {#if currentChatId && pendingTitles[currentChatId]}
+            <p class="p-2 text-sm text-red-700" role="alert">{$_('assistants.detail.renameFailed')}</p>
+        {/if}
         <!-- Message Display Area -->
         <div bind:this={chatContainer} class="flex-grow p-4 overflow-y-auto space-y-4 bg-white">
             {#if messages.length === 0}
@@ -787,18 +839,25 @@
         </div>
 
         <!-- Input Area -->
+        {#if unavailableMessage}
+            <p role="status" class="px-3 py-2 text-sm text-amber-900 bg-amber-50">{unavailableMessage}</p>
+        {/if}
         <div class="p-3 border-t border-gray-200 bg-gray-50">
-            <form data-aac-transient onsubmit={(e) => { e.preventDefault(); handleSubmit(); return false; }} class="flex items-center space-x-2">
+            {#if chatError}
+                <p role="alert" class="mb-2 text-sm text-red-700">{$_('assistants.form.vision.' + chatError)}</p>
+            {/if}
+            <CreatorAttachments {assistantId} disabled={isLoading} bind:files={attachments} bind:error={attachmentError} />
+            <form data-aac-transient onsubmit={(e) => { e.preventDefault(); handleSubmit(); return false; }} class="flex items-center space-x-2 [&>input]:min-w-0">
                 <input
                     type="text"
                     bind:value={input}
                     placeholder="Type your message..."
-                    disabled={isLoading}
+                    disabled={isLoading || !!unavailableMessage}
                     class="flex-grow border border-gray-300 rounded-md p-2 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-100"
                 />
                 <button
                     type="submit"
-                    disabled={isLoading || !input.trim()}
+                    disabled={isLoading || !!unavailableMessage || !input.trim()}
                     class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     {#if isLoading}
@@ -820,7 +879,7 @@
     bind:isOpen={showDeleteChatModal}
     bind:isLoading={isDeletingChat}
     title="Delete Chat"
-    message="Are you sure you want to delete this chat? This action cannot be undone."
+    message={deleteFailed ? $_('assistants.detail.deleteChatFailed') : 'Are you sure you want to delete this chat? This action cannot be undone.'}
     confirmText="Delete"
     variant="danger"
     onconfirm={confirmDeleteChat}

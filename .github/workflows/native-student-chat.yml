@@ -1,0 +1,101 @@
+name: Native student chat
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'docker-compose.next*.yaml'
+      - 'testing/native-chat/**'
+      - 'testing/assessment-names.test.mjs'
+      - 'Documentation/FAQ.md'
+      - 'testing/playwright/tests/native-chat*.mjs'
+      - '.github/workflows/native-student-chat.yml'
+      - 'scripts/check_frontend.py'
+      - 'scripts/tests/test_frontend_checks.py'
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'docker-compose.next*.yaml'
+      - 'testing/native-chat/**'
+      - 'testing/assessment-names.test.mjs'
+      - 'Documentation/FAQ.md'
+      - 'testing/playwright/tests/native-chat*.mjs'
+      - '.github/workflows/native-student-chat.yml'
+      - 'scripts/check_frontend.py'
+      - 'scripts/tests/test_frontend_checks.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  supervised-assessment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check assessment screens, language and labels
+        run: |
+          node --test testing/assessment-names.test.mjs
+          npm --prefix frontend/module-file-eval test
+  frontend-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        app: [svelte-app, module-chat]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run unit and component tests
+        working-directory: frontend/${{ matrix.app }}
+        run: |
+          npm install --no-audit --no-fund
+          node scripts/generate-version.js
+          npm run test:unit -- --run
+      - name: Reject new static diagnostics
+        env:
+          CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          APP: ${{ matrix.app }}
+        run: |
+          python3 -m unittest discover -s scripts/tests -p test_frontend_checks.py
+          if [[ -z "$CHECK_BASE" || "$CHECK_BASE" =~ ^0+$ ]]; then
+            CHECK_BASE=$(git rev-parse HEAD^)
+          fi
+          python3 scripts/check_frontend.py "$APP" --base "$CHECK_BASE"
+  fresh-and-upgraded:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Creator loading and lifecycle guards
+        working-directory: frontend/svelte-app
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+          npm run check:resilience
+      - name: Offline migration regression
+        run: PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_student_chat_import.py
+      - name: Build native LAMB
+        run: docker build -f backend/Dockerfile -t lamb:native-test .
+      - name: Install Chromium
+        working-directory: testing/playwright
+        run: |
+          npm install
+          npx playwright install --with-deps chromium
+      - name: Student, teacher and upgrade journeys
+        env:
+          CHROME_CHANNEL: chromium
+        run: python testing/native-chat/run.py --packaged --image lamb:native-test

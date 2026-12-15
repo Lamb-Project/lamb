@@ -1,6 +1,6 @@
 """Resolve Moodle resources through a live, verified instructor course."""
 from moodle_cli.services.course import CourseService
-from moodle_cli.services.forum import ForumService
+from .forum_targets import read_posts, remember_listing
 from .scope import MoodleScope
 from .reads import execute_read, plain
 
@@ -11,6 +11,7 @@ COURSE_READS=frozenset({'course.get','course.contents','course.inventory','calen
 # Parameter, module name. IDs are activity instances, not course-module IDs.
 RESOURCE_READS={
     'assign.status':('assign_id','assign'),
+    'assign.statement':('assign_id','assign'),
     'choice.results':('choice_id','choice'),
     'database.entries':('database_id','data'),
     'feedback.analysis':('feedback_id','feedback'),
@@ -114,6 +115,12 @@ def execute_scoped_read(client,key,params,*,owner_moodle_id,context):
         elif key in RESOURCE_READS:
             field,kind=RESOURCE_READS[key]
             if not owns(params[field],kind):raise PermissionError('Moodle activity is outside the selected instructor course')
+            if key == 'assign.statement':
+                from .assignment_statement import read_statement
+                matches = [m for m in modules if m.get('modname') == kind and int(m.get('instance', 0)) == params[field]]
+                if len(matches) != 1:
+                    raise PermissionError('Select a single assignment in this course')
+                return read_statement(client, course, params[field], int(matches[0]['id']))
         elif key in {'assign.submissions','assign.grades'}:
             if not params['assignment_ids'] or not all(owns(a,'assign') for a in params['assignment_ids']):
                 raise PermissionError('Moodle assignment is outside the selected instructor course')
@@ -121,14 +128,7 @@ def execute_scoped_read(client,key,params,*,owner_moodle_id,context):
             if not any(int(m['id'])==params['cmid'] for m in modules):
                 raise PermissionError('Moodle module is outside the selected instructor course')
         elif key=='forum.posts':
-            forum=ForumService(client)
-            found=False
-            for module in modules:
-                if module.get('modname')!='forum':continue
-                discussions=forum.get_discussions(int(module['instance']))
-                if any((d.discussion or d.id)==params['discussion_id'] for d in discussions):
-                    found=True;break
-            if not found:raise PermissionError('Moodle discussion is outside the selected instructor course')
+            return read_posts(client,course,modules,params,context)
     if key == 'content.list' and params['module_type'] in {'page', 'book'}:
         from .document_sources import list_activities
         # The metadata-only view replaces the raw HTML-bearing activity result.
@@ -138,6 +138,8 @@ def execute_scoped_read(client,key,params,*,owner_moodle_id,context):
         from .documents import remember_files
         return remember_files(execute_read(client,key,params,owner_moodle_id=owner_moodle_id),params,context)
     result=execute_read(client,key,params,owner_moodle_id=owner_moodle_id)
+    if key=='forum.discussions':
+        remember_listing(context,course,params['forum_id'],result)
     if key=='wiki.pages':
         proofs=context.setdefault('wiki_pages',{})
         for page in result:

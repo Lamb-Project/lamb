@@ -1,4 +1,8 @@
+> **LAMB 0.9** uses a single web origin. Follow the [native installation guide](native-09.md) and [upgrade procedure](../native-student-chat-upgrade.md) for this release. The Open WebUI service, second domain and proxy headers below belong to earlier releases.
+
 # LAMB NEXT — Local Deployment Guide
+
+For 0.9 native chat, follow the [0.9 installation and upgrade guide](../native-student-chat-upgrade.md). The instructions below describe the earlier Open WebUI deployment.
 
 This document is designed to be fed to an AI coding agent (like GitHub Copilot) that will autonomously deploy LAMB NEXT locally for development or testing purposes.
 

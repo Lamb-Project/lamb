@@ -5,6 +5,10 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
 	plugins: [tailwindcss(), sveltekit()],
+	// Keep even small KaTeX fonts on the same origin under the HTML policy.
+	build: {
+		assetsInlineLimit: file => /\.(?:woff2?|ttf|otf)$/i.test(file) ? false : undefined
+	},
 	// Ensure Svelte and related packages are properly pre-bundled to avoid
 	// "lifecycle_outside_component" errors from duplicate Svelte instances
 	optimizeDeps: {
@@ -51,6 +55,8 @@ export default defineConfig({
 				test: {
 					name: 'client',
 					environment: 'jsdom',
+					// The renderer imports KaTeX CSS. Let Vite process it in component tests.
+					server: { deps: { inline: ['@lamb/chat-markdown'] } },
 					clearMocks: true,
 					include: ['src/**/*.svelte.{test,spec}.{js,ts}'],
 					exclude: ['src/lib/server/**'],

@@ -2,10 +2,11 @@
 import hashlib
 import json
 from pathlib import PurePosixPath
-from moodle_cli.services.course import CourseService
+from moodle_cli.services.course import CourseContent, CourseService
 from .scope import MoodleScope
 from .documents import Download, download_file, session_scope, MAX_BYTES
 from .html_document import convert_html
+from .workload import MAX_INVENTORY, bounded
 
 
 def digest(value):
@@ -14,48 +15,84 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def modules(client, course):
-    return [m for s in CourseService(client).get_contents(course) for m in s.modules]
+def modules(client, course, *, locations=None):
+    result = []
+    # Inspect the raw list before constructing all the course models.
+    sections = CourseService(client).call('core_course_get_contents', courseid=course)
+    for section in bounded(sections, label='sections'):
+        if not isinstance(section, dict):
+            raise ValueError('Malformed Moodle section. Inspect the course inventory.')
+        children = bounded(section.get('modules', []), label='modules')
+        if len(result) + len(children) > MAX_INVENTORY:
+            raise ValueError(f'Course exceeds {MAX_INVENTORY} modules. Split the course before importing.')
+        result.extend(CourseContent(**section).modules)
+    if locations is not None:
+        # Use the same bounded section response as the source checks. Keep
+        # presentation metadata out of durable file identities and provenance.
+        from .course_structure import with_subsection_links
+        for section in with_subsection_links(list(sections)):
+            parent = (section.get("subsection_of") or {}).get("section_name")
+            for module in section.get("modules", []):
+                locations[int(module["id"])] = {
+                    "parent": str(parent or "")[:255],
+                    "section": str(section.get("name") or "")[:255],
+                    "module": str(module.get("name") or "")[:255],
+                }
+    return result
 
 
 def book_chapters(module):
-    entries = module.get('contents', [])
+    entries = bounded(module.get('contents', []))
     structure = next((e for e in entries if e.get('filename') == 'structure' and e.get('type') == 'content'), None)
     if not structure:
         raise ValueError('Moodle did not provide this book’s chapter structure')
-    tree = json.loads(structure['content'])
+    if not isinstance(structure.get('content'), str) or len(structure['content']) > 1024**2:
+        raise ValueError('Moodle book structure exceeds the inventory limit')
+    try:
+        tree = json.loads(structure['content'])
+    except (ValueError, RecursionError):
+        raise ValueError('Moodle book structure is invalid or too deeply nested') from None
+    by_path = {e.get('filepath'): e for e in entries if e.get('filename') == 'index.html'}
     visible, hidden = [], 0
-    def walk(nodes, parent_hidden=False):
+    def walk(nodes, parent_hidden=False, depth=0):
         nonlocal hidden
-        for node in nodes:
+        if depth > 32:
+            raise ValueError('Book nesting exceeds 32 levels. Split the book into smaller sections.')
+        for node in bounded(nodes):
+            if hidden + len(visible) >= MAX_INVENTORY:
+                raise ValueError('Moodle book has too many chapters. Split the book before importing.')
             is_hidden = parent_hidden or bool(int(node.get('hidden', 0)))
             if is_hidden:
                 hidden += 1
             else:
                 href = node['href'].strip('/')
                 path = '/' + href.rsplit('/', 1)[0] + '/'
-                file = next((f for f in entries if f.get('filepath') == path and f.get('filename') == 'index.html'), None)
+                if len(visible) >= 100:
+                    raise ValueError('Book import is limited to 100 visible chapters')
+                file = by_path.get(path)
                 if not file: raise ValueError('Moodle chapter export is incomplete; nothing imported')
                 visible.append({'title': node['title'], 'level': int(node.get('level', 0)),
                     'chapter_id': int(path.strip('/')), 'url': file['fileurl'], 'filename': 'index.html',
                     'filesize': file.get('filesize', 0), 'timemodified': file.get('timemodified', 0)})
-            walk(node.get('subitems', []), is_hidden)
+            walk(node.get('subitems', []), is_hidden, depth + 1)
     walk(tree)
-    if len(visible) > 100: raise ValueError('Book import is limited to 100 visible chapters')
+    if sum(int(item['filesize'] or 0) for item in visible) > MAX_BYTES:
+        raise ValueError('Combined book exceeds the 10 MiB import limit')
     return visible, hidden
 
 
-def activity_sources(client, kind, course, owner_moodle_id, base_url, selected=None):
-    course = MoodleScope(client, owner_moodle_id).require_teacher(course)
+def activity_sources(client, kind, course, owner_moodle_id, base_url, selected=None, *, verified_module=None):
+    if verified_module is None:
+        course = MoodleScope(client, owner_moodle_id).require_teacher(course)
     result = []
-    for module in modules(client, course):
+    for module in ([verified_module] if verified_module is not None else modules(client, course)):
         if module.get('modname') != kind: continue
         if module.get('uservisible') is False or module.get('visible') == 0: continue
         if selected is not None and int(module['instance']) != selected: continue
         proof = {'kind': kind, 'course_id': course, 'module_id': int(module['id']),
             'item_id': int(module['instance']), 'title': str(module.get('name', ''))[:1000],
             'source_url': base_url.rstrip('/') + '/mod/' + kind + '/view.php?id=' + str(module['id'])}
-        entries = module.get('contents', [])
+        entries = bounded(module.get('contents', []))
         if kind == 'page':
             # Moodle exports an index.html plugin-file URL. Listing never needs
             # mod_page_get_pages_by_courses (which returns every Page body).
@@ -155,10 +192,13 @@ def materialize(proof, raw, base_url, token, single_file):
         if raw is None:
             raw = download_file(base_url, token, proof['file'], single_file=True).content.decode('utf-8')
         originals['original.html'] = raw.encode()
+        if len(originals['original.html']) > MAX_BYTES:
+            raise ValueError('Page source exceeds the 10 MiB import limit')
         text, losses = convert_html(raw, proof['source_url'])
         download = Download('page-' + str(proof['item_id']) + '.md', text.encode(), 'text/markdown')
     else:
         parts = ['# ' + proof['title']]
+        converted = len(parts[0].encode())
         for chapter in proof['chapters']:
             source = download_file(base_url, token, chapter, single_file=True)
             originals[str(chapter['chapter_id']) + '.html'] = source.content
@@ -167,6 +207,9 @@ def materialize(proof, raw, base_url, token, single_file):
             text, dropped = convert_html(source.content.decode('utf-8'), proof['source_url'])
             for key, n in dropped.items(): losses[key] = losses.get(key, 0) + n
             parts.append('#' * min(6, chapter['level'] + 2) + ' ' + chapter['title'] + '\n\n' + text)
+            converted += len(parts[-1].encode()) + 2
+            if converted > MAX_BYTES:
+                raise ValueError('Converted book exceeds the 10 MiB limit')
         if not proof['chapters']: raise ValueError('Book has no visible chapters to import')
         download = Download('book-' + str(proof['item_id']) + '.md', '\n\n'.join(parts).encode(), 'text/markdown')
     if len(download.content) > MAX_BYTES: raise ValueError('Converted document exceeds the 10 MiB limit')

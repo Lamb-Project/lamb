@@ -1,5 +1,31 @@
 {
+	"creatorAccess": {
+		"open": "Obre LAMB Creator",
+		"openIn": "Obre LAMB Creator a {organization}",
+		"code": "Introdueix un codi de Creator"
+	},
 	"fileEval": {
+		"interface": {
+			"activities": "Activitats",
+			"lms": "Campus encara sense registrar",
+			"course": "Curs encara sense registrar",
+			"scoreExample": "Per exemple, 8,5",
+			"groupExample": "Per exemple, ABC12345",
+			"launch": "Obre l'avaluació des del curs.",
+			"expired": "La sessió ha caducat. Torna a obrir l'activitat des del curs.",
+			"unavailable": "El servei d'avaluació no està disponible. Comprova l'estat abans de repetir una acció.",
+			"invalidView": "El servidor ha retornat una activitat incompleta. Torna-la a carregar.",
+			"pdfOnly": "Exporta el document com a PDF abans de lliurar-lo.",
+			"leaderOnly": "Només qui ha lliurat aquest PDF el pot substituir.",
+			"noEvaluator": "Tria un avaluador abans de revisar els lliuraments.",
+			"syncFailed": "Ha fallat l'enviament de notes. Comprova el llibre de qualificacions abans de repetir-lo.",
+			"missingFile": "Fitxer no disponible",
+			"offline": "S'ha interromput la connexió. Comprova l'activitat abans de repetir una acció.",
+			"unexpected": "No s'ha pogut llegir la resposta. Comprova l'activitat abans de repetir una acció."
+		},
+		"incompleteDeadline": "Indica la data i l’hora o deixa tots dos camps buits.",
+		"checkStatus": "Consulta l’estat de l’avaluació",
+		"retry": "Torna-ho a provar",
 		"activityName": "Avaluació supervisada",
 		"upload": {
 			"title": "Lliurament de treball",
@@ -11,6 +37,7 @@
 			"submitting": "Enviant…",
 			"submitted": "Lliurament desat.",
 			"alreadySubmitted": "Ja has lliurat",
+			"replacementNotice": "Cal tornar a revisar el PDF si el substitueixes. El llibre de qualificacions del curs pot conservar la nota anterior fins que el docent n’enviï una de nova.",
 			"resubmit": "Substituir lliurament",
 			"groupCode": "Codi de grup",
 			"groupCodeHint": "Comparteix aquest codi per unir-se al grup.",
@@ -124,12 +151,14 @@
 			"selectAll": "Seleccionar totes per avaluar automàticament",
 			"submissionsFound": "{count} lliuraments trobats",
 			"noStudentNote": "Sense nota",
+			"previousReview": "Revisió anterior d’un fitxer substituït",
 			"syncProblems": {
 				"no_grade_service": "L’LMS no ha indicat a LAMB on enviar les qualificacions d’aquesta activitat. A l’LMS, permet que aquesta activitat enviï qualificacions i obre-la una vegada des de l’LMS.",
 				"no_targets": "Cap estudiant qualificat té encara un lloc per a la qualificació. Cada estudiant ha d’obrir l’activitat des de l’LMS després de permetre les qualificacions.",
 				"lti_not_configured": "LAMB no té configurats la clau i el secret LTI. Consulta l’administrador de LAMB.",
 				"lms_unreachable": "El servidor de LAMB no ha pogut arribar a l’LMS. L’LMS necessita una adreça on el servidor de LAMB pugui arribar. Consulta els teus administradors.",
 				"lms_refused_signature": "L’LMS ha rebutjat la qualificació. Si l’eina LAMB es va canviar a LTI 1.3 a l’LMS, cada estudiant ha de tornar a obrir l’activitat. Si no, el secret de l’LMS no és el de LAMB.",
+				"stale_grade": "El lliurament o la nota ha canviat durant l’enviament de les notes. Revisa el lliurament actual abans de tornar-ho a provar.",
 				"student_must_reopen": "L’LMS encara no té un lloc per a la qualificació d’aquest estudiant. L’estudiant ha d’obrir l’activitat des de l’LMS.",
 				"grades_not_enabled": "L’LMS no permet que aquesta activitat enviï qualificacions. Permet-ho a l’LMS i obre l’activitat una vegada des de l’LMS.",
 				"detail": "Detall"

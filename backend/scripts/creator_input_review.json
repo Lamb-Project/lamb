@@ -1,0 +1,254 @@
+{
+  "overview": [
+    "Use the operation row to find its handler. Plain field names are query parameters unless marked as path or header inputs. A question mark means the field may be omitted. An equals sign introduces the declared default. The body model table below expands JSON model names. The table excludes response models, authentication credentials and example data.",
+    "",
+    "Each section describes the client flow and the server rule to preserve. The last column identifies the handler and lists selected checks it calls directly. Conditions, helpers, dependencies, middleware, custom validators and remote services can impose further checks. A row is a source review, never a claim that every branch was exercised. Run the tests for the affected area before changing a rule.",
+    "",
+    "## Decisions for clients",
+    "",
+    "- Minimal assistant creation needs a name. The owner’s organization supplies the model and connector. The normal processor is `simple_augment` and retrieval defaults to `no_rag`. New assistant names are sanitized and prefixed by the server.",
+    "- For partial edits, `metadata` wins over `api_callback` and `system_prompt` wins over `instructions`. A complete plugin configuration replaces stored metadata, with the existing prompt-filter compatibility rule. A partial edit keeps unspecified settings. Reject malformed metadata before filling defaults.",
+    "- For `simple_augment`, a nonempty plain template must contain `{user_input}`. A KB or single-file processor needs `{user_input}`, `{context}` and its source. A rubric needs a rubric selection. Its prompt template is empty or fixed to `{user_input}`. Leave the legacy saved rubric template alone on an unrelated edit. Custom prompt processors own their rules.",
+    "- Keep actionable `detail` strings. Input helpers expose `X-Lamb-Error` and `X-Lamb-Field` for supported validation failures. Model validation may return a structured 422 detail list. Read a job or run result separately from the acceptance of its request.",
+    "- When editing a test, omit fields that should stay unchanged. Empty `expected_behavior` clears the expectation. To run every case send an empty object or no body. A single case needs a valid `scenario_id`. The client and embedded shell check this selection before an API call.",
+    "",
+    "## Maintaining this review",
+    "",
+    "Run `python -m scripts.creator_input_contracts --check` from `backend` in the test environment. The command uses a temporary database and ignores local deployment settings. When a contract changes, review `backend/scripts/creator_input_review.json` alongside the form, CLI and server. Then use `--write` and inspect the diff. Use `--standalone` for a snapshot without checkout-relative source links.",
+    "",
+    "Test coverage includes `test_creator_input_documents.py`, `test_creator_assistant_defaults.py`, `test_creator_admin_inputs.py`, `test_assistant_config_rules.py` and `test_assistant_metadata_defaults.py` in `backend/tests`. The CLI tests include `test_scenario_input.py` and `test_liteshell_inventory.py`. The form tests live alongside the assistant components."
+  ],
+  "areas": {
+    "creator_interface.assistant_router": [
+      "Assistants",
+      "lib/services/assistantService.js",
+      "The form trims the name, selects configured providers and checks the prompt, file, rubric or KB choice. It sends a complete configuration on save. The service filters edit fields.",
+      "Resolve defaults for the owner, check assistant access and sanitize new names. Merge a partial edit before validating changes to prompt or retrieval inputs. Keep legacy configurations editable when those inputs did not change."
+    ],
+    "creator_interface.api_keys_router": [
+      "Creator API keys",
+      "lib/services/apiKeysService.js",
+      "The key page displays available assistants and submits the selected scope.",
+      "Use the authenticated Creator and recheck the selected assistants. Keep issue, list and revoke operations separate. Never put key material in a URL."
+    ],
+    "creator_interface.takeover_router": [
+      "Delegated support",
+      "lib/services/takeoverService.js",
+      "The browser starts or ends a support session and acknowledges notices.",
+      "Derive acting and represented accounts from the session. Preserve delegated restrictions when reading a resource or applying a change."
+    ],
+    "creator_interface.knowledges_router": [
+      "Knowledge bases",
+      "lib/services/knowledgeBaseService.js",
+      "Creator selects a plugin, hides advanced defaults and submits an upload as multipart or a base import as JSON. It repeats array fields and sends explicit booleans.",
+      "Check collection access, ownership of the job or file and the plugin's supported parameters. Treat remote job acceptance separately from the result. Recheck access for retries and reads."
+    ],
+    "creator_interface.creator_move_router": [
+      "Individual Creator transfers",
+      "routes/admin/+page.svelte",
+      "Choose the destination, role, conflict strategy and usage history. Changing a choice clears the preview. If confirmation is lost, check the current organization and role before considering a new move.",
+      "Require a system administrator and a supported password account. Reject unknown inputs and unsafe dependencies. Recompute the preview in the transfer transaction, binding the operator, account, source, destination, selected resources and choices."
+    ],
+    "creator_interface.organization_router": [
+      "Organization and site administration",
+      "routes/org-admin/+page.svelte",
+      "Admin forms choose the organization, parse settings and constrain the displayed choices. They also filter user selections. Site and organization settings have different scopes.",
+      "Resolve the target on the server. Apply the operation's required role and policy, validate the entire proposed change before saving and preserve unrelated settings. Distinguish absent fields from a deliberate reset."
+    ],
+    "creator_interface.lti_onboarding_router": [
+      "LTI onboarding and Creator codes",
+      "routes/org-admin/+page.svelte",
+      "The admin pages select LMS registrations, edit onboarding text and manage Creator codes.",
+      "Validate each selected registration and the target organization. Do not remove the current LMS through a lockout change. Keep codes scoped to their installation and organization."
+    ],
+    "creator_interface.learning_assistant_proxy": [
+      "Creator test chat",
+      "lib/components/ChatInterface.svelte",
+      "Creator builds the message list, chooses streaming and sends a saved chat identifier only when continuing a chat.",
+      "Verify current access to the assistant. Bind any saved thread to this account and assistant. Check supported message and attachment formats before calling a model."
+    ],
+    "creator_interface.evaluaitor_router": [
+      "Rubrics",
+      "lib/services/rubricService.js",
+      "The rubric editor builds structured criteria, levels and percentages. Uploads and edits distinguish form fields from an imported JSON file.",
+      "Validate rubric content, scope and visibility. Preserve omitted metadata on partial edits. Reject a missing generation prompt before a model call."
+    ],
+    "creator_interface.prompt_templates_router": [
+      "Prompt templates",
+      "lib/services/templateService.js",
+      "The template service submits form data for the current template and distinguishes personal and shared material.",
+      "Check the owner or shared visibility for every operation. Validate a changed template under the chosen assistant's processor rules when applying it."
+    ],
+    "creator_interface.analytics_router": [
+      "Analytics and reports",
+      "lib/services/analyticsService.js",
+      "The browser builds the activity, date and conversation filters. Pagination and exports can use different controls.",
+      "Bind queries and exports to the same accessible assistant and activity. Apply the same range and naming rules to each page. Missing evidence is different from an empty result."
+    ],
+    "creator_interface.activities_router": [
+      "Learning activities",
+      "routes/activities/+page.svelte",
+      "The activities list opens a selected activity for the signed-in user.",
+      "Resolve the activity and current teaching relationship. Opening an activity does not grant ownership of the assistant."
+    ],
+    "creator_interface.chats_router": [
+      "Saved chats",
+      "lib/components/ChatInterface.svelte",
+      "Creator loads or edits a thread by its ID and sends its selected assistant.",
+      "Check the account and assistant for every history operation. Retain the association when editing and distinguish an absent thread from an empty one."
+    ],
+    "lamb.aac.continuation": [
+      "LEGATUS fresh conversation",
+      "lib/services/aacService.js",
+      "After a size refusal, Creator requests a preview and displays the current selections, omissions, pending-action notice and saved references. Explicit confirmation submits only the returned revision.",
+      "Require the same organization and owner under a turn lock. Rebuild the preview and recheck access on confirmation. Reject stale or additional fields. Preserve approvals in the original conversation. Insert one idle session per reviewed revision, with no tool execution."
+    ],
+    "lamb.aac.execution_router": [
+      "LEGATUS execution and recovery",
+      "lib/services/aacService.js",
+      "The conversation controls send the chosen mode and identify a specific recorded change for restoration.",
+      "Check session ownership and the current action under its lock. Preserve approval and revision checks before making or restoring changes."
+    ],
+    "lamb.aac.scenario_router": [
+      "Learning scenarios",
+      "lib/services/learningScenarios.js",
+      "The scenario editor chooses a scenario, prepares structured data, changes defaults and can duplicate an existing entry.",
+      "Resolve the scenario owner, visibility and revision. Keep a default selection separate from a scenario update and bind a session choice to its current user."
+    ],
+    "lamb.aac.workspace_router": [
+      "LEGATUS documents and notebook",
+      "lib/services/aacService.js",
+      "The workspace uses the current session to list sources, open a document and write notes.",
+      "Resolve references inside the user's workspace and check the session. Keep stored contents and a source reference distinct."
+    ],
+    "lamb.aac.router": [
+      "LEGATUS conversations",
+      "lib/services/aacService.js",
+      "Creator supplies the interface language, optional starting context and the exact approval action. Streaming also carries the active browser channel.",
+      "Validate the selected skill, language and context, then check session ownership. Check decisions against the still-pending action. Acknowledge only matching browser actions."
+    ],
+    "lamb.services.test_router": [
+      "Assistant test cases",
+      "lib/services/testService.js",
+      "The form requires a nonblank title and message. The CLI and embedded shell also accept a list of role and content pairs.",
+      "Bind the case and run to the assistant. Accept the single-message shorthand or a list. A malformed selector must never dispatch all tests. Validate verdict and evaluator before saving."
+    ],
+    "creator_interface.library_router": [
+      "Libraries",
+      "lib/services/libraryService.js",
+      "Library clients submit a chosen source, library ID and plugin-specific settings. Import can use files, URLs or named media.",
+      "Check library access, allowed import types and the item-to-library association. Keep remote validation errors visible and preserve the original source on a failed import."
+    ],
+    "creator_interface.main": [
+      "Accounts, files and sharing",
+      "lib/services/adminService.js",
+      "The sign-in and signup forms collect account data. Admin pages restrict roles and status choices and post arrays of user IDs. The sharing panel selects recipients.",
+      "Resolve the current account and organization on the server. Require the documented administrator role for account changes. Check IDs before bulk actions, exclude self when disabling and preserve sharing policy."
+    ],
+    "lamb.moodle.router": [
+      "Moodle",
+      "lib/services/moodleService.js",
+      "Creator sends the chosen site, connection proof, task or document command. Changes use the review returned for that user and session.",
+      "Validate configuration and current Moodle identity. Use the command's own argument and approval rules. Enforce file limits, check current course access and match a review to the exact action."
+    ],
+    "lamb.storage_router": [
+      "Private storage",
+      "",
+      "Storage maintenance is available to API clients. No dedicated page was identified in the Creator web client.",
+      "Resolve owner, organization and handle, then check current use before cleanup. Keep protected or busy items and report a conflict."
+    ],
+    "creator_interface.teams_router": [
+      "Teams",
+      "lib/services/teams.ts",
+      "Creator distinguishes the personal session from an active Team and uses the selected Team ID for entry, invitation and membership changes.",
+      "Check the live organization policy, role, membership and invitation binding. Members may edit resources. Publishing, sharing outside the Team and managing members require the owner."
+    ],
+    "creator_interface.transcription_router": [
+      "Transcription",
+      "lib/services/transcription.ts",
+      "The personal file view selects a provider, its current revision and a recording.",
+      "Check the organization and configured provider again. Require the active revision, declared audio type and byte limit before contacting the service."
+    ],
+    "creator_interface.notepads_router": [
+      "Notepads",
+      "lib/notepads/service.ts",
+      "The editor submits all pages in order. It sends the saved revision on replacement, sharing and deletion. Keep a draft on conflict and read the new revision before another edit.",
+      "Check the active Creator workspace, organization and owner or reading grant. Reject ambiguous page titles and enforce the page, token and document limits. A stale revision must fail without a write. Only a Team owner may change Team sharing. Enabling sharing also requires current organization and Creator permission."
+    ],
+    "creator_interface.personal_files_router": [
+      "Personal files",
+      "lib/services/personalFiles.ts",
+      "The personal file view requests a listing or a particular file.",
+      "Check the authenticated owner, available root and file handle. Serve only the selected account's files."
+    ],
+    "creator_interface.publication_quotas_router": [
+      "Publication quotas",
+      "lib/services/publicationQuotas.js",
+      "The administrator chooses a Creator or organization, submits an integer cap, or clears it with a null value.",
+      "Resolve the target in the permitted organization. Validate the strict nonnegative cap and recheck usage during publication. Treat zero and no cap separately."
+    ]
+  },
+  "manual": {
+    "POST assistant/create_assistant": "JSON with name. Optional description, system_prompt or instructions, prompt_template, metadata or api_callback, RAG_Top_k and RAG_collections. Metadata accepts an object or JSON text.",
+    "POST assistant/generate_assistant_description": "JSON assistant description request. The generator uses name, instructions and prompt_template.",
+    "PUT assistant/update_assistant/{assistant_id}": "Partial assistant JSON. Omitted fields survive. Complete plugin metadata replaces the prior configuration. A partial object merges with it.",
+    "POST assistant/upload_files": "Retired. Returns HTTP 410 and directs clients to KB ingestion.",
+    "PUT assistant/organizations/{slug}/assistant-defaults": "JSON assistant defaults, directly or under assistant_defaults. Text settings and rag_placeholders are checked.",
+    "POST admin/users/{user_id}/takeover": "",
+    "POST takeover/end": "",
+    "POST knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/cancel": "",
+    "POST admin/organizations/system/sync": "",
+    "PUT admin/organizations/{slug}/assistant-defaults": "JSON assistant defaults. Known textual settings and the rag_placeholders list are checked. Extension keys survive.",
+    "PUT admin/lti-global-config": "JSON with oauth_consumer_key and oauth_consumer_secret as nonblank text.",
+    "PUT admin/lti-activities/{activity_id}": "JSON with activity_name or status, or both. Status accepts active or disabled.",
+    "PUT admin/org-admin/settings/moodle": "JSON Moodle settings. Follow SettingsBody including strict flags, mode, base_url and write_groups.",
+    "PUT admin/org-admin/settings/token-dealer": "JSON settings. Policy keys are enabled, policy, teacher_allowance_tokens, teacher_allowances, models, slot_minutes and timezone. Site settings add proxy_url, public_url and proxy_admin_key.",
+    "POST assistant/{assistant_id}/chat/completions": "Chat JSON. Send messages, optional chat_id, persist_chat and stream. Other model parameters follow the chat contract.",
+    "POST rubrics/{rubric_id}/duplicate": "",
+    "POST rubrics/ai-generate": "JSON with nonblank prompt and optional language and model.",
+    "POST activities/{activity_id}/open": "",
+    "PUT aac/sessions/{session_id}/execution": "JSON with mode (auto or guided) or boolean new_task. Additional keys are refused.",
+    "POST aac/assistants/{assistant_id}/restore": "JSON containing exactly session_id and change_id.",
+    "POST aac/sessions": "Optional JSON. assistant_id, skill, context, ui_language, learning_scenario_id, chart_id and moodle_onboarding control startup.",
+    "PUT aac/sessions/{session_id}/title": "JSON with a nonblank title. At most 200 characters are kept.",
+    "POST aac/sessions/{session_id}/frontend/{action_id}/claim": "JSON channel matching the pending frontend action.",
+    "POST aac/sessions/{session_id}/frontend/{action_id}": "JSON channel and status. Status must be opened, current, blocked or failed. Optional reason, route, resource, id and tab are bounded.",
+    "POST aac/sessions/{session_id}/message": "JSON with a nonempty message. Optional ui_language and approval with action_id and decision (approve, reject or edit).",
+    "POST aac/sessions/{session_id}/message/stream": "Streaming uses the same message and approval fields with an optional frontend_channel.",
+    "POST assistant/{assistant_id}/tests/scenarios": "JSON with title and message or messages. Optional description, scenario_type, expected_behavior and tags.",
+    "PUT assistant/{assistant_id}/tests/scenarios/{scenario_id}": "At least one scenario field. A message replaces the conversation. Empty expected_behavior clears it.",
+    "POST assistant/{assistant_id}/tests/run": "Optional JSON with scenario_id, boolean debug_bypass and single-case UUID request_id. No body or {} runs all cases.",
+    "POST assistant/{assistant_id}/tests/runs/{run_id}/evaluate": "JSON with verdict (good, bad or mixed). Optional evaluator (user or legatus), notes and dimensions object.",
+    "POST lti/switch-organization": "JSON creator_user_id. Select a positive ID from the same signed LMS identity.",
+    "PUT admin/users/{user_id}/disable": "",
+    "PUT admin/users/{user_id}/enable": "",
+    "POST admin/users/disable-bulk": "JSON user_ids array. Normalize and deduplicate positive IDs, then remove the actor.",
+    "POST admin/users/enable-bulk": "JSON user_ids array. Normalize and deduplicate positive IDs.",
+    "PUT admin/users/{user_id}/update-role": "JSON role must be admin or user.",
+    "PUT admin/users/{user_id}/status": "JSON enabled must be boolean.",
+    "PUT lamb/assistant-sharing/user-permission/{user_id}": "",
+    "POST moodle/connection/qr-image": "Raw QR image. Reject input larger than 5 MiB. Check the passport before connecting.",
+    "POST moodle/connection/qr-command": "Raw QR image, 5 MiB limit. Decode for the requested platform without connecting.",
+    "POST moodle/documents/sessions": "",
+    "POST private-storage/cleanup": "",
+    "POST transcription/{provider_id}": "Raw audio bytes and the provider revision header. Check content type, size and current provider.",
+    "POST teams/{team_id}/session": "",
+    "POST teams/{team_id}/invitation": ""
+  },
+  "notes": {
+    "POST knowledgebases/kb/{kb_id}/plugin-ingest-file": "Additional multipart names come from the selected plugin. Repeated fields are collected, decimal strings and boolean strings are converted.",
+    "PUT rubrics/{rubric_id}": "The server distinguishes omitted subject and gradeLevel fields from explicit edits.",
+    "PUT admin/org-admin/settings/moodle": "The server validates the complete settings model, including the write groups.",
+    "POST aac/files": "Check the selected conversation or workspace and the upload policy. A file reference is distinct from a request to import it.",
+    "POST assistant/create_assistant": "Fall back to the organization model for omitted settings. Check the source, template and file binding before saving.",
+    "PUT assistant/update_assistant/{assistant_id}": "Validate changed retrieval settings against the owner's accessible data. Do not force reconfiguration for a description-only edit.",
+    "PUT assistant/{assistant_id}/tests/scenarios/{scenario_id}": "Check ownership of both assistant and scenario before modifying it.",
+    "POST admin/users/disable-bulk": "The operation refuses a selection that contains only the administrator.",
+    "POST assistant/prompt-filters/preview": "Fields include system_prompt, metadata and validate_only. Check the filter definition against the supplied text.",
+    "PUT admin/org-admin/settings/aac": "The agent preferences validator checks provider, model, language_fallbacks, pack_line, pack_dev_mode, utility_provider and utility_model against the configured choices.",
+    "PUT libraries/{library_id}/import-config": "Plugin-dependent settings. Validate access locally and let the library service validate plugin-specific values.",
+    "PUT admin/organizations/{slug}/config": "Site-level full organization configuration. This operation replaces the document. Use the narrower settings routes to change one section.",
+    "POST assistant/{assistant_id}/chat/completions": "On builds with temporary uploads, the chat attachment policy and multipart parser also apply.",
+    "POST knowledgebases/kb/{kb_id}/plugin-ingest-base": "The selected plugin defines the parameter object. Remote ingestion may be asynchronous. Read the resulting job status."
+  }
+}

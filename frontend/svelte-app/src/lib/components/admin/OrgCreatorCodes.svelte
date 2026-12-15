@@ -5,6 +5,7 @@
     import { onMount, onDestroy } from 'svelte';
     import { _, locale } from '$lib/i18n';
     import { apiFetch } from '$lib/services/apiClient';
+    import { codeRow, codeList, newCode, confirmedText } from './creatorCodes';
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
 
     /** @type {{ org?: string | null }} */
@@ -13,14 +14,20 @@
     let loading = $state(true);
     let loadError = $state('');
 
-    /** @type {any[]} */
+    /** @typedef {import('./creatorCodes').CreatorCode} CreatorCode */
+    /** @type {CreatorCode[]} */
     let codes = $state([]);
     let codesAvailable = $state(true);
     let codesError = $state('');
     let codesNotice = $state('');
     let creating = $state(false);
+    /** @type {'create' | 'toggle' | null} */
+    let pending = $state(null);
+    let refreshing = $state(false);
+    let checkNotice = $state('');
     /** @type {number | null} */
     let togglingId = $state(null);
+    let codesLocked = $derived(creating || pending !== null || togglingId !== null);
     let form = $state({ label: '', expires: '', maxUses: '' });
     /** @type {{ code: string, label: string } | null} */
     let created = $state(null);
@@ -84,7 +91,8 @@
             // A validation error (422) carries a list of problems instead of one sentence.
             const said = Array.isArray(detail) ? detail.map((item) => item?.msg).filter(Boolean).join(' ') : detail;
             throw Object.assign(new Error('creator codes request refused'), {
-                detail: typeof said === 'string' ? said : ''
+                refused: response.status >= 400 && response.status < 500,
+                detail: response.status < 500 && typeof said === 'string' ? said : ''
             });
         }
         return data;
@@ -118,10 +126,11 @@
         loadError = '';
         try {
             const data = await request();
-            codes = data.codes || [];
+            const text = confirmedText(data);
+            codes = codeList(data.codes);
             codesAvailable = data.codes_available !== false;
-            pageText = data.page_text || '';
-            effectiveText = data.effective_page_text || data.default_page_text || '';
+            pageText = text.own;
+            effectiveText = text.effective;
             textLimit = data.page_text_limit || 4000;
             draft = pageText;
         } catch (error) {
@@ -130,32 +139,63 @@
             loading = false;
         }
     }
-    onMount(load);
+    onMount(() => { void load(); });
+
+    // A reply may be lost after the write. Only a read is safe to retry.
+    /** @param {'create' | 'toggle'} action @param {unknown} error */
+    function writeFailed(action, error) {
+        if (error && typeof error === 'object' && 'refused' in error && error.refused) {
+            codesError = messageOf(error);
+            return;
+        }
+        pending = action;
+        codesError = $_(action === 'create' ? 'creatorCodes.recovery.create' : 'creatorCodes.recovery.toggle');
+    }
+
+    async function checkSaved() {
+        if (!pending || refreshing) return;
+        refreshing = true;
+        try {
+            const data = await request();
+            codes = codeList(data.codes);
+            if (pending === 'create') checkNotice = $_('creatorCodes.recovery.checked');
+            pending = null;
+            codesError = '';
+        } catch {
+            codesError = $_('creatorCodes.recovery.failed');
+        } finally {
+            refreshing = false;
+        }
+    }
 
     /** @param {SubmitEvent} event */
     async function createCode(event) {
         event.preventDefault();
+        if (codesLocked || created) return;
         codesError = '';
+        codesNotice = '';
+        checkNotice = '';
         const typed = form.maxUses === null || form.maxUses === undefined ? '' : String(form.maxUses).trim();
         const maxUses = typed === '' ? null : Number(typed);
-        if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) {
+        if (maxUses !== null && (!Number.isSafeInteger(maxUses) || maxUses < 1)) {
             codesError = $_('creatorCodes.form.maxUsesInvalid');
             return;
         }
         creating = true;
         try {
-            const { code, ...row } = await request('', 'POST', {
+            const data = await request('', 'POST', {
                 label: form.label.trim(),
                 expires_at: form.expires ? endOfDay(form.expires) : null,
                 max_uses: maxUses
             });
+            const { code, row } = newCode(data, codes);
             codes = [row, ...codes];
             created = { code, label: row.label || '' };
             copied = false;
             copyFailed = false;
             form = { label: '', expires: '', maxUses: '' };
         } catch (error) {
-            codesError = messageOf(error);
+            writeFailed('create', error);
         } finally {
             creating = false;
         }
@@ -163,11 +203,13 @@
 
     async function copyCode() {
         if (!created) return;
+        const current = created;
         copyFailed = false;
         try {
             await navigator.clipboard.writeText(created.code);
-            copied = true;
+            if (created === current) copied = true;
         } catch {
+            if (created !== current) return;
             copied = false;
             copyFailed = true;
         }
@@ -179,12 +221,18 @@
         copyFailed = false;
     }
 
-    /** @param {any} code */
+    /** @param {CreatorCode} code */
     async function toggleCode(code) {
+        if (codesLocked) return;
+        checkNotice = '';
+        codesNotice = '';
         codesError = '';
         togglingId = code.id;
         try {
-            const updated = await request(`/${code.id}`, 'PUT', { enabled: !code.enabled });
+            const updated = codeRow(await request(`/${code.id}`, 'PUT', { enabled: !code.enabled }));
+            if (updated.id !== code.id || updated.hint !== code.hint || updated.enabled === code.enabled) {
+                throw new Error('Unconfirmed creator code change');
+            }
             codes = codes.map((item) => (item.id === updated.id ? updated : item));
             notify(
                 'codes',
@@ -193,7 +241,7 @@
                 })
             );
         } catch (error) {
-            codesError = messageOf(error);
+            writeFailed('toggle', error);
         } finally {
             togglingId = null;
         }
@@ -202,15 +250,20 @@
     /** @param {string} text - empty restores the default */
     async function saveText(text) {
         textError = '';
+        if (savingText) return;
+        textNotice = '';
         savingText = true;
         try {
             const data = await request('/page-text', 'PUT', { page_text: text });
-            pageText = data.page_text || '';
-            effectiveText = data.effective_page_text || effectiveText;
+            const receipt = confirmedText(data);
+            if (receipt.own !== text.trim()) throw new Error('Unconfirmed text');
+            pageText = receipt.own;
+            effectiveText = receipt.effective;
             draft = pageText;
             notify('text', $_(pageText ? 'creatorCodes.text.saved' : 'creatorCodes.text.restored'));
         } catch (error) {
-            textError = messageOf(error);
+            textError = error && typeof error === 'object' && 'refused' in error && error.refused
+                ? messageOf(error) : $_('creatorCodes.recovery.text');
         } finally {
             savingText = false;
             confirmRestore = false;
@@ -243,13 +296,22 @@
         {:else if loadError}
             <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
                 <span class="block sm:inline">{loadError}</span>
+                <button type="button" class="ml-2 underline" onclick={load}>{$_('creatorCodes.recovery.retry')}</button>
             </div>
         {:else}
             {#if codesAvailable}
                 {#if codesError}
                     <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
                         <span class="block sm:inline">{codesError}</span>
+                        {#if pending}
+                            <button type="button" class="ml-2 underline" disabled={refreshing} onclick={checkSaved}>
+                                {$_('creatorCodes.recovery.check')}
+                            </button>
+                        {/if}
                     </div>
+                {/if}
+                {#if checkNotice}
+                    <p class="mb-4 text-sm text-yellow-900" role="status">{checkNotice}</p>
                 {/if}
                 {#if codesNotice}
                     <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="status">
@@ -295,7 +357,7 @@
                                                 type="button"
                                                 class="text-sm font-medium disabled:opacity-50 {code.enabled ? 'text-red-600 hover:text-red-800' : 'text-green-600 hover:text-green-800'}"
                                                 onclick={() => toggleCode(code)}
-                                                disabled={togglingId === code.id}
+                                                disabled={codesLocked}
                                             >
                                                 {code.enabled ? $_('creatorCodes.list.disable') : $_('creatorCodes.list.enable')}
                                             </button>
@@ -346,6 +408,7 @@
                                     type="text"
                                     autocomplete="off"
                                     maxlength={LABEL_LIMIT}
+                                    disabled={creating}
                                     bind:value={form.label}
                                     placeholder={$_('creatorCodes.form.labelPlaceholder')}
                                     class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-brand focus:border-brand sm:text-sm"
@@ -358,6 +421,7 @@
                                     id="creator-code-expires"
                                     type="date"
                                     min={today}
+                                    disabled={creating}
                                     bind:value={form.expires}
                                     class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-brand focus:border-brand sm:text-sm"
                                 >
@@ -370,6 +434,7 @@
                                     type="number"
                                     min="1"
                                     step="1"
+                                    disabled={creating}
                                     bind:value={form.maxUses}
                                     class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-brand focus:border-brand sm:text-sm"
                                 >
@@ -379,7 +444,7 @@
                         <button
                             type="submit"
                             class="mt-4 bg-brand hover:bg-brand-hover text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline disabled:opacity-50"
-                            disabled={creating}
+                            disabled={codesLocked}
                         >
                             {creating ? $_('creatorCodes.form.creating') : $_('creatorCodes.form.create')}
                         </button>
@@ -418,6 +483,7 @@
                     id="creator-codes-page-text"
                     rows="6"
                     maxlength={textLimit}
+                    disabled={savingText}
                     bind:value={draft}
                     aria-describedby="creator-codes-page-text-counter"
                     class="text-sm mt-1 block w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm focus:outline-none focus:ring-brand focus:border-brand"

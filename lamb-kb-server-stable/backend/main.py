@@ -48,18 +48,8 @@ from schemas.ingestion import (
 
 # Import query modules
 
-# API key from env. Backwards-compatible: fall back to the historical default
-# so existing installs keep working, but warn loudly — it must be overridden in
-# production (#413).
-import sys as _sys
-API_KEY = os.getenv("LAMB_API_KEY")
-if not API_KEY:
-    API_KEY = "0p3n-w3bu!"
-    print(
-        "WARNING [kb-server]: LAMB_API_KEY not set; using the insecure default token. "
-        "Set LAMB_API_KEY to a strong value in production.",
-        file=_sys.stderr,
-    )
+# The token this server answers to has one definition: dependencies, through token_policy.
+from dependencies import API_KEY  # noqa: F401  (importing it runs the token check before the server starts)
 
 # Get default embeddings model configuration from environment variables
 # Default to using Ollama with nomic-embed-text model

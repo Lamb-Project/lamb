@@ -2,7 +2,7 @@
     import { base } from '$app/paths';
     import { workspaceText } from '$lib/utils/moodleChartWorkspaceText';
     import { locale } from 'svelte-i18n';
-	import { onMount, onDestroy, tick } from 'svelte';
+	import { onMount, onDestroy, tick, untrack } from 'svelte';
 	import { _ } from 'svelte-i18n';
 	import { sidebarBusy, sidebarOpen, startupSessions, openTabs } from '$lib/stores/aacStore.svelte';
 	import { splitCanvasContent, canvasFromMessages } from '$lib/utils/aacCanvas.js';
@@ -11,6 +11,7 @@
     import { agentWelcome } from '$lib/utils/aacWelcome.js';
     import { turnEndText } from '$lib/utils/aacTurnStatus.js';
     import AacExecution from './AacExecution.svelte';
+    import AacContinuation from './AacContinuation.svelte';
 
 	// Abort any in-flight stream when the component unmounts so the fetch
 	// and getReader() loop stop running in the background (#352, H3).
@@ -29,7 +30,8 @@
 
 	/** @type {boolean} */
 	let loading = $state(false);
-	let historyLoading = $state(resumed && !firstMessage && !skillStartup);
+	// The sidebar keys this terminal by session. Only its initial state applies.
+	let historyLoading = $state(untrack(() => resumed && !firstMessage && !skillStartup));
 	$effect(() => { sidebarBusy.set(loading || historyLoading); });
 
 	/** @type {string} */
@@ -55,14 +57,28 @@
         const last = messages[messages.length - 1];
         doneText = !stopped && last?.role === 'assistant' ? turnEndText(/** @type {any} */ (responsePolicy)?.effective_language, !!approval) : '';
     }
+    /** @type {{effective_language:string,requested_language:string,fallback_applied:boolean}|null} */
     let responsePolicy = $state(null);
     let advancedMode = $state(false);
     let approval = $state(null);
     let editingApproval = $state(null);
     let charts = $state([]);
+    onMount(() => {
+        /** @param {Event} event */
+        const change = (event) => {
+            const id = (/** @type {CustomEvent} */ (event)).detail?.deleted;
+            if (id) charts = charts.map(chart => chart.id === id ? {id, deleted:true} : chart);
+        };
+        window.addEventListener('moodle-charts-changed', change);
+        return () => window.removeEventListener('moodle-charts-changed', change);
+    });
     /** @type {any} */
     let execution = $state(null);
+    let recovery = $state('');
+    let previousId = $state('');
     function loadApproval(session) {
+        previousId = session.skill_info?.continuation?.source_id || '';
+        recovery = session.skill_info?.size_recovery || recovery;
         execution = session.execution || null;
         charts = session.charts || [];
         approval = session.approval || null;
@@ -84,6 +100,7 @@
     function toolActivity(command) {
         if (advancedMode) return command || 'Using a tool…';
         const language = responsePolicy?.effective_language || 'en';
+        /** @type {Record<string, string[]>} */
         const terms = {
             en: ['Working with Moodle', 'Working with assistants', 'Working with knowledge bases', 'Using a tool'],
             es: ['Trabajando con Moodle', 'Trabajando con asistentes', 'Trabajando con bases de conocimiento', 'Usando una herramienta'],
@@ -94,8 +111,10 @@
         const text = command || '';
         return labels[text.startsWith('moodle ') ? 0 : /(?:^| )assistant /.test(text) ? 1 : /(?:^| )kb /.test(text) ? 2 : 3] + '…';
     }
+    /** @type {Record<string, string>} */
     const languageNames = {en:'English',es:'Español',ca:'Català',eu:'Euskara'};
     function updateProgress(event) {
+        if (event.status === 'size_recovery') { recovery = event.recovery; return; }
         if (event.status === 'execution') { execution = event.execution; return; }
         if (event.status === 'chart') {
             if (!charts.some(c => c.id === event.chart_id)) charts = [...charts, {id:event.chart_id, title:event.title}];
@@ -180,7 +199,7 @@
 		if (skillStartup) {
             startupSessions.update(ids => { const next = new Set(ids); next.delete(sessionId); return next; });
 			// New skill session — trigger startup stream immediately
-			await triggerSkillStartup();
+			return streamTurn('[System: Skill startup]');
 		} else if (firstMessage) {
 			messages = [{ role: 'assistant', content: firstMessage }];
 		} else if (resumed) {
@@ -214,52 +233,11 @@
 
 		if (!isMounted) return;
 		await tick();
+		if (!isMounted) return;
 		scrollToBottom();
 		inputEl?.focus();
 	});
 
-
-	async function triggerSkillStartup() {
-		loading = true;
-        stopped = false;
-        beginProgress();
-		let streamIdx = messages.length;
-		messages = [...messages, { role: 'assistant', content: '' }];
-		await tick();
-
-		streamAbort?.abort();
-		streamAbort = new AbortController();
-		try {
-			await sendMessageStream(
-				sessionId,
-				'[System: Skill startup]',
-				(chunk) => {
-					statusText = '';
-					messages[streamIdx] = { ...messages[streamIdx], content: messages[streamIdx].content + chunk };
-					messages = messages;
-					scrollToBottom();
-				},
-				(stats) => { lastStats = stats; statusText = ''; void refreshSessionInfo(); },
-				(err) => { messages[streamIdx] = { role: 'system', content: `Error: ${err}` }; messages = messages; },
-				updateProgress,
-				streamAbort.signal,
-			);
-		} catch (e) {
-			if (isMounted && e?.name !== 'AbortError') {
-				messages[streamIdx] = { role: 'system', content: `Error: ${e.message}` };
-				messages = messages;
-			}
-		} finally {
-			// Defensive: guarantee loading flag is cleared even if anything
-			// above throws unexpectedly. (#352, Pattern A)
-			if (isMounted) loading = false;
-		}
-		if (!isMounted) return;
-		finishTurn();
-		await tick();
-		scrollToBottom();
-		inputEl?.focus();
-	}
 
 	async function handleSend(decision = null, decisionText = null) {
 		const text = decisionText || inputText.trim();
@@ -275,60 +253,69 @@
 
 		messages = [...messages, { role: 'user', content: text }];
 		inputText = '';
+		await streamTurn(text, decision);
+	}
+
+	/** @param {string} text @param {any} [decision] */
+	async function streamTurn(text, decision = null) {
 		loading = true;
-        stopped = false;
-        beginProgress();
+        recovery = '';
+		stopped = false;
 		lastStats = null;
-
-		await tick();
-		scrollToBottom();
-
-		// Add empty assistant message that will be filled by streaming
-		let streamIdx = messages.length;
+		beginProgress();
+		const streamIdx = messages.length;
 		messages = [...messages, { role: 'assistant', content: '' }];
-		await tick();
-		scrollToBottom();
-
 		streamAbort?.abort();
-		streamAbort = new AbortController();
+		const controller = new AbortController();
+		streamAbort = controller;
+		const active = () => isMounted && !controller.signal.aborted && streamAbort === controller;
 		try {
+			await tick();
+			// A tab can close (or the user can press Stop) before the UI renders.
+			if (!active()) return;
+			scrollToBottom();
 			await sendMessageStream(
 				sessionId,
 				text,
 				(chunk) => {
+					if (!active()) return;
 					statusText = '';
 					messages[streamIdx] = { ...messages[streamIdx], content: messages[streamIdx].content + chunk };
-					messages = messages;
 					scrollToBottom();
 				},
 				(stats) => {
+					if (!active()) return;
 					lastStats = stats;
-                    void refreshSessionInfo();
 					statusText = '';
 				},
 				(err) => {
+					if (!active()) return;
 					statusText = '';
 					messages[streamIdx] = { role: 'system', content: `Error: ${err}` };
-					messages = messages;
 				},
-				updateProgress,
-				streamAbort.signal,
-                decision,
+				(event) => { if (active()) updateProgress(event); },
+				controller.signal,
+				decision,
 			);
 		} catch (e) {
-			if (isMounted && e?.name !== 'AbortError') {
-				messages[streamIdx] = { role: 'system', content: `Error: ${e.message}` };
-				messages = messages;
+			if (active() && !(e instanceof Error && e.name === 'AbortError')) {
+				messages[streamIdx] = { role: 'system', content: `Error: ${e instanceof Error ? e.message : String(e)}` };
 			}
 		} finally {
-			// Defensive: guarantee loading flag is cleared on every exit
-			// path so the send button never gets stuck disabled. (#352, Pattern A)
-			if (isMounted) { await refreshSessionInfo(); loading = false; }
+			try {
+				if (active()) await refreshSessionInfo();
+			} finally {
+				if (isMounted && streamAbort === controller) {
+					streamAbort = null;
+					loading = false;
+				}
+			}
 		}
 
 		if (!isMounted) return;
 		finishTurn();
 		await tick();
+		if (!isMounted) return;
 		scrollToBottom();
 		inputEl?.focus();
 	}
@@ -337,6 +324,7 @@
 		isMounted = false;
 		streamAbort?.abort();
 		streamAbort = null;
+		sidebarBusy.set(false);
 	});
 
 	function handleKeydown(e) {
@@ -463,6 +451,10 @@
 			{/if}
 		{/each}
 
+        {#if !loading && !historyLoading && (recovery || previousId)}
+            <AacContinuation {sessionId} {previousId} {recovery} draft={!!inputText || !!editingApproval} />
+        {/if}
+
         {#if approval && !loading && !historyLoading}
         <section aria-label="Approval" class="approval-controls">
             {#if editingApproval}
@@ -476,7 +468,11 @@
         </section>
         {/if}
         {#each charts as chart}
+        {#if chart.deleted}
+        <p data-deleted-chart={chart.id}>{workspaceText($locale).removed}</p>
+        {:else}
         <a class="chart-link" data-chart-link={chart.id} onclick={() => sidebarOpen.set(false)} href={`${base}/moodle?tab=charts&chart=${encodeURIComponent(chart.id)}`}>{workspaceText($locale).open}: {chart.title} ↗</a>
+        {/if}
         {/each}
         {#if canvasData}
         <button class="canvas-preview" onclick={expandCanvas}><strong>{canvasData.title || 'Canvas'}</strong><span>Expand canvas</span></button>

@@ -1,6 +1,11 @@
 <script>
+    import { assistantTab } from '$lib/session/assistantTab';
+    import { activeToken, teamMember, workspace } from '$lib/session/team';
     import { showSession, sidebarBusy } from '$lib/stores/aacStore.svelte';
     import AssistantsList from '$lib/components/AssistantsList.svelte';
+    import AssistantAvailability from '$lib/components/AssistantAvailability.svelte';
+    import PublicationMeter from '$lib/components/PublicationMeter.svelte';
+    import { publicationUsage } from '$lib/services/publicationQuotas';
     import AssistantForm from '$lib/components/assistants/AssistantForm.svelte'; 
     import AssistantSharingModal from '$lib/components/assistants/AssistantSharingModal.svelte';
     import ChatInterface from '$lib/components/ChatInterface.svelte';
@@ -19,30 +24,10 @@
     import { goto } from '$app/navigation'; // <<< Add import for goto
     import { base } from '$app/paths'; // <<< Add import for base path
     import { writable } from 'svelte/store'; // Import from svelte/store instead of type import
-    import { getConfig, getLambApiUrl } from '$lib/config'; // <<< Import config helper
+    import { getConfig } from '$lib/config';
+    import { permission, readShares } from '$lib/services/assistantSharing.js';
     import { browser } from '$app/environment'; // <<< Import browser
     import { formatDateForTable } from '$lib/utils/dateHelpers'; // Import date formatting utility
-    // Import template store functions
-    import {
-        currentTab,
-        currentTemplates,
-        currentLoading,
-        userTemplates,
-        sharedTemplates,
-        loadAllUserTemplates,
-        loadAllSharedTemplates,
-        switchTab,
-        createTemplate,
-        updateTemplate,
-        deleteTemplate,
-        duplicateTemplate,
-        toggleSharing,
-        selectedTemplateIds,
-        toggleTemplateSelection,
-        clearSelection,
-        exportSelected,
-        templateError
-    } from '$lib/stores/templateStore';
     import Pagination from '$lib/components/common/Pagination.svelte';
     import FilterBar from '$lib/components/common/FilterBar.svelte';
     import { processListData } from '$lib/utils/listHelpers';
@@ -58,8 +43,8 @@
     let currentView = $state('list'); // Revert back to 'list'
     /** @type {string | null | undefined} */
     let currentLocale = $state(null);
-    /** @type {any | null} */ // Revert to 'any' as workaround for persistent type issues
     let lastAacRequest = '';
+    /** @type {any | null} */
     let selectedAssistantData = $state(null);
     /** @type {number | null} */
     let lastAttemptedId = $state(null); // Correct Svelte 5 rune syntax
@@ -152,6 +137,22 @@
     // --- Publish State ---
     let isPublishing = $state(false);
     let publishError = $state('');
+    /** @type {import('$lib/services/publicationQuotas').Usage | null} */
+    let quota = $state(null);
+    let usageRequest = 0;
+    const unavailable = $derived(selectedAssistantData?.enabled === false);
+    const publicationBlocked = $derived.by(() => (unavailable || quota?.can_publish === false) && !selectedAssistantData?.published);
+
+    async function refreshPublicationUsage() {
+        const id = ++usageRequest;
+        try {
+            const latest = await publicationUsage();
+            if (id === usageRequest) quota = typeof latest?.can_publish === 'boolean' ? latest : null;
+        } catch {
+            // The server always enforces the limit. A failed refresh must not strand the owner.
+            if (id === usageRequest) quota = null;
+        }
+    }
 
     // --- Notification Modal State ---
     /** @type {{ isOpen: boolean, title: string, message: string, variant: 'success' | 'error' | 'info' }} */
@@ -182,9 +183,14 @@
 
     // --- Sharing State (for share tab) ---
     let showSharingModal = $state(false);
+    /** @type {import('$lib/services/assistantSharing.js').Grant[]} */
     let sharedUsers = $state([]);
+    let shareLoadFailed = $state(false);
+    let shareRetry = $state(0);
+    let permissionFailed = $state(false);
+    let permissionRetry = $state(0);
     let loadingShares = $state(false);
-    let canShare = $state(true); // Permission check result
+    let canShare = $state(false);
     
     // --- Ownership & Access Level Check ---
     let isOwner = $derived.by(() => {
@@ -217,7 +223,7 @@
     let canDelete = $derived.by(() => {
         if (isOwner) return true;
         // System admins have read_only access_level but can delete
-        // Check OWI admin role from login data
+        // Check administrator role from login data
         return $user.data?.role === 'admin';
     });
 
@@ -284,8 +290,6 @@
         startEditMode = false;
         // Navigate to assistants path with templates view query param
         goto(`${base}/assistants?view=templates`, { replaceState: true });
-        // Load templates when switching to this view
-        loadAllUserTemplates();
     }
 
     /** Fetches assistant details */
@@ -359,7 +363,7 @@
 
         // Initialize user token from localStorage
         if (browser) {
-            userToken = localStorage.getItem('userToken') || '';
+            userToken = activeToken() || '';
             if (userToken) {
                 console.log("User token loaded for chat authentication");
             } else {
@@ -371,6 +375,8 @@
         // This ensures existing KBs get registered in kb_registry table
         // Fire and forget - don't await to avoid blocking page initialization
         if (browser && userToken) {
+            void refreshPublicationUsage();
+            window.addEventListener('focus', refreshPublicationUsage);
             console.log("Triggering initial KB fetch for auto-registration");
             getKnowledgeBases()
                 .then(() => console.log("Initial KB fetch completed successfully"))
@@ -382,9 +388,10 @@
         unsubscribePage = page.subscribe(currentPage => {
             const viewParam = currentPage.url.searchParams.get('view');
             const idParam = currentPage.url.searchParams.get('id');
-            const requestedAacTab = currentPage.url.searchParams.get("aacTab");
+            const requested = currentPage.url.searchParams.get("aacTab");
+            const requestedAacTab = assistantTab(requested, !!workspace);
             const aacRequest = currentPage.url.searchParams.get("aacRequest") || "";
-            if (["properties", "tests", "chat", "activity", "analysis", "edit"].includes(requestedAacTab)) detailSubView = requestedAacTab === "activity" ? "analytics" : requestedAacTab;
+            if (requestedAacTab) detailSubView = requestedAacTab;
             const startInEditParam = currentPage.url.searchParams.get('startInEdit');
             console.log(`[+page.svelte] URL Params: view=${viewParam}, id=${idParam}, startInEdit=${startInEditParam}`);
             
@@ -416,7 +423,7 @@
                     // Set the view to detail if not already there
                     if (currentView !== 'detail') {
                         currentView = 'detail';
-                        detailSubView = ['properties', 'tests', 'chat', 'activity', 'analysis', 'edit'].includes(requestedAacTab) ? (requestedAacTab === 'activity' ? 'analytics' : requestedAacTab) : 'properties'; // URL-selected workspace tab
+                        detailSubView = requestedAacTab ?? 'properties';
                     }
                     
                     // Fetch only if the ID is different from the currently loaded one
@@ -441,6 +448,7 @@
     });
 
     onDestroy(() => {
+        if (browser) window.removeEventListener('focus', refreshPublicationUsage);
         console.log("Assistants page unmounting");
         if (unsubscribePage) {
             unsubscribePage();
@@ -589,7 +597,7 @@
         try {
             // Get token
             if (browser) {
-                userToken = localStorage.getItem('userToken');
+                userToken = activeToken();
             }
             if (!userToken) {
                 throw new Error('Authentication token not found.');
@@ -659,6 +667,7 @@
      * Handles toggling the publish status of the currently viewed assistant.
      */
     async function handlePublishToggle() {
+        if (isPublishing || publicationBlocked) return;
         if (!selectedAssistantData || !selectedAssistantData.id) return;
         
         const assistantId = parseInt(selectedAssistantData.id, 10);
@@ -671,7 +680,7 @@
 
         try {
             if (browser) {
-                userToken = localStorage.getItem('userToken');
+                userToken = activeToken();
             }
             if (!userToken) {
                 throw new Error('Authentication token not found.');
@@ -695,6 +704,7 @@
             showNotification('error', 'Error', publishError);
         } finally {
             isPublishing = false;
+            void refreshPublicationUsage();
         }
     }
 
@@ -771,66 +781,14 @@
         }
     }
 
-    // --- Sharing Functions ---
-    
-    async function checkSharingPermission() {
-        try {
-            const response = await fetch(
-                getLambApiUrl('/creator/lamb/assistant-sharing/check-permission'),
-                {
-                    headers: {
-                        'Authorization': `Bearer ${userToken}`
-                    }
-                }
-            );
-            
-            if (response.ok) {
-                const data = await response.json();
-                canShare = data.can_share || false;
-            } else {
-                canShare = false;
-            }
-        } catch (error) {
-            console.error('Error checking sharing permission:', error);
-            canShare = false;
-        }
-    }
-
-    async function loadSharedUsers() {
-        if (!selectedAssistantData) return;
-        
-        loadingShares = true;
-        
-        try {
-            const response = await fetch(
-                getLambApiUrl(`/creator/lamb/assistant-sharing/shares/${selectedAssistantData.id}`),
-                {
-                    headers: {
-                        'Authorization': `Bearer ${userToken}`
-                    }
-                }
-            );
-            
-            if (response.ok) {
-                sharedUsers = await response.json();
-            } else {
-                sharedUsers = [];
-            }
-        } catch (error) {
-            console.error('Error loading shared users:', error);
-            sharedUsers = [];
-        } finally {
-            loadingShares = false;
-        }
-    }
-
     function handleSharingModalClose() {
         showSharingModal = false;
     }
 
-    function handleSharingModalSaved() {
-        // Reload shared users after successful save
-        loadSharedUsers();
+    /** @param {import('$lib/services/assistantSharing.js').Grant[]} saved */
+    function updateSharedUsers(saved) {
+        sharedUsers = saved;
+        shareLoadFailed = false;
     }
 
     // Effect to trigger KB and Rubric fetch when detail view is shown and assistant data is available
@@ -872,19 +830,52 @@
         }
     });
 
-    // Effect to check sharing permission and load shared users when detail view is shown
+    // Cancel late results when the active assistant or tab changes. A failed
+    // request never means the assistant has no recipients.
     $effect(() => {
-        if (!browser) return;
-        
-        if (currentView === 'detail' && selectedAssistantData && userToken) {
-            // Check permission once per assistant
-            checkSharingPermission();
-            
-            // Load shared users if on share tab
-            if (detailSubView === 'share') {
-                loadSharedUsers();
-            }
-        }
+        if (!browser || currentView !== 'detail' || !selectedAssistantData?.id || !userToken) return;
+        void permissionRetry;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 20000);
+        let active = true;
+        canShare = false;
+        permissionFailed = false;
+        permission(userToken, controller.signal).then(result => {
+            if (active) canShare = result;
+        }).catch(() => {
+            if (active) permissionFailed = true;
+        }).finally(() => clearTimeout(timer));
+        return () => {
+            active = false;
+            clearTimeout(timer);
+            controller.abort();
+        };
+    });
+
+    $effect(() => {
+        if (!browser || currentView !== 'detail' || detailSubView !== 'share' ||
+            !selectedAssistantData?.id || !userToken) return;
+        void shareRetry;
+        let active = true;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 20000);
+        loadingShares = true;
+        shareLoadFailed = false;
+        sharedUsers = [];
+        readShares(selectedAssistantData.id, userToken, controller.signal).then(rows => {
+            if (active) sharedUsers = rows;
+        }).catch(() => {
+            if (active) shareLoadFailed = true;
+        }).finally(() => {
+            clearTimeout(timer);
+            if (active) loadingShares = false;
+        });
+        return () => {
+            active = false;
+            clearTimeout(timer);
+            controller.abort();
+            showSharingModal = false;
+        };
     });
 
 </script>
@@ -893,7 +884,12 @@
 {/if}
 
 
-<h1 class="text-3xl font-bold mb-4 text-brand">{currentLocale ? $_('assistants.title') : 'Learning Assistants'}</h1>
+<div class="flex flex-wrap gap-3 items-center justify-between mb-4">
+    <h1 class="text-3xl font-bold text-brand">{currentLocale ? $_('assistants.title') : 'Learning Assistants'}</h1>
+    {#if quota && (currentView === 'list' || (currentView === 'detail' && isOwner))}
+        <PublicationMeter usage={quota} />
+    {/if}
+</div>
 
 <!-- Tabs/View Navigation -->
 <div class="mb-6 border-b border-gray-200">
@@ -936,21 +932,7 @@
         >
             {currentLocale ? $_('promptTemplates.title', { default: 'Prompt Templates' }) : 'Prompt Templates'}
         </button>
-        <!-- OpenWebUI Tab (External Link) - Moved to the right -->
-        {#if $user.owiUrl}
-        <a
-            href={$user.owiUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm rounded-t-md transition-colors duration-150 border-transparent text-gray-800 hover:text-gray-900 hover:border-gray-400 inline-flex items-center gap-1"
-        >
-            {currentLocale ? $_('nav.openWebUI', { default: 'OpenWebUI' }) : 'OpenWebUI'}
-            <!-- External link icon - larger size -->
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
-            </svg>
-        </a>
-        {/if}
+
         <!-- Detail View Tab (Only visible when active) -->
         {#if currentView === 'detail' && (selectedAssistantData || loadingDetail)}
              <div class="relative">
@@ -1000,13 +982,16 @@
                 {currentLocale ? $_('assistants.detail.editTab', { default: 'Edit' }) : 'Edit'}
             </button>
         {/if}
-        {#if canShare && (isOwner || canManageSharing)}
+        {#if !teamMember && canShare && (isOwner || canManageSharing)}
             <button
                 class="py-2 px-4 text-sm font-medium rounded-t-md {detailSubView === 'share' ? 'bg-gray-100 border border-b-0 border-gray-300 text-brand' : 'text-gray-600 hover:text-gray-800'}"
                 onclick={() => detailSubView = 'share'}
             >
                 {currentLocale ? $_('assistants.detail.shareTab', { default: 'Share' }) : 'Share'}
             </button>
+        {:else if permissionFailed && canManageSharing}
+            <button type="button" class="px-3 py-2 text-sm text-brand underline"
+                onclick={() => permissionRetry += 1}>{$_('assistants.sharing.retryPermission')}</button>
         {/if}
         <button
             class="py-2 px-4 text-sm font-medium rounded-t-md {detailSubView === 'chat' ? 'bg-gray-100 border border-b-0 border-gray-300 text-brand' : 'text-gray-600 hover:text-gray-800'}"
@@ -1017,7 +1002,7 @@
                 {currentLocale ? $_('assistants.detail.chatWith', { default: 'with' }) : 'with'} {selectedAssistantData.name.replace(/^\d+_/, '')}
             {/if}
         </button>
-        {#if canViewAnalytics}
+        {#if !workspace && canViewAnalytics}
             <button
                 class="py-2 px-4 text-sm font-medium rounded-t-md {detailSubView === 'analytics' ? 'bg-gray-100 border border-b-0 border-gray-300 text-brand' : 'text-gray-600 hover:text-gray-800'}"
                 onclick={() => detailSubView = 'analytics'}
@@ -1025,7 +1010,7 @@
                 {currentLocale ? $_('assistants.detail.activityTab', { default: 'Activity' }) : 'Activity'}
             </button>
         {/if}
-        {#if isOwner || $user.data?.role === 'admin'}
+        {#if !workspace && (isOwner || $user.data?.role === 'admin')}
             <button class="py-2 px-4 text-sm font-medium rounded-t-md {detailSubView === 'analysis' ? 'bg-gray-100 border border-b-0 border-gray-300 text-brand' : 'text-gray-600 hover:text-gray-800'}" onclick={() => detailSubView = 'analysis'}>
                 {$_('assistants.detail.analysisTab', {default: 'Activity analysis'})}
             </button>
@@ -1094,6 +1079,11 @@
                     {currentLocale ? $_('assistants.detail.propertiesTitle', { default: 'Assistant Properties' }) : 'Assistant Properties'}
                 </h2>
                 <div class="flex space-x-2">
+                    {#key selectedAssistantData.id}
+                        <AssistantAvailability assistant={selectedAssistantData}
+                            editable={isOwner || accessLevel === 'read_only'}
+                            onsaved={(enabled) => selectedAssistantData = { ...selectedAssistantData, enabled }} />
+                    {/key}
                     {#if isOwner}
                         <!-- Edit Button (Owner Only) -->
                         <button 
@@ -1121,7 +1111,7 @@
                         {/if}
                     </button>
                     
-                    {#if isOwner}
+                    {#if isOwner && !teamMember}
                         <!-- Publish/Unpublish Button (Owner Only) -->
                         <button 
                             type="button" 
@@ -1129,7 +1119,8 @@
                                 ? 'bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-400 disabled:cursor-not-allowed' 
                                 : 'bg-green-600 hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed'}`}
                             onclick={handlePublishToggle}
-                            disabled={isPublishing} 
+                            title={unavailable ? $_('assistantAvailability.beforePublish') : publicationBlocked ? $_('publicationQuota.blocked') : undefined}
+                            disabled={isPublishing || publicationBlocked}
                         >
                             {#if isPublishing}
                                <svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
@@ -1243,7 +1234,7 @@
                 {#if selectedAssistantData}
                     <div class="md:w-1/3 mt-6 md:mt-0 space-y-4"> 
                         <!-- LTI Publish Details (Conditional) -->
-                        {#if selectedAssistantData.published}
+                        {#if !teamMember && selectedAssistantData.published}
                             <div class="p-4 border border-blue-200 rounded bg-blue-50">
                                 <h3 class="text-lg font-semibold text-blue-800 mb-2">
                                     {currentLocale ? $_('assistants.detail.ltiTitle', { default: 'LTI Publish Details' }) : 'LTI Publish Details'}
@@ -1314,6 +1305,15 @@
                                             {apiCallback.llm || (currentLocale ? $_('common.notSpecified', { default: 'Not specified' }) : 'Not specified')}
                                         </div>
                                     </div>
+
+                                    {#if apiCallback.temperature === 'lowest' || apiCallback.temperature === 'high'}
+                                        <div>
+                                            <div class="font-medium text-gray-700 mb-1">{$_('assistants.form.temperature.label')}</div>
+                                            <div class="bg-white border border-gray-200 p-2 rounded">
+                                                {$_('assistants.form.temperature.' + apiCallback.temperature)}
+                                            </div>
+                                        </div>
+                                    {/if}
 
                                     <!-- Vision Capability -->
                                     <div>
@@ -1485,7 +1485,12 @@
 
                 {#if loadingShares}
                     <div class="flex items-center justify-center py-8">
-                        <div class="text-gray-500">Loading shared users...</div>
+                        <div class="text-gray-500">{$_('assistants.sharing.loading')}</div>
+                    </div>
+                {:else if shareLoadFailed}
+                    <div class="p-3 text-red-700" role="alert">
+                        {$_('assistants.sharing.loadFailed')}
+                        <button type="button" class="ml-2 underline" onclick={() => shareRetry += 1}>{$_('assistants.sharing.retry')}</button>
                     </div>
                 {:else if sharedUsers.length === 0}
                     <div class="bg-gray-50 border border-gray-200 rounded-lg p-6 text-center">
@@ -1503,7 +1508,7 @@
                                         <div class="text-sm text-gray-500">{share.user_email}</div>
                                     </div>
                                     <div class="text-xs text-gray-400">
-                                        Shared by {share.shared_by_name}
+                                        {$_('assistants.sharing.sharedBy', {values:{name: share.shared_by_name}})}
                                     </div>
                                 </div>
                             {/each}
@@ -1514,6 +1519,7 @@
                 <div class="mt-6">
                     <button
                         class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
+                        disabled={loadingShares || shareLoadFailed || !canShare}
                         onclick={() => showSharingModal = true}
                     >
                         {currentLocale ? $_('assistants.sharing.manageButton', { default: 'Manage Shared Users' }) : 'Manage Shared Users'}
@@ -1527,7 +1533,8 @@
                     assistant={selectedAssistantData}
                     token={userToken}
                     onClose={handleSharingModalClose}
-                    onSaved={handleSharingModalSaved}
+                    onSaved={updateSharedUsers}
+                    onRead={updateSharedUsers}
                 />
             {/if}
         {:else if detailSubView === 'chat'}
@@ -1544,27 +1551,29 @@
                      </h2>
                 </div>
                 <span hidden data-aac-resource="assistant" data-aac-id={selectedAssistantData.id} data-aac-tab="chat"></span>
-                <ChatInterface 
-                    userToken={userToken} 
-                    assistantId={selectedAssistantData.id} 
+                {#key lastAttemptedId}
+                <ChatInterface
+                    assistantId={selectedAssistantData.id}
                     initialModel={selectedAssistantData.llm}
+                    unavailableMessage={unavailable ? $_('assistantAvailability.readOnly') : ''}
                 />
+                {/key}
             {:else}
                 <!-- Should not happen if configError is handled, but as fallback -->
                 <p>{currentLocale ? $_('assistants.chatLoadingConfig') : 'Loading chat configuration...'}</p>
             {/if}
-        {:else if detailSubView === 'analysis'}
+        {:else if !workspace && detailSubView === 'analysis'}
             <div data-aac-resource="assistant" data-aac-id={selectedAssistantData.id} data-aac-tab="analysis">
                 {#key selectedAssistantData.id}<ActivityAnalysis assistantId={selectedAssistantData.id} reportId={$page.url.searchParams.get('analysisReport') || ''} />{/key}
             </div>
-        {:else if detailSubView === 'analytics'}
+        {:else if !workspace && detailSubView === 'analytics'}
             <!-- Analytics Tab Content -->
             <div class="px-6 py-4">
                 {#key selectedAssistantData.id + ':' + $page.url.searchParams.get('aacRequest')}
                 <ChatAnalytics assistant={selectedAssistantData} />
                 {/key}
             </div>
-        {:else if detailSubView === 'tests'}
+        {:else if detailSubView === 'tests' && isOwner}
             <!-- Tests Tab -->
             {#key selectedAssistantData.id + ':' + $page.url.searchParams.get('aacRequest')}
             <AssistantTests
@@ -1629,4 +1638,4 @@
 <!-- Loading state for detail view -->
 {#if loadingDetail}
     <p>{currentLocale ? $_('assistants.loadingDetail') : 'Loading assistant details...'}</p>
-{/if} 
+{/if}

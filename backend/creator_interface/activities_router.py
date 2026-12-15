@@ -21,7 +21,8 @@ def list_activities(auth: AuthContext = Depends(get_auth_context)):
                      'id': activity['id'], 'activity_type': activity.get('activity_type') or 'chat',
                      'status': activity['status'], 'owner_name': activity.get('owner_name') or activity.get('owner_email'),
                      'relationship': relationship,
-                     'can_manage': activity['status'] == 'active' and relationship in ('owner', 'instructor')})
+                     'can_manage': activity['status'] == 'active' and (relationship == 'owner'
+                         or (relationship == 'instructor' and activity.get('activity_type') != 'teams'))})
     return {'activities': rows}
 
 
@@ -40,7 +41,11 @@ def open_activity(activity_id: int, auth: AuthContext = Depends(get_auth_context
               'lti_context_id': activity.get('context_id') or '',
               'lti_context_title': activity.get('context_title') or ''}
     activity_type = activity.get('activity_type') or 'chat'
-    if activity_type == 'llm_access':
+    if activity_type == 'teams':
+        from lamb.modules.teams.pages import manage_url
+        activity_access.require_owner(db, activity, claims)
+        url = manage_url(claims, activity)
+    elif activity_type == 'llm_access':
         from lamb.token_dealer import wiring, lti
         td = wiring.store().get_activity_by_resource_link(activity['resource_link_id'])
         if not td:

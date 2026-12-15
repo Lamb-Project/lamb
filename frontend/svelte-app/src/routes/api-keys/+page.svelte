@@ -2,40 +2,59 @@
     import { onMount } from 'svelte';
     import { locale } from '$lib/i18n';
     import { getConfig } from '$lib/config.js';
-    import { listApiKeys, createApiKey, revokeApiKey } from '$lib/services/apiKeysService';
+    import { listApiKeys, createApiKey, revokeApiKey, listKeyAssistants } from '$lib/services/apiKeysService';
     import { apiKeysText } from '$lib/utils/apiKeysText';
 
     const text = $derived(apiKeysText($locale));
-    let keys = $state([]), loading = $state(true), enabled = $state(true), error = $state('');
-    let label = $state(''), days = $state(''), busy = $state(false), created = $state(null), copied = $state(false);
+    /** @type {import('$lib/services/apiKeysService').KeyAssistant[]} */
+    let assistants = $state([]);
+    /** @type {number[]} */
+    let chosen = $state([]);
+    /** @type {import('$lib/services/apiKeysService').AccessKey[]} */
+    let keys = $state([]);
+    /** @type {{api_key: string} | null} */
+    let created = $state(null);
+    let loading = $state(true), enabled = $state(true), error = $state('');
+    let label = $state(''), days = $state(''), busy = $state(false), copied = $state(false);
+    // A key names the assistants it opens; every one the teacher may use is ticked to begin with.
+    const names = $derived(Object.fromEntries(assistants.map(a => [a.id, a.name])));
     const apiBase = (getConfig().api?.lambServer || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/$/, '') + '/v1';
 
     async function load() {
         loading = true; error = '';
-        try { keys = await listApiKeys(); enabled = true; }
-        catch (e) { if (/not enabled/i.test(e.message)) enabled = false; else error = text.error; }
+        try {
+            keys = await listApiKeys(); enabled = true;
+            const known = chosen.length ? new Set(chosen) : null;
+            assistants = await listKeyAssistants();
+            chosen = assistants.map(a => a.id).filter(id => !known || known.has(id));
+        }
+        catch (e) { if (e instanceof Error && /not enabled/i.test(e.message)) enabled = false; else error = text.error; }
         finally { loading = false; }
     }
     onMount(load);
 
+    /** @param {SubmitEvent} event */
     async function create(event) {
         event.preventDefault();
         busy = true; error = ''; copied = false;
         try {
-            created = await createApiKey(label.trim(), days ? Number(days) : null);
+            created = await createApiKey(label.trim(), days ? Number(days) : null, chosen);
             label = ''; days = '';
             await load();
         } catch (_) { error = text.error; }
-        finally { busy = false; }
+        finally { busy = false; chosen = assistants.map(a => a.id); }
     }
     async function copy() {
+        if (!created) return;
         try { await navigator.clipboard.writeText(created.api_key); copied = true; } catch (_) { copied = false; }
     }
+    /** @param {import('$lib/services/apiKeysService').AccessKey} key */
     async function revoke(key) {
         if (!confirm(text.confirmRevoke)) return;
         error = '';
         try { await revokeApiKey(key.id); await load(); } catch (_) { error = text.error; }
     }
+    /** @param {number | null} seconds */
     function when(seconds) {
         return seconds ? new Intl.DateTimeFormat($locale || 'en', {dateStyle:'medium', timeStyle:'short'}).format(new Date(seconds * 1000)) : text.never;
     }
@@ -68,7 +87,15 @@
         <form onsubmit={create} class="create">
             <label>{text.label}<input bind:value={label} maxlength="100" placeholder={text.labelHint} /></label>
             <label>{text.expires}<input type="number" min="1" max="365" bind:value={days} /></label>
-            <button type="submit" disabled={busy}>{text.create}</button>
+            <fieldset class="opens" data-key-assistants>
+                <legend>{text.chooseAssistants}</legend>
+                {#each assistants as assistant (assistant.id)}
+                    <label class="choice"><input type="checkbox" value={assistant.id} bind:group={chosen} />{assistant.name}</label>
+                {:else}
+                    <p>{text.noAssistants}</p>
+                {/each}
+            </fieldset>
+            <button type="submit" disabled={busy || !chosen.length}>{text.create}</button>
         </form>
 
         {#if !keys.length}
@@ -76,12 +103,13 @@
         {:else}
             <div class="table-wrap">
                 <table>
-                    <thead><tr><th>{text.prefix}</th><th>{text.label}</th><th>{text.status}</th><th>{text.createdAt}</th><th>{text.lastUsed}</th><th>{text.expiresAt}</th><th></th></tr></thead>
+                    <thead><tr><th>{text.prefix}</th><th>{text.label}</th><th>{text.opens}</th><th>{text.status}</th><th>{text.createdAt}</th><th>{text.lastUsed}</th><th>{text.expiresAt}</th><th></th></tr></thead>
                     <tbody>
                         {#each keys as key (key.id)}
                             <tr data-api-key={key.id}>
                                 <td><code>{key.key_prefix}…</code></td>
                                 <td>{key.label || ''}</td>
+                                <td class="opens-list">{(key.assistant_ids || []).map(id => names[id] || '#' + id).join(', ')}</td>
                                 <td>{key.status === 'active' ? text.active : text.revoked}</td>
                                 <td>{when(key.created_at)}</td>
                                 <td>{when(key.last_used_at)}</td>
@@ -118,6 +146,10 @@ curl {apiBase}/chat/completions \
     .row {display:flex;gap:.5rem;flex-wrap:wrap;}
     .create {display:flex;gap:.75rem;flex-wrap:wrap;align-items:flex-end;margin:1rem 0;}
     .create label {display:flex;flex-direction:column;font-size:.875rem;gap:.25rem;}
+    .opens {display:flex;flex-wrap:wrap;gap:.25rem 1rem;flex-basis:100%;border:1px solid #e5e7eb;border-radius:.375rem;padding:.5rem .75rem;}
+    .opens legend {font-size:.875rem;padding:0 .25rem;}
+    .create .choice {flex-direction:row;align-items:center;gap:.4rem;}
+    td.opens-list {white-space:normal;min-width:10rem;}
     input {border:1px solid #d1d5db;border-radius:.375rem;padding:.4rem .5rem;}
     button {background:#2271b3;color:#fff;border-radius:.375rem;padding:.45rem .8rem;font-size:.875rem;}
     button.secondary {background:#6b7280;}

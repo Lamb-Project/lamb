@@ -1,5 +1,31 @@
 {
+	"creatorAccess": {
+		"open": "Ireki LAMB Creator",
+		"openIn": "Ireki LAMB Creator {organization} erakundean",
+		"code": "Sartu Creator kodea"
+	},
 	"fileEval": {
+		"interface": {
+			"activities": "Jarduerak",
+			"lms": "Campusa oraindik ez da erregistratu",
+			"course": "Ikastaroa oraindik ez da erregistratu",
+			"scoreExample": "Adibidez, 8,5",
+			"groupExample": "Adibidez, ABC12345",
+			"launch": "Ireki ebaluazioa ikastarotik.",
+			"expired": "Saioa iraungi da. Ireki berriro jarduera ikastarotik.",
+			"unavailable": "Ebaluazio-zerbitzua ez dago erabilgarri. Egiaztatu egoera ekintza errepikatu aurretik.",
+			"invalidView": "Zerbitzariak osatu gabeko jarduera bat itzuli du. Saiatu berriro kargatzen.",
+			"pdfOnly": "Esportatu dokumentua PDF gisa entregatu aurretik.",
+			"leaderOnly": "PDF hau entregatu duenak bakarrik ordezka dezake.",
+			"noEvaluator": "Hautatu ebaluatzaile bat entregak berrikusi aurretik.",
+			"syncFailed": "Ezin izan dira notak bidali. Egiaztatu kalifikazio-liburua berriro saiatu aurretik.",
+			"missingFile": "Fitxategia ez dago erabilgarri",
+			"offline": "Konexioa eten da. Egiaztatu jarduera ekintza errepikatu aurretik.",
+			"unexpected": "Ezin izan da erantzuna irakurri. Egiaztatu jarduera ekintza errepikatu aurretik."
+		},
+		"incompleteDeadline": "Sartu data eta ordua edo utzi bi eremuak hutsik.",
+		"checkStatus": "Egiaztatu ebaluazioaren egoera",
+		"retry": "Saiatu berriro",
 		"activityName": "Ebaluazio gainbegiratua",
 		"upload": {
 			"title": "Lana bidali",
@@ -11,6 +37,7 @@
 			"submitting": "Bidaltzen…",
 			"submitted": "Bidalketa gordeta.",
 			"alreadySubmitted": "Dagoeneko bidali duzu",
+			"replacementNotice": "PDF berria berrikusi behar da. Aurreko nota ikastaroko kalifikazio-liburuan gera daiteke irakasleak beste bat bidali arte.",
 			"resubmit": "Ordezkatu bidalketa",
 			"groupCode": "Taldearen kodea",
 			"groupCodeHint": "Partekatu kode hau taldekideek batzeko.",
@@ -124,12 +151,14 @@
 			"selectAll": "Guztiak hautatu ebaluazio automatikorako",
 			"submissionsFound": "{count} bidalketa aurkitu",
 			"noStudentNote": "Oharrik gabe",
+			"previousReview": "Ordezkatutako fitxategiaren aurreko berrikuspena",
 			"syncProblems": {
 				"no_grade_service": "LMSak ez dio LAMBi esan nora bidali jarduera honen kalifikazioak. LMSan, baimendu jarduera honek kalifikazioak bidaltzea, eta ireki behin LMStik.",
 				"no_targets": "Kalifikatutako ikasle batek ere ez du oraindik kalifikaziorako lekurik. Ikasle bakoitzak LMStik ireki behar du jarduera, kalifikazioak baimendu ondoren.",
 				"lti_not_configured": "LAMBek ez ditu LTI gakoa eta sekretua konfiguratuta. Galdetu LAMBen administratzaileari.",
 				"lms_unreachable": "LAMBen zerbitzaria ezin izan da LMSra iritsi. LMSak LAMBen zerbitzaria irits daitekeen helbide bat behar du. Galdetu zure administratzaileei.",
 				"lms_refused_signature": "LMSak kalifikazioa baztertu du. LAMB tresna LMSan LTI 1.3ra aldatu bazen, ikasle bakoitzak berriro ireki behar du jarduera. Bestela, LMSko sekretua ez da LAMBena.",
+				"stale_grade": "Bidalketa edo kalifikazioa aldatu da kalifikazioak bidali bitartean. Berrikusi uneko bidalketa berriro saiatu aurretik.",
 				"student_must_reopen": "LMSak oraindik ez du ikasle honen kalifikaziorako lekurik. Ikasleak LMStik ireki behar du jarduera.",
 				"grades_not_enabled": "LMSak ez dio jarduera honi kalifikazioak bidaltzen uzten. Baimendu LMSan, eta ireki jarduera behin LMStik.",
 				"detail": "Xehetasuna"

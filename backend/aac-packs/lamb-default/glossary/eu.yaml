@@ -2,7 +2,7 @@
   "language": "eu",
   "ui": {
     "nav.assistants": "Laguntzaileak",
-    "nav.rubrics": "Ebaluazio-eskalak",
+    "nav.rubrics": "Errubrikak",
     "assistants.title": "Ikaskuntza Laguntzaileak",
     "assistants.myAssistantsTab": "Nire Laguntzaileak",
     "assistants.sharedWithMeTab": "Nirekin Partekatuak",

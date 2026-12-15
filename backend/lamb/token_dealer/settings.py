@@ -23,6 +23,9 @@ from dataclasses import dataclass, field
 POLICIES = ('pool', 'per_student', 'both')
 
 
+NOTICE_VERSION = '2026-12-15'
+
+
 class SettingsError(ValueError):
     pass
 
@@ -39,6 +42,19 @@ class Settings:
     models: list = field(default_factory=list)
     slot_minutes: int = 10
     timezone: str = 'UTC'
+
+    notice_retention: str = ''
+    notice_contact: str = ''
+
+    @property
+    def notice_version(self):
+        """A school edit invalidates a checkmark from an earlier copy of the page."""
+        if not (self.notice_retention or self.notice_contact):
+            return NOTICE_VERSION
+        import hashlib
+        import json
+        text = json.dumps([self.notice_retention, self.notice_contact], ensure_ascii=True)
+        return NOTICE_VERSION + ':' + hashlib.sha256(text.encode()).hexdigest()
 
     def allowance_for(self, email):
         """Token allowance of one teacher, or None for no limit."""
@@ -69,6 +85,8 @@ def from_org_config(config, env=os.environ):
         models=list(raw.get('models') or []),
         slot_minutes=slot,
         timezone=raw.get('timezone') or 'UTC',
+        notice_retention=raw.get('notice_retention') or '',
+        notice_contact=raw.get('notice_contact') or '',
     )
 
 

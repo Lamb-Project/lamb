@@ -3,6 +3,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from tests.native_chat_analytics_fixture import create_reports,create_reviewer
 from datetime import datetime
 from pathlib import Path
 from lamb.database_manager import LambDatabaseManager
@@ -17,12 +18,12 @@ class ActivityPagination(unittest.TestCase):
         self.db = sqlite3.connect(self.path)
         self.addCleanup(self.db.close)
         self.db.executescript('''
-            CREATE TABLE chat(id TEXT,user_id TEXT,title TEXT,created_at INTEGER,updated_at INTEGER,chat TEXT);
-            CREATE TABLE user(id TEXT,name TEXT,email TEXT);
             CREATE TABLE lamb_chats(id TEXT,user_id INTEGER,assistant_id INTEGER,title TEXT,created_at INTEGER,updated_at INTEGER,chat TEXT,archived INTEGER);
             CREATE TABLE Creator_users(id INTEGER,user_name TEXT,user_email TEXT);
         ''')
         self.service = ChatAnalyticsService.__new__(ChatAnalyticsService)
+        create_reports(self.db)
+        self.service.reviewer = create_reviewer(self.db)
         self.service.lamb_db = LambDatabaseManager.__new__(LambDatabaseManager)
         self.service.lamb_db.table_prefix = ''
         self.service.lamb_db.get_connection = lambda: sqlite3.connect(self.path)
@@ -33,13 +34,13 @@ class ActivityPagination(unittest.TestCase):
 
     def seed(self, external, internal):
         self.expected = []
-        for source, count in [('owi', external), ('lamb', internal)]:
+        for source, count in [('activity', external), ('lamb', internal)]:
             for i in range(count):
                 cid = f'{source}-{i:03}'
                 stamp = 1790000000 + i // 3  # Ties and interleaving are intentional.
                 data = json.dumps({'models': ['lamb_assistant.25'], 'history': {'messages': {'q': {'content': 'needle' if i % 2 else 'plain'}}}})
-                if source == 'owi':
-                    self.db.execute('INSERT INTO chat VALUES(?,?,?,?,?,?)', (cid, 'student', cid, stamp, stamp, data))
+                if source == 'activity':
+                    self.db.execute('INSERT INTO activity_chat_reports VALUES(?,?,?,?,?,?,25,1,NULL)', (cid, 'student', cid, stamp, stamp, data))
                 else:
                     self.db.execute('INSERT INTO lamb_chats VALUES(?,?,?,?,?,?,?,?)', (cid, 1, 25, cid, stamp, stamp, data, 0))
                 self.expected.append((stamp, cid, i))

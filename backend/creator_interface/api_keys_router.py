@@ -1,17 +1,15 @@
-"""Creator API keys — issuance, listing and revocation.
+"""Teachers' API keys: issuance, listing and revocation.
 
-A creator user can mint personal API keys that expose *their own* published
-assistants through the OpenAI-compatible facade (`/v1/models`,
-`/v1/chat/completions`). The capability is gated per organization by the
-`api_access` feature flag.
+A teacher mints a key for an application of their own. Since the access design of
+13 December 2026 a key names the assistants it opens: the ones the teacher picks, or, when
+none are picked, the published assistants the teacher may use at that moment (the same rule
+that converted the keys issued before). It opens them while the teacher may still use them.
+The capability is gated per organization by the `api_access` feature flag.
 
-The plaintext key is shown exactly once, at creation. Only its SHA-256 hash
-is stored; listing returns metadata (prefix, label, status, timestamps),
-never the key.
+The plaintext key is shown exactly once, at creation. Only its SHA-256 hash is stored;
+listing returns metadata (prefix, label, status, timestamps, assistants), never the key.
 """
 
-import hashlib
-import secrets
 import time
 from typing import Optional, List
 
@@ -20,6 +18,7 @@ from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
 
 from lamb.auth_context import AuthContext, get_auth_context
+from lamb import access_keys
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
 
@@ -34,14 +33,16 @@ KEY_PREFIX = "lamb_ak_"
 class CreateKeyBody(BaseModel):
     label: Optional[str] = Field(default=None, max_length=100)
     expires_in_days: Optional[int] = Field(default=None, ge=1, le=365)
+    assistant_ids: Optional[List[int]] = Field(default=None, max_length=200)
 
 
 class CreatedKey(BaseModel):
     id: int
-    api_key: str          # full key — shown ONCE
+    api_key: str          # full key, shown once
     key_prefix: str
     label: Optional[str]
     expires_at: Optional[int]
+    assistant_ids: List[int]
 
 
 class KeyInfo(BaseModel):
@@ -52,6 +53,7 @@ class KeyInfo(BaseModel):
     created_at: int
     last_used_at: Optional[int]
     expires_at: Optional[int]
+    assistant_ids: List[int] = []
 
 
 def _require_api_access(auth: AuthContext) -> None:
@@ -60,6 +62,19 @@ def _require_api_access(auth: AuthContext) -> None:
             status_code=403,
             detail="API access is not enabled for this organization.",
         )
+
+
+def _usable(auth: AuthContext):
+    """The published assistants this teacher may name in a key: owned or shared, of the organization."""
+    return db.get_published_assistants_for_org_user(
+        auth.organization["id"], auth.user["id"], auth.user.get("email") or auth.user.get("user_email") or "")
+
+
+@router.get("/assistants", dependencies=[Depends(security)])
+async def key_assistants(auth: AuthContext = Depends(get_auth_context)):
+    """The assistants a new key may open, for the page that makes keys (access design, decision 2)."""
+    _require_api_access(auth)
+    return [{"id": a["id"], "name": a.get("name") or f"#{a['id']}"} for a in _usable(auth)]
 
 
 @router.post("", response_model=CreatedKey, status_code=201,
@@ -73,41 +88,36 @@ async def create_key(body: CreateKeyBody,
         raise HTTPException(status_code=403,
                             detail="API keys cannot be created while an administrator is acting as this user.")
 
-    raw = KEY_PREFIX + secrets.token_urlsafe(32)
-    key_hash = hashlib.sha256(raw.encode()).hexdigest()
-    key_prefix = raw[:16]
+    usable = {a["id"] for a in _usable(auth)}
+    named = set(body.assistant_ids) if body.assistant_ids else usable
+    if not named:
+        raise HTTPException(status_code=400, detail="You have no published assistant for a key to open.")
+    if named - usable:
+        raise HTTPException(status_code=400, detail=f"Assistants you cannot use: {sorted(named - usable)}")
 
     expires_at = None
     if body.expires_in_days and body.expires_in_days > 0:
         expires_at = int(time.time()) + body.expires_in_days * 86400
 
-    key_id = db.create_api_key(
-        key_hash=key_hash,
-        key_prefix=key_prefix,
-        creator_user_id=auth.user["id"],
-        organization_id=auth.organization["id"],
-        label=body.label,
-        expires_at=expires_at,
-    )
-    if key_id is None:
-        raise HTTPException(status_code=500, detail="Could not create API key.")
-
-    logger.info(f"API key {key_id} created for user {auth.user.get('email')}")
-    return CreatedKey(id=key_id, api_key=raw, key_prefix=key_prefix,
-                      label=body.label, expires_at=expires_at)
+    created, raw = access_keys.issue(db, origin="teacher", organization_id=auth.organization["id"],
+                                     owner_user_id=auth.user["id"], assistant_ids=named, label=body.label,
+                                     expires_at=expires_at, created_by=auth.user["id"])
+    logger.info(f"API key {created['id']} created for user {auth.user.get('email')}, {len(named)} assistants")
+    return CreatedKey(id=created["id"], api_key=raw, key_prefix=created["key_prefix"],
+                      label=body.label, expires_at=expires_at, assistant_ids=created["assistant_ids"])
 
 
 @router.get("", response_model=List[KeyInfo], dependencies=[Depends(security)])
 async def list_keys(auth: AuthContext = Depends(get_auth_context)):
     """List the current user's API keys (metadata only)."""
     _require_api_access(auth)
-    return db.list_api_keys_for_user(auth.user["id"])
+    return access_keys.owned_by(db, auth.user["id"], origin="teacher")
 
 
 @router.delete("/{key_id}", status_code=204, dependencies=[Depends(security)])
 async def revoke_key(key_id: int, auth: AuthContext = Depends(get_auth_context)):
     """Revoke one of the current user's API keys."""
     _require_api_access(auth)
-    if not db.revoke_api_key(key_id, auth.user["id"]):
+    if not access_keys.revoke(db, key_id, owner_user_id=auth.user["id"], by=auth.user["id"]):
         raise HTTPException(status_code=404, detail="Key not found.")
     return None

@@ -26,24 +26,8 @@
         reverse_proxy kb:9090
     }
 
-    @oldowi path /openwebui/*
-    handle @oldowi {
-        redir https://{$OWI_PUBLIC_HOST}{uri} 301
-    }
-
     handle {
         reverse_proxy lamb:9099
-    }
-}
-
-{$OWI_PUBLIC_HOST} {
-    encode gzip
-    @signup path_regexp (?i)^/api/v1/auths/signup/?$
-    respond @signup 403
-
-    reverse_proxy openwebui:8080 {
-        header_up -{$WEBUI_AUTH_TRUSTED_EMAIL_HEADER:X-User-Email}
-        header_up -{$WEBUI_AUTH_TRUSTED_NAME_HEADER:X-User-Name}
     }
 }
 

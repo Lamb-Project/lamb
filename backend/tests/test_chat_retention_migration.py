@@ -3,7 +3,12 @@ import sqlite3
 
 import pytest
 
-from scripts.migrate_chat_retention import migrate
+import sys
+from pathlib import Path
+
+# By file and not through a package called scripts: an installed package of that name would shadow it.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from migrate_chat_retention import migrate  # noqa: E402
 
 
 @pytest.fixture

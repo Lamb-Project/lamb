@@ -6,12 +6,17 @@ const words = {
     ca: ['Anàlisi de l’activitat', 'Anàlisi nova', 'Auditoria completa', 'Un escenari d’aprenentatge ajuda LEGATUS a interpretar l’activitat segons les teves intencions docents. Selecciona’n o defineix-ne un amb LEGATUS, o continua amb una anàlisi general.', 'Encara no hi ha anàlisis desades.', 'Actualitza els informes', 'Carregant…', 'Període', 'Totes les dates disponibles', 'Escenari d’aprenentatge', 'Anàlisi general: sense escenari d’aprenentatge', 'Cobertura de les dades', 'Proporcionades', 'Declarades com a revisades', 'Converses disponibles', 'Evidència parcial o mostrejada', 'Totes les converses disponibles proporcionades completes', 'Evidència de converses', 'Limitacions', 'Tanca', 'Missatges per conversa', 'Longitud del missatge de l’usuari (caràcters)', 'Longitud de la resposta (caràcters)', 'Mediana', 'Participació', 'Patrons d’ús', 'Comprensió conceptual', 'Comportament de l’assistent', 'Dificultats i sentiment', 'Intents de redirigir l’assistent', 'Mostra l’informe'],
     eu: ['Jardueraren analisia', 'Analisi berria', 'Auditoria osoa', 'Ikaskuntza agertoki batek jarduera irakaskuntzaren helburuen arabera interpretatzen laguntzen dio LEGATUSi. Aukeratu edo definitu bat LEGATUSekin, edo jarraitu analisi orokorrarekin.', 'Oraindik ez dago gordetako analisirik.', 'Eguneratu txostenak', 'Kargatzen…', 'Epea', 'Eskuragarri dauden data guztiak', 'Ikaskuntza agertokia', 'Analisi orokorra: ikaskuntza agertokirik gabe', 'Datuen estaldura', 'Emandakoak', 'Berrikusitzat adierazitakoak', 'Eskuragarri dauden elkarrizketak', 'Ebidentzia partziala edo lagina', 'Eskuragarri dauden elkarrizketa guztiak osorik emanda', 'Elkarrizketen ebidentzia', 'Mugak', 'Itxi', 'Mezuak elkarrizketako', 'Erabiltzailearen mezuaren luzera (karaktereak)', 'Erantzunaren luzera (karaktereak)', 'Mediana', 'Parte-hartzea', 'Erabilera ereduak', 'Ulermen kontzeptuala', 'Laguntzailearen jarduna', 'Zailtasunak eta sentimendua', 'Laguntzailea birbideratzeko saiakerak', 'Erakutsi txostena']
 };
-/** @param {string|null|undefined} language */
 const sources = {
-    en: ['Open WebUI chats', 'Creator chats', 'available', 'unavailable'],
-    es: ['Conversaciones de Open WebUI', 'Conversaciones de creadores', 'disponible', 'no disponible'],
-    ca: ['Converses d’Open WebUI', 'Converses de creadors', 'disponible', 'no disponible'],
-    eu: ['Open WebUI elkarrizketak', 'Sortzaileen elkarrizketak', 'eskuragarri', 'ez dago eskuragarri']
+    en: ['Activity chats', 'Creator chats', 'available', 'unavailable'],
+    es: ['Conversaciones de la actividad', 'Conversaciones de creadores', 'disponible', 'no disponible'],
+    ca: ['Converses de l’activitat', 'Converses de creadors', 'disponible', 'no disponible'],
+    eu: ['Jarduerako elkarrizketak', 'Sortzaileen elkarrizketak', 'eskuragarri', 'ez dago eskuragarri']
+};
+const partialSources = {
+    en: ['A source was unavailable. The overall total is unknown.', 'Conversations in available sources'],
+    es: ['Una fuente no estaba disponible. Se desconoce el total.', 'Conversaciones en las fuentes disponibles'],
+    ca: ['Una font no estava disponible. Es desconeix el total.', 'Converses de les fonts disponibles'],
+    eu: ['Iturri bat ez zegoen erabilgarri. Ez dakigu zenbat elkarrizketa dauden guztira.', 'Iturri erabilgarrietako elkarrizketak']
 };
 const incomplete = {
     en: ['Conversations that could not be loaded', 'Conversations with shortened text'],
@@ -19,10 +24,16 @@ const incomplete = {
     ca: ['Converses que no s’han pogut carregar', 'Converses amb text escurçat'],
     eu: ['Kargatu ezin izan diren elkarrizketak', 'Testua laburtuta duten elkarrizketak']
 };
-/** @param {string|null|undefined} language */
+/**
+ * @param {string|null|undefined} language
+ * @returns {Record<string, string>}
+ */
 export function analysisText(language) {
     const code = /** @type {keyof typeof sources} */ (language || 'en');
     return {...Object.fromEntries(keys.map((key, i) => [key, (words[code] || words.en)[i]])),
         ...Object.fromEntries(['missingChats','truncatedChats'].map((key,i)=>[key,(incomplete[code] || incomplete.en)[i]])),
-        ...Object.fromEntries(['owi','lamb_internal','available','unavailable'].map((key,i)=>[key,(sources[code] || sources.en)[i]]))};
+        sourceWarning: (partialSources[code] || partialSources.en)[0],
+        knownTotal: (partialSources[code] || partialSources.en)[1],
+        owi: (sources[code] || sources.en)[0],
+        ...Object.fromEntries(['activity','lamb_internal','available','unavailable'].map((key,i)=>[key,(sources[code] || sources.en)[i]]))};
 }

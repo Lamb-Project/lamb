@@ -4,14 +4,18 @@ Each endpoint: authenticate -> check ACL -> resolve org config -> call Library
 Manager -> update LAMB DB -> audit log -> return response.
 """
 
+import asyncio
+import json
 import logging
+import sqlite3
 import uuid
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Path, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from lamb import library_import_limit
 from lamb.auth_context import AuthContext, get_auth_context
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.database_manager import LambDatabaseManager, LibraryStoreError
@@ -55,7 +59,10 @@ _db = LambDatabaseManager()
 def _audit(auth: AuthContext, action: str, target_type: str, target_id: str,
            details: dict = None):
     """Write an audit log entry for the current user's action."""
-    _db.write_audit_log(
+    if action == "library.create":
+        from lamb.teams.workspace import created
+        created(auth, target_id)
+    return _db.write_audit_log(
         organization_id=auth.organization.get("id"),
         actor_user_id=auth.user.get("id"),
         action=action,
@@ -63,6 +70,26 @@ def _audit(auth: AuthContext, action: str, target_type: str, target_id: str,
         target_id=target_id,
         details=details,
     )
+
+
+async def _admit_import(auth: AuthContext, endpoint: str) -> None:
+    if auth.is_system_admin:
+        return
+    user_id = auth.user["id"]
+    org_id = auth.organization["id"]
+    try:
+        wait = await asyncio.to_thread(library_import_limit.reserve, _db, user_id, org_id)
+    except sqlite3.Error as exc:
+        logger.error("Unable to record Library import usage")
+        raise HTTPException(status_code=503, detail="Library imports are temporarily unavailable.") from exc
+    if wait:
+        logger.warning("Library import limit user=%s org=%s endpoint=%s retry_seconds=%s",
+                       user_id, org_id, endpoint, wait)
+        raise HTTPException(
+            status_code=429,
+            detail=f"Library import limit reached. Retry in {wait} seconds.",
+            headers={"Retry-After": str(wait), "X-LAMB-Error": "library_import_limit"},
+        )
 
 
 def _resolve_api_keys(auth: AuthContext) -> dict:
@@ -97,6 +124,7 @@ async def import_library(
 ):
     """Import a library from a ZIP file."""
     org_id = auth.organization.get("id")
+    await _admit_import(auth, "import")
     zip_data = await file.read()
 
     result = await _client.import_library_zip(org_id, zip_data, creator_user=auth.user)
@@ -224,6 +252,80 @@ async def update_library(
     return _db.get_library(library_id)
 
 
+def _ticket(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    try:
+        ticket = uuid.UUID(value)
+    except ValueError:
+        return None
+    return value if str(ticket) == value else None
+
+
+def _removal(auth: AuthContext, result: dict, target_type: str, target_id: str) -> dict:
+    """Creator access has ended. Report outstanding file work separately."""
+    action = "library.delete" if target_type == "library" else "library.delete_item"
+    label = "Library" if target_type == "library" else "Item"
+    if not result or result.get("cleanup_status") in (None, "complete"):
+        _audit(auth, action, target_type, target_id)
+        return {"message": f"{label} {target_id} deleted."}
+    ticket = _ticket(result.get("cleanup_id"))
+    receipt = _audit(auth, action, target_type, target_id, {"cleanup_id": ticket})
+    response = {
+        "message": f"{label} {target_id} removed. File cleanup pending.",
+        "cleanup_status": "pending",
+    }
+    if ticket and receipt:
+        response["cleanup_receipt"] = receipt
+    return response
+
+
+def _cleanup_ticket(receipt: int, auth: AuthContext) -> Optional[str]:
+    # The target no longer exists. Require the exact Creator and organization
+    # recorded when the original owner-only deletion was authorized.
+    connection = _db.get_connection()
+    if connection is None:
+        raise HTTPException(status_code=503, detail="File cleanup status unavailable.")
+    try:
+        row = connection.execute(f"""
+            SELECT details FROM {_db.table_prefix}audit_log
+            WHERE id=? AND actor_user_id=? AND organization_id=?
+            AND action IN ('library.delete', 'library.delete_item')
+        """, (receipt, auth.user["id"], auth.organization["id"])).fetchone()
+        if row:
+            details = json.loads(row[0] or "{}")
+            if isinstance(details, dict):
+                return _ticket(details.get("cleanup_id"))
+    except (ValueError, TypeError):
+        return None
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="File cleanup status unavailable.") from exc
+    finally:
+        connection.close()
+    return None
+
+
+@router.get("/cleanup/{receipt}")
+async def cleanup_status(
+    receipt: int = Path(..., gt=0, le=2**63 - 1),
+    auth: AuthContext = Depends(get_auth_context),
+):
+    """Check a removal without retaining access to the deleted library."""
+    ticket = await asyncio.to_thread(_cleanup_ticket, receipt, auth)
+    if not ticket:
+        raise HTTPException(status_code=404, detail="File cleanup receipt not found.")
+    try:
+        result = await _client.get_cleanup_status(ticket, creator_user=auth.user)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise HTTPException(status_code=404, detail="File cleanup receipt not found.") from exc
+        raise HTTPException(status_code=502, detail="File cleanup status unavailable.") from exc
+    status = result.get("status") if isinstance(result, dict) else None
+    if status not in ("pending", "retrying", "complete"):
+        raise HTTPException(status_code=502, detail="File cleanup status unavailable.")
+    return {"status": status}
+
+
 @router.delete("/{library_id}")
 async def delete_library(
     library_id: str,
@@ -237,8 +339,9 @@ async def delete_library(
     """
     auth.require_library_access(library_id, level="owner")
 
+    result = {}
     try:
-        await _client.delete_library(library_id, creator_user=auth.user)
+        result = await _client.delete_library(library_id, creator_user=auth.user)
     except HTTPException as e:
         if e.status_code == 404:
             pass
@@ -250,9 +353,9 @@ async def delete_library(
         else:
             raise
 
-    _db.delete_library(library_id)
-    _audit(auth, "library.delete", "library", library_id)
-    return {"message": f"Library {library_id} deleted."}
+    if not _db.delete_library(library_id):
+        raise HTTPException(status_code=503, detail="Could not update the library list. Retry deletion.")
+    return _removal(auth, result, "library", library_id)
 
 
 @router.put("/{library_id}/share")
@@ -295,6 +398,7 @@ async def upload_file(
     if not entry:
         raise HTTPException(status_code=404, detail="Library not found")
 
+    await _admit_import(auth, "upload")
     file_title = title or file.filename or "Untitled"
     api_keys = _resolve_api_keys(auth)
 
@@ -340,6 +444,7 @@ async def import_url(
     if not entry:
         raise HTTPException(status_code=404, detail="Library not found")
 
+    await _admit_import(auth, "import-url")
     api_keys = _resolve_api_keys(auth)
     result = await _client.import_url(
         library_id=library_id,
@@ -383,6 +488,7 @@ async def import_youtube(
     if not entry:
         raise HTTPException(status_code=404, detail="Library not found")
 
+    await _admit_import(auth, "import-youtube")
     api_keys = _resolve_api_keys(auth)
     result = await _client.import_youtube(
         library_id=library_id,
@@ -479,10 +585,9 @@ async def delete_item(
 ):
     """Delete an imported item."""
     auth.require_library_access(library_id, level="owner")
-    await _client.delete_item(library_id, item_id, creator_user=auth.user)
+    result = await _client.delete_item(library_id, item_id, creator_user=auth.user)
     _db.delete_library_item(item_id)
-    _audit(auth, "library.delete_item", "library_item", item_id)
-    return {"message": f"Item {item_id} deleted."}
+    return _removal(auth, result, "library_item", item_id)
 
 
 # ------------------------------------------------------------------

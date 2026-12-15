@@ -19,6 +19,8 @@ from lamb.auth_context import AuthContext, get_auth_context
 from lamb.completions.main import run_lamb_assistant
 from lamb.completions.conversation_state import Conversation
 from lamb.database_manager import LambDatabaseManager
+from lamb import access_keys
+from creator_interface import chat_attachments
 from lamb.services.lamb_chats_service import LambChatsService
 import json
 import logging
@@ -102,6 +104,17 @@ async def wrap_streaming_response_with_chat_save(
         raise
 
 
+@router.get("/assistant/{assistant_id}/chat/attachments", dependencies=[Depends(security)])
+async def chat_attachment_policy(assistant_id: int, auth: AuthContext = Depends(get_auth_context)):
+    if not verify_assistant_access_via_auth_context(auth, assistant_id):
+        raise HTTPException(403, "Access denied")
+    policy = chat_attachments.policy(db_manager, assistant_id)
+    assistant = db_manager.get_assistant_by_id_with_publication(assistant_id)
+    if not assistant or not assistant.get("enabled", True):
+        policy["enabled"] = False
+    return policy
+
+
 @router.post(
     "/assistant/{assistant_id}/chat/completions",
     summary="Chat with Learning Assistant",
@@ -177,26 +190,40 @@ async def proxy_assistant_chat(
                 detail="Access denied. You don't have permission to use this assistant."
             )
         
-        # 3. Parse request body
-        try:
-            body = await request.json()
-        except Exception as e:
-            logger.error(f"Failed to parse request body: {str(e)}")
-            raise HTTPException(
-                status_code=400,
-                detail="Invalid JSON in request body"
-            )
-        
+        # Temporary files travel with the question and are never added to saved history.
+        temporary = None
+        headers = getattr(request, "headers", {})
+        if str(headers.get("content-type", "")).lower().split(";", 1)[0].strip() == "multipart/form-data":
+            session_key = access_keys.for_creator(db_manager, auth)
+            if not access_keys.opens(db_manager, session_key, assistant_id):
+                raise HTTPException(403, detail="This assistant is unavailable.")
+            body, temporary = await chat_attachments.read(request, db_manager, assistant_id)
+        else:
+            try:
+                body = await request.json()
+            except Exception as exc:
+                raise HTTPException(400, "Invalid JSON in request body") from exc
         # 4. Validate required fields
-        if "messages" not in body:
+        if not isinstance(body, dict) or not isinstance(body.get("messages"), list):
             raise HTTPException(
                 status_code=400,
                 detail="Missing 'messages' field in request body"
             )
         
+        # Refuse disabled assistants before a draft message or chat is stored.
+        key = access_keys.for_creator(db_manager, auth)
+        if not access_keys.opens(db_manager, key, assistant_id):
+            access_keys.refuse(db_manager, key, assistant_id)
+            raise HTTPException(403, detail="This assistant is unavailable.")
+
         # 5. Extract chat persistence parameters
         chat_id = body.pop("chat_id", None)  # Remove from body before passing to LLM
         persist_chat = body.pop("persist_chat", True)  # Default to persisting
+        if getattr(auth, "team", None):
+            # Other members must never inherit a person's test conversation.
+            if chat_id:
+                raise HTTPException(403, "Team test chats are temporary")
+            persist_chat = False
         
         # 6. Get the latest user message for persistence
         messages = body.get("messages", [])
@@ -220,6 +247,10 @@ async def proxy_assistant_chat(
                     {"role": m["role"], "content": m.get("content", "")}
                     for m in history if m.get("role") in ("user", "assistant")
                 ] + messages
+
+        if temporary is not None:
+            # Keep the actual question last for RAG. Only the plain question enters Creator history.
+            body["messages"] = body["messages"][:-1] + temporary
 
         # 7. Save user message to chat (create new chat if needed)
         if persist_chat and latest_user_message:
@@ -247,6 +278,7 @@ async def proxy_assistant_chat(
             assistant=assistant_id,
             headers=None,
             conversation=Conversation('creator', chat_id, str(user_id)) if chat_id else None,
+            key=key,
         )
 
         # Preserve provider/configuration failures before wrapping a successful
@@ -433,6 +465,7 @@ async def get_available_models(
     """
     Get all assistants the authenticated user has access to, formatted as OpenAI models.
     """
+    call = access_keys.Call(db_manager, access_keys.for_creator(db_manager, auth), "models")
     try:
         import time
         
@@ -443,7 +476,7 @@ async def get_available_models(
         logger.info(f"User {user_email} requesting available models (org: {user_org.get('name', 'None')})")
         
         # 2. Get all assistants from database
-        all_assistants = db_manager.get_list_of_assitants_id_and_name()
+        all_assistants = db_manager.get_list_of_assitants_id_and_name(strict=True)
         
         # 3. Filter assistants based on access control via AuthContext
         accessible_assistants = []
@@ -476,11 +509,14 @@ async def get_available_models(
         }
         
         logger.info(f"Returning {len(models_data)} accessible models for user {user_email}")
+        call.finish("completed", detail=f"{len(models_data)} listed")
         return response_body
         
-    except HTTPException:
+    except HTTPException as problem:
+        call.finish("refused" if problem.status_code < 500 else "failed", detail=str(problem.status_code))
         raise
     except Exception as e:
+        call.finish("failed", detail=type(e).__name__)
         logger.error(f"Error getting available models: {str(e)}", exc_info=True)
         raise HTTPException(
             status_code=500,

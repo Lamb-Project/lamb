@@ -55,6 +55,8 @@ transformers==4.42.3
 tokenizers==0.19.1
 nltk==3.8.1
 tiktoken==0.7.0
+# Same local splitters as KB ingestion, for Moodle workload preflight.
+langchain-text-splitters==0.3.11
 
 # Image processing
 Pillow==10.3.0

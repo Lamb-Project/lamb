@@ -65,16 +65,76 @@ def effective_apikey(stored: str = "") -> str:
     Collections created with apikey "default" store no key, so rotating the global
     key (environment or runtime config) reaches every such collection.
     """
+    from config import get_embeddings_config
+    if embeddings_locked():
+        # The deployment's key, whatever the collection stores.
+        return get_embeddings_config().get("apikey") or ""
     if stored and stored != "default":
         return stored
     # The runtime config file (PUT /system/embeddings-config) overrides the environment.
-    from config import get_embeddings_config
     return get_embeddings_config().get("apikey") or ""
+
+
+def provider_base_url(endpoint: str) -> str:
+    """The base address of an OpenAI-compatible provider, from its embeddings address."""
+    endpoint = (endpoint or "").rstrip("/")
+    return endpoint[:-len("/embeddings")] if endpoint.endswith("/embeddings") else endpoint
+
+
+def image_description_settings(embeddings_config: Dict[str, Any]) -> Dict[str, str]:
+    """Key and address for the image descriptions of a collection that embeds with OpenAI.
+
+    They are a second use of the same provider, so they follow the same rule as embeddings:
+    with EMBEDDINGS_FORCE_GLOBAL both come from the deployment (a gateway, for instance) and
+    a key stored in the collection is never used; and only when the deployment's own provider
+    is OpenAI-compatible. Returns an empty dict when no description should be requested.
+    """
+    if (embeddings_config or {}).get("vendor") != "openai":
+        return {}
+    if embeddings_locked():
+        from config import get_embeddings_config
+        deployment = get_embeddings_config()
+        if not _same_vendor("openai", deployment.get("vendor")) or not deployment.get("apikey"):
+            return {}
+        return {"openai_api_key": deployment["apikey"],
+                "openai_base_url": provider_base_url(deployment.get("api_endpoint") or "")}
+    key = effective_apikey(embeddings_config.get("apikey"))
+    return {"openai_api_key": key} if key else {}
+
+
+def embeddings_locked() -> bool:
+    """Whether the deployment decides where embeddings are computed (EMBEDDINGS_FORCE_GLOBAL).
+
+    Off by default. When on, the address and the key stored in a collection are ignored and
+    every collection uses the ones of the deployment's environment. Meant for installations
+    that put a gateway in front of the provider, and for any that do not want the KB server to
+    call an address chosen by whoever created a collection. See config.embeddings_locked.
+    """
+    import config
+    return config.embeddings_locked()
+
+
+def _same_vendor(one: str, other: str) -> bool:
+    family = {"local": "ollama"}
+    one, other = (one or "").strip().lower(), (other or "").strip().lower()
+    return family.get(one, one) == family.get(other, other)
 
 
 def get_embedding_function_by_params(vendor: str, model_name: str, api_key: str = "", api_endpoint: str = ""):
     """Get an embedding function based on vendor and model parameters."""
     vendor = vendor.lower()
+
+    if embeddings_locked():
+        from config import get_embeddings_config
+        deployment = get_embeddings_config()
+        if not _same_vendor(vendor, deployment.get("vendor")):
+            raise ValueError(
+                "This KB server computes embeddings only with the provider of its deployment "
+                f"({deployment.get('vendor')}); this collection asks for {vendor}"
+            )
+        # The collection keeps its model, because its vectors were made with it.
+        api_endpoint = deployment.get("api_endpoint") or ""
+        api_key = deployment.get("apikey") or ""
 
     if vendor in ("ollama", "local"):
         return OllamaEmbeddingFunction(

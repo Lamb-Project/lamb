@@ -1,11 +1,10 @@
+import { activeToken, workspace, leaveTeam } from '$lib/session/team';
 /**
  * Centralized API client for LAMB.
  *
  * Provides a single source of truth for:
- * - Bearer token attachment (from localStorage userToken)
- * - Global 401 handling — clears the session and redirects to login,
- *   so an expired OWI session no longer leaves the UI silently broken
- *   until the user manually reloads the page (#352, M1/M2/M3).
+ * - Bearer token attachment for the active workspace
+ * - A 401 ends only the session that sent the request (#352, #353).
  *
  * Two transports are exported so existing services can migrate without a
  * fetch ↔ axios rewrite:
@@ -27,49 +26,48 @@ import { getApiUrl } from '$lib/config';
 
 // Guard against re-entrant redirects: if a page has many concurrent in-flight
 // requests and they all 401 at once, only fire one redirect.
-let _redirecting = false;
+let redirectFor = '';
 
 /** @returns {string} */
 function getStoredToken() {
-	return browser ? (localStorage.getItem('userToken') || '') : '';
+	return browser ? (activeToken() || '') : '';
 }
 
-async function handleUnauthorized() {
-	if (!browser) return;
-	if (_redirecting) return;
-	_redirecting = true;
+/** @param {unknown} header */
+function bearer(header) {
+	return typeof header === 'string' ? /^Bearer\s+(.+)$/i.exec(header)?.[1] || '' : '';
+}
 
+/**
+ * Match the credentials actually sent. The stored token can change during
+ * an account switch, even while the logout dependencies are loading.
+ * @param {string} token
+ */
+async function handleUnauthorized(token) {
+	if (!browser || !token || token !== getStoredToken() || redirectFor === token) return;
+	if (workspace) { leaveTeam(); return; }
+	redirectFor = token;
 	try {
-		// An administrator acting as a creator (#523): the creator token ended or expired, so
-		// return to the administrator's own session instead of logging out.
-		const { takeoverReturn, returnFromTakeover, returningFromTakeover } = await import('$lib/session/takeover');
-		// Also when the return already started: its saved session is gone, but the restored
-		// administrator session must not be cleared by a late 401 from the creator's page.
-		if (takeoverReturn() || returningFromTakeover()) {
-			await returnFromTakeover(false);
-			return;
+		try {
+			const { takeoverReturn, returnFromTakeover, returningFromTakeover } = await import('$lib/session/takeover');
+			if (token !== getStoredToken()) return;
+			if (takeoverReturn() || returningFromTakeover()) {
+				await returnFromTakeover(false);
+				return;
+			}
+		} catch (error) {
+			console.error('Failed to return from takeover during 401 handling', error);
 		}
-	} catch (e) {
-		console.error('Failed to return from takeover during 401 handling:', e);
-	}
 
-	try {
-		// Dynamic import to avoid circular dep with stores at module load.
 		const { clearCurrentSession } = await import('$lib/session/sessionManager');
+		if (token !== getStoredToken()) return;
 		clearCurrentSession();
-	} catch (e) {
-		console.error('Failed to clear session during 401 handling:', e);
+		if (!getStoredToken()) await goto(`${base}/`, { replaceState: true });
+	} catch (error) {
+		console.error('Failed to end the expired session', error);
+	} finally {
+		if (redirectFor === token) redirectFor = '';
 	}
-
-	try {
-		// Root path renders the Login component when not authenticated.
-		await goto(`${base}/`, { replaceState: true });
-	} catch (e) {
-		console.error('Failed to redirect after 401:', e);
-	}
-
-	// Reset the guard after navigation has had time to settle.
-	setTimeout(() => { _redirecting = false; }, 1500);
 }
 
 /**
@@ -89,8 +87,8 @@ export async function apiFetch(path, options = {}) {
 
 	let tokenForRequest = '';
 	if (!skipAuth) {
-		tokenForRequest = explicitToken || getStoredToken();
-		if (tokenForRequest && !headers.has('Authorization')) {
+		tokenForRequest = workspace?.token || explicitToken || getStoredToken();
+		if (tokenForRequest && (workspace || !headers.has('Authorization'))) {
 			headers.set('Authorization', `Bearer ${tokenForRequest}`);
 		}
 	}
@@ -98,11 +96,12 @@ export async function apiFetch(path, options = {}) {
 	const url = path.startsWith('http') ? path : getApiUrl(path);
 	const res = await fetch(url, { ...fetchOptions, headers });
 
-	if (res.status === 401 && !skipAuth && tokenForRequest) {
-		// We sent a token and the server rejected it: session expired.
-		// Trigger global recovery and surface a clean error to the caller.
-		handleUnauthorized();
-		throw new Error('Session expired — redirecting to login');
+	if (res.status === 401 && !skipAuth) {
+		const sent = bearer(headers.get('Authorization'));
+		if (sent && sent === getStoredToken()) {
+			await handleUnauthorized(sent);
+			throw new Error('Session expired. Returning to login.');
+		}
 	}
 
 	return res;
@@ -161,7 +160,7 @@ export const apiAxios = axios.create();
 
 apiAxios.interceptors.request.use((config) => {
 	const headers = config.headers || {};
-	if (!headers.Authorization && !headers.authorization) {
+	if (workspace || (!headers.Authorization && !headers.authorization)) {
 		const token = getStoredToken();
 		if (token) {
 			// axios v1 accepts header mutation either way; keep the case used
@@ -175,15 +174,14 @@ apiAxios.interceptors.request.use((config) => {
 
 apiAxios.interceptors.response.use(
 	(response) => response,
-	(error) => {
-		const status = error?.response?.status;
-		if (status === 401 && getStoredToken()) {
-			handleUnauthorized();
-			// Surface a clean error so callers can early-out instead of painting
-			// stale "401 Unauthorized" UI as the redirect is in flight.
-			return Promise.reject(new Error('Session expired — redirecting to login'));
+	async (error) => {
+		const headers = error?.config?.headers ?? error?.response?.config?.headers;
+		const sent = bearer(headers?.get?.('Authorization') ?? headers?.Authorization ?? headers?.authorization);
+		if (error?.response?.status === 401 && sent && sent === getStoredToken()) {
+			await handleUnauthorized(sent);
+			throw new Error('Session expired. Returning to login.');
 		}
-		return Promise.reject(error);
+		throw error;
 	}
 );
 

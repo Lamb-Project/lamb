@@ -55,6 +55,7 @@ export async function replaceSessionWithToken(token) {
 	user.setToken(token);
 
 	const result = await user.fetchAndPopulateProfile();
+	if (result?.superseded || get(user).token !== token || localStorage.getItem('userToken') !== token) return null;
 	if (!result?.success) {
 		clearCurrentSession();
 		throw new Error(result?.error || 'Failed to bootstrap session from token');
@@ -74,9 +75,10 @@ export async function replaceSessionWithToken(token) {
  */
 export async function ensureProfileLoaded() {
 	if (!browser) return;
-	const { isLoggedIn, name } = get(user);
-	if (isLoggedIn && !name) {
+	const { isLoggedIn, name, email, token } = get(user);
+	if (isLoggedIn && (!name?.trim() || !email?.trim())) {
 		const result = await user.fetchAndPopulateProfile();
+		if (result?.superseded || get(user).token !== token || localStorage.getItem('userToken') !== token) return;
 		if (!result?.success) {
 			console.warn('Profile bootstrap failed, clearing session:', result?.error);
 			clearCurrentSession();

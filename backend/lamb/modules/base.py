@@ -22,6 +22,7 @@ class LTIContext(BaseModel):
     deployment_id: Optional[str] = None
     # LTI 1.1: the LMS instance as it names itself in the launch (tool_consumer_instance_guid)
     lms_instance: str = ""
+    embedded: bool = False  # Derived from browser navigation headers after launch verification.
     # When the LMS launch happened (unix time): tokens issued from it carry it on
     launched_at: int = 0
 
@@ -36,9 +37,9 @@ def module_public_base() -> str:
 
 class SetupField(BaseModel):
     """Defines extra fields the module needs on the setup page"""
-    name: str           # e.g., 'rubric_pdf' or 'chat_visibility_enabled'
-    label: str          # "Upload Rubric"
-    field_type: str     # 'file', 'checkbox', 'select', 'number'
+    name: str           # e.g., 'deadline' or 'identify_chat_originator'
+    label: str          # "Deadline"
+    field_type: str     # checkbox, select, radio, number, datetime, text, textarea
     required: bool = False
     options: List[Dict[str, str]] = []  # For select fields
 
@@ -92,7 +93,7 @@ class ActivityModule(ABC):
     @abstractmethod
     def on_activity_configured(self, activity_id: int, setup_data: Dict[str, Any]) -> None:
         """Called after the router saves the activity DB record.
-        The module should set up any external resources (e.g. OWI groups).
+        The module persists its own options and sets up any required resources.
         Raise an HTTPException(status_code=400, detail="...") if the configuration is invalid.
         """
         pass
@@ -100,7 +101,7 @@ class ActivityModule(ABC):
     @abstractmethod
     def on_activity_reconfigured(self, activity: Dict[str, Any],
                                   added_ids: List[int], removed_ids: List[int]) -> None:
-        """Called when assistants change. Update external resources (e.g. OWI model permissions)."""
+        """Called when assistants change. Update any module-specific resources here."""
         pass
 
     @abstractmethod

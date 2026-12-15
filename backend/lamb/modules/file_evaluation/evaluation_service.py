@@ -139,6 +139,7 @@ class EvaluationService:
         from .document_extractor import DocumentExtractor
         from .storage_service import FileStorageService
         from .grade_service import GradeService
+        from .replacement import SubmissionReplaced
 
         grade_svc = GradeService()
         results: Dict[str, Any] = {"created": 0, "updated": 0, "errors": []}
@@ -146,6 +147,8 @@ class EvaluationService:
         from .evaluator_client import placement_of
         from .service import FileEvalService
         setup = FileEvalService().get_setup_config(activity_id)
+        from lamb import access_keys
+        activity_key = access_keys.for_activity(self.db, activity_id)
         assignment, placement = str(setup.get("description") or ""), placement_of(setup)
 
         for fsid in file_submission_ids:
@@ -185,7 +188,8 @@ class EvaluationService:
 
             # Call evaluator
             try:
-                eval_result = await EvaluatorClient.evaluate_text(text, int(evaluator_id), assignment, placement)
+                eval_result = await EvaluatorClient.evaluate_text(text, int(evaluator_id), assignment, placement,
+                                                                 key=activity_key)
             except Exception as exc:
                 self._mark_error(fsid, f"Evaluator: {exc}")
                 results["errors"].append({"id": fsid, "error": str(exc)})
@@ -206,7 +210,11 @@ class EvaluationService:
             ai_comment = parsed.get("comment", "")
 
             existing = grade_svc.get_grade_by_submission(fsid)
-            grade_svc.upsert_ai_grade(fsid, ai_score, ai_comment)
+            try:
+                grade_svc.upsert_ai_grade(fsid, ai_score, ai_comment)
+            except SubmissionReplaced:
+                results["errors"].append({"id": fsid, "error": "Submission replaced during evaluation"})
+                continue
             if existing:
                 results["updated"] += 1
             else:

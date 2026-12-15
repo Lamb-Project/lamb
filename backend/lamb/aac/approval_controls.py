@@ -37,7 +37,7 @@ def validate_decision(session, body):
     if decision is None:
         return None
     if (not isinstance(decision, dict) or set(decision) != {'action_id', 'decision'}
-            or decision.get('decision') not in {'approve', 'reject', 'edit'}):
+            or decision.get('decision') not in ('approve', 'reject', 'edit')):
         raise HTTPException(400, 'Invalid approval decision')
     action = session.get('pending_action')
     if not action or decision['action_id'] != action_id(action):

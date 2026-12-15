@@ -233,6 +233,15 @@ class TestAssistantCreate:
         assert metadata["capabilities"]["vision"] is True
         assert metadata["capabilities"]["image_generation"] is False
 
+    def test_temperature_and_validation(self, httpx_mock, mock_token):
+        httpx_mock.add_response(json={"assistant_id": "ast-1", "name": "Preset", "publish_status": False})
+        result = runner.invoke(app, ["assistant", "create", "Preset", "--llm", "gpt-4o",
+                                     "--connector", "openai", "--temperature", "lowest"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(json.loads(httpx_mock.get_request().content)["metadata"])["temperature"] == "lowest"
+        result = runner.invoke(app, ["assistant", "update", "ast-1", "--temperature", "0.5"])
+        assert result.exit_code == 2
+
     def test_create_flags_fetch_defaults(self, httpx_mock, mock_token):
         """When only --connector is provided, missing fields come from server defaults."""
         # First response: defaults endpoint
@@ -297,6 +306,15 @@ class TestAssistantUpdate:
         metadata = json.loads(body["metadata"])
         assert metadata["llm"] == "gpt-4o"  # changed
         assert metadata["connector"] == "openai"  # preserved from current
+
+    def test_change_only_temperature(self, httpx_mock, mock_token):
+        httpx_mock.add_response(json=SAMPLE_ASSISTANT_WITH_METADATA)
+        httpx_mock.add_response(json={"assistant_id": "ast-1", "message": "Updated"})
+        result = runner.invoke(app, ["assistant", "update", "ast-1", "--temperature", "high"])
+        assert result.exit_code == 0, result.output
+        md = json.loads(json.loads(httpx_mock.get_requests()[-1].content)["metadata"])
+        assert md["temperature"] == "high"
+        assert md["connector"] == "openai"
 
     def test_update_vision_flag(self, httpx_mock, mock_token):
         """Update --vision merges capability into existing metadata."""

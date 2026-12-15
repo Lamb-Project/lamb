@@ -9,12 +9,13 @@
 # Guide: Documentation/installation/token-dealer.md
 services:
   token-dealer-db:
-    image: postgres:16.10-alpine
+    image: postgres:16.10-alpine@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297
+    networks: [token-dealer-data]
     restart: unless-stopped
     environment:
       POSTGRES_USER: litellm
       POSTGRES_DB: litellm
-      POSTGRES_PASSWORD: ${TOKEN_DEALER_DB_PASSWORD?Set TOKEN_DEALER_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${TOKEN_DEALER_DB_PASSWORD:?Set TOKEN_DEALER_DB_PASSWORD}
     volumes:
       - token-dealer-db:/var/lib/postgresql/data
     healthcheck:
@@ -27,6 +28,7 @@ services:
     # LiteLLM v1.102.1 (amd64 and arm64), the version LAMB's token dealer was load-tested against.
     image: ghcr.io/berriai/litellm:v1.102.1@sha256:87f34979b9f8cb274fac90ca8a4fdda07d8480de22755562a26adeb95ce20d02
     restart: unless-stopped
+    networks: [token-dealer-data, token-dealer-access]
     depends_on:
       token-dealer-db:
         condition: service_healthy
@@ -36,7 +38,7 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql://litellm:${TOKEN_DEALER_DB_PASSWORD}@token-dealer-db:5432/litellm
-      LITELLM_MASTER_KEY: ${TOKEN_DEALER_MASTER_KEY?Set TOKEN_DEALER_MASTER_KEY}
+      LITELLM_MASTER_KEY: ${TOKEN_DEALER_MASTER_KEY:?Set TOKEN_DEALER_MASTER_KEY}
       LITELLM_TELEMETRY: "False"
       # Per-slot budgets must refill within seconds of the slot boundary (LiteLLM's own tick: about
       # 10 minutes). Each tick is one query on the proxy's database; longer ticks, later refills.
@@ -47,20 +49,18 @@ services:
       # Words budget refusals in tokens instead of dollars; loaded by config.yaml (callbacks).
       - ./backend/lamb/token_dealer/proxy/lamb_token_messages.py:/app/lamb_token_messages.py:ro
     command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
-    # Students reach the proxy through the web front, which must forward /v1/ only
-    # (docker-compose.token-dealer.prod.yaml does it with Caddy). The admin API (/key, /team, /user,
-    # /spend, /ui) stays on this host: LAMB reaches it inside the Compose network.
+    # Only for development or a host reverse proxy. The production overlay removes this binding.
+    # Caddy forwards client calls on the dedicated access network.
     ports:
       - "127.0.0.1:${TOKEN_DEALER_PORT:-4000}:4000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=4)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/readiness', timeout=4)"]
       interval: 15s
       timeout: 5s
       start_period: 60s
       retries: 5
 
-  # LAMB's worker: applies timetables and blocks to the keys (every 10 s) and reads usage from the
-  # proxy into the ledger (every 20 s). One per deployment; it shares LAMB's data volume.
+  # One worker shares LAMB's data volume. Defaults are 30 s for access and 60 s for usage.
   token-dealer-worker:
     extends:
       file: docker-compose.next.yaml
@@ -68,26 +68,40 @@ services:
     entrypoint: ["python", "-m", "lamb.token_dealer.worker"]
     command: []
     ports: !reset []
+    networks: [token-dealer-access]
     healthcheck:
-      disable: true
+      test: ["CMD", "python", "-m", "lamb.token_dealer.heartbeat"]
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
     depends_on: !override
+      lamb:
+        condition: service_healthy
       token-dealer-proxy:
         condition: service_healthy
     environment:
       TOKEN_DEALER_PROXY_URL: ${TOKEN_DEALER_PROXY_URL:-http://token-dealer-proxy:4000}
       TOKEN_DEALER_PROXY_ADMIN_KEY: ${TOKEN_DEALER_MASTER_KEY}
       TOKEN_DEALER_PUBLIC_URL: ${TOKEN_DEALER_PUBLIC_URL}
-      # Production defaults; development rigs use 10 and 20 for quick results (lamb/token_dealer/timing.py).
+      TOKEN_DEALER_HEALTH_FILE: /tmp/lamb-token-dealer-health.json
+      # Production defaults. Development rigs may use 10 and 20 for quick results.
       TOKEN_DEALER_RECONCILE_SECONDS: ${TOKEN_DEALER_RECONCILE_SECONDS:-30}
       TOKEN_DEALER_INGEST_SECONDS: ${TOKEN_DEALER_INGEST_SECONDS:-60}
       TOKEN_DEALER_INGEST_OVERLAP_SECONDS: ${TOKEN_DEALER_INGEST_OVERLAP_SECONDS:-600}
 
   lamb:
+    networks: [default, token-dealer-access]
     environment:
       TOKEN_DEALER_PROXY_URL: ${TOKEN_DEALER_PROXY_URL:-http://token-dealer-proxy:4000}
       TOKEN_DEALER_PROXY_ADMIN_KEY: ${TOKEN_DEALER_MASTER_KEY}
-      TOKEN_DEALER_PUBLIC_URL: ${TOKEN_DEALER_PUBLIC_URL?Set TOKEN_DEALER_PUBLIC_URL (the address students paste, ending in /v1)}
+      TOKEN_DEALER_PUBLIC_URL: ${TOKEN_DEALER_PUBLIC_URL:?Set TOKEN_DEALER_PUBLIC_URL (the address students paste, ending in /v1)}
       TOKEN_DEALER_INGEST_SECONDS: ${TOKEN_DEALER_INGEST_SECONDS:-60}   # the teacher's page states the usage delay
+
+networks:
+  token-dealer-data:
+    internal: true
+  token-dealer-access:
 
 volumes:
   token-dealer-db:

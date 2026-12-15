@@ -32,7 +32,7 @@ def agent_settings(config):
 def validate_settings(settings, providers):
     # pack_channel and pack_version are what was saved before the lines existed: read, never written back.
     allowed = {'provider', 'model', 'language_fallbacks', 'pack_line', 'pack_dev_mode', 'pack_channel', 'pack_version',
-               'utility_provider', 'utility_model'}
+               'utility_provider', 'utility_model', 'context_budget'}
     if not isinstance(settings, dict) or set(settings) - allowed:
         raise ValueError('Unknown LAMB LEGATUS setting')
     result = {}
@@ -53,6 +53,16 @@ def validate_settings(settings, providers):
             if models and model not in models and model != config.get('default_model'):
                 raise ValueError('Choose a model configured for this organization')
         result[prefix+'provider'], result[prefix+'model'] = provider, model
+    if settings.get("context_budget") is not None:
+        from lamb.aac.context_budget import validate
+        budget = settings["context_budget"]
+        if not isinstance(budget, dict) or not isinstance(budget.get("model"), str):
+            raise ValueError("Invalid LEGATUS context settings")
+        provider = result["provider"] or budget.get("provider")
+        if provider not in ("openai", "ollama"):
+            raise ValueError("Select an enabled LEGATUS provider for the context window")
+        model = result["model"] or budget["model"]
+        result["context_budget"] = validate(budget, provider, model, providers.get(provider, {}).get("base_url"))
     fallbacks = settings.get('language_fallbacks', {})
     if not isinstance(fallbacks, dict):
         raise ValueError('Language fallbacks must be a mapping')

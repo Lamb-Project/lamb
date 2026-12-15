@@ -5,6 +5,7 @@ import pytest
 
 from lamb.completions import main as completions
 from lamb.modules.file_evaluation.evaluator_client import EvaluatorClient, placement_of
+from tests.access_key_fixture import open_key
 
 ASSIGNMENT = "Write a short report on tool calling with the output of a real run."
 
@@ -29,7 +30,7 @@ def calls(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_in_the_instructions_the_assignment_follows_the_evaluators_own(calls):
-    assert (await EvaluatorClient.evaluate_text('My report.', 9, ASSIGNMENT, 'system_prompt'))['success']
+    assert (await EvaluatorClient.evaluate_text('My report.', 9, ASSIGNMENT, 'system_prompt', key=open_key()))['success']
     sent = calls[-1]
     assert sent['messages'] == [{'role': 'user', 'content': 'My report.'}]   # the template stays the input alone (#577)
     assert sent['context'].system_prompt == ('You are the evaluator of this course.\n\n'
@@ -39,7 +40,7 @@ async def test_in_the_instructions_the_assignment_follows_the_evaluators_own(cal
 
 @pytest.mark.asyncio
 async def test_before_the_submission_the_instructions_are_untouched(calls):
-    await EvaluatorClient.evaluate_text('My report.', 9, ASSIGNMENT, 'submission')
+    await EvaluatorClient.evaluate_text('My report.', 9, ASSIGNMENT, 'submission', key=open_key())
     sent = calls[-1]
     assert sent['context'] is None
     assert sent['messages'][0]['content'] == ('ASSIGNMENT (what the students were asked to do):\n' + ASSIGNMENT
@@ -49,7 +50,7 @@ async def test_before_the_submission_the_instructions_are_untouched(calls):
 @pytest.mark.asyncio
 @pytest.mark.parametrize('assignment,placement', [(ASSIGNMENT, 'none'), ('', 'system_prompt'), ('   ', 'submission')])
 async def test_not_sent_or_empty_is_the_earlier_behaviour(calls, assignment, placement):
-    await EvaluatorClient.evaluate_text('My report.', 9, assignment, placement)
+    await EvaluatorClient.evaluate_text('My report.', 9, assignment, placement, key=open_key())
     assert calls[-1] == {'messages': [{'role': 'user', 'content': 'My report.'}], 'context': None}
 
 

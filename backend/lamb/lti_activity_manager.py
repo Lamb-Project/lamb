@@ -15,7 +15,6 @@ import urllib.parse
 from typing import Optional, Dict, List, Any, Tuple
 
 from lamb.database_manager import LambDatabaseManager
-from lamb.owi_bridge.owi_users import OwiUserManager
 from lamb.logging_config import get_logger
 from lamb.lti_oauth import signing_key as oauth_signing_key
 
@@ -28,7 +27,6 @@ class LtiActivityManager:
 
     def __init__(self):
         self.db_manager = LambDatabaseManager()
-        self.owi_user_manager = OwiUserManager()
 
     # =========================================================================
     # Credential Resolution
@@ -68,8 +66,10 @@ class LtiActivityManager:
                                                   base_url, consumer_secret)
         received = post_data.get("oauth_signature", "")
 
-        if computed != received:
-            logger.error(f"OAuth signature mismatch. Computed: {computed}, Received: {received}")
+        # The computed value is the valid signature for this request, so it never reaches the log.
+        from lamb import lti_security
+        if not lti_security.signatures_match(computed, received):
+            logger.error("OAuth signature mismatch on a unified LTI launch")
             return False
 
         logger.debug("OAuth signature validated successfully")
@@ -311,9 +311,9 @@ class LtiActivityManager:
     # =========================================================================
 
     def get_dashboard_students(self, activity_id: int, page: int = 1,
-                                per_page: int = 20) -> Dict[str, Any]:
-        """Get student list for the dashboard with real names from the LMS."""
-        data = self.db_manager.get_activity_students(activity_id, page, per_page)
+                                per_page: int = 20, *, include_names: bool = True) -> Dict[str, Any]:
+        """Return the learner count and, where permitted, names for the current page."""
+        data = self.db_manager.get_activity_students(activity_id, page, per_page, include_names=include_names)
         students = []
         for student in data['students']:
             students.append({

@@ -51,6 +51,7 @@ def test_untrusted_qr_cannot_inject_shell(tail):
     ([{'error': False, 'data': {'token': 'a' * 32}}], True),
     ([{'error': True, 'exception': {'errorcode': 'ipmismatch', 'message': 'SECRET'}}], False),
     ([{'error': True, 'exception': {'errorcode': 'invalidkey'}}], False),
+    ([{'error': True, 'exception': {'errorcode': 'expiredkey', 'message': 'SECRET'}}], False),
     ([{'data': {'token': 'bad\ncommand'}}], False),
     ({'token': 'a' * 32}, False),
 ])
@@ -86,6 +87,8 @@ def test_generated_script_real_curl_and_clipboard_failure_preservation(tmp_path,
         assert clip.read_text() == ('a' * 32 if success else 'previous')
         assert 'a' * 32 not in result.stdout + result.stderr
         assert 'SECRET' not in result.stdout + result.stderr
+        if isinstance(reply, list) and reply[0].get('exception', {}).get('errorcode') in {'invalidkey', 'expiredkey'}:
+            assert 'Generate a fresh QR' in result.stdout + result.stderr
         assert len(calls) == 1
         path, headers, payload = calls[0]
         assert path.startswith('/lib/ajax/service-nologin.php?info=')

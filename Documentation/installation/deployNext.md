@@ -1,3 +1,5 @@
+> **LAMB 0.9** uses a single web origin. Follow the [native installation guide](native-09.md) and [upgrade procedure](../native-student-chat-upgrade.md) for this release. The Open WebUI service, second domain and proxy headers below belong to earlier releases.
+
 # LAMB NEXT — Autonomous Deployment Guide
 
 This document is designed to be fed to an AI coding agent (like GitHub Copilot) that will autonomously deploy LAMB NEXT to a Hetzner Cloud server in production.
@@ -637,6 +639,14 @@ The agent should follow this sequence and check off each step:
 - [ ] **6.3** — Report access URLs to user
 - [ ] **6.4** — Configure OWI Connections for `http://lamb:9099/v1` with `LAMB_BEARER_TOKEN`; verify model listing and chat
 - [ ] **6.5** — Verify `LAMB_KB_SERVER_TOKEN` == `LAMB_API_KEY` across containers
+
+## Library import permissions
+
+Review `setups.default.library.allowed_import_plugins` in each organization's
+configuration before upgrading. An omitted key inherits the plugins enabled by
+Library Manager. An empty list disables all plugin imports. A list of names
+limits imports to those enabled names. Invalid values block plugin imports.
+See the [organization settings and verification steps](../projects/lamb-library-integration.md).
 
 ## Optional: Moodle connector
 

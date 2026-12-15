@@ -373,6 +373,11 @@ class CollectionsService:
         Raises:
             HTTPException: If collection creation fails
         """
+        if collection.moodle_creation_id:
+            from database.models import MoodleCreation
+            if db.get(MoodleCreation, collection.moodle_creation_id):
+                raise HTTPException(409, "Creation was already recorded. Reconcile this Moodle batch.")
+
         # Check if collection with this name already exists
         existing = DBCollectionService.get_collection_by_name(db, collection.name)
         if existing:
@@ -432,7 +437,8 @@ class CollectionsService:
                 owner=collection.owner,
                 description=collection.description,
                 visibility=visibility,
-                embeddings_model=embeddings_model
+                embeddings_model=embeddings_model,
+                **({"moodle_creation_id": collection.moodle_creation_id} if collection.moodle_creation_id else {})
             )
             
             # Ensure embeddings_model is a dictionary before returning
@@ -590,7 +596,8 @@ class CollectionsService:
         files = query.all()
         
         # Convert to response model
-        return [file.to_dict() for file in files]
+        from services.file_rebuild import settings
+        return [dict(file.to_dict(), rebuild=settings(file, collection["owner"], collection["name"])) for file in files]
     
     @staticmethod
     def update_file_status(
@@ -666,16 +673,17 @@ class CollectionsService:
         
         source = file_registry.original_filename
         
-        # Get content from ChromaDB
-        results = chroma_collection.get(
-            where={"filename": source}, 
-            include=["documents", "metadatas"]
-        )
+        from services.file_edits import batches, chunks
+        from services.replacement import protected
+        with protected(db, file_registry.collection_id):
+            db.refresh(file_registry)
+            selected = chunks(chroma_collection, file_registry, require_complete=False)
+            results = {"documents": [], "metadatas": []}
+            for ids in batches(list(selected)):
+                page = chroma_collection.get(ids=ids, include=["documents", "metadatas"])
+                for field in results:
+                    results[field].extend(page[field])
 
-        print(file_registry.to_dict())
-        
-
-        print(file_registry.original_filename, results["documents"])
         # If no content in ChromaDB, raise error
         if not results["documents"]:
             raise HTTPException(
@@ -711,62 +719,18 @@ class CollectionsService:
 
     # -------------------- File Deletion (Embeddings + Registry + Filesystem) -------------------- #
     @staticmethod
-    def _find_embedding_ids_for_file(chroma_collection, file_hash: str) -> List[str]:
-        """Locate all embedding IDs in a Chroma collection that reference a file.
-
-        Strategy:
-          1. Attempt a metadata `where` filter using `$contains` (newer Chroma versions)
-          2. Fallback to paginated scan of metadatas (older versions / unsupported filter)
-
-        Args:
-            chroma_collection: Chroma collection handle
-            file_hash: Stem (basename without extension) of file URL or path
-        Returns:
-            List of embedding/document IDs to delete
-        """
-        ids: List[str] = []
-        # 1. Try metadata query first
-        try:
-            res = chroma_collection.get(
-                where={
-                    "$or": [
-                        {"file_url": {"$contains": file_hash}},
-                        {"source": {"$contains": file_hash}},
-                        {"path": {"$contains": file_hash}},
-                        {"filename": {"$contains": file_hash}},
-                    ]
-                },
-                include=["metadatas"],
-            )
-            if res and res.get("ids"):
-                return list(res["ids"])  # type: ignore
-        except Exception:
-            pass
-
-        # 2. Fallback: scan in batches
-        offset = 0
-        batch = 1000
-        while True:
-            res = chroma_collection.get(include=["metadatas"], limit=batch, offset=offset)
-            got = len(res.get("ids", []))
-            if got == 0:
-                break
-            for idx, md in enumerate(res.get("metadatas", [])):
-                if not isinstance(md, dict):
-                    continue
-                joined_vals = "|".join(str(v) for v in md.values())
-                if file_hash in joined_vals:
-                    ids.append(res["ids"][idx])
-            offset += got
-        return ids
-
-    @staticmethod
     def delete_file(
         collection_id: int,
         file_id: int,
         db: Session,
         hard_delete: bool = True
     ) -> Dict[str, Any]:
+        from services.replacement import protected
+        with protected(db, collection_id, write=True):
+            return CollectionsService._delete_file(collection_id, file_id, db, hard_delete)
+
+    @staticmethod
+    def _delete_file(collection_id, file_id, db, hard_delete):
         """Delete a file and its embeddings from a collection.
 
         Steps:
@@ -785,21 +749,9 @@ class CollectionsService:
         Returns:
             Dict summarising deletion results
         """
-        # 1. Fetch file registry entry
-        file_registry = db.query(FileRegistry).filter(FileRegistry.id == file_id).first()
-        if not file_registry or file_registry.collection_id != collection_id:
-            raise HTTPException(
-                status_code=404,
-                detail=f"File id={file_id} not found in collection id={collection_id}"
-            )
-
-        # 2. Fetch collection
-        collection = db.query(Collection).filter(Collection.id == collection_id).first()
-        if not collection:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Collection with ID {collection_id} not found"
-            )
+        from services.file_edits import chunks, collection_for, lock_file
+        file_registry = lock_file(db, collection_id, file_id)
+        collection = collection_for(db, file_registry)
 
         # 3. Get Chroma collection (embedding function not required for delete)
         chroma_client = get_chroma_client()
@@ -811,13 +763,9 @@ class CollectionsService:
                 detail=f"Failed to access Chroma collection '{collection.name}': {e}"
             )
 
-        # 4. Derive hash/stem from file URL (fallback to file_path stem)
-        file_url = file_registry.file_url or ""
-        file_hash = Path(file_url).stem if file_url else Path(file_registry.file_path).stem
-
-        embedding_ids = CollectionsService._find_embedding_ids_for_file(chroma_collection, file_hash)
-
-        # 5. Delete embeddings
+        # A citation can refer to another book. Only delete this upload's own chunks.
+        require_complete = file_registry.status == FileStatus.COMPLETED and file_registry.document_count > 0
+        embedding_ids = list(chunks(chroma_collection, file_registry, require_complete=require_complete))
         deleted_embeddings = 0
         if embedding_ids:
             try:
@@ -868,6 +816,12 @@ class CollectionsService:
         collection_id: int,
         db: Session
     ) -> Dict[str, Any]:
+        from services.replacement import protected
+        with protected(db, collection_id, write=True):
+            return CollectionsService._delete_collection(collection_id, db)
+
+    @staticmethod
+    def _delete_collection(collection_id, db):
         """Delete an entire collection and its embeddings.
 
         Steps:

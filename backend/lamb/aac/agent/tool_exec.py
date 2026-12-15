@@ -18,6 +18,7 @@ async def execute_action(agent, command, action_key, covered) -> dict:
 
     Precondition: the caller has already decided the policy is "auto" (AgentLoop._execute_tool
     returns for "never" and queues "ask" before calling this). Calling it otherwise bypasses approval."""
+    attempt = agent.take_unguided()
     try:
         if agent.auto_work:
             review = agent.auto_work.executing.get('review') if agent.auto_work.executing else None
@@ -27,13 +28,15 @@ async def execute_action(agent, command, action_key, covered) -> dict:
     except Exception as error:
         result = _loop().ShellResult(False, error=str(error), command=command)
     except BaseException:
+        agent.note_unguided(attempt, 'interrupted')
         agent._record_interrupted(command, action_key)
         raise
     _loop().adopt_created(agent, action_key, result)
     from lamb.aac.learning_scenarios import current_selection
     await current_selection(agent, action_key, result)
     agent._record_audit(command, action_key, result.success, result.elapsed_ms, result)
-    agent.note_unguided('succeeded' if result.success else 'failed')
+    partial = isinstance(result.data, dict) and result.data.get('status') == 'partial'
+    agent.note_unguided(attempt, 'succeeded' if result.success and not partial else 'failed')
     if agent.session_logger:
         agent.session_logger.log_tool_call(
             command=command,

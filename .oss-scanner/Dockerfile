@@ -81,11 +81,9 @@ ENV PATH="/opt/venvs/backend/bin:${PATH}" \
     OPENAI_BASE_URL=http://127.0.0.1:18080/v1 \
     OPENAI_MODEL=scanner-test-model \
     OLLAMA_BASE_URL=http://127.0.0.1:11434 \
-    OWI_PATH=/tmp/lamb-scanner/owi \
-    OWI_BASE_URL=http://127.0.0.1:8080 \
-    OWI_ADMIN_NAME=Scanner \
-    OWI_ADMIN_EMAIL=scanner@example.test \
-    OWI_ADMIN_PASSWORD=scanner-test-password \
+    LAMB_ADMIN_NAME=Scanner \
+    LAMB_ADMIN_EMAIL=scanner@example.test \
+    LAMB_ADMIN_PASSWORD=scanner-test-password \
     LAMB_DB_PATH=/tmp/lamb-scanner/lamb \
     LAMB_MOODLE_ENCRYPTION_KEY=MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA= \
     LAMB_API_TOKEN=scanner-test-service \
@@ -100,28 +98,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /src/lamb-kb-server-stable/backend/static /src/lamb-kb-server-stable/backend/data
 
-# Minimal synthetic compatibility schema, matching OwiDatabaseManager's row order.
-# It is not an Open WebUI deployment or a copy of any user's database.
-RUN python - <<'PY'
-import os
-import sqlite3
-from pathlib import Path
-for name in ('owi', 'lamb', 'library'):
-    Path('/tmp/lamb-scanner', name).mkdir(parents=True, exist_ok=True)
-with sqlite3.connect(Path(os.environ['OWI_PATH']) / 'webui.db') as db:
-    db.executescript('''
-        CREATE TABLE user (
-            id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
-            role TEXT NOT NULL, profile_image_url TEXT NOT NULL, api_key TEXT,
-            created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-            last_active_at INTEGER NOT NULL, settings TEXT, info TEXT, oauth_sub TEXT
-        );
-        CREATE TABLE auth (
-            id TEXT PRIMARY KEY, email TEXT NOT NULL, password TEXT NOT NULL,
-            active INTEGER NOT NULL
-        );
-    ''')
-PY
+# Empty private stores for the test run. No Open WebUI database is involved since 0.9.
+RUN mkdir -p /tmp/lamb-scanner/lamb /tmp/lamb-scanner/library
 RUN /opt/venvs/backend/bin/pip freeze > /opt/venvs/backend/installed.txt \
     && /opt/venvs/library/bin/pip freeze > /opt/venvs/library/installed.txt \
     && /opt/venvs/kb/bin/pip freeze > /opt/venvs/kb/installed.txt

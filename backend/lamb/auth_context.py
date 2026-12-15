@@ -30,7 +30,6 @@ from typing import Any, Dict, Optional
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from starlette.concurrency import run_in_threadpool
 
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
@@ -83,14 +82,15 @@ class AuthContext:
     # Resource-level access checkers (on-demand, query DB per call)
     # ------------------------------------------------------------------
 
-    def can_access_assistant(self, assistant_id: int) -> str:
+    def can_access_assistant(self, assistant_id: int, *, for_completion: bool = False) -> str:
         """Check user's access level for an assistant.
 
         Returns:
             ``"owner"`` | ``"org_admin"`` | ``"shared"`` | ``"none"``
         """
         assistant = _db.get_assistant_by_id_with_publication(assistant_id)
-        if not assistant:
+        # Disabling stops execution. It does not remove editing or transcript rights.
+        if not assistant or (for_completion and not assistant["enabled"]):
             return "none"
 
         # Owner check
@@ -112,6 +112,9 @@ class AuthContext:
 
         # Same organization (for usage/chat, not modification)
         if assistant.get("organization_id") == self.organization.get("id"):
+            # A Team is a closed workspace. Publication and explicit sharing still have their own rules.
+            if self.user.get("auth_provider") == "team" or str(assistant.get("owner") or "").endswith("@lamb-team.invalid"):
+                return "none"
             return "shared"
 
         return "none"
@@ -307,13 +310,12 @@ def apply_account_state(creator_user: Optional[Dict[str, Any]], token_role: Opti
 def _build_auth_context(token: str) -> Optional[AuthContext]:
     """Authenticate user from a Bearer token and build a full AuthContext.
 
-    Tries LAMB native JWT first; falls back to OWI token validation for
-    pre-migration tokens.
+    Accepts only a JWT issued by LAMB. Open WebUI tokens are not LAMB sessions.
 
     Returns:
         An ``AuthContext`` instance, or ``None`` if the token is invalid.
     """
-    # --- 1. Decode token (LAMB JWT first, OWI fallback) ---
+    # --- 1. Decode token (LAMB JWT only) ---
     from lamb.auth import decode_token as lamb_decode, is_creator_session
 
     payload = lamb_decode(token)
@@ -331,32 +333,12 @@ def _build_auth_context(token: str) -> Optional[AuthContext]:
             return None
         logger.debug(f"LAMB JWT authenticated: {user_email}")
     else:
-        # An ended or expired takeover token (#523) must not fall through to OWI.
-        try:
-            import jwt as _jwt
-            if "takeover" in _jwt.decode(token, options={"verify_signature": False}):
-                return None
-        except Exception:
-            pass
-        # OWI fallback
-        try:
-            from lamb.owi_bridge.owi_users import OwiUserManager
-            owi = OwiUserManager()
-            owi_user = owi.get_user_auth(token)
-            if not owi_user:
-                logger.debug("Both LAMB JWT and OWI token validation failed")
-                return None
-            user_email = owi_user.get("email", "")
-            jwt_role = owi_user.get("role")
-            if not user_email:
-                logger.error("No email in OWI token response")
-                return None
-            # Construct a minimal payload dict for consistency
-            payload = {"email": user_email, "role": jwt_role, "sub": owi_user.get("id")}
-            logger.debug(f"OWI token authenticated: {user_email}")
-        except Exception as e:
-            logger.error(f"OWI fallback failed: {e}")
-            return None
+        # Only a token LAMB issued is a LAMB session. Until December 2026 a token that failed
+        # here was offered to Open WebUI, and whatever Open WebUI accepted (one of its sessions
+        # or one of its API keys) became a LAMB session for the creator with the same address.
+        # That made every way into Open WebUI a way into LAMB, the administrator included.
+        logger.debug("Token is not a valid LAMB token")
+        return None
 
     # --- 2. Load creator user from DB ---
     creator_user = apply_account_state(_db.get_creator_user_by_email(user_email), jwt_role)
@@ -414,30 +396,36 @@ def _build_auth_context(token: str) -> Optional[AuthContext]:
 # ---------------------------------------------------------------------------
 
 async def _auth_context(token: str) -> Optional[AuthContext]:
-    """Build the context without letting the Open WebUI fallback block the event loop.
-
-    A LAMB JWT is resolved from LAMB's own database, inline as before. Any other
-    token is checked against Open WebUI over HTTP: that runs in a worker thread,
-    because Open WebUI may be waiting for LAMB at that very moment.
-    """
-    from lamb.auth import decode_token as lamb_decode
-    if lamb_decode(token):
-        return _build_auth_context(token)
-    return await run_in_threadpool(_build_auth_context, token)
+    """Build the context. Only a LAMB JWT is a session, and it is resolved from LAMB's own
+    database, so nothing here calls Open WebUI or needs to leave the event loop."""
+    return _build_auth_context(token)
 
 
 _bearer = HTTPBearer()
 _bearer_optional = HTTPBearer(auto_error=False)
 
 
+def workspace_context(request, token):
+    """Only the Creator router verifies Team session scope and sets this state."""
+    auth = getattr(request.state, "team_auth", None) if request is not None else None
+    if auth is None:
+        return None
+    from lamb.teams.service import digest
+    from lamb.teams.workspace import Workspace
+    if isinstance(auth, Workspace) and digest(token) == auth.session_digest:
+        return auth
+    return None
+
+
 async def get_auth_context(
     credentials: HTTPAuthorizationCredentials = Depends(_bearer),
+    request: Request = None,
 ) -> AuthContext:
     """Standard auth dependency — most endpoints.
 
     Raises ``HTTPException(401)`` if the token is missing or invalid.
     """
-    ctx = await _auth_context(credentials.credentials)
+    ctx = workspace_context(request, credentials.credentials) or await _auth_context(credentials.credentials)
     if ctx is None:
         raise HTTPException(status_code=401, detail="Invalid or expired authentication token")
     return ctx
@@ -460,7 +448,7 @@ async def get_optional_auth_context(
         raise HTTPException(status_code=401, detail="Invalid authentication credentials",
                             headers={"WWW-Authenticate": "Bearer"})
 
-    ctx = await _auth_context(credentials.credentials)
+    ctx = workspace_context(request, credentials.credentials) or await _auth_context(credentials.credentials)
     if ctx is None:
         raise HTTPException(status_code=401, detail="Invalid or expired authentication token",
                             headers={"WWW-Authenticate": "Bearer"})

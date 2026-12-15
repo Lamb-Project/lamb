@@ -157,7 +157,7 @@
 			     instructor's accounts have no password, so the way in is the LMS, never a login
 			     page (15 November 2026: only LTI creator accounts take part in LTI pages). -->
 			{#if info?.creator_session}
-				<a href="/activities" class="mt-4 inline-block text-sm text-blue-700">Activities</a>
+				<a href="/activities" class="mt-4 inline-block text-sm text-blue-700">{$_('courseDashboard.activities')}</a>
 			{:else}
 				<p class="mt-4 text-sm text-gray-600" data-reopen-from-lms>{$_('setupHub.reopen')}</p>
 			{/if}

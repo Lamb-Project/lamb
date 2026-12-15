@@ -1,3 +1,4 @@
+import { activeToken } from '$lib/session/team';
 /**
  * @module libraryService
  * API service for library management endpoints (/creator/libraries/).
@@ -9,9 +10,9 @@
 // Shared axios instance with global 401 handling (#352, M1/M2/M3).
 import { apiAxios as axios } from '$lib/services/apiClient';
 import { isAxiosError } from 'axios';
-axios.isAxiosError = isAxiosError;
 import { getApiUrl } from '$lib/config';
 import { browser } from '$app/environment';
+import { importResponse } from '$lib/utils/libraryPluginError';
 
 /**
  * @typedef {Object} Library
@@ -60,7 +61,7 @@ import { browser } from '$app/environment';
  * @throws {Error} If no token is available.
  */
 function authHeaders() {
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -74,7 +75,7 @@ function authHeaders() {
  * @returns {string}
  */
 function errorMessage(error, fallback) {
-    if (axios.isAxiosError(error) && error.response) {
+    if (isAxiosError(error) && error.response) {
         return error.response.data?.detail || error.response.data?.message || `Request failed (${error.response.status})`;
     }
     if (error instanceof Error) {
@@ -136,9 +137,21 @@ export async function updateLibrary(libraryId, data) {
 }
 
 /**
+ * @param {number} receipt Creator audit reference for a pending deletion.
+ * @param {AbortSignal} signal
+ * @returns {Promise<'pending' | 'retrying' | 'complete'>}
+ */
+export async function getCleanupStatus(receipt, signal) {
+    if (!browser || !Number.isSafeInteger(receipt) || receipt <= 0) throw new Error('Invalid receipt');
+    const url = getApiUrl(`/libraries/cleanup/${receipt}`);
+    const response = await axios.get(url, { headers: authHeaders(), signal, timeout: 10_000 });
+    return response.data.status;
+}
+
+/**
  * Delete a library and all its content.
  * @param {string} libraryId
- * @returns {Promise<{ message: string }>}
+ * @returns {Promise<{ message: string, cleanup_status?: 'pending', cleanup_receipt?: number }>}
  */
 export async function deleteLibrary(libraryId) {
     if (!browser) throw new Error('Browser only.');
@@ -178,8 +191,8 @@ export async function uploadFile(libraryId, file, options = {}) {
     form.append('file', file);
     if (options.title) form.append('title', options.title);
     if (options.pluginName) form.append('plugin_name', options.pluginName);
-    const response = await axios.post(url, form, { headers: authHeaders(), timeout: 120_000 });
-    return response.data;
+    return importResponse(axios.post(url, form, { headers: authHeaders(), timeout: 120_000 }),
+        options.pluginName || 'simple_import');
 }
 
 /**
@@ -196,8 +209,9 @@ export async function importUrl(libraryId, data) {
         plugin_name: data.pluginName || 'url_import',
         title: data.title || data.url,
     };
-    const response = await axios.post(url, body, { headers: { ...authHeaders(), 'Content-Type': 'application/json' } });
-    return response.data;
+    return importResponse(axios.post(url, body, {
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' }
+    }), body.plugin_name);
 }
 
 /**
@@ -215,8 +229,9 @@ export async function importYouTube(libraryId, data) {
         title: data.title || data.videoUrl,
         plugin_name: 'youtube_transcript_import',
     };
-    const response = await axios.post(url, body, { headers: { ...authHeaders(), 'Content-Type': 'application/json' } });
-    return response.data;
+    return importResponse(axios.post(url, body, {
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' }
+    }), body.plugin_name);
 }
 
 // ---------------------------------------------------------------------------
@@ -266,7 +281,7 @@ export async function getItemStatus(libraryId, itemId) {
  * Delete an item from a library.
  * @param {string} libraryId
  * @param {string} itemId
- * @returns {Promise<{ message: string }>}
+ * @returns {Promise<{ message: string, cleanup_status?: 'pending', cleanup_receipt?: number }>}
  */
 export async function deleteItem(libraryId, itemId) {
     if (!browser) throw new Error('Browser only.');
@@ -329,6 +344,5 @@ export async function importLibrary(file) {
     const url = getApiUrl('/libraries/import');
     const form = new FormData();
     form.append('file', file);
-    const response = await axios.post(url, form, { headers: authHeaders(), timeout: 300_000 });
-    return response.data;
+    return importResponse(axios.post(url, form, { headers: authHeaders(), timeout: 300_000 }), null);
 }

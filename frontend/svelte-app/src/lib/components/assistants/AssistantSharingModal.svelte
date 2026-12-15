@@ -1,122 +1,88 @@
 <script>
 	import { onMount } from 'svelte';
-	import { browser } from '$app/environment';
 	import { _ } from 'svelte-i18n';
-	import { getApiUrl } from '$lib/config';
+	import { byName, readEditor, saveShares } from '$lib/services/assistantSharing.js';
 
-	// Props
-	let { 
-		assistant = null,
-		token = '',
-		onClose = () => {},
-		onSaved = () => {}
-	} = $props();
+	/** @typedef {import('$lib/services/assistantSharing.js').Recipient} Recipient */
+	/** @typedef {import('$lib/services/assistantSharing.js').Grant} Grant */
+	/** @type {{assistant: {id: number|string}, token: string|null, onClose: () => void, onSaved: (grants: Grant[]) => void, onRead?: (grants: Grant[]) => void}} */
+	let { assistant, token, onClose, onSaved, onRead } = $props();
 
-	// State - ALL must use $state()
+	/** @type {Recipient[]} */
 	let sharedUsers = $state([]);
+	/** @type {Recipient[]} */
 	let availableUsers = $state([]);
+	/** @type {number[]} */
+	let expected = $state([]);
+	/** @type {string[]} */
 	let selectedShared = $state([]);
+	/** @type {string[]} */
 	let selectedAvailable = $state([]);
-	let loading = $state(false);
+	let loading = $state(true);
 	let saving = $state(false);
-	let errorMessage = $state('');
-	let successMessage = $state('');
+	let loadError = $state('');
+	let saveError = $state('');
 	let searchShared = $state('');
 	let searchAvailable = $state('');
+	/** @type {AbortController | null} */
+	let current = null;
 
-	// Computed - filtered lists
-	let filteredShared = $derived(
-		sharedUsers.filter(user => 
-			user.name.toLowerCase().includes(searchShared.toLowerCase()) ||
-			user.email.toLowerCase().includes(searchShared.toLowerCase())
-		)
-	);
-
-	let filteredAvailable = $derived(
-		availableUsers.filter(user => 
-			user.name.toLowerCase().includes(searchAvailable.toLowerCase()) ||
-			user.email.toLowerCase().includes(searchAvailable.toLowerCase())
-		)
-	);
-
-	// Computed - button disabled states (ensure reactivity)
+	/** @param {Recipient} user @param {string} query */
+	function matches(user, query) {
+		return (user.name + ' ' + user.email).toLowerCase().includes(query.toLowerCase());
+	}
+	let filteredShared = $derived(sharedUsers.filter(user => matches(user, searchShared)));
+	let filteredAvailable = $derived(availableUsers.filter(user => matches(user, searchAvailable)));
 	let canMoveLeft = $derived(selectedShared.length > 0);
 	let canMoveRight = $derived(selectedAvailable.length > 0);
 	let canMoveAllLeft = $derived(sharedUsers.length > 0);
 	let canMoveAllRight = $derived(availableUsers.length > 0);
 
-	// Load data on mount
 	onMount(() => {
-		if (browser && assistant) {
-			loadData();
-		}
+		void loadData();
+		return () => {
+			current?.abort();
+			current = null;
+		};
 	});
 
+	function close() {
+		if (!saving) onClose();
+	}
+
 	async function loadData() {
-		loading = true;
-		errorMessage = '';
-		
-		try {
-			// Load both lists in parallel
-			const [currentShares, orgUsers] = await Promise.all([
-				fetchCurrentShares(),
-				fetchOrganizationUsers()
-			]);
-
-			// Split org users into shared and available (using email as identifier)
-			const sharedUserEmails = new Set(currentShares.map(s => s.user_email));
-			
-			sharedUsers = orgUsers
-				.filter(u => sharedUserEmails.has(u.email))
-				.sort((a, b) => a.name.localeCompare(b.name));
-			
-			availableUsers = orgUsers
-				.filter(u => !sharedUserEmails.has(u.email))
-				.sort((a, b) => a.name.localeCompare(b.name));
-
-		} catch (error) {
-			errorMessage = error.message || 'Failed to load users';
-		} finally {
+		if (current) return;
+		if (!token) {
+			loadError = 'forbidden';
 			loading = false;
+			return;
 		}
-	}
-
-	async function fetchCurrentShares() {
-		const response = await fetch(
-			getApiUrl(`/lamb/assistant-sharing/shares/${assistant.id}`),
-			{
-				headers: {
-					'Authorization': `Bearer ${token}`
-				}
+		loading = true;
+		loadError = '';
+		saveError = '';
+		const run = current = new AbortController();
+		const timeout = setTimeout(() => run.abort(), 20000);
+		try {
+			const data = await readEditor(assistant.id, token, run.signal);
+			if (current !== run) return;
+			sharedUsers = data.shared;
+			availableUsers = data.available;
+			expected = data.expected;
+			onRead?.(data.current);
+			selectedShared = [];
+			selectedAvailable = [];
+			searchShared = '';
+			searchAvailable = '';
+		} catch (error) {
+			if (current === run) loadError = error instanceof Error && error.message === 'forbidden' ? 'forbidden' : 'loadFailed';
+		} finally {
+			clearTimeout(timeout);
+			run.abort(); // Cancel the sibling request when only one read failed.
+			if (current === run) {
+				current = null;
+				loading = false;
 			}
-		);
-
-		if (!response.ok) {
-			throw new Error('Failed to load current shares');
 		}
-
-		return response.json();
-	}
-
-	async function fetchOrganizationUsers() {
-		const response = await fetch(
-			getApiUrl('/lamb/assistant-sharing/organization-users'),
-			{
-				headers: {
-					'Authorization': `Bearer ${token}`
-				}
-			}
-		);
-
-		if (response.status === 403) {
-			throw new Error('Sharing is not enabled for your organization');
-		}
-
-		if (!response.ok) {
-			throw new Error('Failed to load organization users');
-		}
-
-		return response.json();
 	}
 
 	// Move selected available users to shared (using email as identifier)
@@ -125,7 +91,7 @@
 		
 		const toMove = availableUsers.filter(u => selectedAvailable.includes(u.email));
 		availableUsers = availableUsers.filter(u => !selectedAvailable.includes(u.email));
-		sharedUsers = [...sharedUsers, ...toMove].sort((a, b) => a.name.localeCompare(b.name));
+		sharedUsers = [...sharedUsers, ...toMove].sort(byName);
 		selectedAvailable = [];
 	}
 
@@ -135,82 +101,67 @@
 		
 		const toMove = sharedUsers.filter(u => selectedShared.includes(u.email));
 		sharedUsers = sharedUsers.filter(u => !selectedShared.includes(u.email));
-		availableUsers = [...availableUsers, ...toMove].sort((a, b) => a.name.localeCompare(b.name));
+		availableUsers = [...availableUsers, ...toMove].sort(byName);
 		selectedShared = [];
 	}
 
 	// Move ALL available to shared
 	function moveAllToShared() {
-		sharedUsers = [...sharedUsers, ...availableUsers].sort((a, b) => a.name.localeCompare(b.name));
+		sharedUsers = [...sharedUsers, ...availableUsers].sort(byName);
 		availableUsers = [];
 		selectedAvailable = [];
 	}
 
 	// Move ALL shared to available
 	function moveAllToAvailable() {
-		availableUsers = [...availableUsers, ...sharedUsers].sort((a, b) => a.name.localeCompare(b.name));
+		availableUsers = [...availableUsers, ...sharedUsers].sort(byName);
 		sharedUsers = [];
 		selectedShared = [];
 	}
 
-	// Save changes
 	async function saveChanges() {
+		if (!token || current || loading || loadError || saveError === 'conflict') return;
 		saving = true;
-		errorMessage = '';
-		successMessage = '';
-
+		saveError = '';
+		const run = current = new AbortController();
+		const timeout = setTimeout(() => run.abort(), 20000);
 		try {
-			const userEmails = sharedUsers.map(u => u.email);
-			
-			const response = await fetch(
-				getApiUrl(`/lamb/assistant-sharing/shares/${assistant.id}`),
-				{
-					method: 'PUT',
-					headers: {
-						'Authorization': `Bearer ${token}`,
-						'Content-Type': 'application/json'
-					},
-					body: JSON.stringify({ user_emails: userEmails })
-				}
-			);
-
-			if (!response.ok) {
-				const error = await response.json();
-				throw new Error(error.detail || 'Failed to save changes');
-			}
-
-			successMessage = 'Sharing changes saved successfully!';
-			
-			// Notify parent and close after short delay
-			setTimeout(() => {
-				onSaved();
-				onClose();
-			}, 1000);
-
+			const saved = await saveShares(assistant.id, token, run.signal, sharedUsers, expected);
+			if (current !== run) return;
+			onSaved(saved);
+			onClose();
 		} catch (error) {
-			errorMessage = error.message || 'Failed to save changes';
+			if (current !== run) return;
+			const reason = error instanceof Error ? error.message : '';
+			saveError = ['conflict', 'forbidden'].includes(reason) ? reason : 'saveFailed';
 		} finally {
-			saving = false;
+			clearTimeout(timeout);
+			if (current === run) {
+				current = null;
+				saving = false;
+			}
 		}
 	}
 
 	// Toggle checkbox selection (using email as identifier)
+	/** @param {string} userEmail */
 	function toggleShared(userEmail) {
 		if (selectedShared.includes(userEmail)) {
 			selectedShared = selectedShared.filter(email => email !== userEmail);
 		} else {
 			selectedShared = [...selectedShared, userEmail];
 		}
-		console.log('Selected shared users:', selectedShared);
+
 	}
 
+	/** @param {string} userEmail */
 	function toggleAvailable(userEmail) {
 		if (selectedAvailable.includes(userEmail)) {
 			selectedAvailable = selectedAvailable.filter(email => email !== userEmail);
 		} else {
 			selectedAvailable = [...selectedAvailable, userEmail];
 		}
-		console.log('Selected available users:', selectedAvailable);
+
 	}
 </script>
 
@@ -219,8 +170,8 @@
 	class="modal-overlay" 
 	role="button" 
 	tabindex="0"
-	onclick={onClose}
-	onkeydown={(e) => e.key === 'Escape' && onClose()}
+	onclick={close}
+	onkeydown={(e) => e.key === 'Escape' && close()}
 >
 	<div 
 		class="modal-container" 
@@ -228,25 +179,35 @@
 		aria-modal="true"
 		tabindex="-1"
 		onclick={(e) => e.stopPropagation()}
-		onkeydown={(e) => e.stopPropagation()}
+		onkeydown={(e) => { if (e.key === 'Escape') close(); e.stopPropagation(); }}
+		aria-labelledby="sharing-title"
 	>
 		<div class="modal-header">
-			<h2>Manage Shared Users</h2>
-			<button class="close-btn" onclick={onClose}>×</button>
+			<h2 id="sharing-title">{$_('assistants.sharing.manageButton')}</h2>
+			<button class="close-btn" onclick={close} disabled={saving} aria-label={$_('assistants.sharing.close')}>×</button>
 		</div>
 
 		{#if loading}
-			<div class="loading">Loading users...</div>
-		{:else if errorMessage}
-			<div class="error-message">{errorMessage}</div>
+			<div class="loading" role="status">{$_('assistants.sharing.loading')}</div>
+		{:else if loadError}
+			<div class="error-message" role="alert">
+				{$_('assistants.sharing.' + loadError)}
+				<button type="button" class="btn-cancel" onclick={loadData}>{$_('assistants.sharing.retry')}</button>
+			</div>
 		{:else}
-			<div class="modal-body">
+			{#if saveError}
+				<div class="error-message" role="alert">
+					{$_('assistants.sharing.' + saveError)}
+					<button type="button" class="btn-cancel" onclick={loadData}>{$_('assistants.sharing.reload')}</button>
+				</div>
+			{/if}
+			<div class="modal-body" inert={saving || saveError === 'conflict'}>
 				<!-- Left Panel: Shared Users -->
 				<div class="user-panel">
-					<h3>Shared Users ({sharedUsers.length})</h3>
+					<h3>{$_('assistants.sharing.shared')} ({sharedUsers.length})</h3>
 					<input
 						type="text"
-						placeholder="Search shared users..."
+						placeholder={$_('assistants.sharing.searchShared')}
 						bind:value={searchShared}
 						class="search-input"
 					/>
@@ -273,7 +234,7 @@
 					class="move-btn move-all-left"
 					onclick={moveAllToShared}
 					disabled={!canMoveAllRight}
-					title="Share with ALL users"
+					title={$_('assistants.sharing.grantAll')}
 				>
 					≪
 				</button>
@@ -281,7 +242,7 @@
 					class="move-btn move-left"
 					onclick={moveToShared}
 					disabled={!canMoveRight}
-					title="Add selected to shared"
+					title={$_('assistants.sharing.grant')}
 				>
 					‹
 				</button>
@@ -289,7 +250,7 @@
 					class="move-btn move-right"
 					onclick={moveToAvailable}
 					disabled={!canMoveLeft}
-					title="Unshare selected"
+					title={$_('assistants.sharing.remove')}
 				>
 					›
 				</button>
@@ -297,7 +258,7 @@
 					class="move-btn move-all-right"
 					onclick={moveAllToAvailable}
 					disabled={!canMoveAllLeft}
-					title="Unshare ALL"
+					title={$_('assistants.sharing.removeAll')}
 				>
 					≫
 				</button>
@@ -305,10 +266,10 @@
 
 				<!-- Right Panel: Available Users -->
 				<div class="user-panel">
-					<h3>Available Users ({availableUsers.length})</h3>
+					<h3>{$_('assistants.sharing.available')} ({availableUsers.length})</h3>
 					<input
 						type="text"
-						placeholder="Search available users..."
+						placeholder={$_('assistants.sharing.searchAvailable')}
 						bind:value={searchAvailable}
 						class="search-input"
 					/>
@@ -332,20 +293,17 @@
 
 			<!-- Footer: Action Buttons -->
 			<div class="modal-footer">
-				{#if successMessage}
-					<div class="success-message">{successMessage}</div>
-				{/if}
 				
 				<div class="action-buttons">
-					<button class="btn-cancel" onclick={onClose} disabled={saving}>
-						Cancel
+					<button class="btn-cancel" onclick={close} disabled={saving}>
+						{$_('assistants.sharing.cancel')}
 					</button>
 					<button 
 						class="btn-save" 
 						onclick={saveChanges}
-						disabled={saving}
+						disabled={saving || saveError === 'conflict'}
 					>
-						{saving ? 'Saving...' : 'Save Changes'}
+						{$_(saving ? 'assistants.sharing.saving' : 'assistants.sharing.save')}
 					</button>
 				</div>
 			</div>
@@ -619,13 +577,17 @@
 		color: #dc2626;
 	}
 
-	.success-message {
-		padding: 0.75rem;
-		background: #f0fdf4;
-		border: 1px solid #bbf7d0;
-		border-radius: 4px;
-		color: #16a34a;
-		text-align: center;
+	.user-panel { min-width: 0; }
+	.error-message { overflow-wrap: anywhere; }
+	.error-message button { margin: 0.25rem; }
+	@media (max-width: 660px) {
+		.modal-container { max-height: 94dvh; overflow-y: auto; }
+		.modal-body { display: flex; flex-direction: column; padding: 0.75rem; gap: 0.5rem; }
+		.modal-header, .modal-footer { padding: 0.5rem; }
+		.user-list { min-height: 5rem; max-height: 8rem; }
+		.user-panel { flex: 0 0 auto; gap: 0.25rem; }
+		.move-buttons { flex-direction: row; padding-top: 0; }
+		.move-btn { transform: rotate(90deg); }
 	}
 </style>
 

@@ -11,7 +11,7 @@ class Continuation(unittest.IsolatedAsyncioTestCase):
         service.get_chat.return_value=chat
         service.add_user_message_and_create_if_needed.return_value={'chat_id':'saved'}
         completion=AsyncMock(return_value={'choices':[{'message':{'content':'violet'}}]})
-        auth=N(user={'id':7,'email':'owner@test'},can_access_assistant=Mock(return_value='owner'))
+        auth=N(user={'id':7,'email':'owner@test'},organization={'id':1},can_access_assistant=Mock(return_value='owner'))
         with patch.object(proxy,'chats_service',service),patch.object(proxy,'run_lamb_assistant',completion):
             try:
                 result=await proxy.proxy_assistant_chat(25,N(json=AsyncMock(return_value=body)),auth)

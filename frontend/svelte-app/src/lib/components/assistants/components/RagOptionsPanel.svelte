@@ -14,6 +14,7 @@
 		loadingKnowledgeBases = false,
 		knowledgeBaseError = '',
 		userFiles = [],
+		visionEnabled = false,
 		selectedFilePath = $bindable(''),
 		loadingFiles = false,
 		fileError = '',
@@ -59,6 +60,7 @@
 	{#if showFileSelector}
 		<SingleFileSelector
 			{userFiles}
+			{visionEnabled}
 			bind:selectedFilePath
 			loading={loadingFiles}
 			error={fileError}

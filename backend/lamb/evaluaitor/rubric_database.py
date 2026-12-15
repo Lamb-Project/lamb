@@ -150,161 +150,97 @@ class RubricDatabaseManager:
             if connection:
                 connection.close()
 
+    def picker_page(self, owner_email: str, organization_id: int, *, limit, offset, search=None,
+                    selected_id=None, sort_by="updated_at", sort_order="desc"):
+        """Match get_rubric_by_id. An assistant can use an owned rubric or a public
+        one in the same organization. Gallery membership alone grants no extra access.
+        """
+        from contextlib import closing
+        from lamb.list_query import order_clause, search_terms, window
+
+        window(limit, offset, maximum=200)
+        if not owner_email or not organization_id:
+            raise ValueError("Missing rubric picker scope")
+        table = self.db_manager.table_prefix
+        projection = ("SELECT r.rubric_id, r.title, r.description, r.is_public, r.is_showcase,"
+                      " r.owner_email=? AS is_mine")
+        scope = (f" FROM {table}rubrics r JOIN {table}organizations o ON o.id=r.organization_id"
+                 " WHERE (r.owner_email=? OR (r.organization_id=? AND r.is_public=1))")
+        scope_args = (owner_email, organization_id)
+        order = order_clause({"name": "r.title COLLATE NOCASE", "created_at": "r.created_at",
+                              "updated_at": "r.updated_at"}, sort_by, sort_order, "r.id")
+
+        def summary(row):
+            return dict(row, **{key: bool(row[key]) for key in ("is_public", "is_showcase", "is_mine")})
+
+        with closing(self.db_manager.get_connection()) as c, c:
+            c.row_factory = sqlite3.Row
+            conditions, args = [], list(scope_args)
+            search_terms(c, ("r.title", "r.description"), search, conditions, args)
+            filtered = scope + "".join(" AND " + term for term in conditions)
+            c.execute("BEGIN")
+            total = c.execute("SELECT COUNT(*)" + filtered, args).fetchone()[0]
+            rows = c.execute(projection + filtered + " ORDER BY " + order + " LIMIT ? OFFSET ?",
+                             (owner_email, *args, limit, offset)).fetchall()
+            selected = None
+            if selected_id:
+                # The saved choice can be outside the current page or search.
+                # Apply the same read permissions, independently of the filter.
+                selected = c.execute(projection + scope + " AND r.rubric_id=?",
+                                     (owner_email, *scope_args, selected_id)).fetchone()
+        return [summary(row) for row in rows], total, summary(selected) if selected else None
+
+    def rubric_page(self, *, owner_email=None, organization_id=None, include_system_org=True,
+                    limit=10, offset=0, filters=None, sort_by=None, sort_order="desc"):
+        """Read a filtered page and its total in the same owner or public scope."""
+        from contextlib import closing
+        from lamb.list_query import order_clause, search_terms, window
+
+        # The assistant picker allows 200 items. Ordinary pages allow 100.
+        window(limit, offset, maximum=200)
+        if bool(owner_email) == bool(organization_id):
+            raise ValueError("Choose exactly one rubric scope")
+        p = self.db_manager.table_prefix
+        filters = filters or {}
+        if owner_email:
+            conditions, args = ["r.owner_email=?"], [owner_email]
+        else:
+            conditions, args = ["r.is_public=1"], [organization_id]
+            if include_system_org:
+                conditions.append("(r.organization_id=? OR (o.slug='lamb' AND o.is_system=1))")
+            else:
+                conditions.append("r.organization_id=?")
+        if filters.get("is_public") is not None:
+            conditions.append("COALESCE(r.is_public, 0)=?")
+            args.append(filters["is_public"])
+
+        # Keep featured templates first for existing public listings. An explicit
+        # sort applies to the whole filtered result, including featured templates.
+        order = order_clause({"name": "r.title COLLATE NOCASE", "created_at": "r.created_at",
+                              "updated_at": "r.updated_at"}, sort_by or "updated_at", sort_order, "r.id")
+        if organization_id and not sort_by:
+            order = "r.is_showcase DESC, " + order
+        with closing(self.db_manager.get_connection()) as c, c:
+            c.row_factory = sqlite3.Row
+            search_terms(c, ("r.title", "r.description"), filters.get("search"), conditions, args)
+            for key, path in (("subject", "subject"), ("grade_level", "gradeLevel")):
+                search_terms(c, (f"json_extract(r.rubric_data, '$.metadata.{path}')",),
+                             filters.get(key), conditions, args)
+            scope = (f" FROM {p}rubrics r JOIN {p}organizations o ON o.id=r.organization_id WHERE "
+                     + " AND ".join(conditions))
+            c.execute("BEGIN")
+            total = c.execute("SELECT COUNT(*)" + scope, args).fetchone()[0]
+            rows = c.execute("SELECT r.*, o.slug AS organization_slug" + scope +
+                             " ORDER BY " + order + " LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
+        return [dict(row, rubric_data=json.loads(row["rubric_data"])) for row in rows], total
+
     def get_rubrics_by_owner(self, owner_email: str, limit: int = 10, offset: int = 0, filters: dict = None) -> list[dict]:
-        """
-        Get rubrics owned by a specific user
+        return self.rubric_page(owner_email=owner_email, limit=limit, offset=offset, filters=filters)[0]
 
-        Args:
-            owner_email: Owner's email
-            limit: Maximum number of results
-            offset: Pagination offset
-            filters: Optional filters (subject, grade_level, etc.)
-
-        Returns:
-            List of rubric records
-        """
-        if filters is None:
-            filters = {}
-
-        connection = self.db_manager.get_connection()
-        if not connection:
-            return []
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-
-                # Build query with filters
-                where_conditions = ["r.owner_email = ?"]
-                params = [owner_email]
-
-                if filters.get('subject'):
-                    where_conditions.append("JSON_EXTRACT(r.rubric_data, '$.metadata.subject') LIKE ?")
-                    params.append(f"%{filters['subject']}%")
-
-                if filters.get('grade_level'):
-                    where_conditions.append("JSON_EXTRACT(r.rubric_data, '$.metadata.gradeLevel') LIKE ?")
-                    params.append(f"%{filters['grade_level']}%")
-
-                if filters.get('is_public') is not None:
-                    where_conditions.append("r.is_public = ?")
-                    params.append(filters['is_public'])
-
-                where_clause = " AND ".join(where_conditions)
-
-                query = f"""
-                    SELECT r.*, o.slug as organization_slug
-                    FROM {self.db_manager.table_prefix}rubrics r
-                    JOIN {self.db_manager.table_prefix}organizations o ON r.organization_id = o.id
-                    WHERE {where_clause}
-                    ORDER BY r.updated_at DESC
-                    LIMIT ? OFFSET ?
-                """
-                params.extend([limit, offset])
-
-                cursor.execute(query, params)
-
-                rubrics = []
-                for row in cursor.fetchall():
-                    columns = [desc[0] for desc in cursor.description]
-                    rubric_dict = dict(zip(columns, row))
-                    rubric_dict['rubric_data'] = json.loads(rubric_dict['rubric_data'])
-                    rubrics.append(rubric_dict)
-
-                return rubrics
-
-        except sqlite3.Error as e:
-            logging.error(f"Error getting rubrics for {owner_email}: {e}")
-            return []
-        finally:
-            if connection:
-                connection.close()
-
-    def get_public_rubrics(self, organization_id: int, limit: int = 10, offset: int = 0, filters: dict = None, include_system_org: bool = True) -> list[dict]:
-        """
-        Get public rubrics in an organization, optionally including system organization
-
-        Args:
-            organization_id: User's organization ID
-            limit: Maximum number of results
-            offset: Pagination offset
-            filters: Optional filters
-            include_system_org: Whether to include system organization rubrics
-
-        Returns:
-            List of public rubric records from user's org and system org
-        """
-        if filters is None:
-            filters = {}
-
-        connection = self.db_manager.get_connection()
-        if not connection:
-            return []
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-
-                # Build organization filter - include user's org and optionally system org
-                params = []
-                
-                if include_system_org:
-                    # First get system organization ID in a separate query
-                    system_cursor = connection.cursor()
-                    system_cursor.execute(f"""
-                        SELECT id FROM {self.db_manager.table_prefix}organizations 
-                        WHERE slug = 'lamb' AND is_system = 1
-                    """)
-                    system_org_result = system_cursor.fetchone()
-                    system_org_id = system_org_result[0] if system_org_result else None
-                    
-                    if system_org_id and system_org_id != organization_id:
-                        where_conditions = ["(r.organization_id = ? OR r.organization_id = ?)", "r.is_public = 1"]
-                        params = [organization_id, system_org_id]
-                    else:
-                        where_conditions = ["r.organization_id = ?", "r.is_public = 1"]
-                        params = [organization_id]
-                else:
-                    where_conditions = ["r.organization_id = ?", "r.is_public = 1"]
-                    params = [organization_id]
-
-                if filters.get('subject'):
-                    where_conditions.append("JSON_EXTRACT(r.rubric_data, '$.metadata.subject') LIKE ?")
-                    params.append(f"%{filters['subject']}%")
-
-                if filters.get('grade_level'):
-                    where_conditions.append("JSON_EXTRACT(r.rubric_data, '$.metadata.gradeLevel') LIKE ?")
-                    params.append(f"%{filters['grade_level']}%")
-
-                where_clause = " AND ".join(where_conditions)
-
-                query = f"""
-                    SELECT r.*, o.slug as organization_slug
-                    FROM {self.db_manager.table_prefix}rubrics r
-                    JOIN {self.db_manager.table_prefix}organizations o ON r.organization_id = o.id
-                    WHERE {where_clause}
-                    ORDER BY r.is_showcase DESC, r.updated_at DESC
-                    LIMIT ? OFFSET ?
-                """
-                params.extend([limit, offset])
-
-                cursor.execute(query, params)
-
-                rubrics = []
-                for row in cursor.fetchall():
-                    columns = [desc[0] for desc in cursor.description]
-                    rubric_dict = dict(zip(columns, row))
-                    rubric_dict['rubric_data'] = json.loads(rubric_dict['rubric_data'])
-                    rubrics.append(rubric_dict)
-
-                return rubrics
-
-        except sqlite3.Error as e:
-            logging.error(f"Error getting public rubrics for org {organization_id}: {e}")
-            return []
-        finally:
-            if connection:
-                connection.close()
+    def get_public_rubrics(self, organization_id: int, limit: int = 10, offset: int = 0,
+                           filters: dict = None, include_system_org: bool = True) -> list[dict]:
+        return self.rubric_page(organization_id=organization_id, include_system_org=include_system_org,
+                                limit=limit, offset=offset, filters=filters)[0]
 
     def get_showcase_rubrics(self, organization_id: int) -> list[dict]:
         """
@@ -546,58 +482,7 @@ class RubricDatabaseManager:
                 connection.close()
 
     def count_rubrics(self, owner_email: str, filters: dict = None) -> int:
-        """
-        Count rubrics for a user with optional filters
-
-        Args:
-            owner_email: Owner's email
-            filters: Optional filters
-
-        Returns:
-            Count of rubrics
-        """
-        if filters is None:
-            filters = {}
-
-        connection = self.db_manager.get_connection()
-        if not connection:
-            return 0
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-
-                # Build query with filters
-                where_conditions = ["owner_email = ?"]
-                params = [owner_email]
-
-                if filters.get('subject'):
-                    where_conditions.append("JSON_EXTRACT(rubric_data, '$.metadata.subject') LIKE ?")
-                    params.append(f"%{filters['subject']}%")
-
-                if filters.get('grade_level'):
-                    where_conditions.append("JSON_EXTRACT(rubric_data, '$.metadata.gradeLevel') LIKE ?")
-                    params.append(f"%{filters['grade_level']}%")
-
-                if filters.get('is_public') is not None:
-                    where_conditions.append("is_public = ?")
-                    params.append(filters['is_public'])
-
-                where_clause = " AND ".join(where_conditions)
-
-                cursor.execute(f"""
-                    SELECT COUNT(*) FROM {self.db_manager.table_prefix}rubrics
-                    WHERE {where_clause}
-                """, params)
-
-                return cursor.fetchone()[0]
-
-        except sqlite3.Error as e:
-            logging.error(f"Error counting rubrics for {owner_email}: {e}")
-            return 0
-        finally:
-            if connection:
-                connection.close()
+        return self.rubric_page(owner_email=owner_email, limit=1, filters=filters)[1]
 
     def duplicate_rubric(self, rubric_id: str, new_owner_email: str) -> dict:
         """

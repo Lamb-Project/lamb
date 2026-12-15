@@ -1,3 +1,4 @@
+import { activeToken } from '$lib/session/team';
 // src/lib/components/assistants/assistantFormUtils.svelte.js
 /**
  * Shared pure utilities for the AssistantForm component tree.
@@ -123,7 +124,7 @@ export function highlightPlaceholders(text, placeholders) {
  */
 export function getAuthToken() {
 	if (typeof localStorage !== 'undefined') {
-		const token = localStorage.getItem('userToken');
+		const token = activeToken();
 		if (token) return token;
 	}
 	return document.cookie.replace(/(?:(?:^|.*;\s*)token\s*=\s*([^;]*).*$)|^.*$/, "$1");

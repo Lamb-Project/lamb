@@ -97,8 +97,12 @@ COMMAND_CONTRACTS = {
     "assistant.get": (1, 1, ""), "assistant.config": (0, 0, ""),
     "assistant.debug": (1, 1, "message m"),
     "assistant.preview-filters": (1, 1, ""),
-    "assistant.create": (1, 1, "system_prompt s description d prompt_template rag_top_k rag_collections llm connector prompt_processor rag_processor file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters"),
-    "assistant.update": (1, 1, "name n system_prompt s description d prompt_template rag_top_k rag_collections llm connector prompt_processor rag_processor file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters"),
+    "notepad.list": (0, 0, "search page per_page"),
+    "notepad.get": (1, 1, "page"),
+    "notepad.create": (1, 1, "pages"),
+    "notepad.add-page": (1, 1, "revision title text"),
+    "assistant.create": (1, 1, "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters notepad"),
+    "assistant.update": (1, 1, "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters notepad"),
     "assistant.publish": (1, 1, ""), "assistant.unpublish": (1, 1, ""),
     "assistant.delete": (1, 1, ""), "assistant.list-published": (0, 0, ""),
     "assistant.chat": (1, 1, "message m bypass b chat_id persist"),
@@ -167,6 +171,9 @@ def _quote_hint(key, args, maximum):
 
 def validate_command(key, args, kwargs):
     minimum, maximum, options = COMMAND_CONTRACTS[key]
+    if key in {"assistant.create", "assistant.update"}:
+        from lamb.assistant_model_config import validate_model_role
+        validate_model_role(kwargs)
     if not minimum <= len(args) <= maximum:
         raise ValueError(f"{key} expects {minimum}..{maximum} positional arguments" + _quote_hint(key, args, maximum))
     for positive, negative in [('enable', 'disable'), ('vision', 'no_vision'), ('image_generation', 'no_image_generation'), ('random_filter', 'no_random_filter')]:
@@ -225,6 +232,14 @@ def validate_command(key, args, kwargs):
     if key == "frontend-manage.open":
         from lamb.aac.frontend import destination
         destination(args, kwargs)
+    if key.startswith("notepad."):
+        from .notepads import validate
+        validate(key, args, kwargs)
+    if "notepad" in kwargs:
+        from .prompt_filters import parse_bindings
+        if "prompt_filters" in kwargs:
+            raise ValueError("Use either --notepad or --prompt-filters.")
+        parse_bindings(kwargs["notepad"])
     if key.startswith("analytics."):
         if int(args[0]) < 1:
             raise ValueError("assistant_id must be positive")
@@ -310,7 +325,10 @@ def prepare_command(command_str: str, allowlist=None):
     if allowlist is not None and group not in allowlist:
         raise ValueError(f"Command '{group}' not allowed. Available: {sorted(allowlist)}")
     if group == 'moodle':
-        from lamb.moodle.contract import prepare_moodle
+        from lamb.moodle.contract import help_spec, prepare_moodle
+        reference = help_spec(tokens)
+        if reference is not None:
+            return 'moodle.' + reference.key, [], {}, True
         spec,params=prepare_moodle(shlex.join(tokens))
         return 'moodle.'+spec.key, [], params, False
     key = f"{group}.{tokens[1]}" if len(tokens) > 1 and not tokens[1].startswith("-") else group
@@ -467,7 +485,7 @@ class LiteShell:
             # Already paged by the session API; never copy protected text into
             # a generic result cache with a different lifetime/authority.
             return payload
-        origin = {'command': key, 'authority': authority(key, args, payload)}
+        origin = {'command': key, 'authority': authority(key, args, payload, options=kwargs)}
         if payload.get('skill_loaded'):
             origin['skill_id'] = payload['skill_loaded']
         executed = self.history and self.history[-1].command == command_str and self.history[-1].success
@@ -507,6 +525,12 @@ class LiteShell:
         if key.startswith('moodle.'):
             if self.moodle is None:
                 raise ValueError('Moodle connector is unavailable in this conversation')
+            if help_requested:
+                from lamb.moodle.contract import shell_specs
+                if key not in self.moodle.available():
+                    raise ValueError('Moodle command unavailable for this account or connection')
+                spec = shell_specs()[key.removeprefix('moodle.')]
+                return ShellResult(success=True, data={'command': key, 'help': spec.reference()})
             import asyncio
             import threading
             cancel = threading.Event()
@@ -533,11 +557,26 @@ class LiteShell:
                 raise
             from lamb.moodle.imports import PreparedImport, ResumeImport
             from lamb.moodle.folders import PreparedFolder, deliver_folder
+            from lamb.moodle.reconciliation import Reconcile, reconcile
+            if isinstance(data, Reconcile):
+                data = await reconcile(data, self._get_http(), self.moodle)
             if isinstance(data, PreparedFolder):
                 data = await deliver_folder(data, self._get_http(), self.moodle, self.user_id)
             if isinstance(data, (PreparedImport, ResumeImport)):
                 from lamb.moodle.import_delivery import deliver
-                data = await deliver(data, self._get_http(), self.moodle, self.user_id)
+                try:
+                    data = await deliver(data, self._get_http(), self.moodle, self.user_id)
+                except Exception:
+                    if not isinstance(data,PreparedImport):
+                        raise
+                    from lamb.moodle.imports import load_receipt, public_receipt
+                    ticket = data.store.get('reviews',data.data['review']['review_id'])
+                    if not ticket.get('import_id') or self.moodle.result_binding() != binding:
+                        raise
+                    saved = load_receipt(self.moodle,ticket['import_id'])
+                    if saved.get('review',{}).get('review_id') != data.data['review']['review_id']:
+                        raise
+                    data = public_receipt(saved)
             if self.moodle.result_binding() != binding:
                 raise PermissionError('Moodle connection changed; result withheld. Check the operation status before repeating it.')
             from lamb.moodle.runtime import SELF_READS
@@ -556,8 +595,15 @@ class LiteShell:
                 binding.pop('course_ids', None)
                 binding['course_id'] = int(data['source']['course_id'])
                 binding['document_scope_version'] = 1
+            if key in {'moodle.folder.status','moodle.folder.reconcile','moodle.folder.finish','moodle.import.folder','moodle.import.course'}:
+                binding.pop('course_ids', None)
+                binding['course_id'] = int(data['source']['course_id'])
+            if key in {'moodle.import.status','moodle.import.reconcile','moodle.import.finish'} and data.get('course_id'):
+                binding.pop('course_ids',None)
+                binding['course_id'] = int(data['course_id'])
             if key == 'moodle.chart.read':
-                binding['course_id'] = data['course_id']
+                if data.get('status') != 'deleted':
+                    binding['course_id'] = data['course_id']
             if key == 'moodle.chart.list':
                 binding['course_ids'] = sorted({item['course_id'] for item in data['items']})
             if key == 'moodle.chart.submissions':

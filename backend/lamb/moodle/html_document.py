@@ -45,7 +45,7 @@ class Tree(HTMLParser):
         self.stack[-1][2].append(data)
 
 
-def convert_html(html, base_url):
+def convert_html(html, base_url, *, include_links=True):
     parser = Tree()
     parser.feed(html)
     malformed = bool(parser.rawdata.strip())
@@ -107,6 +107,10 @@ def convert_html(html, base_url):
         if tag in {'em', 'i'}: return '*' + text + '*'
         if tag == 'a':
             href = attrs.get('href', '')
+            if not include_links:
+                if href:
+                    losses['link_targets'] = losses.get('link_targets', 0) + 1
+                return text
             if 'pluginfile.php/' in href.lower() or '@@PLUGINFILE@@' in href:
                 losses['authenticated_links'] += 1
             url = safe_link(href, base_url)

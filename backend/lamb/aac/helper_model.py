@@ -21,7 +21,15 @@ def small_fast_target(owner):
         if not base.endswith('/v1'): base += '/v1'
         key = key or 'ollama'
     if not key: raise ValueError('Small/fast model credentials unavailable')
-    return {'provider': provider, 'model': model, 'base_url': base, 'api_key': key}
+    target = {'provider': provider, 'model': model, 'base_url': base, 'api_key': key}
+    from lamb.aac.context_budget import utility_budget
+    from lamb.aac.preferences import agent_settings
+    organization = getattr(resolver, 'organization', None)
+    if isinstance(organization, dict):
+        bound = utility_budget(agent_settings(organization.get('config')), provider, model, base)
+        if bound is not None:
+            target['context_budget'] = bound
+    return target
 
 
 def helper_target(owner):
@@ -37,8 +45,7 @@ def helper_target(owner):
         target = resolve_driver(OrganizationConfigResolver(owner))
     except HTTPException as exc:
         raise ValueError(f'No helper model is configured: {exc.detail}') from None
-    return {'provider': target['provider'], 'model': target['model'],
-            'base_url': target['base_url'], 'api_key': target['api_key']}
+    return {k: target[k] for k in ('provider', 'model', 'base_url', 'api_key', 'context_budget') if k in target}
 
 
 def request_options(model):

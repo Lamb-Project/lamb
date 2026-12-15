@@ -22,9 +22,9 @@ Summarize in 3-4 short lines:
 - Purpose (one sentence)
 - Model + RAG setup (one line)
 - How the prompt assembles (one line)
-- Prompt template status: does it have `{user_input}`? If RAG, does it have `{context}`?
+- Prompt template status: does it have `{user_input}`? For a KB or file, does it have `{context}`?
 
-For simple_augment: an empty template with no_rag is valid and passes the user message through. A nonempty template without {user_input} omits the question. RAG requires {context}, including when a default template was used. Inspect custom processors before applying these rules. A configured model preference may fall back to an enabled organization model at completion; distinguish saved preference from the effective model reported by a run.
+For simple_augment: an empty template with no_rag is valid and passes the user message through. A nonempty template without {user_input} omits the question. KB and file content requires {context}. New rubric_rag assistants use only {user_input} and the rubric goes at the end of the system prompt. A legacy binding can still use {context}. Inspect custom processors before applying these rules. A configured model preference may fall back to an enabled organization model at completion; distinguish saved preference from the effective model reported by a run.
 
 Answer the requested question fully. Offer optional further topics only after it is satisfied; avoid unrelated exposition.
 
@@ -47,7 +47,9 @@ Use a verified ASSISTANT_ID from the selected resource or `lamb assistant list`;
 ```aac-command
 lamb assistant get ASSISTANT_ID
 ```
-Summarize saved name, description, prompts, connector/model preference, RAG processor and bindings. State absent values as unspecified. For a requested pipeline inspection:
+Explain the saved `model_role` as Default or Fast. A saved role follows organization settings at each call. Check `lamb assistant config` for the current target in `capabilities.model_roles`. If Fast reports `uses_default`, explain that it temporarily uses Default. A saved specific model can also fall back to Default if it is disabled. A failed discovery alone cannot establish that the school disabled a model.
+
+Summarize saved name, description, prompts, model preference, RAG processor and bindings. State absent values as unspecified. For a requested pipeline inspection:
 ```aac-command
 lamb assistant debug ASSISTANT_ID --message "A representative question"
 ```
@@ -76,5 +78,7 @@ a bypass inspection alone does not evaluate answer quality.
 
 
 ## System prompt filters
+
+For a Notepad page, follow manage-notepads. A preview is an example. Check the actual conversation for its assignment. A new conversation draws again, even for the same student.
 
 Random filters resolve {{RANDOM:minimum-maximum}} in the system prompt once at conversation start. Values remain fixed across turns, reloads and forks. Preview with `lamb assistant preview-filters ASSISTANT_ID`: this is a sample only, with no model call or saved realization. For a saved interview, use `lamb assistant chat ASSISTANT_ID --message "Hello" --persist` and reuse its --chat-id with --persist for follow-ups. Stateless debug and saved tests initialize temporary context and support enabled filters without saved chat IDs. Use create-assistant or improve-assistant to configure filters through normal application approval, or Advanced Mode > Prompt filters in the UI. Configuration edits affect new conversations. Privacy sanitization is not implemented.

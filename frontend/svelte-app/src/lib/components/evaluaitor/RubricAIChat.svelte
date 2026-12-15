@@ -9,11 +9,12 @@
   const dispatch = createEventDispatcher();
 
   // Local state
+  /** @type {{ id: number, role: 'user' | 'assistant', content: string, timestamp: Date }[]} */
   let messages = $state([]);
   let currentPrompt = $state('');
   let isMinimized = $state(false);
 
-  // Add a message to the chat
+  /** @param {'user' | 'assistant'} role @param {string} content */
   function addMessage(role, content) {
     messages.push({
       id: Date.now(),
@@ -25,7 +26,7 @@
 
   // Handle sending a prompt
   async function handleSendPrompt() {
-    if (!currentPrompt.trim()) return;
+    if (aiGenerating || !currentPrompt.trim()) return;
 
     const prompt = currentPrompt.trim();
     currentPrompt = '';
@@ -42,11 +43,13 @@
         dispatch('generate', { prompt });
       }
     } catch (error) {
-      addMessage('assistant', `Error: ${error.message}`);
+      currentPrompt = prompt;
+      addMessage('assistant', error instanceof Error && error.message
+        ? error.message : ($locale ? $_('rubrics.editor.error') : 'Error'));
     }
   }
 
-  // Handle key press in textarea
+  /** @param {KeyboardEvent} event */
   function handleKeydown(event) {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
@@ -80,6 +83,7 @@
   ]);
 
   // Use example prompt
+  /** @param {string} prompt */
   function useExamplePrompt(prompt) {
     currentPrompt = prompt;
   }

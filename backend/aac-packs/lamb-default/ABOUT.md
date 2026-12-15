@@ -12,6 +12,8 @@ It changes without notice while it is a beta. Use it in an organization where yo
 
 Compared with pack 2.0:
 
+- **Use a page of exercises.** When the installation supports Notepads, LEGATUS helps you write pages and choose one for each conversation by number, title or a random draw.
+- **Design a Supervised Assessment evaluator.** LEGATUS checks the exact assignment with the teacher, helps draft a rubric and feedback examples, and proposes tests with invented submissions. When Moodle is connected it can read the available assignment text and flag omissions. The teacher decides the grading policy and reviews each proposal.
 - **The scenario is the teacher's choice.** Before analysing an assistant's activity, LEGATUS asks once whether to use one of your learning scenarios, define one or proceed with a general analysis, also when you clicked Full audit. It uses a scenario without asking only when you selected it for the session. Pack 2.0 told it both to ask and to use any scenario that looked relevant, and in English it chose one from the list without asking.
 - **Missed retrieval is fixed by reach, not by another processor.** When a test fails because the passage it needs was not retrieved, LEGATUS proposes raising top-k (for example from 3 to 5) or fixing the source and how it was split, then reruns the same test. It no longer proposes context-aware retrieval for this: that processor changes only follow-up questions, and without the organization's small fast model it searches exactly as simple retrieval does. New knowledge-base assistants are proposed with top-k 5 instead of 3. Pack 2.0 called more top-k only an experiment, and LEGATUS switched processor on a single question that the switch could not change.
 - **LEGATUS says when no guide covers the task.** Pack 2.0 promised this and did not keep it: any mention of knowledge bases loaded the knowledge-base guide, so a comparison of your assistants and their knowledge bases looked covered. That guide now loads by itself only when you ask to create, fill, list, query, check, share or delete a knowledge base, or whether one is ready, and LEGATUS says in one sentence, before the answer, when no guide it has loaded describes the task. Because the instruction alone was not followed, LAMB now reminds LEGATUS of it during the turn, once it has read from two parts of LAMB with no guide loaded. The same reminder asks it to end with what those reads could not establish, which pack 2.0 also promised and LEGATUS did not say without being asked.
@@ -25,11 +27,13 @@ Compared with pack 2.0:
 | `chat-with-assistant` | Run real assistant conversations, preserve chat history and verify behavior | Every creator |  |
 | `configure-agent` | Explain current model availability and who can change the agent configuration | Every creator |  |
 | `create-assistant` | Guide through creating a new assistant | Every creator |  |
+| `design-evaluator` | Help the teacher build, check or revise a rubric assistant for one assignment and draft feedback | Every creator |  |
 | `explain-assistant` | Show how the assistant works internally | Every creator |  |
 | `improve-assistant` | Review and suggest improvements | Every creator |  |
 | `inspect-activity` | Investigate teaching activity, learning difficulties and assistant performance; propose dimensions or a full audit and save dated evidence-based reports | Every creator |  |
 | `manage-knowledge-base` | Create and inspect knowledge bases, check files and ingestion status, and verify retrieval | Every creator |  |
 | `manage-learning-scenarios` | Create, edit, duplicate and remove personal learning scenarios; choose a default or inspect conversation context | Every creator |  |
+| `manage-notepads` | Help a teacher prepare numbered exercises and choose one at the start of each conversation | Every creator |  |
 | `manage-rubric` | Create, explain and edit rubrics and bind them to assistants | Every creator |  |
 | `manage-templates` | Create, inspect, edit, duplicate, share and export prompt templates | Every creator |  |
 | `moodle-assessment-draft` | Review a submission and draft feedback, a proposed grade and an evidence-based rationale | Every creator | Moodle connected |

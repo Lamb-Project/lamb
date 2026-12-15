@@ -171,4 +171,6 @@ def grade_line(rubric_data: Dict[str, Any]) -> str:
 
 
 # Kept word for word: the installed knowledge packs carry this description and are verified against it.
+PROMPT_TEMPLATES = dict.fromkeys(("en", "es", "ca", "eu"), "{user_input}")
+
 AAC_DESCRIPTION = 'Formats the selected rubric as grounding context.'

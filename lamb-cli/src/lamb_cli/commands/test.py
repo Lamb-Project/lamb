@@ -101,16 +101,24 @@ def add_scenario(
     if sum(bool(v) for v in [message, messages_file, messages_json]) != 1:
         print_error('Provide exactly one of --message, --messages, or --messages-file.')
         raise typer.Exit(1)
-    if messages_json:
-        messages = json.loads(messages_json)
-    elif messages_file:
-        import pathlib
-        raw = pathlib.Path(messages_file).read_text()
-        messages = json.loads(raw)
-    elif message:
-        messages = [{"role": "user", "content": message}]
+    if not title.strip():
+        print_error("Give this test case a title.")
+        raise typer.Exit(1)
+    if messages_json or messages_file:
+        from pathlib import Path
+        try:
+            raw = Path(messages_file).read_text(encoding="utf-8") if messages_file else messages_json
+            messages = json.loads(raw)
+        except (OSError, ValueError):
+            print_error("Could not read the test messages. Provide a readable UTF-8 JSON array.")
+            raise typer.Exit(1) from None
     else:
-        print_error("Provide --message or --messages-file.")
+        messages = [{"role": "user", "content": message}]
+    if not isinstance(messages, list) or not messages or not all(
+        isinstance(m, dict) and m.get("role") in ("user", "assistant", "system")
+        and isinstance(m.get("content"), str) and m["content"].strip() for m in messages
+    ):
+        print_error("Provide test messages with a user, assistant or system role and nonempty text.")
         raise typer.Exit(1)
 
     body: dict = {
@@ -144,7 +152,13 @@ def update_scenario(
     """Edit a saved test case, preserving fields omitted from the command."""
     body = {k:v for k,v in {"title":title,"description":description,
         "expected_behavior":expected,"scenario_type":scenario_type}.items() if v is not None}
+    if title is not None and not title.strip():
+        print_error("Give this test case a title.")
+        raise typer.Exit(1)
     if message is not None:
+        if not message.strip():
+            print_error("Provide nonempty test message text.")
+            raise typer.Exit(1)
         body["messages"] = [{"role":"user","content":message}]
     if not body:
         print_error("Provide at least one field to update.")
@@ -215,7 +229,10 @@ def run_tests(
     """
     fmt = output or get_output_format()
     body: dict = {}
-    if scenario_id:
+    if scenario_id is not None:
+        if not scenario_id.strip():
+            print_error("Choose a saved test case or omit --case to run all cases.")
+            raise typer.Exit(1)
         body["scenario_id"] = scenario_id
     if bypass:
         body["debug_bypass"] = True

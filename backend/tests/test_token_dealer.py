@@ -130,7 +130,8 @@ def log(rid, token, start='2026-10-11T12:41:07.5+00:00', status='success', p=10,
 
 
 def test_ledger_aggregates_per_slot_and_deduplicates(tmp_path):
-    ledger = UsageLedger(tmp_path / 'usage.db')
+    # Existing deployments may still contain ten-minute historical buckets.
+    ledger = UsageLedger(tmp_path / 'usage.db', slot_seconds=600)
     index = {'h1': (1, 10, 1)}
     rows = [log('a', 'h1'), log('b', 'h1', start='2026-10-11T12:49:59+00:00'), log('c', 'h1', start='2026-10-11T12:50:00+00:00'),
             log('d', 'h1', status='failure', p=0, c=0), log('e', 'not-ours')]
@@ -191,7 +192,7 @@ def test_client_fails_closed():
 # ── service and worker, against a fake proxy ───────────────────────────
 class FakeProxy:
     def __init__(self):
-        self.calls, self.n, self.logs, self.fail = [], 0, [], set()
+        self.calls, self.n, self.logs, self.fail, self.spend_by_key = [], 0, [], set(), {}
 
     def __getattr__(self, name):
         def call(*a, **kw):
@@ -199,10 +200,12 @@ class FakeProxy:
                 raise ProxyUnavailable('down')
             self.calls.append((name, a, kw))
             if name == 'create_team':
-                return 'team-1'
+                return f"team-{self.names().count('create_team')}"
             if name == 'generate_key':
                 self.n += 1
                 return {'key': f'sk-secret-{self.n}', 'token': f'hash-{self.n}'}
+            if name == 'key_info':
+                return {'spend': self.spend_by_key.get(a[0], 0)}
             if name == 'iter_spend_logs':
                 return iter(self.logs)
         return call
@@ -216,9 +219,9 @@ SETTINGS = Settings(enabled=True, proxy_url='http://proxy', proxy_admin_key='k',
 
 
 @pytest.fixture
-def svc(store):
+def svc(store, tmp_path):
     proxy = FakeProxy()
-    return TokenDealerService(store, lambda org: SETTINGS, lambda org: proxy), proxy
+    return TokenDealerService(store, lambda org: SETTINGS, lambda org: proxy, UsageLedger(tmp_path / 'usage.db')), proxy
 
 
 def test_configure_issue_rotate_revoke(svc):
@@ -345,3 +348,179 @@ def test_ingest_window_reaches_back_by_the_overlap(svc, tmp_path):
 
 def test_worker_wakes_on_every_minute_mark():
     assert next_boundary(1791720000.0) == 1791720060 and next_boundary(1791720059.9) == 1791720060
+
+
+def test_schedule_extends_and_removes_expiry_even_for_blocked_keys(svc):
+    service, proxy = svc
+
+    def configure(until):
+        return service.configure_activity(1, 'expires', 't@x.edu', ['m'],
+            {'mode': 'always', 'until': until, 'timezone': 'Europe/Madrid'}, total_tokens=5000)[0]
+
+    aid = configure('2098-01-03')
+    first = service.issue_key(aid, 'u1')['key_id']
+    second = service.issue_key(aid, 'u2')['key_id']
+    service.block_student(second)
+    proxy.calls.clear()
+    configure('2098-03-30')
+    end = int(sched.end_of_validity(service.store.get_activity(aid)['schedule']).timestamp())
+    assert all(service.store.get_key(k)['expires_at'] == end for k in (first, second))
+    assert proxy.names() == ['update_team', 'update_key', 'update_key']
+    assert all(p['duration'].endswith('s') for name, _, p in proxy.calls if name == 'update_key')
+    configure(None)
+    assert proxy.calls[-2:] == [('update_key', ('hash-1',), {'duration': '-1'}),
+                                ('update_key', ('hash-2',), {'duration': '-1'})]
+    assert all(service.store.get_key(k)['expires_at'] is None for k in (first, second))
+    assert service.store.get_key(second)['status'] == 'blocked'
+
+
+def test_open_now_clears_expired_deadline_and_worker_retries_before_unblocking(svc, tmp_path):
+    service, proxy = svc
+    aid, _ = service.configure_activity(1, 'expires', 't@x.edu', ['m'],
+                                       {'mode': 'always', 'until': '2020-03-31'}, total_tokens=5000)
+    kid = service.issue_key(aid, 'u1')['key_id']
+    proxy.fail.add('update_key')
+    assert service.set_override(aid, 'open') == {'opened': 0, 'closed': 0, 'errors': 1}
+    assert service.store.get_key(kid)['expires_at'] and 'unblock_key' not in proxy.names()
+    proxy.fail.clear()
+    worker = Worker(service.store, UsageLedger(tmp_path / 'usage.db'), service.settings_for, service.client_for)
+    assert worker.reconcile()['opened'] == 1
+    assert proxy.calls[-2:] == [('update_key', ('hash-1',), {'duration': '-1'}), ('unblock_key', ('hash-1',), {})]
+    assert service.store.get_key(kid)['expires_at'] is None
+    other = service.issue_key(aid, 'u2')['key_id']
+    assert proxy.calls[-1][1][-1] is None and service.store.get_key(other)['expires_at'] is None
+    assert service.set_override(aid, 'auto')['closed'] == 2
+    assert proxy.names()[-4:] == ['block_key', 'update_key'] * 2
+    assert service.store.get_key(kid)['expires_at']
+    proxy.calls.clear()
+    worker.reconcile()
+    assert not proxy.calls
+
+
+def test_rotation_does_not_change_commitment_or_forgive_spend(svc):
+    service, proxy = svc
+    aid, _ = service.configure_activity(1, 'lab', 'teacher', ['m'], {}, total_tokens=20000)
+    first = service.issue_key(aid, 'u1')['key_id']
+    service.block_student(first)
+    with pytest.raises(SettingsError, match='blocked'):
+        service.rotate_key(aid, 'u1')
+    assert proxy.n == 1 and service.store.get_current_key(aid, 'u1')['status'] == 'blocked'
+    service.unblock_student(first)
+    proxy.spend_by_key['hash-1'] = 0.008
+    new = service.rotate_key(aid, 'u1')['key_id']
+    assert service.store.get_key(first)['status'] == 'revoked'
+    assert service.store.get_key(new)['status'] == 'active'
+    assert ('update_key', ('hash-2',), {'max_budget': 0.012}) in proxy.calls
+    assert service.allocated(1, 'teacher') == 20000
+    with pytest.raises(AllocationError):
+        service.issue_key(aid, 'u2')
+    with pytest.raises(AllocationError):
+        service.configure_activity(1, 'lab', 'teacher', ['m'], {}, total_tokens=21000)
+    # A late log changes the available budget once. A duplicate changes nothing.
+    ledger = service.ledger
+    worker = Worker(service.store, ledger, service.settings_for, service.client_for)
+    late = [log('late', 'hash-1', p=8000, c=500)]
+    for _ in range(2):
+        ledger.record(late, service.store.key_index())
+        worker.reconcile()
+    assert proxy.calls.count(('update_key', ('hash-2',), {'max_budget': 0.0115})) == 1
+    # The next rotation includes usage recorded locally even if the proxy is behind.
+    ledger.record([log('recent', 'hash-2', p=400, c=100)], service.store.key_index())
+    service.rotate_key(aid, 'u1')
+    assert ('update_key', ('hash-3',), {'max_budget': 0.011}) in proxy.calls
+    service.configure_activity(1, 'lab', 'teacher', ['m'], {}, total_tokens=16000)
+    assert ('update_key', ('hash-3',), {'models': ['m'], 'max_budget': 0.007, 'budget_limits': []}) in proxy.calls
+    proxy.spend_by_key['hash-3'] = 0.007
+    with pytest.raises(AllocationError, match='used the total'):
+        service.rotate_key(aid, 'u1')
+    assert service.store.get_current_key(aid, 'u1')['proxy_token'] == 'hash-3'
+    other, _ = service.configure_activity(1, 'other', 'teacher', ['m'], {}, total_tokens=4000)
+    service.issue_key(other, 'u1')
+    assert proxy.calls[-1][1][5] == 0.004
+
+
+@pytest.mark.parametrize('fault', ['generate_key', 'key_info', 'block_key', 'update_key', 'store', 'inactive'])
+def test_failed_replacement_preserves_current_key(svc, fault, monkeypatch):
+    service, proxy = svc
+    aid, _ = service.configure_activity(1, 'lab', 'teacher', ['m'], {}, total_tokens=5000)
+    first = service.issue_key(aid, 'u1')['key_id']
+    proxy.spend_by_key['hash-1'] = 0.002
+    proxy.calls.clear()
+    if fault == 'store':
+        def fail(*args, **kwargs):
+            raise sqlite3.OperationalError('unavailable')
+        monkeypatch.setattr(service.store, 'create_key', fail)
+    elif fault == 'inactive':
+        service.store.update_activity(aid, status='archived')
+    else:
+        proxy.fail.add(fault)
+    with pytest.raises((ProxyError, sqlite3.OperationalError, SettingsError)):
+        service.rotate_key(aid, 'u1')
+    assert service.store.get_current_key(aid, 'u1')['id'] == first
+    assert ('delete_keys', (['hash-1'],), {}) not in proxy.calls
+    if fault in ('inactive', 'generate_key'):
+        assert not proxy.calls
+    else:
+        assert ('delete_keys', (['hash-2'],), {}) in proxy.calls
+        if fault != 'block_key':
+            assert proxy.calls[-1] == ('unblock_key', ('hash-1',), {})
+
+
+def test_failure_cleaning_up_a_frozen_key_is_retried(svc):
+    service, proxy = svc
+    aid, _ = service.configure_activity(1, 'lab', 'teacher', ['m'], {}, total_tokens=5000)
+    service.issue_key(aid, 'u1')
+    proxy.fail.add('delete_keys')
+    assert service.rotate_key(aid, 'u1')['secret'] == 'sk-secret-2'
+    assert ('block_key', ('hash-1',), {}) in proxy.calls
+    assert [k['proxy_token'] for k in service.store.pending_deletions()] == ['hash-1']
+    proxy.fail.clear()
+    Worker(service.store, service.ledger, service.settings_for, service.client_for).reconcile()
+    assert service.store.pending_deletions() == []
+    assert ('delete_keys', (['hash-1'],), {}) in proxy.calls
+
+
+def test_teacher_block_during_replacement_wins(svc, monkeypatch):
+    from lamb.token_dealer.store import KeyChanged
+    service, proxy = svc
+    aid, _ = service.configure_activity(1, 'lab', 'teacher', ['m'], {}, total_tokens=5000)
+    first = service.issue_key(aid, 'u1')['key_id']
+    save = service.store.create_key
+
+    def block_then_save(*args, **kwargs):
+        service.block_student(first)
+        return save(*args, **kwargs)
+
+    monkeypatch.setattr(service.store, 'create_key', block_then_save)
+    with pytest.raises(KeyChanged):
+        service.rotate_key(aid, 'u1')
+    assert 'unblock_key' not in proxy.names()
+    assert service.store.get_current_key(aid, 'u1')['status'] == 'blocked'
+    assert ('delete_keys', (['hash-2'],), {}) in proxy.calls
+
+
+def test_late_charge_exhausts_replacement_until_limit_is_raised(svc):
+    service, proxy = svc
+    aid, _ = service.configure_activity(1, 'lab', 'teacher', ['m'], {}, total_tokens=5000)
+    service.issue_key(aid, 'u1')
+    second = service.rotate_key(aid, 'u1')['key_id']
+    service.ledger.record([log('last', 'hash-1', p=4900, c=100)], service.store.key_index())
+    worker = Worker(service.store, service.ledger, service.settings_for, service.client_for)
+    assert worker.reconcile()['closed'] == 1
+    assert service.set_override(aid, 'open')['opened'] == 0
+    assert service.store.get_key(second)['status'] == 'active'
+    service.configure_activity(1, 'lab', 'teacher', ['m'], {}, total_tokens=6000)
+    assert proxy.calls[-2][2]['max_budget'] == 0.001
+    assert proxy.calls[-1] == ('unblock_key', ('hash-2',), {})
+
+
+@pytest.mark.parametrize('bad', [None, -1, 'invalid'])
+def test_unavailable_spend_keeps_original_key(svc, bad):
+    service, proxy = svc
+    aid, _ = service.configure_activity(1, 'lab', 'teacher', ['m'], {}, total_tokens=5000)
+    first = service.issue_key(aid, 'u1')['key_id']
+    proxy.spend_by_key['hash-1'] = bad
+    with pytest.raises(ProxyError):
+        service.rotate_key(aid, 'u1')
+    assert service.store.get_current_key(aid, 'u1')['id'] == first
+    assert proxy.calls[-1] == ('unblock_key', ('hash-1',), {})

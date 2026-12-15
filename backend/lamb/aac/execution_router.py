@@ -1,6 +1,7 @@
 """Owner-scoped execution controls, result readback and revision-checked restoration."""
 from contextlib import closing
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from creator_interface.request_data import read_object
 from lamb.auth_context import AuthContext, get_auth_context
 from lamb.aac.session_manager import AACSessionManager
 from lamb.aac.turn_lock import TurnLock
@@ -35,10 +36,10 @@ def persist(session, auth):
 @router.put('/sessions/{session_id}/execution')
 async def set_execution(session_id: str, request: Request, auth: AuthContext = Depends(get_auth_context)):
     session_for(auth, session_id)
-    body = await request.json()
+    body = await read_object(request)
     if not isinstance(body, dict) or set(body) - {'mode', 'new_task'}:
         raise HTTPException(400, 'Use mode or new_task')
-    if 'mode' in body and body['mode'] not in {'auto', 'guided'}:
+    if 'mode' in body and body['mode'] not in ('auto', 'guided'):
         raise HTTPException(400, 'Mode must be auto or guided')
     if 'new_task' in body and type(body['new_task']) is not bool:
         raise HTTPException(400, 'new_task must be boolean')
@@ -67,10 +68,9 @@ async def read_report(session_id: str, report_id: str, response: Response, auth:
         raise HTTPException(404, 'Report not found')
     auth.require_assistant_access(int(report['destination']['id']))
     if report.get('kind') == 'activity-analysis':
-        from creator_interface.analytics_router import require_analysis_access
-        from lamb.services.activity_analysis import AnalysisStore
-        require_analysis_access(auth, int(report['assistant_id']))
-        report = AnalysisStore().get(auth, int(report['assistant_id']), report['id'])
+        from creator_interface.analytics_router import analysis_report
+        # Use the same live conversation checks as the assistant's Activity analysis tab.
+        report = analysis_report(int(report['assistant_id']), report['id'], response, auth=auth)
     response.headers['Cache-Control'] = 'private, no-store'
     return report
 
@@ -127,7 +127,7 @@ async def assistant_snapshot(assistant_id: int, response: Response, auth: AuthCo
 @router.post('/assistants/{assistant_id}/restore')
 async def restore_assistant(assistant_id: int, request: Request, auth: AuthContext = Depends(get_auth_context)):
     auth.require_assistant_access(assistant_id, level='owner')
-    body = await request.json()
+    body = await read_object(request)
     if not isinstance(body, dict) or set(body) != {'session_id', 'change_id'}:
         raise HTTPException(400, 'Provide session_id and change_id')
     session = session_for(auth, body['session_id'])
@@ -144,10 +144,14 @@ async def restore_assistant(assistant_id: int, request: Request, auth: AuthConte
         raise HTTPException(409, 'Historical snapshot is incomplete')
     from lamb.uploaded_files import validate_file_binding
     validate_file_binding(old['api_callback'], old['owner'])
+    from lamb.completions.image_access import validate_assignment
     db = LambDatabaseManager()
+    validate_assignment(db, old['api_callback'], old['owner'])
     table = f'{db.table_prefix}assistants'
     with closing(db.get_connection()) as c, c:
         c.execute('BEGIN IMMEDIATE')
+        from lamb.creator_files import check_binding
+        check_binding(c, db.table_prefix, old['api_callback'], old['owner'])
         current = snapshot(c, table, assistant_id)
         if current['revision'] != entry['after']['revision']:
             raise HTTPException(409, 'Assistant changed after this edit. Compare the current version before restoring.')

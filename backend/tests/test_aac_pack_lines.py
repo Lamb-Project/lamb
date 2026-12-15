@@ -193,3 +193,61 @@ def test_the_settings_screen_gets_each_line_with_its_summary_document_and_the_to
         assert stored['pack_line'] == 'beta' and 'pack_version' not in stored and 'pack_channel' not in stored
         auth.organization['config'] = db.update_organization_config.call_args.args[1]
         assert asyncio.run(r.get_agent_settings(request))['pack_notice'] is None
+
+
+@pytest.mark.parametrize("line", ["rc", "beta", "legacy-1", "legacy-2"])
+def test_empty_line_follows_stable_then_returns_without_rewriting_the_setting(packs, line):
+    import asyncio
+    from creator_interface import organization_router as r
+    from tests.aac_knowledge_fixtures import CONFIG
+
+    # First build enough releases to exercise a later return of every line.
+    for version in (V1, V2):
+        pack_build.start(version, packs)
+        pack_build.promote("rc", packs)
+        pack_build.promote("stable", packs)
+    pack_build.start(V3, packs)
+    full = pack_build.promote("rc", packs)
+    empty = dict(full)
+    empty[line] = None
+    if line == "legacy-1":
+        empty["legacy-2"] = None
+    pack_build.write_lines(packs, empty)
+
+    config = copy.deepcopy(CONFIG)
+    choice = {"pack_line": line, "pack_dev_mode": line in ("beta", "rc")}
+    config["setups"]["default"]["aac"] = choice
+    auth = N(user={"id": 1, "email": "admin@school.example", "name": "Admin"}, is_system_admin=False, is_org_admin=True,
+             organization={"id": 7, "slug": "own", "config": config}, organization_role="admin")
+    request = N(headers={"Authorization": "Bearer token"})
+    with patch.object(r, "_build_auth_context", return_value=auth), patch.object(r, "db_manager") as db:
+        data = asyncio.run(r.get_agent_settings(request))
+        assert data["settings"]["pack_line"] == line
+        assert data["pack_resolution"] == {
+            "requested_line": line, "effective_line": "stable", "effective_version": full["stable"],
+            "fallback_reason": "empty_line"}
+        assert load_pack(choice, root=packs).version == full["stable"]
+        saved = asyncio.run(r.update_agent_settings(request, choice))
+        assert saved["pack_resolution"] == data["pack_resolution"]
+        stored = db.update_organization_config.call_args.args[1]["setups"]["default"]["aac"]
+        assert stored["pack_line"] == line and "pack_resolution" not in stored
+
+        pack_build.write_lines(packs, full)
+        restored = asyncio.run(r.get_agent_settings(request))["pack_resolution"]
+        assert restored == {"requested_line": line, "effective_line": line,
+                            "effective_version": full[line], "fallback_reason": None}
+        assert load_pack(stored, root=packs).version == full[line]
+
+
+def test_an_invalid_installed_pack_is_not_an_empty_line(packs):
+    from lamb.aac.pack_loader import settings_packs
+    pack_build.start(V1, packs)
+    with (packs / "lamb-default" / "compass.md").open("a") as out:
+        out.write("changed")
+    result = settings_packs({"pack_line": "beta", "pack_dev_mode": True}, root=packs)
+    assert result["pack_resolution"]["fallback_reason"] == "verification_failed"
+    assert result["pack_resolution"]["effective_version"] is None
+    assert result["warnings"]
+    normal = settings_packs({"pack_line": "beta", "pack_dev_mode": False}, root=packs)
+    assert normal["pack_resolution"]["requested_line"] == "stable"
+    assert normal["pack_resolution"]["fallback_reason"] is None

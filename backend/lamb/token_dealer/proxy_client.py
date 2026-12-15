@@ -98,15 +98,20 @@ class ProxyClient:
 
     # usage
     def spend_logs(self, start, end, page=1, page_size=1000):
-        """One page of /spend/logs/v2 between two epoch times (UTC). Refused requests are included."""
+        """One page of /spend/logs/v2 between two epoch times (UTC). Logged failures can include upstream errors."""
         return self._call('GET', '/spend/logs/v2', params={'start_date': _ts(start), 'end_date': _ts(end),
                                                            'page': page, 'page_size': page_size})
 
     def iter_spend_logs(self, start, end, page_size=1000):
         page = 1
         while True:
-            r = self.spend_logs(start, end, page, page_size) or {}
-            yield from r.get('data', [])
-            if page >= (r.get('total_pages') or 1):
+            r = self.spend_logs(start, end, page, page_size)
+            if not isinstance(r, dict) or not isinstance(r.get('data'), list):
+                raise ProxyError(502, 'Invalid usage page')
+            total = r.get('total_pages', 1)
+            if type(total) is not int or total < 0 or (not total and r['data']):
+                raise ProxyError(502, 'Invalid usage page count')
+            yield from r['data']
+            if page >= total:
                 return
             page += 1

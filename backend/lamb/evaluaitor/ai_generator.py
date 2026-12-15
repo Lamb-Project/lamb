@@ -146,6 +146,15 @@ class AIRubricGenerator:
             }
     
     
+    def preview_revision(self, existing: dict, instruction: str) -> dict:
+        """Generate one editable draft from the saved version, without saving it."""
+        from .rubric_revision import revision_prompt, validated_revision
+
+        prompt = revision_prompt(existing["rubric_data"], instruction)
+        raw = self._call_llm(prompt, self.default_model)
+        draft, explanation = self._extract_json_strategy_a(raw)
+        return validated_revision(existing, draft, explanation)
+
     def _call_llm(self, prompt: str, model: str, temperature: float = 0.7) -> str:
         """
         Call LLM with the prompt.
@@ -174,7 +183,7 @@ class AIRubricGenerator:
             return response_text
             
         except Exception as e:
-            logger.error(f"Error calling OpenAI API: {e}")
+            logger.error("Error calling rubric provider (%s)", type(e).__name__)
             raise
     
     

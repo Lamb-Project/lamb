@@ -176,7 +176,7 @@ async def test_custom_lamb_workflow_results_use_explicit_mappings(store):
     assert len(rs.encode(projected)) <= rs.RESULT_BYTES
     raw, projected = await run(moodle_shell({'sections': {}}), 'sync', {'course_id': 42})
     assert set(projected['field_notes']) == {'response_scope', 'missing_value', 'snapshot'}
-    raw, projected = await run(moodle_shell({'status': 'running'}), 'folder.status', {'batch_id': 'b'})
+    raw, projected = await run(moodle_shell({'status': 'partial', 'outcome': 'running', 'source':{'course_id':42}}), 'folder.status', {'batch_id': 'b'})
     assert 'field_notes' not in projected
 
 

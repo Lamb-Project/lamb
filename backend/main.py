@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request, Depends, status, HTTPException
+from fastapi import FastAPI, Request, status, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from fastapi.openapi.utils import get_openapi
@@ -7,9 +7,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response, FileResponse, JSONResponse
 
 
-from utils.pipelines.auth import get_current_user
 
-from utils.main_helpers import completions_get_form_data, helper_get_assistant_id, helper_get_all_assistants
+from utils.main_helpers import helper_get_assistant_id, helper_get_all_assistants
+from lamb.completions.facade_request import (
+    OPENAPI as CHAT_OPENAPI, InvalidRequest as InvalidChatRequest, read_request as read_chat_request,
+)
 
 
 from lamb.main import app as lamb_app
@@ -18,26 +20,19 @@ import config
 
 
 from contextlib import asynccontextmanager
-from schemas import FilterForm
-from urllib.parse import urlparse
 
-import aiohttp
-import hashlib
-import hmac
 import os
 import time
 import json
 import uuid
-import traceback
-import random
 
-from config import API_KEY
 import asyncio
 import re
 from datetime import datetime, timedelta
 from lamb.database_manager import LambDatabaseManager
 from creator_interface.main import router as creator_router, start_news_cache_refresh_loop, stop_news_cache_refresh_loop
 from lamb.modules import discover_modules
+from lamb.modules.storage import install_module_schema
 from lamb.logging_config import get_logger
 
 # Set up centralized logging
@@ -46,63 +41,18 @@ multimodal_logger = get_logger('multimodal', component="MAIN")
 
 
 def _resolve_facade_identity(request: Request):
-    """Resolve the caller of the OpenAI-compatible facade from the bearer token.
+    """The key the caller presents on the OpenAI-compatible routes, or None.
 
-    Returns one of:
-      - {"kind": "system"}                          the shared system token
-      - {"kind": "creator", "user_id", "organization_id", "email"}
-                                                     a valid creator API key
-      - None                                         no / invalid credential
-
-    A creator key is valid only when: it exists, is active, is unexpired, and
-    its organization has the ``api_access`` feature flag enabled.
+    Access design of 13 December 2026, decisions 1 and 31: every call carries a key that names
+    its assistants, and the system token opens nothing here. A key is live while it is active,
+    unexpired, its owner enabled and, for a teacher's key, its organization has API access.
     """
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
         return None
-    token = auth_header.split("Bearer ", 1)[1].strip()
-    if not token:
-        return None
-    if hmac.compare_digest(token.encode("utf-8"), API_KEY.encode("utf-8")):
-        return {"kind": "system"}
+    from lamb import access_keys
+    return access_keys.from_bearer(LambDatabaseManager(), auth_header.split("Bearer ", 1)[1].strip())
 
-    key_hash = hashlib.sha256(token.encode()).hexdigest()
-    db = LambDatabaseManager()
-    row = db.get_api_key_by_hash(key_hash)
-    if not row or row.get("status") != "active":
-        return None
-    expires_at = row.get("expires_at")
-    if expires_at and int(time.time()) > int(expires_at):
-        return None
-
-    org = db.get_organization_by_id(row["organization_id"])
-    features = (org or {}).get("config", {}).get("features", {})
-    if not features.get("api_access"):
-        return None
-
-    creator = db.get_creator_user_by_id(row["creator_user_id"])
-    if not creator:
-        return None
-    # A disabled account's keys stop working at once, like its session tokens (#256).
-    account = db.get_creator_user_by_email(creator["user_email"])
-    if not account or account.get("enabled") is False:
-        return None
-
-    db.touch_api_key(row["id"])
-    return {
-        "kind": "creator",
-        "user_id": row["creator_user_id"],
-        "organization_id": row["organization_id"],
-        "email": creator["user_email"],
-    }
-
-
-def _creator_published_assistant_ids(identity: dict) -> set:
-    """Set of assistant ids a creator key is allowed to see/use."""
-    db = LambDatabaseManager()
-    rows = db.get_published_assistants_for_org_user(
-        identity["organization_id"], identity["user_id"], identity["email"])
-    return {a["id"] for a in rows}
 
 # Lifespan context manager for startup and shutdown
 @asynccontextmanager
@@ -147,33 +97,22 @@ async def lifespan(app: FastAPI):
 
         _db_pre = LambDatabaseManager()
         _conn_pre = _db_pre.get_connection()
-        if _conn_pre:
-            try:
-                repair_file_eval_schema_if_needed(_conn_pre, _db_pre.table_prefix)
-                ensure_mod_file_eval_student_name_column(_conn_pre)
-                _conn_pre.commit()
-            finally:
-                _conn_pre.close()
-    except Exception as repair_err:
-        logger.error(f"file_evaluation schema repair failed: {repair_err}")
+        if _conn_pre is None:
+            raise RuntimeError("Cannot verify assessment storage without a database connection")
+        try:
+            repair_file_eval_schema_if_needed(_conn_pre, _db_pre.table_prefix)
+            ensure_mod_file_eval_student_name_column(_conn_pre)
+            _conn_pre.commit()
+        finally:
+            _conn_pre.close()
+    except Exception:
+        logger.exception("Assessment schema verification failed. Check the activity table prefix "
+                         "and ownership before serving assessment records.")
+        raise
 
-    # --- Apply module migrations (idempotent CREATE TABLE IF NOT EXISTS) ---
+    # Each installed module must finish its idempotent schema setup before serving.
     for module in discovered:
-        migrations = module.get_migrations()
-        if migrations:
-            _db = LambDatabaseManager()
-            conn = _db.get_connection()
-            if conn:
-                try:
-                    for sql in migrations:
-                        if sql and sql.strip():
-                            conn.execute(sql)
-                    conn.commit()
-                    logger.info(f"Applied {len(migrations)} migration(s) for module: {module.name}")
-                except Exception as mig_err:
-                    logger.error(f"Migration error for module {module.name}: {mig_err}")
-                finally:
-                    conn.close()
+        install_module_schema(db, module)
 
     # Module HTTP routers are registered on lamb.main:app (see lamb/main.py) so they
     # are reachable under /lamb/v1/modules/{name}/...
@@ -324,8 +263,10 @@ app = FastAPI(
     title="LAMB",
     description="Learning Assistant Manger and Builder (LAMB) https://lamb-project.org",
     version="0.1.0",
-    docs_url="/docs",
-    openapi_url="/openapi.json",
+    # The schema lists every route of the installation; in production it is not served.
+    docs_url=None if config.LAMB_ENVIRONMENT == "production" else "/docs",
+    redoc_url=None if config.LAMB_ENVIRONMENT == "production" else "/redoc",
+    openapi_url=None if config.LAMB_ENVIRONMENT == "production" else "/openapi.json",
     lifespan=lifespan
 )
 
@@ -389,6 +330,10 @@ app.openapi = custom_openapi
 from lamb.services.takeover import TakeoverMiddleware
 app.add_middleware(TakeoverMiddleware)
 
+from lamb.browser_policy import ContentPolicy, Policy, receive_report, spa_page
+app.add_middleware(ContentPolicy, policy=Policy.from_env())
+app.add_api_route("/csp-report", receive_report, methods=["POST"], include_in_schema=False)
+
 # Minimal CORS: allow everything (no credentials). Keep it tiny.
 app.add_middleware(
     CORSMiddleware,
@@ -404,6 +349,30 @@ app.add_middleware(
 # app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
+
+
+def _module_chat_headers(full_path: str, request: Request) -> dict:
+    """The student chat's pages get their content policy from the server: pictures and video from
+    the sites listed for the activity's organization (access design, decisions 20 and 34)."""
+    from lamb import media_policy
+    sites = []
+    page = full_path.rstrip("/")
+    activity = request.query_params.get("activity", "")
+    link = request.query_params.get("resource_link_id", "")
+    query = None
+    if page == "m/chat/student" and activity.isdigit():
+        query = ("id=?", int(activity))
+    elif page == "m/chat/dashboard" and link:
+        query = ("resource_link_id=?", link)
+    if query:
+        db = LambDatabaseManager()
+        from contextlib import closing
+        with closing(db.get_connection()) as c:
+            row = c.execute(f"SELECT organization_id FROM {db.table_prefix}lti_activities WHERE {query[0]}", (query[1],)).fetchone()
+        if row:
+            sites = media_policy.allowed_sites(db, row[0])
+    return {"Content-Security-Policy": media_policy.page_csp(sites), "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
 
 
 def _get_assistant_capabilities(assistant: dict) -> dict:
@@ -474,18 +443,16 @@ async def get_models(request: Request):
     ```
     """
   
-    # Only return published assistants (not deleted, not unpublished)
-    assistants = helper_get_all_assistants(filter_deleted=True, filter_unpublished=True)
-
-    # The system token (Open WebUI sends it) gets the full published list; a
-    # creator API key only that creator's own published assistants (owned +
-    # shared). No valid credential, no list (#519).
+    # Only published assistants (not deleted), and of those only what the key opens.
     identity = _resolve_facade_identity(request)
     if identity is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing API key")
-    if identity["kind"] == "creator":
-        allowed = _creator_published_assistant_ids(identity)
-        assistants = [a for a in assistants if a["id"] in allowed]
+    from lamb import access_keys
+    db = LambDatabaseManager()
+    call = access_keys.Call(db, identity, "models")
+    allowed = access_keys.assistant_ids(db, identity)
+    assistants = [a for a in helper_get_all_assistants(filter_deleted=True, filter_unpublished=True) if a["id"] in allowed]
+    call.finish("completed", detail=f"{len(assistants)} listed")
 
     # Prepare response body
     response_body = {
@@ -509,10 +476,7 @@ async def get_models(request: Request):
     # CORSMiddleware will set the correct Access-Control-Allow-Origin header.
     # We only need to expose additional headers (already configured globally) and
     # include request-specific IDs here.
-    headers = {
-        "X-Request-Id": request_id,
-        "OpenAI-Version": "2024-02-01"
-    }
+    headers = {"X-Request-Id": request_id}
 
     # Return JSONResponse with body and headers
     return JSONResponse(content=response_body, headers=headers)
@@ -549,289 +513,81 @@ async def get_api_status():
 
 
 
-async def download_file(url: str, dest_folder: str):
-    filename = os.path.basename(urlparse(url).path)
-    if not filename.endswith(".py"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="URL must point to a Python file",
-        )
-
-    file_path = os.path.join(dest_folder, filename)
-
-    async with aiohttp.ClientSession() as session:
-        async with session.get(url) as response:
-            if response.status != 200:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Failed to download file",
-                )
-            with open(file_path, "wb") as f:
-                f.write(await response.read())
-
-    return file_path
-
-
-## This one is very important
-## we need to keep this 
-@app.post("/v1/pipelines/reload")
-@app.post("/pipelines/reload")
-async def reload_pipelines(user: str = Depends(get_current_user)):
-    """
-    Reload Pipelines.
- 
-    Triggers a reload of all pipelines from the `PIPELINES_DIR`. This involves shutting down existing pipelines
-    and loading them again, picking up any changes in the pipeline files or `valves.json`.
-    Requires API key authentication.
-
-    **Example curl:**
-    ```bash
-    curl -X POST "http://localhost:8000/v1/pipelines/reload" -H "Authorization: Bearer YOUR_API_KEY"
-    ```
-
-    **Example Response:**
-    ```json
-    {
-      "message": "Pipelines reloaded successfully."
-    }
-    ```
-    """
-    if user == API_KEY:
-        await reload()
-        return {"message": "Pipelines reloaded successfully."}
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid API key",
-        )
-
-
-
-
-# Standard OWI pipeline hooks carry identity; prompt transforms run inside LAMB.
-@app.post("/v1/{pipeline_id}/filter/inlet")
-@app.post("/{pipeline_id}/filter/inlet")
-async def conversation_inlet(pipeline_id: str, form_data: FilterForm, request: Request):
-    identity = _resolve_facade_identity(request)
-    if not identity or identity["kind"] != "system":
-        raise HTTPException(403, "Only the authenticated chat service may forward conversation identity.")
-    from lamb.completions.conversation_bridge import seal
-    body = dict(form_data.body)
-    body.pop("lamb_conversation", None)
-    body.pop("prompt_context", None)
-    body.pop("return_prompt_context", None)
-    metadata = body.get("metadata") or {}
-    chat_id = metadata.get("chat_id")
-    user = form_data.user or {}
-    if chat_id and user.get("id") and not metadata.get("task"):
-        assistant_id = helper_get_assistant_id(body["model"])
-        body["lamb_conversation"] = seal(user["id"], chat_id, assistant_id, config.API_KEY)
-    # OWI strips metadata at its OpenAI transport boundary; retain only task classification.
-    if metadata.get("task"):
-        body["lamb_task"] = metadata["task"]
-    else:
-        body.pop("lamb_task", None)
-    return body
-
-
-@app.post("/v1/{pipeline_id}/filter/outlet")
-@app.post("/{pipeline_id}/filter/outlet")
-async def conversation_outlet(pipeline_id: str, form_data: FilterForm, request: Request):
-    identity = _resolve_facade_identity(request)
-    if not identity or identity["kind"] != "system":
-        raise HTTPException(403, "Only the authenticated chat service may use this hook.")
-    body = dict(form_data.body)
-    body.pop("lamb_conversation", None)
-    body.pop("lamb_task", None)
-    return body
-
-
-# Legacy, unregistered pipeline-plugin implementation.
-#@app.post("/v1/{pipeline_id}/filter/inlet")
-#@app.post("/{pipeline_id}/filter/inlet")
-async def filter_inlet(pipeline_id: str, form_data: FilterForm):
-    if pipeline_id not in app.state.PIPELINES:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Filter {pipeline_id} not found",
-        )
-
-    try:
-        pipeline = app.state.PIPELINES[form_data.body["model"]]
-        if pipeline["type"] == "manifold":
-            pipeline_id = pipeline_id.split(".")[0]
-    except:
-        pass
-
-    pipeline = PIPELINE_MODULES[pipeline_id]
-
-    try:
-        if hasattr(pipeline, "inlet"):
-            body = await pipeline.inlet(form_data.body, form_data.user)
-            return body
-        else:
-            return form_data.body
-    except Exception as e:
-        logger.error(f"Error in pipeline inlet: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"{str(e)}",
-        )
-
-
-# Filter endpoints: not mounted (their decorators are commented out)
-#@app.post("/v1/{pipeline_id}/filter/outlet")
-#@app.post("/{pipeline_id}/filter/outlet")
-async def filter_outlet(pipeline_id: str, form_data: FilterForm):
-    if pipeline_id not in app.state.PIPELINES:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Filter {pipeline_id} not found",
-        )
-
-    try:
-        pipeline = app.state.PIPELINES[form_data.body["model"]]
-        if pipeline["type"] == "manifold":
-            pipeline_id = pipeline_id.split(".")[0]
-    except:
-        pass
-
-    pipeline = PIPELINE_MODULES[pipeline_id]
-
-    try:
-        if hasattr(pipeline, "outlet"):
-            body = await pipeline.outlet(form_data.body, form_data.user)
-            return body
-        else:
-            return form_data.body
-    except Exception as e:
-        logger.error(f"Error in pipeline outlet: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"{str(e)}",
-        )
-
-
-
-
 @app.post("/v1/conversations")
 async def create_api_conversation(request: Request):
-    """Create a private persisted chat for a creator API key; pass its id on completions."""
+    """Create a conversation under the caller's key, in the one store (access design, decision 15).
+    Pass its id as conversation_id on /v1/chat/completions; read it back with GET."""
     identity = _resolve_facade_identity(request)
-    if not identity or identity["kind"] != "creator":
-        raise HTTPException(401, "A creator API key is required.")
+    if not identity:
+        raise HTTPException(401, "An API key is required.")
     body = await request.json()
-    assistant_id = helper_get_assistant_id(str(body.get("model", "")))
-    if int(assistant_id) not in _creator_published_assistant_ids(identity):
-        raise HTTPException(403, "This API key is not authorized for the requested assistant.")
-    from lamb.database_manager import LambDatabaseManager
+    assistant_id = int(helper_get_assistant_id(str(body.get("model", ""))))
+    from lamb import access_keys, conversations
     db = LambDatabaseManager()
-    chat_id = str(uuid.uuid4())
-    chat = db.create_lamb_chat(chat_id, identity["user_id"], int(assistant_id))
-    if not chat:
-        raise HTTPException(503, "Could not persist a conversation.")
-    return {"id": chat_id, "model": body["model"]}
+    if not access_keys.opens(db, identity, assistant_id):
+        raise HTTPException(403, "This API key is not authorized for the requested assistant.")
+    from contextlib import closing
+    with closing(db.get_connection()) as c, c:
+        conversation_id = conversations.new(c, db.table_prefix, identity, assistant_id)
+    return {"id": conversation_id, "model": body["model"]}
+
+
+@app.get("/v1/conversations/{conversation_id}")
+async def read_api_conversation(conversation_id: str, request: Request):
+    """The conversation as the key it belongs to reads it back: its messages, never its starting prompt."""
+    identity = _resolve_facade_identity(request)
+    if not identity:
+        raise HTTPException(401, "An API key is required.")
+    import sqlite3
+    from contextlib import closing
+    from lamb import conversations
+    db = LambDatabaseManager()
+    with closing(db.get_connection()) as c:
+        c.row_factory = sqlite3.Row
+        found = conversations.read(c, db.table_prefix, identity, conversation_id)
+    if not found:
+        raise HTTPException(404, "Conversation not found.")
+    return found
 
 
 @app.delete("/v1/conversations/{conversation_id}")
 async def delete_api_conversation(conversation_id: str, request: Request):
     identity = _resolve_facade_identity(request)
-    if not identity or identity["kind"] != "creator":
-        raise HTTPException(401, "A creator API key is required.")
-    from lamb.database_manager import LambDatabaseManager
+    if not identity:
+        raise HTTPException(401, "An API key is required.")
+    import sqlite3
+    from contextlib import closing
+    from lamb import conversations
     db = LambDatabaseManager()
-    chat = db.get_lamb_chat(conversation_id)
-    if not chat or chat["user_id"] != identity["user_id"]:
-        raise HTTPException(404, "Conversation not found.")
-    if not db.delete_lamb_chat(conversation_id):
-        raise HTTPException(503, "Could not delete the conversation.")
+    with closing(db.get_connection()) as c, c:
+        c.row_factory = sqlite3.Row
+        if not conversations.remove(c, db.table_prefix, identity, conversation_id):
+            raise HTTPException(404, "Conversation not found.")
     return {"deleted": True, "id": conversation_id}
 
 
-@app.post("/v1/chat/completions")
-@app.post("/chat/completions")
+@app.post("/v1/chat/completions", openapi_extra=CHAT_OPENAPI)
+@app.post("/chat/completions", openapi_extra=CHAT_OPENAPI)
 async def generate_openai_chat_completion(request: Request):
-    """
-    Generate Chat Completion (OpenAI Compatible) with multimodal support.
+    """Call a LAMB assistant with a bearer key authorized for that assistant.
 
-    Supports both JSON and multipart form data for image uploads.
-    """
-    """
-    Generate Chat Completion (OpenAI Compatible).
+    Send `model` and `messages`. Each message has `role` and `content`. Use text or
+    arrays of `text` and `image_url` parts. Legacy callers may replace `messages`
+    with `prompt` or `params.prompt`. Set `stream` to true for server-sent events
+    and optionally set `stream_options.include_usage`.
 
-    Processes a chat request using a specified LAMB pipeline, mimicking the OpenAI chat completions endpoint.
-    It accepts either a `messages` array or a `prompt` string. If `stream` is true, it returns Server-Sent Events.
-    Requires API key authentication via the Authorization header if the backend is configured with one.
+    For stored history send `conversation_id` and the new user message last.
+    Stateless clients can use `return_prompt_context` and `prompt_context`.
+    Multipart requests take a JSON `data` field or individual model, messages
+    and stream fields. Images attach to the final user message.
 
-    **Example curl (Non-streaming):**
-    ```bash
-    curl -X POST "http://localhost:8000/v1/chat/completions" \\
-         -H "Content-Type: application/json" \\
-         -H "Authorization: Bearer YOUR_API_KEY" \\
-         -d '{
-           "model": "pipeline_1",
-           "messages": [
-             {"role": "user", "content": "Hello!"}
-           ],
-           "stream": false
-         }'
-    ```
-
-    **Example curl (Streaming):**
-    ```bash
-    curl -X POST "http://localhost:8000/v1/chat/completions" \\
-         -H "Content-Type: application/json" \\
-         -H "Authorization: Bearer YOUR_API_KEY" \\
-         -d '{
-           "model": "pipeline_1",
-           "messages": [
-             {"role": "user", "content": "Tell me a short story."}
-           ],
-           "stream": true
-         }' --no-buffer
-    ```
-
-    **Example Response (Non-streaming):**
-    ```json
-    {
-      "id": "pipeline_1-...",
-      "object": "chat.completion",
-      "created": 1677609600,
-      "model": "pipeline_1",
-      "choices": [
-        {
-          "index": 0,
-          "message": {
-            "role": "assistant",
-            "content": "Hello there! How can I help you today?"
-          },
-          "logprobs": null,
-          "finish_reason": "stop"
-        }
-      ]
-    }
-    ```
-
-    **Example Response (Streaming):**
-    ```
-    data: {"id":"pipeline_1-...","object":"chat.completion.chunk","created":1677609600,"model":"pipeline_1","choices":[{"index":0,"delta":{"role":"assistant"},"logprobs":null,"finish_reason":null}]}
-
-    data: {"id":"pipeline_1-...","object":"chat.completion.chunk","created":1677609600,"model":"pipeline_1","choices":[{"index":0,"delta":{"content":"Once"},"logprobs":null,"finish_reason":null}]}
-
-    data: {"id":"pipeline_1-...","object":"chat.completion.chunk","created":1677609600,"model":"pipeline_1","choices":[{"index":0,"delta":{"content":" upon"},"logprobs":null,"finish_reason":null}]}
-
-    data: {"id":"pipeline_1-...","object":"chat.completion.chunk","created":1677609600,"model":"pipeline_1","choices":[{"index":0,"delta":{"content":" a time"},"logprobs":null,"finish_reason":null}]}
-
-    data: {"id":"pipeline_1-...","object":"chat.completion.chunk","created":1677609600,"model":"pipeline_1","choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"stop"}]}
-
-    data: [DONE]
-
-    ```
+    Unsupported fields such as `tools`, `temperature` and `max_tokens` return
+    HTTP 400 with a field path in `error.param`. The instructor sets sampling
+    on the assistant. Each successful request receives its own X-Request-Id.
     """
 
-    # Auth: accept either the shared system token or a valid creator API key.
-    # A creator key additionally restricts which assistants may be called
-    # (enforced below, once the assistant id is resolved from the model).
+    # Auth: a key of LAMB that names its assistants (access design, decisions 1 and 31). Which
+    # assistant it may call is checked below, once the assistant id is resolved from the model.
     facade_identity = _resolve_facade_identity(request)
     if facade_identity is None:
         raise HTTPException(
@@ -839,237 +595,65 @@ async def generate_openai_chat_completion(request: Request):
             detail="Invalid or missing API key",
         )
 
-    # Log request details for debugging multimodal issues
-    content_type = request.headers.get("content-type", "")
+    multipart = request.headers.get("content-type", "").partition(";")[0].strip().lower() == "multipart/form-data"
     multimodal_logger.debug("=== NEW CHAT COMPLETIONS REQUEST ===")
-    multimodal_logger.debug(f"Method: {request.method}")
-    multimodal_logger.debug(f"URL: {request.url}")
-    multimodal_logger.debug(f"Content-Type: {content_type}")
-    multimodal_logger.debug(f"Content-Length: {request.headers.get('content-length', 'N/A')}")
-    multimodal_logger.debug(f"User-Agent: {request.headers.get('user-agent', 'N/A')}")
-
-    # Handle both JSON and multipart form data
-    if "multipart/form-data" in content_type:
-        multimodal_logger.info("=== MULTIPART REQUEST DETECTED ===")
-        multimodal_logger.debug(f"Boundary: {content_type.split('boundary=')[1] if 'boundary=' in content_type else 'N/A'}")
-
-        form = await request.form()
-        multimodal_logger.info(f"Form fields count: {len(form)}")
-        multimodal_logger.debug(f"Form field names: {list(form.keys())}")
-
-        # Log details of each form field
-        for field_name, field_value in form.items():
-            if hasattr(field_value, 'filename') and field_value.filename:
-                file_size = len(await field_value.read()) if hasattr(field_value, 'read') else 'N/A'
-                await field_value.seek(0)  # Reset for later reading
-                multimodal_logger.info(f"FILE field '{field_name}': filename={field_value.filename}, size={file_size}")
-            else:
-                field_content = str(field_value)
-                multimodal_logger.debug(f"TEXT field '{field_name}': length={len(field_content)}")
-
-        # Extract JSON data from form
-        json_data = form.get("data") or form.get("messages")
-        if json_data:
-            if hasattr(json_data, 'read'):  # File-like object
-                json_str = (await json_data.read()).decode()
-            else:  # String
-                json_str = str(json_data)
-            multimodal_logger.info(f"JSON data from form field: {len(json_str)} characters")
-            form_data = completions_get_form_data(json_str)
-        else:
-            # Try to reconstruct from individual fields
-            model = form.get("model")
-            messages_json = form.get("messages")
-            stream = form.get("stream", False)
-
-            multimodal_logger.debug(f"Individual fields: model={model}, messages={messages_json is not None}, stream={stream}")
-
-            if messages_json:
-                if hasattr(messages_json, 'read'):
-                    messages_str = (await messages_json.read()).decode()
-                else:
-                    messages_str = str(messages_json)
-                messages = json.loads(messages_str)
-                multimodal_logger.debug(f"Parsed messages: {messages}")
-            else:
-                messages = []
-
-            # Handle file uploads - convert to base64 data URLs
-            for field_name, field_value in form.items():
-                if hasattr(field_value, 'filename') and field_value.filename:
-                    multimodal_logger.info(f"Processing uploaded file: {field_value.filename}")
-                    file_content = await field_value.read()
-                    import base64
-                    base64_data = base64.b64encode(file_content).decode()
-
-                    # Determine MIME type
-                    if field_value.filename.lower().endswith(('.jpg', '.jpeg')):
-                        mime_type = "image/jpeg"
-                    elif field_value.filename.lower().endswith('.png'):
-                        mime_type = "image/png"
-                    elif field_value.filename.lower().endswith('.gif'):
-                        mime_type = "image/gif"
-                    elif field_value.filename.lower().endswith('.webp'):
-                        mime_type = "image/webp"
-                    else:
-                        mime_type = "application/octet-stream"
-
-                    data_url = f"data:{mime_type};base64,{base64_data}"
-                    multimodal_logger.debug(f"Converted to data URL: {data_url[:100]}...")
-
-                    # Add as image content to the last user message
-                    if messages and messages[-1].get('role') == 'user':
-                        content = messages[-1].get('content', '')
-                        if isinstance(content, str):
-                            # Convert to multimodal format
-                            messages[-1]['content'] = [
-                                {'type': 'text', 'text': content},
-                                {'type': 'image_url', 'image_url': {'url': data_url}}
-                            ]
-                            multimodal_logger.info("Converted text message to multimodal format")
-                        elif isinstance(content, list):
-                            # Add to existing multimodal content
-                            messages[-1]['content'].append({
-                                'type': 'image_url',
-                                'image_url': {'url': data_url}
-                            })
-                            multimodal_logger.info("Added image to existing multimodal message")
-
-            form_data_dict = {
-                'model': model,
-                'messages': messages,
-                'stream': stream
-            }
-            multimodal_logger.debug(f"Final form_data_dict: model={model}, {len(messages)} messages, stream={stream}")
-            form_data = completions_get_form_data(json.dumps(form_data_dict))
-    else:
-        # Standard JSON processing
-        multimodal_logger.info("=== JSON REQUEST DETECTED ===")
-        body = await request.body()
-        body_str = body.decode()
-        multimodal_logger.info(f"Raw body length: {len(body_str)} bytes")
-        form_data = completions_get_form_data(body_str)
-    
-    # Extract and validate fields
-    model = form_data.get('model')
-    messages = form_data.get('messages', [])
-    stream = form_data.get('stream', False)
-
-    multimodal_logger.info("Final parsed data:")
-    multimodal_logger.info(f"Model: {model}")
-    multimodal_logger.info(f"Stream: {stream}")
-    multimodal_logger.info(f"Messages count: {len(messages)}")
-    for i, msg in enumerate(messages):
-        role = msg.get('role', 'unknown')
-        content = msg.get('content', '')
-        content_type = type(content).__name__
-        if isinstance(content, list):
-            item_types = [item.get('type', 'unknown') for item in content[:3]]
-            content_preview = f"[{len(content)} items: {', '.join(item_types)}{'...' if len(content) > 3 else ''}]"
-        else:
-            content_preview = f"{len(str(content))} characters"
-        multimodal_logger.info(f"Message {i}: role={role}, content_type={content_type}, content={content_preview}")
-
-    # Create a form_data object that mimics the Pydantic model
-    # Handle both text and multimodal message formats
-    class DummyMessage:
-        def __init__(self, role, content):
-            self.role = role
-            self.content = content  # Can be string (text) or list (multimodal)
-        def model_dump(self):
-            return {"role": self.role, "content": self.content}
-
-    class DummyFormData:
-        def __init__(self, model, messages, stream):
-            self.model = model
-            # Preserve original message structure (multimodal messages have list content)
-            self.messages = [DummyMessage(m["role"], m["content"]) for m in messages]
-            self.stream = stream
-        def model_dump(self):
-            return {
-                "model": self.model,
-                "messages": [m.model_dump() for m in self.messages],
-                "stream": self.stream
-            }
-
-    transport_data = form_data
-    form_data = DummyFormData(model, messages, stream)
+    multimodal_logger.info("=== %s REQUEST DETECTED ===", "MULTIPART" if multipart else "JSON")
+    try:
+        transport_data = await read_chat_request(request, multipart=multipart)
+    except InvalidChatRequest as exc:
+        return JSONResponse(exc.envelope(), status_code=400)
 
     try:
-        assistant_id = helper_get_assistant_id(form_data.model)
+        model = transport_data["model"]
+        assistant_id = helper_get_assistant_id(model)
         logger.info(f"Processing assistant: {assistant_id}")
 
-        # A creator API key may only call its own published assistants.
-        if facade_identity.get("kind") == "creator":
-            allowed = _creator_published_assistant_ids(facade_identity)
-            if int(assistant_id) not in allowed:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="This API key is not authorized for the requested assistant.",
-                )
+        # The key must open this assistant; the runner checks it again and records the refusal.
+        from lamb import access_keys
+        if not access_keys.opens(LambDatabaseManager(), facade_identity, int(assistant_id)):
+            access_keys.refuse(LambDatabaseManager(), facade_identity, int(assistant_id))
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This API key is not authorized for the requested assistant.",
+            )
 
-        # Define common headers
-        request_id = f"req_{uuid.uuid4()}"
-        processing_ms = str(random.randint(150, 450))
         common_headers = {
-            "X-Request-Id": request_id,
-            "X-RateLimit-Limit-Requests": "1000",
-            "X-RateLimit-Remaining-Requests": "999",
-            "X-RateLimit-Reset-Requests": "60s",
-            "OpenAI-Organization": "lamb-project.org",
-            "OpenAI-Processing-MS": processing_ms,
-            "OpenAI-Version": "2024-02-01",
-            "Access-Control-Expose-Headers": (
-                "X-Request-Id, X-RateLimit-Limit-Requests, "
-                "X-RateLimit-Remaining-Requests, X-RateLimit-Reset-Requests, "
-                "OpenAI-Organization, OpenAI-Processing-MS, OpenAI-Version"
-            ),
+            "X-Request-Id": f"req_{uuid.uuid4()}",
+            "Access-Control-Expose-Headers": "X-Request-Id",
             "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
         }
+        stream = transport_data.get("stream", False)
+        options = transport_data.get("stream_options")
+        conversation_id = transport_data.get("conversation_id")
+        if conversation_id is not None:
+            from lamb.conversations import api_turn
+            return await api_turn(LambDatabaseManager(), facade_identity, int(assistant_id), conversation_id,
+                                  transport_data["messages"], stream=stream, model=model, headers=common_headers,
+                                  include_usage=(options or {}).get("include_usage", False))
 
-        # Directly call and await run_lamb_assistant
-        multimodal_logger.info(f"Calling run_lamb_assistant with assistant_id={assistant_id}")
-        request_data = form_data.model_dump()
-        from lamb.completions.conversation_bridge import facade_conversation, facade_prompt_context
-        conversation = facade_conversation(facade_identity, transport_data, assistant_id, config.API_KEY)
-        prompt_context, return_prompt_context, context_messages = facade_prompt_context(
-            transport_data, assistant_id, conversation)
-        request_data["messages"] = context_messages
-        if facade_identity["kind"] == "system" and transport_data.get("lamb_task"):
-            request_data["metadata"] = {"task": transport_data["lamb_task"]}
-        multimodal_logger.debug(f"Request data being sent: {len(request_data.get('messages') or [])} messages, keys {sorted(request_data)}")
-
-        response = await run_lamb_assistant(
-            request=request_data,
-            assistant=assistant_id,
-            headers=common_headers,
-            conversation=conversation,
-            prompt_context=prompt_context,
-            return_prompt_context=return_prompt_context,
+        from lamb.completions.conversation_bridge import facade_prompt_context
+        context, export_context, messages = facade_prompt_context(transport_data, assistant_id, None)
+        # Keep transport and identity fields outside connector input.
+        request_data = {"model": model, "messages": messages, "stream": stream}
+        if options is not None:
+            request_data["stream_options"] = options
+        return await run_lamb_assistant(
+            request=request_data, assistant=assistant_id, headers=common_headers,
+            conversation=None, prompt_context=context, return_prompt_context=export_context,
+            key=facade_identity,
         )
-
-        multimodal_logger.info(f"Assistant returned response, type: {type(response)}")
-        if hasattr(response, 'body'):
-            multimodal_logger.debug(f"Response has body, length: {len(response.body) if response.body else 0}")
-        elif isinstance(response, dict):
-            multimodal_logger.debug(f"Response is dict with keys: {list(response.keys())}")
-        return response
 
     except HTTPException:
         # Auth/authorization decisions (401/403) must reach the client as-is,
         # not be reshaped into a 422 by the generic handler below.
         raise
-    except Exception as e:
-        error_detail = {
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }
-        logger.error(f"Error occurred in chat completions: {error_detail}")
-        # Ensure the error response is proper JSON
+    except Exception:
+        # The stack trace is for the log. Until December 2026 it was also sent to the caller, so that
+        # any key holder could read server paths and code from a failed request.
+        logger.error("Error occurred in chat completions", exc_info=True)
         return Response(
-            content=json.dumps({"error": error_detail}),
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, # Or 500 if it's an internal server error
+            content=json.dumps({"error": {"message": "Internal server error", "type": "internal_server_error"}}),
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             media_type="application/json"
         )
 
@@ -1237,7 +821,7 @@ if os.path.isdir(abs_frontend_build_dir):
                     module_chat_index = os.path.join(abs_frontend_build_dir, "m", "chat", "index.html")
                     if os.path.isfile(module_chat_index):
                         logger.debug(f"SPA Catch-all triggered for module-chat path: {full_path}. Serving m/chat/index.html")
-                        return FileResponse(module_chat_index)
+                        return spa_page(request, module_chat_index, headers=_module_chat_headers(full_path, request))
                     else:
                         logger.warning(f"module-chat index.html not found at {module_chat_index}")
 
@@ -1245,12 +829,12 @@ if os.path.isdir(abs_frontend_build_dir):
                     module_fe_index = os.path.join(abs_frontend_build_dir, "m", "file-eval", "index.html")
                     if os.path.isfile(module_fe_index):
                         logger.debug(f"SPA Catch-all triggered for module-file-eval path: {full_path}. Serving m/file-eval/index.html")
-                        return FileResponse(module_fe_index)
+                        return spa_page(request, module_fe_index)
                     else:
                         logger.warning(f"module-file-eval index.html not found at {module_fe_index}")
 
                 logger.debug(f"SPA Catch-all triggered for path: {full_path}. Serving root index.html")
-                return FileResponse(frontend_index_html)
+                return spa_page(request, frontend_index_html)
     else:
         logger.error(f"index.html not found in frontend build directory: {frontend_index_html}")
 

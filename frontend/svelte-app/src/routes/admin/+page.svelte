@@ -6,19 +6,22 @@
     import { base } from '$app/paths';
     import { _ } from '$lib/i18n'; // Assuming i18n setup
     import axios from 'axios';
-    import { getApiUrl, getConfig } from '$lib/config';
+    import { getApiUrl } from '$lib/config';
+    import CourseTool from '$lib/components/admin/CourseTool.svelte';
     import { user } from '$lib/stores/userStore'; // Import user store for auth token
     import * as adminService from '$lib/services/adminService'; // Import admin service for bulk operations
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
+    import OrganizationMigration from '$lib/components/admin/migration/OrganizationMigration.svelte';
+    import CreatorMove from '$lib/components/admin/migration/CreatorMove.svelte';
     import NotificationModal from '$lib/components/modals/NotificationModal.svelte';
     
     // Import filtering/pagination components
     import Pagination from '$lib/components/common/Pagination.svelte';
     import FilterBar from '$lib/components/common/FilterBar.svelte';
-    import { processListData } from '$lib/utils/listHelpers';
     
     // Import admin components
     import AdminDashboard from '$lib/components/admin/AdminDashboard.svelte';
+    import ServiceLog from '$lib/components/admin/ServiceLog.svelte';
     import LtiAccessSettings from '$lib/components/admin/LtiAccessSettings.svelte';
     import UserDashboard from '$lib/components/UserDashboard.svelte';
     import UserForm from '$lib/components/admin/shared/UserForm.svelte';
@@ -49,8 +52,7 @@
     let userDetailId = $state(null);
 
     // --- Users Management State ---
-    /** @type {Array<any>} */
-    let allUsers = $state([]); // All users (fetched once)
+    let usersTotalCount = $state(0);
     /** @type {Array<any>} */
     let displayUsers = $state([]); // Filtered/paginated users (for display)
     let isLoadingUsers = $state(false);
@@ -77,15 +79,8 @@
     let users = $derived(displayUsers);
     
     // --- Bulk Selection State ---
-    let selectedUsers = $state(/** @type {number[]} */ ([]));
-    
-    // Sync selectedUsers with user.selected checkboxes
-    $effect(() => {
-        if (users.length > 0) {
-            selectedUsers = users.filter(u => u.selected).map(u => u.id);
-        }
-    });
-    
+    let selectedUsers = $derived(users.filter(u => u.selected).map(u => u.id));
+
     // --- Enable/Disable Confirmation Modals ---
     let showDisableConfirm = $state(false);
     let showEnableConfirm = $state(false);
@@ -187,36 +182,6 @@
     let isUpdatingRole = $state(false);
     /** @type {string | null} */
     let roleUpdateSuccess = $state(null);
-
-    // --- Global LTI Settings State ---
-    let ltiGlobalConfig = $state({ oauth_consumer_key: '', oauth_consumer_secret_masked: '', updated_at: null, source: 'environment' });
-    let ltiGlobalForm = $state({ consumer_key: '', consumer_secret: '' });
-    let isLoadingLtiGlobal = $state(false);
-    let ltiGlobalError = $state(null);
-    let ltiGlobalSuccess = $state(null);
-    let showLtiSecret = $state(false);
-    let ltiHasSecret = $derived(ltiGlobalConfig.oauth_consumer_secret_masked && ltiGlobalConfig.oauth_consumer_secret_masked !== '(not set)');
-    let ltiCopied = $state('');
-    
-    // Dirty tracking for global LTI settings
-    let ltiGlobalDirty = $derived.by(() => {
-        if (!ltiHasSecret) {
-            // First-time setup: dirty if either field has content
-            return !!(ltiGlobalForm.consumer_key || ltiGlobalForm.consumer_secret);
-        }
-        // Existing config: dirty if key changed or secret entered
-        return (
-            ltiGlobalForm.consumer_key !== (ltiGlobalConfig.oauth_consumer_key || '') ||
-            ltiGlobalForm.consumer_secret !== ''
-        );
-    });
-
-    // Build the full LTI Launch URL from config
-    let ltiLaunchUrl = $derived(() => {
-        const config = getConfig();
-        const server = config?.api?.lambServer || 'http://localhost:9099';
-        return `${server.replace(/\/$/, '')}/lamb/v1/lti/launch`;
-    });
 
     // --- Cost Management State ---
     /** @type {Array<any>} */
@@ -335,74 +300,9 @@
 
 
 
-    /** @param {string} text @param {string} label */
-    async function copyToClipboard(text, label) {
-        try {
-            await navigator.clipboard.writeText(text);
-            ltiCopied = label;
-            setTimeout(() => { ltiCopied = ''; }, 2000);
-        } catch {
-            // Fallback
-            const textarea = document.createElement('textarea');
-            textarea.value = text;
-            document.body.appendChild(textarea);
-            textarea.select();
-            document.execCommand('copy');
-            document.body.removeChild(textarea);
-            ltiCopied = label;
-            setTimeout(() => { ltiCopied = ''; }, 2000);
-        }
-    }
-
-    async function fetchLtiGlobalConfig() {
-        isLoadingLtiGlobal = true;
-        ltiGlobalError = null;
-        try {
-            const token = localStorage.getItem('userToken');
-            if (!token) throw new Error('Not authenticated');
-            const response = await axios.get(getApiUrl('/admin/lti-global-config'), {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-            ltiGlobalConfig = response.data;
-            ltiGlobalForm = {
-                consumer_key: response.data.oauth_consumer_key || '',
-                consumer_secret: ''
-            };
-        } catch (err) {
-            ltiGlobalError = err?.response?.data?.detail || err.message || 'Failed to load LTI config';
-        } finally {
-            isLoadingLtiGlobal = false;
-        }
-    }
-
-    async function saveLtiGlobalConfig() {
-        ltiGlobalError = null;
-        ltiGlobalSuccess = null;
-        try {
-            const token = localStorage.getItem('userToken');
-            if (!token) throw new Error('Not authenticated');
-            if (!ltiGlobalForm.consumer_key) {
-                ltiGlobalError = 'Consumer key is required';
-                return;
-            }
-            if (!ltiHasSecret && !ltiGlobalForm.consumer_secret) {
-                ltiGlobalError = 'Consumer secret is required for first-time setup';
-                return;
-            }
-            const payload = { oauth_consumer_key: ltiGlobalForm.consumer_key };
-            if (ltiGlobalForm.consumer_secret) {
-                payload.oauth_consumer_secret = ltiGlobalForm.consumer_secret;
-            }
-            await axios.put(getApiUrl('/admin/lti-global-config'), payload, {
-                headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
-            });
-            ltiGlobalSuccess = 'Global LTI configuration saved successfully.';
-            ltiGlobalForm.consumer_secret = '';
-            await fetchLtiGlobalConfig();
-            setTimeout(() => { ltiGlobalSuccess = null; }, 4000);
-        } catch (err) {
-            ltiGlobalError = err?.response?.data?.detail || err.message || 'Failed to save LTI config';
-        }
+    /** @param {string} key @param {string} fallback */
+    function toolText(key, fallback) {
+        return $takeoverLocale ? $_('admin.courseTool.' + key, { default: fallback }) : fallback;
     }
 
     // --- URL Handling ---
@@ -422,14 +322,11 @@
     function showUsers() {
         currentView = 'users';
         goto(`${base}/admin?view=users`, { replaceState: true });
-        // Always fetch users when this view is explicitly selected
-        fetchUsers();
     }
 
     function showLtiSettings() {
         currentView = 'lti-settings';
         goto(`${base}/admin?view=lti-settings`, { replaceState: true });
-        fetchLtiGlobalConfig();
     }
 
     function showCostManagement() {
@@ -1089,6 +986,7 @@
         unsubscribePage = page.subscribe(currentPage => {
             const viewParam = currentPage.url.searchParams.get('view');
             
+            if (viewParam !== 'users') cancelUserRequest();
             if (viewParam === 'users') {
                 console.log("URL indicates 'users' view.");
                 currentView = 'users';
@@ -1101,7 +999,6 @@
             } else if (viewParam === 'lti-settings') {
                 console.log("URL indicates 'lti-settings' view.");
                 currentView = 'lti-settings';
-                fetchLtiGlobalConfig();
             } else if (viewParam === 'cost-management') {
                 console.log("URL indicates 'cost-management' view.");
                 currentView = 'cost-management';
@@ -1130,19 +1027,10 @@
             }
         });
 
-        // Initial fetch if needed based on the current view
-        if (currentView === 'users') {
-            fetchUsers();
-            fetchOrganizationsForUsers(); // Fetch organizations for filter dropdown
-        } else if (currentView === 'organizations') {
-            fetchOrganizations();
-        } else if (currentView === 'dashboard') {
-            fetchSystemStats();
-        }
     });
 
     onDestroy(() => {
-        console.log("Admin page unmounting");
+        cancelUserRequest();
         
         // Remove global keydown listener (only on client)
         if (browser) {
@@ -1215,126 +1103,76 @@
         }
     }
 
+    /** @type {AbortController | null} */
+    let usersController = null;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let usersTimer;
+
+    function cancelUserRequest() {
+        clearTimeout(usersTimer);
+        usersController?.abort();
+        usersController = null;
+        isLoadingUsers = false;
+    }
+
     async function fetchUsers() {
-        if (isLoadingUsers) {
-            console.log("Already loading users, skipping duplicate request");
-            return;
-        }
-        
-        console.log("Fetching all users...");
+        cancelUserRequest();
+        const controller = new AbortController();
+        usersController = controller;
         isLoadingUsers = true;
         usersError = null;
-        
+        displayUsers = [];
         try {
             const token = getAuthToken();
-            if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+            if (!token) throw new Error('Authentication token not found. Please log in again.');
+            const result = await adminService.getUsers(token, {
+                page: usersPage, limit: usersPerPage, sortBy: usersSortBy, order: usersSortOrder,
+                type: usersFilterType, enabled: usersFilterEnabled, organization: usersFilterOrg,
+                search: usersSearch
+            }, controller.signal);
+            if (controller.signal.aborted) return;
+            if (!result.success) throw new Error(result.error || 'Failed to fetch users.');
+            usersTotalItems = result.pagination.total;
+            usersTotalPages = Math.max(1, result.pagination.total_pages);
+            usersTotalCount = result.unfiltered_total;
+            // A deletion or a status change can remove the last page.
+            if (usersPage > usersTotalPages) {
+                usersPage = usersTotalPages;
+                await fetchUsers();
+                return;
             }
-
-            const apiUrl = getApiUrl('/users');
-            console.log(`Fetching users from: ${apiUrl}`);
-
-            const response = await axios.get(apiUrl, {
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                }
-            });
-
-            console.log('API Response:', response.data);
-
-            if (response.data && response.data.success) {
-                allUsers = (response.data.data || []).map(u => ({...u, selected: false}));
-                console.log(`Fetched ${allUsers.length} users`);
-                applyUsersFilters();
-            } else {
-                throw new Error(response.data.error || 'Failed to fetch users.');
-            }
+            displayUsers = result.data.map((/** @type {any} */ u) => ({...u, selected: false}));
         } catch (err) {
-            console.error('Error fetching users:', err);
-            if (axios.isAxiosError(err) && err.response?.status === 401) {
-                usersError = 'Access denied. Admin privileges required.';
-            } else if (axios.isAxiosError(err) && err.response?.data?.error) {
-                usersError = err.response.data.error;
-            } else if (err instanceof Error) {
-                usersError = err.message;
-            } else {
-                usersError = 'An unknown error occurred while fetching users.';
+            if (!controller.signal.aborted) {
+                usersError = err instanceof Error ? err.message : 'Failed to fetch users.';
             }
-            allUsers = [];
-            displayUsers = [];
         } finally {
-            isLoadingUsers = false;
+            if (usersController === controller) {
+                isLoadingUsers = false;
+                usersController = null;
+            }
         }
     }
-    
-    // Apply filters, sorting, and pagination to users
-    function applyUsersFilters() {
-        // Build filters object with custom logic for merged user_type filter
-        /** @type {Record<string, any>} */
-        const filters = {
-            enabled: usersFilterEnabled === '' ? null : usersFilterEnabled,
-            'organization.name': usersFilterOrg ? (organizationsForUsers.find(o => String(o.id) === usersFilterOrg)?.name || null) : null
-        };
-        
-        // Handle merged user_type filter (can be 'admin', 'creator', 'lti_creator', or 'end_user')
-        if (usersFilterType === 'admin') {
-            // Admin users: filter by role === 'admin'
-            filters.role = 'admin';
-        } else if (usersFilterType === 'end_user') {
-            // End users: filter by user_type === 'end_user'
-            filters.user_type = 'end_user';
-        } else if (usersFilterType === 'lti_creator') {
-            // LTI Creator users: filter by auth_provider === 'lti_creator'
-            filters.auth_provider = 'lti_creator';
-        }
-        
-        /** @type {any} */
-        let result = processListData(allUsers, {
-            search: usersSearch,
-            searchFields: ['name', 'email', 'organization.name'],
-            filters: filters,
-            sortBy: usersSortBy,
-            sortOrder: usersSortOrder,
-            page: usersPage,
-            itemsPerPage: usersPerPage
-        });
-        
-        // Additional filtering for 'creator' type (non-admin, non-LTI creators)
-        if (usersFilterType === 'creator') {
-            result.items = result.items.filter((/** @type {any} */ u) => u.role !== 'admin' && u.user_type === 'creator' && u.auth_provider !== 'lti_creator');
-            result.filteredCount = result.items.length;
-            result.totalPages = Math.ceil(result.filteredCount / usersPerPage) || 1;
-            const safePage = Math.max(1, Math.min(usersPage, result.totalPages));
-            result.currentPage = safePage;
-            result.items = result.items.slice((safePage - 1) * usersPerPage, safePage * usersPerPage);
-        }
-        
-        displayUsers = result.items.map((/** @type {any} */ u) => ({...u, selected: u.selected || false}));
-        usersTotalItems = result.filteredCount;
-        usersTotalPages = result.totalPages;
-        usersPage = result.currentPage;
-    }
-    
+
     // Users filter/sort/pagination event handlers
+    /** @param {CustomEvent<{value:string}>} event */
     function handleUsersSearchChange(event) {
         usersSearch = event.detail.value;
         usersPage = 1;
-        applyUsersFilters();
+        cancelUserRequest();
+        displayUsers = [];
+        isLoadingUsers = true;
+        usersTimer = setTimeout(fetchUsers, 300);
     }
-    
+
+    /** @param {CustomEvent<{key:string, value:string}>} event */
     function handleUsersFilterChange(event) {
         const { key, value } = event.detail;
         if (key === 'user_type') usersFilterType = value;
         else if (key === 'enabled') usersFilterEnabled = value;
         else if (key === 'organization') usersFilterOrg = value;
         usersPage = 1;
-        applyUsersFilters();
-    }
-    
-    function handleUsersSortChange(event) {
-        usersSortBy = event.detail.sortBy;
-        usersSortOrder = event.detail.sortOrder;
-        applyUsersFilters();
+        void fetchUsers();
     }
     
     /** @param {string} column */
@@ -1347,18 +1185,21 @@
             usersSortBy = column;
             usersSortOrder = 'asc';
         }
-        applyUsersFilters();
+        usersPage = 1;
+        void fetchUsers();
     }
-    
+
+    /** @param {CustomEvent<{page:number}>} event */
     function handleUsersPageChange(event) {
         usersPage = event.detail.page;
-        applyUsersFilters();
+        void fetchUsers();
     }
     
+    /** @param {CustomEvent<{itemsPerPage:number}>} event */
     function handleUsersPerPageChange(event) {
         usersPerPage = event.detail.itemsPerPage;
         usersPage = 1;
-        applyUsersFilters();
+        void fetchUsers();
     }
     
     function handleUsersClearFilters() {
@@ -1369,16 +1210,14 @@
         usersSortBy = 'id';
         usersSortOrder = 'asc';
         usersPage = 1;
-        applyUsersFilters();
+        void fetchUsers();
     }
 
     async function fetchOrganizations() {
         if (isLoadingOrganizations) {
-            console.log("Already loading organizations, skipping duplicate request");
-            return;
+            return false;
         }
         
-        console.log("Fetching organizations...");
         isLoadingOrganizations = true;
         organizationsError = null;
         
@@ -1389,7 +1228,6 @@
             }
 
             const apiUrl = getApiUrl('/admin/organizations');
-            console.log(`Fetching organizations from: ${apiUrl}`);
 
             const response = await axios.get(apiUrl, {
                 headers: {
@@ -1397,16 +1235,13 @@
                 }
             });
 
-            console.log('Organizations API Response:', response.data);
-
             if (response.data && Array.isArray(response.data)) {
                 organizations = response.data;
-                console.log(`Fetched ${organizations.length} organizations`);
+                return true;
             } else {
                 throw new Error('Invalid response format.');
             }
         } catch (err) {
-            console.error('Error fetching organizations:', err);
             if (axios.isAxiosError(err) && err.response?.status === 401) {
                 organizationsError = 'Access denied. Admin privileges required.';
             } else if (axios.isAxiosError(err) && err.response?.data?.detail) {
@@ -1416,7 +1251,7 @@
             } else {
                 organizationsError = 'An unknown error occurred while fetching organizations.';
             }
-            organizations = [];
+            return false;
         } finally {
             isLoadingOrganizations = false;
         }
@@ -1616,157 +1451,10 @@
         orgToDelete = null;
     }
 
-    // --- Migration Modal State ---
-    let isMigrationModalOpen = $state(false);
+    /** @type {import('$lib/components/admin/migration/migration').School | null} */
     let migrationSourceOrg = $state(null);
-    let migrationTargetOrgSlug = $state('');
-    let migrationValidationResult = $state(null);
-    let isValidatingMigration = $state(false);
-    let migrationValidationError = $state(null);
-    let isMigrating = $state(false);
-    let migrationPreserveAdminRoles = $state(false);
-    let migrationDeleteSource = $state(false);
-    let migrationConflictStrategy = $state('rename');
-    let migrationError = $state(null);
-    let migrationSuccess = $state(false);
-    let migrationReport = $state(null);
-
-    /**
-     * Open migration modal and validate migration
-     * @param {any} org - Source organization
-     */
-    async function openMigrationModal(org) {
-        migrationSourceOrg = org;
-        migrationTargetOrgSlug = '';
-        migrationValidationResult = null;
-        migrationValidationError = null;
-        migrationPreserveAdminRoles = false;
-        migrationDeleteSource = false;
-        migrationConflictStrategy = 'rename';
-        migrationError = null;
-        migrationSuccess = false;
-        migrationReport = null;
-        isMigrationModalOpen = true;
-    }
-
-    function closeMigrationModal() {
-        isMigrationModalOpen = false;
-        migrationSourceOrg = null;
-        migrationTargetOrgSlug = '';
-        migrationValidationResult = null;
-        migrationValidationError = null;
-        migrationError = null;
-        migrationSuccess = false;
-        migrationReport = null;
-    }
-
-    /**
-     * Validate migration before execution
-     */
-    async function validateMigration() {
-        if (!migrationTargetOrgSlug || !migrationSourceOrg) {
-            migrationValidationError = 'Please select a target organization';
-            return;
-        }
-
-        isValidatingMigration = true;
-        migrationValidationError = null;
-
-        try {
-            const token = getAuthToken();
-            if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
-            }
-
-            const apiUrl = getApiUrl(`/admin/organizations/${migrationSourceOrg.slug}/migration/validate`);
-            const response = await axios.post(apiUrl, {
-                target_organization_slug: migrationTargetOrgSlug
-            }, {
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                }
-            });
-
-            migrationValidationResult = response.data;
-            
-            if (!migrationValidationResult.can_migrate) {
-                migrationValidationError = migrationValidationResult.error || 'Migration validation failed';
-            }
-        } catch (err) {
-            console.error('Error validating migration:', err);
-            migrationValidationError = 'Failed to validate migration';
-            
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
-                migrationValidationError = err.response.data.detail;
-            } else if (err instanceof Error) {
-                migrationValidationError = err.message;
-            }
-        } finally {
-            isValidatingMigration = false;
-        }
-    }
-
-    /**
-     * Execute organization migration
-     */
-    async function executeMigration() {
-        if (!migrationTargetOrgSlug || !migrationSourceOrg) {
-            migrationError = 'Please select a target organization';
-            return;
-        }
-
-        if (!migrationValidationResult || !migrationValidationResult.can_migrate) {
-            migrationError = 'Please validate migration first';
-            return;
-        }
-
-        isMigrating = true;
-        migrationError = null;
-        migrationSuccess = false;
-
-        try {
-            const token = getAuthToken();
-            if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
-            }
-
-            const apiUrl = getApiUrl(`/admin/organizations/${migrationSourceOrg.slug}/migrate`);
-            const response = await axios.post(apiUrl, {
-                target_organization_slug: migrationTargetOrgSlug,
-                conflict_strategy: migrationConflictStrategy,
-                preserve_admin_roles: migrationPreserveAdminRoles,
-                delete_source: migrationDeleteSource
-            }, {
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                }
-            });
-
-            migrationReport = response.data;
-            migrationSuccess = true;
-            
-            // Refresh organizations list
-            fetchOrganizations();
-            
-            // Close modal after 3 seconds if successful
-            if (migrationSuccess) {
-                setTimeout(() => {
-                    closeMigrationModal();
-                }, 3000);
-            }
-        } catch (err) {
-            console.error('Error executing migration:', err);
-            migrationError = 'Failed to migrate organization';
-            
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
-                migrationError = err.response.data.detail;
-            } else if (err instanceof Error) {
-                migrationError = err.message;
-            }
-        } finally {
-            isMigrating = false;
-        }
-    }
+    /** @type {import('$lib/components/admin/migration/creatorMove').Account | null} */
+    let movingCreator = $state(null);
 
     /**
      * Act as a creator to give support (#523). The server decides who may act as whom.
@@ -1818,9 +1506,9 @@
                 <button
                     class={`inline-block py-2 px-4 text-sm font-medium ${currentView === 'lti-settings' ? 'text-white bg-brand border-brand' : 'text-gray-500 hover:text-brand border-transparent'} rounded-t-lg border-b-2`}
                     onclick={showLtiSettings}
-                    aria-label="LTI Settings"
+                    aria-label={toolText('tab', "LTI Settings")}
                 >
-                    LTI Settings
+                    {toolText('tab', "LTI Settings")}
                 </button>
             </li>
             <li class="mr-2">
@@ -1837,6 +1525,7 @@
 
     <!-- View Content -->
     {#if currentView === 'dashboard'}
+        <ServiceLog site />
         <AdminDashboard
             {systemStats}
             isLoading={isLoadingStats}
@@ -1859,6 +1548,49 @@
             </button>
         </div>
 
+        <!-- Filter Bar -->
+        <FilterBar
+            searchPlaceholder={localeLoaded ? $_('admin.users.searchPlaceholder', { default: 'Search users by name, email, organization...' }) : 'Search users by name, email, organization...'}
+            searchValue={usersSearch}
+            filters={[
+                {
+                    key: 'user_type',
+                    label: localeLoaded ? $_('admin.users.filters.type', { default: 'User Type' }) : 'User Type',
+                    options: [
+                        { value: 'admin', label: localeLoaded ? $_('admin.users.filtersOptions.admin', { default: 'Admin' }) : 'Admin' },
+                        { value: 'creator', label: localeLoaded ? $_('admin.users.filtersOptions.creator', { default: 'Creator' }) : 'Creator' },
+                        { value: 'lti_creator', label: localeLoaded ? $_('admin.users.filtersOptions.ltiCreator', { default: 'LTI Creator' }) : 'LTI Creator' },
+                        { value: 'end_user', label: localeLoaded ? $_('admin.users.filtersOptions.endUser', { default: 'End User' }) : 'End User' }
+                    ]
+                },
+                {
+                    key: 'enabled',
+                    label: localeLoaded ? $_('admin.users.filters.status', { default: 'Status' }) : 'Status',
+                    options: [
+                        { value: 'true', label: localeLoaded ? $_('admin.users.filtersOptions.active', { default: 'Active' }) : 'Active' },
+                        { value: 'false', label: localeLoaded ? $_('admin.users.filtersOptions.disabled', { default: 'Disabled' }) : 'Disabled' }
+                    ]
+                },
+                ...(organizationsForUsers.length > 0 ? [{
+                    key: 'organization',
+                    label: localeLoaded ? $_('admin.users.table.organization', { default: 'Organization' }) : 'Organization',
+                    options: organizationsForUsers.map(org => ({
+                        value: String(org.id),
+                        label: org.name
+                    }))
+                }] : [])
+            ]}
+            filterValues={{
+                user_type: usersFilterType,
+                enabled: usersFilterEnabled,
+                organization: usersFilterOrg
+            }}
+            showSort={false}
+            on:searchChange={handleUsersSearchChange}
+            on:filterChange={handleUsersFilterChange}
+            on:clearFilters={handleUsersClearFilters}
+        />
+
         {#if isLoadingUsers}
             <p class="text-center text-gray-500 py-4">{localeLoaded ? $_('admin.users.loading', { default: 'Loading users...' }) : 'Loading users...'}</p>
         {:else if usersError}
@@ -1876,54 +1608,11 @@
                 </button>
             </div>
         {:else}
-            <!-- Filter Bar -->
-            <FilterBar
-                searchPlaceholder={localeLoaded ? $_('admin.users.searchPlaceholder', { default: 'Search users by name, email, organization...' }) : 'Search users by name, email, organization...'}
-                searchValue={usersSearch}
-                filters={[
-                    {
-                        key: 'user_type',
-                        label: localeLoaded ? $_('admin.users.filters.type', { default: 'User Type' }) : 'User Type',
-                        options: [
-                            { value: 'admin', label: localeLoaded ? $_('admin.users.filtersOptions.admin', { default: 'Admin' }) : 'Admin' },
-                            { value: 'creator', label: localeLoaded ? $_('admin.users.filtersOptions.creator', { default: 'Creator' }) : 'Creator' },
-                            { value: 'lti_creator', label: localeLoaded ? $_('admin.users.filtersOptions.ltiCreator', { default: 'LTI Creator' }) : 'LTI Creator' },
-                            { value: 'end_user', label: localeLoaded ? $_('admin.users.filtersOptions.endUser', { default: 'End User' }) : 'End User' }
-                        ]
-                    },
-                    {
-                        key: 'enabled',
-                        label: localeLoaded ? $_('admin.users.filters.status', { default: 'Status' }) : 'Status',
-                        options: [
-                            { value: 'true', label: localeLoaded ? $_('admin.users.filtersOptions.active', { default: 'Active' }) : 'Active' },
-                            { value: 'false', label: localeLoaded ? $_('admin.users.filtersOptions.disabled', { default: 'Disabled' }) : 'Disabled' }
-                        ]
-                    },
-                    ...(organizationsForUsers.length > 0 ? [{
-                        key: 'organization',
-                        label: localeLoaded ? $_('admin.users.table.organization', { default: 'Organization' }) : 'Organization',
-                        options: organizationsForUsers.map(org => ({
-                            value: String(org.id),
-                            label: org.name
-                        }))
-                    }] : [])
-                ]}
-                filterValues={{ 
-                    user_type: usersFilterType, 
-                    enabled: usersFilterEnabled,
-                    organization: usersFilterOrg
-                }}
-                showSort={false}
-                on:searchChange={handleUsersSearchChange}
-                on:filterChange={handleUsersFilterChange}
-                on:clearFilters={handleUsersClearFilters}
-            />
-            
             <!-- Results count -->
             <div class="flex justify-between items-center mb-4 px-4">
                 <div class="text-sm text-gray-600">
                     {#if usersSearch || usersFilterType || usersFilterEnabled || usersFilterOrg}
-                        {localeLoaded ? $_('admin.users.resultsCount.showing', { default: 'Showing {filtered} of {total} users', values: { filtered: usersTotalItems, total: allUsers.length } }) : `Showing ${usersTotalItems} of ${allUsers.length} users`}
+                        {localeLoaded ? $_('admin.users.resultsCount.showing', { default: 'Showing {filtered} of {total} users', values: { filtered: usersTotalItems, total: usersTotalCount } }) : `Showing ${usersTotalItems} of ${usersTotalCount} users`}
                     {:else}
                         {localeLoaded ? $_('admin.users.resultsCount.total', { default: '{count} users', values: { count: usersTotalItems } }) : `${usersTotalItems} users`}
                     {/if}
@@ -1931,7 +1620,7 @@
             </div>
 
             {#if displayUsers.length === 0}
-                {#if allUsers.length === 0}
+                {#if usersTotalCount === 0}
                     <!-- No users at all -->
                     <div class="text-center py-12 bg-white border border-gray-200 rounded-lg">
                         <p class="text-gray-500">{localeLoaded ? $_('admin.users.noUsers', { default: 'No users found.' }) : 'No users found.'}</p>
@@ -2154,6 +1843,13 @@
                                                 {localeLoaded ? $_('admin.users.actions.changePassword', { default: 'Password' }) : 'Password'}
                                             </button>
                                         {/if}
+                                        {#if user.role !== 'admin' && user.auth_provider === 'password' && user.user_type === 'creator' && user.organization?.slug}
+                                            <button class="inline-flex items-center gap-1 text-brand hover:underline"
+                                                aria-label={`${$_('creatorMove.title')} ${user.email}`}
+                                                onclick={() => movingCreator = user}>
+                                                {$_('creatorMove.title')}
+                                            </button>
+                                        {/if}
                                         <!-- Act as this creator (#523) -->
                                         {#if !(currentUserData && currentUserData.email === user.email) && user.role !== 'admin'}
                                             <button
@@ -2361,7 +2057,7 @@
                                                 class="text-purple-600 hover:text-purple-800" 
                                                 title={localeLoaded ? $_('admin.organizations.actions.migrate', { default: 'Migrate Organization' }) : 'Migrate Organization'}
                                                 aria-label={localeLoaded ? $_('admin.organizations.actions.migrate', { default: 'Migrate Organization' }) : 'Migrate Organization'}
-                                                onclick={() => openMigrationModal(org)}
+                                                onclick={() => migrationSourceOrg = org}
                                             >
                                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
                                                     <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
@@ -2403,6 +2099,14 @@
     onClose={closeChangePasswordModal}
     onPasswordChange={(pwd) => { passwordChangeData.new_password = pwd; }}
 />
+
+{#if movingCreator && currentView === 'users'}
+    <CreatorMove account={movingCreator} schools={organizationsForUsers}
+        token={getAuthToken()} loading={isLoadingOrganizationsForUsers}
+        reloadSchools={fetchOrganizationsForUsers}
+        close={() => movingCreator = null}
+        refresh={async () => { await fetchUsers(); return !usersError; }} />
+{/if}
 
 <!-- Create User Modal (Shared Component) -->
 <UserForm
@@ -2646,447 +2350,12 @@
     </div>
 {/if}
 
-<!-- Organization Migration Modal -->
-{#if isMigrationModalOpen && migrationSourceOrg}
-    <div class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50 flex items-center justify-center">
-        <div class="relative mx-auto p-5 border w-full max-w-2xl shadow-lg rounded-md bg-white max-h-[90vh] overflow-y-auto">
-            <div class="mt-3">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-lg leading-6 font-medium text-gray-900">
-                        {localeLoaded ? $_('admin.organizations.migration.title', { default: 'Migrate Organization' }) : 'Migrate Organization'}
-                    </h3>
-                    <button 
-                        onclick={closeMigrationModal}
-                        class="text-gray-400 hover:text-gray-600"
-                        aria-label="Close"
-                    >
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                    </button>
-                </div>
-                
-                <p class="text-sm text-gray-600 mb-4">
-                    {localeLoaded 
-                        ? $_('admin.organizations.migration.description', { default: 'Migrate all resources from' }) 
-                        : 'Migrate all resources from'} <strong>{migrationSourceOrg.name}</strong> to another organization.
-                </p>
-
-                {#if migrationSuccess && migrationReport}
-                    <!-- Success State -->
-                    <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative mb-4" role="alert">
-                        <strong class="font-bold">{localeLoaded ? $_('admin.organizations.migration.success', { default: 'Migration completed successfully!' }) : 'Migration completed successfully!'}</strong>
-                        <div class="mt-2 text-sm">
-                            <p><strong>Resources migrated:</strong></p>
-                            <ul class="list-disc list-inside mt-1">
-                                <li>{migrationReport.resources_migrated?.users || 0} users</li>
-                                <li>{migrationReport.resources_migrated?.assistants || 0} assistants</li>
-                                <li>{migrationReport.resources_migrated?.templates || 0} templates</li>
-                                <li>{migrationReport.resources_migrated?.kbs || 0} knowledge bases</li>
-                            </ul>
-                            {#if migrationReport.warnings && migrationReport.warnings.length > 0}
-                                <div class="mt-2">
-                                    <p class="font-semibold">Warnings:</p>
-                                    <ul class="list-disc list-inside">
-                                        {#each migrationReport.warnings as warning}
-                                            <li>{warning}</li>
-                                        {/each}
-                                    </ul>
-                                </div>
-                            {/if}
-                        </div>
-                    </div>
-                {:else}
-                    <!-- Migration Form -->
-                    <div class="space-y-4">
-                        <!-- Step 1: Target Organization Selection -->
-                        <div>
-                            <label for="target_org_slug" class="block text-sm font-medium text-gray-700 mb-2">
-                                {localeLoaded ? $_('admin.organizations.migration.targetOrg', { default: 'Target Organization' }) : 'Target Organization'} *
-                            </label>
-                            <select
-                                id="target_org_slug"
-                                bind:value={migrationTargetOrgSlug}
-                                class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
-                                disabled={isValidatingMigration || isMigrating}
-                            >
-                                <option value="">{localeLoaded ? $_('admin.organizations.migration.selectTarget', { default: 'Select target organization...' }) : 'Select target organization...'}</option>
-                                {#each organizations.filter(o => !o.is_system && o.slug !== migrationSourceOrg.slug) as org}
-                                    <option value={org.slug}>{org.name} ({org.slug})</option>
-                                {/each}
-                            </select>
-                            <button
-                                type="button"
-                                onclick={validateMigration}
-                                disabled={!migrationTargetOrgSlug || isValidatingMigration || isMigrating}
-                                class="mt-2 bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                                {isValidatingMigration 
-                                    ? (localeLoaded ? $_('admin.organizations.migration.validating', { default: 'Validating...' }) : 'Validating...') 
-                                    : (localeLoaded ? $_('admin.organizations.migration.validate', { default: 'Validate Migration' }) : 'Validate Migration')}
-                            </button>
-                        </div>
-
-                        <!-- Validation Results -->
-                        {#if migrationValidationError}
-                            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
-                                <span class="block sm:inline">{migrationValidationError}</span>
-                            </div>
-                        {/if}
-
-                        {#if migrationValidationResult && migrationValidationResult.can_migrate}
-                            <!-- Step 2: Validation Results Display -->
-                            <div class="bg-blue-50 border border-blue-200 rounded p-4">
-                                <h4 class="font-semibold text-gray-800 mb-2">
-                                    {localeLoaded ? $_('admin.organizations.migration.resources', { default: 'Resources to Migrate' }) : 'Resources to Migrate'}
-                                </h4>
-                                <ul class="text-sm text-gray-700 space-y-1">
-                                    <li>• {migrationValidationResult.resources?.users || 0} users</li>
-                                    <li>• {migrationValidationResult.resources?.assistants || 0} assistants</li>
-                                    <li>• {migrationValidationResult.resources?.templates || 0} templates</li>
-                                    <li>• {migrationValidationResult.resources?.kbs || 0} knowledge bases</li>
-                                    <li>• {migrationValidationResult.resources?.usage_logs || 0} usage logs</li>
-                                </ul>
-
-                                {#if migrationValidationResult.conflicts.assistants.length > 0 || migrationValidationResult.conflicts.templates.length > 0}
-                                    <div class="mt-3 pt-3 border-t border-blue-300">
-                                        <h5 class="font-semibold text-orange-700 mb-2">
-                                            {localeLoaded ? $_('admin.organizations.migration.conflicts', { default: 'Conflicts Detected' }) : 'Conflicts Detected'}
-                                        </h5>
-                                        {#if migrationValidationResult.conflicts.assistants.length > 0}
-                                            <p class="text-sm text-gray-700 mb-1">
-                                                {migrationValidationResult.conflicts.assistants.length} assistant(s) will be renamed:
-                                            </p>
-                                            <ul class="text-xs text-gray-600 list-disc list-inside ml-2">
-                                                {#each migrationValidationResult.conflicts.assistants.slice(0, 3) as conflict}
-                                                    <li>{conflict.name} (by {conflict.owner})</li>
-                                                {/each}
-                                                {#if migrationValidationResult.conflicts.assistants.length > 3}
-                                                    <li>... and {migrationValidationResult.conflicts.assistants.length - 3} more</li>
-                                                {/if}
-                                            </ul>
-                                        {/if}
-                                        {#if migrationValidationResult.conflicts.templates.length > 0}
-                                            <p class="text-sm text-gray-700 mb-1 mt-2">
-                                                {migrationValidationResult.conflicts.templates.length} template(s) will be renamed:
-                                            </p>
-                                            <ul class="text-xs text-gray-600 list-disc list-inside ml-2">
-                                                {#each migrationValidationResult.conflicts.templates.slice(0, 3) as conflict}
-                                                    <li>{conflict.name} (by {conflict.owner_email})</li>
-                                                {/each}
-                                                {#if migrationValidationResult.conflicts.templates.length > 3}
-                                                    <li>... and {migrationValidationResult.conflicts.templates.length - 3} more</li>
-                                                {/if}
-                                            </ul>
-                                        {/if}
-                                    </div>
-                                {/if}
-                            </div>
-
-                            <!-- Step 3: Migration Options -->
-                            <div class="space-y-4 border-t pt-4">
-                                <h4 class="font-semibold text-gray-800">
-                                    {localeLoaded ? $_('admin.organizations.migration.options', { default: 'Migration Options' }) : 'Migration Options'}
-                                </h4>
-
-                                <!-- Conflict Strategy -->
-                                <div>
-                                    <label for="migration-conflict-strategy" class="block text-sm font-medium text-gray-700 mb-2">
-                                        {localeLoaded ? $_('admin.organizations.migration.conflictStrategy', { default: 'Conflict Resolution Strategy' }) : 'Conflict Resolution Strategy'}
-                                    </label>
-                                    <select
-                                        id="migration-conflict-strategy"
-                                        bind:value={migrationConflictStrategy}
-                                        disabled={isMigrating}
-                                        class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
-                                    >
-                                        <option value="rename">{localeLoaded ? $_('admin.organizations.migration.rename', { default: 'Rename conflicting resources' }) : 'Rename conflicting resources'}</option>
-                                        <option value="skip">{localeLoaded ? $_('admin.organizations.migration.skip', { default: 'Skip conflicting resources' }) : 'Skip conflicting resources'}</option>
-                                        <option value="fail">{localeLoaded ? $_('admin.organizations.migration.fail', { default: 'Fail on conflicts' }) : 'Fail on conflicts'}</option>
-                                    </select>
-                                </div>
-
-                                <!-- Preserve Admin Roles - CRITICAL -->
-                                <div class="flex items-start">
-                                    <input
-                                        type="checkbox"
-                                        id="preserve_admin_roles"
-                                        bind:checked={migrationPreserveAdminRoles}
-                                        disabled={isMigrating}
-                                        class="mt-1 mr-3 h-4 w-4 text-brand focus:ring-brand border-gray-300 rounded"
-                                    />
-                                    <div class="flex-1">
-                                        <label for="preserve_admin_roles" class="block text-sm font-medium text-gray-700 cursor-pointer">
-                                            {localeLoaded ? $_('admin.organizations.migration.preserveAdminRoles', { default: 'Preserve admin roles from source organization' }) : 'Preserve admin roles from source organization'}
-                                        </label>
-                                        <p class="text-xs text-gray-500 mt-1">
-                                            {localeLoaded 
-                                                ? $_('admin.organizations.migration.preserveAdminRolesHint', { default: 'If unchecked, admins from the source organization will be migrated as regular members. If checked, they will keep their admin privileges in the target organization.' }) 
-                                                : 'If unchecked, admins from the source organization will be migrated as regular members. If checked, they will keep their admin privileges in the target organization.'}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <!-- Delete Source Organization -->
-                                <div class="flex items-start">
-                                    <input
-                                        type="checkbox"
-                                        id="delete_source"
-                                        bind:checked={migrationDeleteSource}
-                                        disabled={isMigrating}
-                                        class="mt-1 mr-3 h-4 w-4 text-brand focus:ring-brand border-gray-300 rounded"
-                                    />
-                                    <div class="flex-1">
-                                        <label for="delete_source" class="block text-sm font-medium text-gray-700 cursor-pointer">
-                                            {localeLoaded ? $_('admin.organizations.migration.deleteSource', { default: 'Delete source organization after migration' }) : 'Delete source organization after migration'}
-                                        </label>
-                                        <p class="text-xs text-gray-500 mt-1">
-                                            {localeLoaded 
-                                                ? $_('admin.organizations.migration.deleteSourceHint', { default: 'If checked, the source organization will be permanently deleted after successful migration. This action cannot be undone.' }) 
-                                                : 'If checked, the source organization will be permanently deleted after successful migration. This action cannot be undone.'}
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Migration Error -->
-                            {#if migrationError}
-                                <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
-                                    <span class="block sm:inline">{migrationError}</span>
-                                </div>
-                            {/if}
-
-                            <!-- Action Buttons -->
-                            <div class="flex items-center justify-end gap-3 mt-6 pt-4 border-t">
-                                <button 
-                                    type="button"
-                                    onclick={closeMigrationModal}
-                                    disabled={isMigrating}
-                                    class="bg-gray-300 hover:bg-gray-400 text-gray-800 py-2 px-4 rounded focus:outline-none focus:shadow-outline disabled:opacity-50"
-                                >
-                                    {localeLoaded ? $_('admin.organizations.migration.cancel', { default: 'Cancel' }) : 'Cancel'}
-                                </button>
-                                <button 
-                                    type="button"
-                                    onclick={executeMigration}
-                                    disabled={isMigrating || !migrationValidationResult?.can_migrate}
-                                    class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline disabled:opacity-50 disabled:cursor-not-allowed"
-                                >
-                                    {isMigrating 
-                                        ? (localeLoaded ? $_('admin.organizations.migration.migrating', { default: 'Migrating...' }) : 'Migrating...') 
-                                        : (localeLoaded ? $_('admin.organizations.migration.execute', { default: 'Execute Migration' }) : 'Execute Migration')}
-                                </button>
-                            </div>
-                        {/if}
-                    </div>
-                {/if}
-            </div>
-        </div>
-    </div>
-
+    {#if currentView === 'organizations' && migrationSourceOrg}
+        <OrganizationMigration source={migrationSourceOrg} schools={organizations} token={$user.token}
+            close={() => migrationSourceOrg = null} refresh={fetchOrganizations} />
     {:else if currentView === 'lti-settings'}
         <LtiAccessSettings global={true} />
-        <!-- Global LTI Settings View -->
-        <div class="mb-6">
-            <h2 class="text-xl font-semibold text-gray-800 mb-2">LTI Tool Configuration</h2>
-            <p class="text-sm text-gray-600">
-                Use these values when creating an External Tool (LTI 1.1) in your LMS (Moodle, Canvas, etc.).
-            </p>
-        </div>
-
-        {#if isLoadingLtiGlobal}
-            <div class="bg-white overflow-hidden shadow rounded-lg p-8">
-                <div class="flex items-center justify-center">
-                    <div class="inline-block animate-spin rounded-full h-6 w-6 border-b-2 border-brand mr-3"></div>
-                    <span class="text-gray-500">Loading LTI configuration...</span>
-                </div>
-            </div>
-        {:else}
-            <!-- Error Message -->
-            {#if ltiGlobalError}
-                <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
-                    <strong class="font-bold">Error: </strong>
-                    <span class="block sm:inline">{ltiGlobalError}</span>
-                </div>
-            {/if}
-
-            <!-- Success Message -->
-            {#if ltiGlobalSuccess}
-                <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="alert">
-                    <strong class="font-bold">Success! </strong>
-                    <span class="block sm:inline">{ltiGlobalSuccess}</span>
-                </div>
-            {/if}
-
-            <!-- ===== LMS Setup Information ===== -->
-            <div class="bg-white overflow-hidden shadow rounded-lg mb-6">
-                <div class="px-4 py-5 sm:p-6">
-                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-1">LMS Setup Information</h3>
-                    <p class="text-sm text-gray-500 mb-5">Copy these three values into your LMS External Tool configuration.</p>
-
-                    <!-- Launch URL -->
-                    <div class="mb-5">
-                        <label for="lti-launch-url" class="block text-sm font-medium text-gray-700 mb-1">Launch URL</label>
-                        <div class="flex items-center gap-2">
-                            <input
-                                id="lti-launch-url"
-                                type="text"
-                                readonly
-                                value={ltiLaunchUrl()}
-                                class="flex-1 bg-gray-50 border border-gray-300 rounded-md shadow-sm py-2 px-3 text-sm font-mono text-gray-900 cursor-text select-all"
-                            >
-                            <button
-                                type="button"
-                                onclick={() => copyToClipboard(ltiLaunchUrl(), 'url')}
-                                class="inline-flex items-center px-3 py-2 border border-gray-300 rounded-md text-sm font-medium {ltiCopied === 'url' ? 'bg-green-50 text-green-700 border-green-300' : 'bg-white text-gray-700 hover:bg-gray-50'} transition-colors"
-                            >
-                                {#if ltiCopied === 'url'}
-                                    <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
-                                    Copied
-                                {:else}
-                                    <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
-                                    Copy
-                                {/if}
-                            </button>
-                        </div>
-                        <p class="mt-1 text-xs text-gray-500">This is the URL the LMS sends the LTI launch POST to.</p>
-                    </div>
-
-                    <!-- Consumer Key (read-only display) -->
-                    <div class="mb-5">
-                        <label for="lti-display-key" class="block text-sm font-medium text-gray-700 mb-1">Consumer Key</label>
-                        <div class="flex items-center gap-2">
-                            <input
-                                id="lti-display-key"
-                                type="text"
-                                readonly
-                                value={ltiGlobalConfig.oauth_consumer_key || '(not set)'}
-                                class="flex-1 bg-gray-50 border border-gray-300 rounded-md shadow-sm py-2 px-3 text-sm font-mono text-gray-900 cursor-text select-all"
-                            >
-                            <button
-                                type="button"
-                                onclick={() => copyToClipboard(ltiGlobalConfig.oauth_consumer_key || '', 'key')}
-                                class="inline-flex items-center px-3 py-2 border border-gray-300 rounded-md text-sm font-medium {ltiCopied === 'key' ? 'bg-green-50 text-green-700 border-green-300' : 'bg-white text-gray-700 hover:bg-gray-50'} transition-colors"
-                                disabled={!ltiGlobalConfig.oauth_consumer_key}
-                            >
-                                {#if ltiCopied === 'key'}
-                                    <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
-                                    Copied
-                                {:else}
-                                    <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
-                                    Copy
-                                {/if}
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Secret Status (read-only display) -->
-                    <div>
-                        <p class="block text-sm font-medium text-gray-700 mb-1">Shared Secret</p>
-                        <div class="flex items-center gap-3">
-                            {#if ltiHasSecret}
-                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                                    <svg class="h-3.5 w-3.5 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
-                                    Configured ({ltiGlobalConfig.oauth_consumer_secret_masked})
-                                </span>
-                            {:else}
-                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800">
-                                    <svg class="h-3.5 w-3.5 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" /></svg>
-                                    Not set — configure below
-                                </span>
-                            {/if}
-                            <span class="text-xs text-gray-500">
-                                Source: {ltiGlobalConfig.source === 'database' ? 'Database' : '.env file'}
-                                {#if ltiGlobalConfig.updated_at}
-                                    &middot; Updated {new Date(ltiGlobalConfig.updated_at * 1000).toLocaleDateString()}
-                                {/if}
-                            </span>
-                        </div>
-                        <p class="mt-1.5 text-xs text-gray-500">
-                            The secret is never displayed in full. Enter it in your LMS exactly as configured below.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ===== Edit Credentials ===== -->
-            <div class="bg-white overflow-hidden shadow rounded-lg">
-                <div class="px-4 py-5 sm:p-6">
-                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-1">Edit LTI Credentials</h3>
-                    <p class="text-sm text-gray-500 mb-5">
-                        Change the consumer key or secret. Saving stores them in the database and overrides any <code class="text-xs bg-gray-100 px-1 rounded">.env</code> values.
-                    </p>
-
-                    <div class="space-y-4">
-                        <!-- Consumer Key -->
-                        <div>
-                            <label for="lti-global-key" class="block text-sm font-medium text-gray-700">OAuth Consumer Key</label>
-                            <input
-                                id="lti-global-key"
-                                type="text"
-                                bind:value={ltiGlobalForm.consumer_key}
-                                placeholder="e.g., lamb"
-                                class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-brand focus:border-brand sm:text-sm"
-                            >
-                            <p class="mt-1 text-xs text-gray-500">The LMS sends this as <code>oauth_consumer_key</code>. Must match on both sides.</p>
-                        </div>
-
-                        <!-- Consumer Secret -->
-                        <div>
-                            <label for="lti-global-secret" class="block text-sm font-medium text-gray-700">
-                                OAuth Shared Secret
-                            </label>
-                            <div class="relative mt-1">
-                                <input
-                                    id="lti-global-secret"
-                                    type={showLtiSecret && ltiGlobalForm.consumer_secret ? 'text' : 'password'}
-                                    bind:value={ltiGlobalForm.consumer_secret}
-                                    placeholder={ltiHasSecret ? '••••••••  (leave blank to keep current)' : 'Enter a strong secret key'}
-                                    class="block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 {ltiGlobalForm.consumer_secret ? 'pr-10' : ''} focus:outline-none focus:ring-brand focus:border-brand sm:text-sm"
-                                >
-                                {#if ltiGlobalForm.consumer_secret}
-                                    <button
-                                        type="button"
-                                        onclick={() => showLtiSecret = !showLtiSecret}
-                                        class="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600"
-                                        title={showLtiSecret ? 'Hide secret' : 'Show secret'}
-                                    >
-                                        {#if showLtiSecret}
-                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" /></svg>
-                                        {:else}
-                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
-                                        {/if}
-                                    </button>
-                                {/if}
-                            </div>
-                            <p class="mt-1 text-xs text-gray-500">Used to sign and verify LTI launch requests (HMAC-SHA1). Must match in the LMS.</p>
-                        </div>
-
-                        <!-- Action Buttons -->
-                        <div class="flex items-center pt-4 border-t border-gray-200">
-                            <button
-                                class="text-white font-semibold py-2 px-4 rounded focus:outline-none focus:shadow-outline transition-colors {ltiGlobalDirty ? 'bg-brand hover:bg-brand-hover' : 'bg-gray-300 cursor-not-allowed'}"
-                                onclick={saveLtiGlobalConfig}
-                                disabled={!ltiGlobalDirty}
-                            >
-                                Save LTI Configuration
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ===== How it works ===== -->
-            <div class="mt-6 p-4 bg-blue-50 border-l-4 border-blue-400 rounded">
-                <h4 class="text-sm font-semibold text-blue-800 mb-2">How the Unified LTI Endpoint Works</h4>
-                <ol class="text-xs text-blue-700 space-y-1.5 list-decimal list-inside">
-                    <li>In your LMS, create a new <strong>External Tool (LTI 1.1)</strong>.</li>
-                    <li>Paste the <strong>Launch URL</strong>, <strong>Consumer Key</strong>, and <strong>Secret</strong> from above.</li>
-                    <li>When an <strong>instructor</strong> launches the tool for the first time, they choose which assistants to assign.</li>
-                    <li>Subsequent <strong>student</strong> launches go directly to Open WebUI with those assistants available.</li>
-                </ol>
-            </div>
-        {/if}
+        <CourseTool />
 
         <Lti13Settings />
 
@@ -3267,6 +2536,7 @@
             </button>
         </div>
         <UserDashboard
+            oversight
             profile={userDetailProfile}
             isLoading={isLoadingUserDetail}
             error={userDetailError}

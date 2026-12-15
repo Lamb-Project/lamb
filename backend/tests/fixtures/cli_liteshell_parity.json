@@ -1198,6 +1198,19 @@
           "is_flag": false
         },
         {
+          "name": "model_role",
+          "kind": "TyperOption",
+          "opts": [
+            "--model-role"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
           "name": "connector",
           "kind": "TyperOption",
           "opts": [
@@ -1215,6 +1228,19 @@
           "kind": "TyperOption",
           "opts": [
             "--llm"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "temperature",
+          "kind": "TyperOption",
+          "opts": [
+            "--temperature"
           ],
           "secondary_opts": [],
           "required": false,
@@ -1372,6 +1398,19 @@
           "type": "BOOL",
           "nargs": 1,
           "is_flag": true
+        },
+        {
+          "name": "notepad",
+          "kind": "TyperOption",
+          "opts": [
+            "--notepad"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
         },
         {
           "name": "prompt_filters",
@@ -1474,6 +1513,19 @@
           "is_flag": false
         },
         {
+          "name": "model_role",
+          "kind": "TyperOption",
+          "opts": [
+            "--model-role"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
           "name": "connector",
           "kind": "TyperOption",
           "opts": [
@@ -1491,6 +1543,19 @@
           "kind": "TyperOption",
           "opts": [
             "--llm"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "temperature",
+          "kind": "TyperOption",
+          "opts": [
+            "--temperature"
           ],
           "secondary_opts": [],
           "required": false,
@@ -1648,6 +1713,19 @@
           "type": "BOOL",
           "nargs": 1,
           "is_flag": true
+        },
+        {
+          "name": "notepad",
+          "kind": "TyperOption",
+          "opts": [
+            "--notepad"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
         },
         {
           "name": "prompt_filters",
@@ -4685,6 +4763,221 @@
           "required": false,
           "default": "None",
           "type": "FLOAT",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "-o",
+            "--output"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "notepad.list": {
+      "params": [
+        {
+          "name": "search",
+          "kind": "TyperOption",
+          "opts": [
+            "--search"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "page",
+          "kind": "TyperOption",
+          "opts": [
+            "--page"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "1",
+          "type": "<IntRange x>=1>",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "per_page",
+          "kind": "TyperOption",
+          "opts": [
+            "--per-page"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "20",
+          "type": "<IntRange 1<=x<=100>",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "-o",
+            "--output"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "notepad.get": {
+      "params": [
+        {
+          "name": "notepad_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "notepad_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "page",
+          "kind": "TyperOption",
+          "opts": [
+            "--page"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "<IntRange x>=1>",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "-o",
+            "--output"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "notepad.create": {
+      "params": [
+        {
+          "name": "name",
+          "kind": "TyperArgument",
+          "opts": [
+            "name"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "initial",
+          "kind": "TyperOption",
+          "opts": [
+            "--pages"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "-o",
+            "--output"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "notepad.add-page": {
+      "params": [
+        {
+          "name": "notepad_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "notepad_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "revision",
+          "kind": "TyperOption",
+          "opts": [
+            "--revision"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "<IntRange x>=1>",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "title",
+          "kind": "TyperOption",
+          "opts": [
+            "--title"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "text",
+          "kind": "TyperOption",
+          "opts": [
+            "--text"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
           "nargs": 1,
           "is_flag": false
         },
@@ -8113,6 +8406,109 @@
           "is_flag": false
         }
       ]
+    },
+    "moodle.folder.reconcile": {
+      "params": [
+        {
+          "name": "batch_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "batch_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "session",
+          "kind": "TyperOption",
+          "opts": [
+            "--session"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "moodle.import.reconcile": {
+      "params": [
+        {
+          "name": "import_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "import_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "session",
+          "kind": "TyperOption",
+          "opts": [
+            "--session"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "job_id",
+          "kind": "TyperOption",
+          "opts": [
+            "--job-id"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "<IntRange x>=1>",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "moodle.import.status": {
+      "params": [
+        {
+          "name": "import_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "import_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "session",
+          "kind": "TyperOption",
+          "opts": [
+            "--session"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
     }
   },
   "shell_contracts": {
@@ -8374,12 +8770,12 @@
     "assistant.create": [
       1,
       1,
-      "system_prompt s description d prompt_template rag_top_k rag_collections llm connector prompt_processor rag_processor file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters"
+      "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters notepad"
     ],
     "assistant.update": [
       1,
       1,
-      "name n system_prompt s description d prompt_template rag_top_k rag_collections llm connector prompt_processor rag_processor file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters"
+      "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters notepad"
     ],
     "assistant.publish": [
       1,
@@ -8435,6 +8831,26 @@
       1,
       1,
       ""
+    ],
+    "notepad.list": [
+      0,
+      0,
+      "search page per_page"
+    ],
+    "notepad.get": [
+      1,
+      1,
+      "page"
+    ],
+    "notepad.create": [
+      1,
+      1,
+      "pages"
+    ],
+    "notepad.add-page": [
+      1,
+      1,
+      "revision title text"
     ],
     "template.list": [
       0,
@@ -8765,6 +9181,10 @@
     "template.duplicate": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "template.export": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "template.get": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "notepad.list": "Supported through the Creator API. Reads use the current workspace. Create and append require approval.",
+    "notepad.get": "Supported through the Creator API. Reads use the current workspace. Create and append require approval.",
+    "notepad.create": "Supported through the Creator API. Reads use the current workspace. Create and append require approval.",
+    "notepad.add-page": "Supported through the Creator API. Reads use the current workspace. Create and append require approval.",
     "template.list": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "template.list-shared": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "template.share": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
@@ -8833,7 +9253,10 @@
     "moodle.read.summary": "supported: shared Moodle document read contract and runtime (#525); read-only, no approval; CLI --session is a transport field; AAC provides conversation scope",
     "moodle.read.ask": "supported: shared Moodle document read contract and runtime (#525); read-only, no approval; CLI --session is a transport field; AAC provides conversation scope",
     "moodle.read.verbatim": "supported: shared Moodle document read contract and runtime (#525); read-only, no approval; CLI --session is a transport field; AAC provides conversation scope",
-    "assistant.preview-filters": "supported: authenticated sample only; no model, conversation or persisted realization"
+    "assistant.preview-filters": "supported: authenticated sample only; no model, conversation or persisted realization",
+    "moodle.folder.reconcile": "supported. Verify the approved batch destination and recover its receipt. The CLI supplies the session.",
+    "moodle.import.reconcile": "supported. Verify the owned file or KB job, optionally by positive job ID. Upload and removal require separate approval.",
+    "moodle.import.status": "supported. Read the owned import status after confirming course access. The CLI supplies the session."
   },
   "shell_only": [
     "assistant.chat",
@@ -8901,7 +9324,10 @@
     "moodle.book.read": "moodle.book.read",
     "moodle.read.summary": "moodle.read.summary",
     "moodle.read.ask": "moodle.read.ask",
-    "moodle.read.verbatim": "moodle.read.verbatim"
+    "moodle.read.verbatim": "moodle.read.verbatim",
+    "moodle.folder.reconcile": "moodle.folder.reconcile",
+    "moodle.import.reconcile": "moodle.import.reconcile",
+    "moodle.import.status": "moodle.import.status"
   },
   "cli_only_transport": {
     "moodle.documents.start": "AAC already supplies a conversation-owned document scope"

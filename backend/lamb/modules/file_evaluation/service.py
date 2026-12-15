@@ -15,6 +15,8 @@ from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
 from .storage_service import FileStorageService
 from .grade_service import GradeService
+from .publication import published_grade
+from .replacement import move_members, previous_review
 
 logger = get_logger(__name__, component="FILE_EVAL")
 
@@ -173,106 +175,77 @@ class FileEvalService:
         conn = self.db.get_connection()
         if not conn:
             raise RuntimeError("No DB connection")
+        fs_id = str(uuid.uuid4())
+        stored = None
+        old = None
+        committed = False
         try:
             conn.row_factory = _dict_factory
-
             tbl = f"{self.db.table_prefix}lti_activities"
-            activity = conn.execute(f"SELECT * FROM {tbl} WHERE id = ?", (activity_id,)).fetchone()
+            if not conn.execute(f"SELECT 1 FROM {tbl} WHERE id=?", (activity_id,)).fetchone():
+                raise ValueError("Activity not found")
+            # Stage durably before taking the shared SQLite write lock.
+            stored = FileStorageService.save_submission_file(
+                activity_id=activity_id, submission_id=fs_id,
+                file_name=file_name, file_bytes=file_bytes,
+            )
+            conn.execute("BEGIN IMMEDIATE")
+            activity = conn.execute(f"SELECT * FROM {tbl} WHERE id=?", (activity_id,)).fetchone()
             if not activity:
                 raise ValueError("Activity not found")
-
-            cfg = _parse_setup_config(activity)
-            submission_type = cfg.get("submission_type") or cfg.get("activity_type", "individual")
-            max_group_size = cfg.get("max_group_size") or 1
-            language = cfg.get("language", "en")
-
-            file_size = len(file_bytes)
             display_name = _norm_student_name(student_name)
-
-            existing_ss = conn.execute(
-                "SELECT * FROM mod_file_eval_student_submissions WHERE student_id = ? AND activity_id = ?",
+            existing = conn.execute(
+                "SELECT * FROM mod_file_eval_student_submissions WHERE student_id=? AND activity_id=?",
                 (student_id, activity_id),
             ).fetchone()
-
-            if existing_ss:
-                fs = conn.execute(
-                    "SELECT * FROM mod_file_eval_submissions WHERE id = ?",
-                    (existing_ss["file_submission_id"],),
+            if existing:
+                ss_id = existing["id"]
+                old = conn.execute(
+                    "SELECT * FROM mod_file_eval_submissions WHERE id=? AND activity_id=?",
+                    (existing["file_submission_id"], activity_id),
                 ).fetchone()
-                if fs and fs["uploaded_by"] == student_id:
-                    file_path = FileStorageService.save_submission_file(
-                        activity_id=activity_id,
-                        submission_id=fs["id"],
-                        file_name=file_name,
-                        file_bytes=file_bytes,
-                        previous_file_path=fs["file_path"],
-                    )
-                    conn.execute(
-                        """UPDATE mod_file_eval_submissions
-                           SET file_name=?, file_path=?, file_size=?, file_type=?, uploaded_at=?,
-                               student_note=?, evaluation_status=NULL, evaluation_error=NULL
-                         WHERE id=?""",
-                        (file_name, file_path, file_size, file_type, _now(),
-                         (student_note or "").strip() or None, fs["id"]),
-                    )
-                    set_parts: List[str] = []
-                    set_vals: List[Any] = []
-                    if lis_result_sourcedid:
-                        set_parts.extend(["lis_result_sourcedid=?", "joined_at=?"])
-                        set_vals.extend([lis_result_sourcedid, _now()])
-                    if display_name:
-                        set_parts.append("student_name=?")
-                        set_vals.append(display_name)
-                    if set_parts:
-                        set_vals.append(existing_ss["id"])
-                        conn.execute(
-                            f"UPDATE mod_file_eval_student_submissions SET {', '.join(set_parts)} WHERE id=?",
-                            set_vals,
-                        )
-                    conn.commit()
-                    return self._build_submission_view(conn, fs["id"], existing_ss["id"])
-
-            # New submission
-            fs_id = str(uuid.uuid4())
-            ss_id = str(uuid.uuid4())
-            group_code = None
-            group_display_name = None
-
-            if submission_type == "group":
-                group_code = self._generate_group_code(conn)
-                group_display_name = self._generate_group_display_name(conn, activity_id, language)
-
-            file_path = FileStorageService.save_submission_file(
-                activity_id=activity_id,
-                submission_id=fs_id,
-                file_name=file_name,
-                file_bytes=file_bytes,
-            )
-
+                if not old or old["uploaded_by"] != student_id:
+                    raise ValueError("Only the original uploader can replace this submission.")
+                group_code = old["group_code"]
+                group_name = old["group_display_name"]
+                maximum = old["max_group_members"]
+            else:
+                ss_id = str(uuid.uuid4())
+                cfg = _parse_setup_config(activity)
+                kind = cfg.get("submission_type") or cfg.get("activity_type", "individual")
+                group_code, group_name, maximum = None, None, 1
+                if kind == "group":
+                    group_code = self._generate_group_code(conn)
+                    group_name = self._generate_group_display_name(conn, activity_id, cfg.get("language", "en"))
+                    maximum = cfg.get("max_group_size") or 1
+            now = _now()
             conn.execute(
                 """INSERT INTO mod_file_eval_submissions
                    (id, activity_id, file_name, file_path, file_size, file_type,
-                    uploaded_by, uploaded_at, group_code, group_display_name,
-                    max_group_members, student_note)
+                    uploaded_by, uploaded_at, group_code, group_display_name, max_group_members, student_note)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (fs_id, activity_id, file_name, file_path, file_size, file_type,
-                 student_id, _now(), group_code, group_display_name,
-                 max_group_size if submission_type == "group" else 1,
-                 (student_note or "").strip() or None),
+                (fs_id, activity_id, file_name, stored, len(file_bytes), file_type,
+                 student_id, now, group_code, group_name, maximum, (student_note or "").strip() or None),
             )
-
-            conn.execute(
-                """INSERT INTO mod_file_eval_student_submissions
-                   (id, file_submission_id, student_id, activity_id,
-                    lis_result_sourcedid, joined_at, student_name)
-                   VALUES (?,?,?,?,?,?,?)""",
-                (ss_id, fs_id, student_id, activity_id, lis_result_sourcedid, _now(), display_name),
-            )
-
+            if old:
+                move_members(conn, old, fs_id, ss_id, lis_result_sourcedid, display_name)
+            else:
+                conn.execute(
+                    """INSERT INTO mod_file_eval_student_submissions
+                       (id, file_submission_id, student_id, activity_id, lis_result_sourcedid, joined_at, student_name)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (ss_id, fs_id, student_id, activity_id, lis_result_sourcedid, now, display_name),
+                )
+            view = self._build_submission_view(conn, fs_id, ss_id)
             conn.commit()
-            return self._build_submission_view(conn, fs_id, ss_id)
+            committed = True
+            return view
         finally:
             conn.close()
+            if committed and old:
+                FileStorageService.delete_path(old["file_path"])
+            elif not committed and stored:
+                FileStorageService.delete_path(stored)
 
     # ── Join group ────────────────────────────────────────────────────────
 
@@ -289,6 +262,7 @@ class FileEvalService:
             raise RuntimeError("No DB")
         try:
             conn.row_factory = _dict_factory
+            conn.execute("BEGIN IMMEDIATE")
             display_name = _norm_student_name(student_name)
 
             fs = conn.execute(
@@ -321,8 +295,9 @@ class FileEvalService:
                    VALUES (?,?,?,?,?,?,?)""",
                 (ss_id, fs["id"], student_id, activity_id, lis_result_sourcedid, _now(), display_name),
             )
+            view = self._build_submission_view(conn, fs["id"], ss_id)
             conn.commit()
-            return self._build_submission_view(conn, fs["id"], ss_id)
+            return view
         finally:
             conn.close()
 
@@ -334,6 +309,7 @@ class FileEvalService:
             return None
         try:
             conn.row_factory = _dict_factory
+            conn.execute("BEGIN")
             ss = conn.execute(
                 "SELECT * FROM mod_file_eval_student_submissions WHERE activity_id = ? AND student_id = ?",
                 (activity_id, student_id),
@@ -350,14 +326,19 @@ class FileEvalService:
             return []
         try:
             conn.row_factory = _dict_factory
+            conn.execute("BEGIN")
             file_subs = conn.execute(
                 "SELECT * FROM mod_file_eval_submissions WHERE activity_id = ? ORDER BY uploaded_at DESC",
                 (activity_id,),
             ).fetchall()
 
+            previous = {row["file_submission_id"]: previous_review(row) for row in conn.execute(
+                """SELECT pr.* FROM mod_file_eval_previous_reviews pr JOIN mod_file_eval_submissions fs
+                     ON fs.id=pr.file_submission_id WHERE fs.activity_id=?""", (activity_id,))}
             result = []
             for fs in file_subs:
-                grade = self.grade_svc.get_grade_by_submission(fs["id"])
+                grade = conn.execute("SELECT * FROM mod_file_eval_grades WHERE file_submission_id=?",
+                                     (fs["id"],)).fetchone()
                 members = conn.execute(
                     "SELECT * FROM mod_file_eval_student_submissions WHERE file_submission_id = ?",
                     (fs["id"],),
@@ -365,6 +346,7 @@ class FileEvalService:
                 result.append({
                     "file_submission": fs,
                     "grade": grade,
+                    "previous_review": previous.get(fs["id"]),
                     "members": members,
                     "member_count": len(members),
                 })
@@ -424,10 +406,7 @@ class FileEvalService:
     def _build_submission_view(self, conn, fs_id: str, ss_id: str) -> Dict[str, Any]:
         fs = conn.execute("SELECT * FROM mod_file_eval_submissions WHERE id = ?", (fs_id,)).fetchone()
         ss = conn.execute("SELECT * FROM mod_file_eval_student_submissions WHERE id = ?", (ss_id,)).fetchone()
-        grade = self.grade_svc.get_grade_by_submission(fs_id)
-        # Student-facing payloads only: hide scores until instructor syncs to Moodle (per learner).
-        if not bool(ss.get("sent_to_moodle")):
-            grade = None
+        grade = published_grade(conn, ss)
         member_count = conn.execute(
             "SELECT COUNT(*) AS c FROM mod_file_eval_student_submissions WHERE file_submission_id = ?",
             (fs_id,),

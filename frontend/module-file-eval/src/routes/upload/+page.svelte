@@ -1,21 +1,24 @@
 <script>
+	import ReleasedGrade from '$lib/ReleasedGrade.svelte';
 	import { onMount } from 'svelte';
-	import { _ } from 'svelte-i18n';
+	import { _, locale } from 'svelte-i18n';
+	import { assessmentMessage } from '$lib/services/assessmentMessage.js';
 	import { setLocale, supportedLocales } from '$lib/i18n.js';
 	import {
 		uploadFile,
-		getMySubmission,
 		joinGroup,
 		downloadMyFile,
 		getGroupMembers
 	} from '$lib/services/submissionService.js';
-	import { getActivityView } from '$lib/services/gradingService.js';
+	import { getLearnerView } from '$lib/services/gradingService.js';
 	import { getActivityId } from '$lib/services/api.js';
 
 	let activityId = $state('');
+	/** @type {import('$lib/services/assessment').LearnerView | null} */
 	let activityView = $state(null);
+	/** @type {import('$lib/services/assessment').LearnerSubmission | null} */
 	let submission = $state(null);
-	/** @type {Array<{student_id: string, student_name?: string, joined_at?: number}>} */
+	/** @type {import('$lib/services/assessment').Member[]} */
 	let groupMembers = $state([]);
 	let loading = $state(true);
 	let uploading = $state(false);
@@ -25,6 +28,7 @@
 	let codeCopied = $state(false);
 
 	/** Unix seconds, ms, or ISO date string → Date | null */
+	/** @param {import('$lib/services/assessment').Deadline} deadline */
 	function parseDeadline(deadline) {
 		if (deadline == null || deadline === '') return null;
 		if (typeof deadline === 'number') {
@@ -36,10 +40,11 @@
 		return Number.isNaN(d.getTime()) ? null : d;
 	}
 
+	/** @param {import('$lib/services/assessment').Deadline} deadline */
 	function formatDeadlineLong(deadline) {
 		const d = parseDeadline(deadline);
 		if (!d) return '';
-		return new Intl.DateTimeFormat(undefined, {
+		return new Intl.DateTimeFormat($locale || 'en', {
 			dateStyle: 'long',
 			timeStyle: 'short'
 		}).format(d);
@@ -48,12 +53,13 @@
 	/** @param {number | null | undefined} ts Unix seconds */
 	function formatUploadedAt(ts) {
 		if (!ts) return '';
-		return new Intl.DateTimeFormat(undefined, {
+		return new Intl.DateTimeFormat($locale || 'en', {
 			dateStyle: 'long',
 			timeStyle: 'short'
 		}).format(new Date(ts * 1000));
 	}
 
+	/** @param {import('$lib/services/assessment').Deadline} deadline */
 	function isDeadlinePast(deadline) {
 		const d = parseDeadline(deadline);
 		if (!d) return false;
@@ -92,22 +98,27 @@
 		return m?.student_id === submission?.file_submission?.uploaded_by;
 	}
 
+	/** @type {File | null} */
 	let selectedFile = $state(null);
 	let studentNote = $state('');
 	let groupCodeInput = $state('');
 	let dragOver = $state(false);
 
-	onMount(async () => {
+	onMount(loadView);
+
+	async function loadView() {
+		loading = true;
+		error = '';
 		activityId = getActivityId();
 
 		if (!activityId) {
-			error = 'No activity ID';
+			error = $_('fileEval.interface.launch');
 			loading = false;
 			return;
 		}
 
 		try {
-			activityView = await getActivityView(activityId);
+			activityView = await getLearnerView(activityId);
 			const actLang = activityView?.setup_config?.language?.toLowerCase();
 			if (actLang && supportedLocales.includes(actLang)) {
 				setLocale(actLang);
@@ -116,11 +127,9 @@
 				submission = activityView.submission;
 			}
 		} catch (e) {
-			try {
-				submission = await getMySubmission(activityId);
-			} catch {
-				/* first visit, no submission yet */
-			}
+			error = assessmentMessage(e, $_);
+			loading = false;
+			return;
 		}
 
 		// Fetch group members if applicable
@@ -133,8 +142,9 @@
 		}
 
 		loading = false;
-	});
+	}
 
+	/** @param {DragEvent} e */
 	function handleDrop(e) {
 		e.preventDefault();
 		dragOver = false;
@@ -143,8 +153,9 @@
 		}
 	}
 
+	/** @param {Event} e */
 	function handleFileSelect(e) {
-		if (e.target?.files?.length) {
+		if (e.target instanceof HTMLInputElement && e.target.files?.length) {
 			selectedFile = e.target.files[0];
 		}
 	}
@@ -156,7 +167,7 @@
 		success = '';
 		try {
 			const result = await uploadFile(activityId, selectedFile, studentNote);
-			submission = result.submission || result;
+			submission = result.submission;
 			// Refresh members after (re)upload in group mode
 			if (submission?.file_submission?.id && isGroupActivity()) {
 				try {
@@ -169,7 +180,7 @@
 			selectedFile = null;
 			studentNote = '';
 		} catch (e) {
-			error = e.message;
+			error = assessmentMessage(e, $_);
 		}
 		uploading = false;
 	}
@@ -188,7 +199,7 @@
 		error = '';
 		try {
 			const result = await joinGroup(groupCodeInput.trim(), activityId);
-			submission = result.submission || result;
+			submission = result.submission;
 			if (submission?.file_submission?.id) {
 				try {
 					groupMembers = await getGroupMembers(submission.file_submission.id);
@@ -198,8 +209,9 @@
 			}
 			success = $_('fileEval.upload.submitted');
 		} catch (e) {
-			const key = e.code && joinErrorI18nMap[e.code];
-			error = key ? $_(key) : (e.message || String(e));
+			const code = e instanceof Error && 'code' in e && typeof e.code === 'string' ? e.code : '';
+			const key = code && joinErrorI18nMap[code];
+			error = key ? $_(key) : (assessmentMessage(e, $_));
 		}
 		joining = false;
 	}
@@ -208,7 +220,7 @@
 		try {
 			await downloadMyFile(activityId);
 		} catch (e) {
-			error = e.message;
+			error = assessmentMessage(e, $_);
 		}
 	}
 
@@ -224,6 +236,7 @@
 		}
 	}
 
+	/** @param {number | null | undefined} bytes */
 	function formatFileSize(bytes) {
 		if (!bytes) return '';
 		if (bytes < 1024) return `${bytes} B`;
@@ -239,6 +252,11 @@
 			<div class="flex items-center justify-center py-12">
 				<div class="h-8 w-8 animate-spin rounded-full border-b-2 border-blue-600"></div>
 			</div>
+		{:else if !activityView}
+			<div role="alert" class="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">{error}</div>
+			{#if activityId}
+				<button class="mt-4 rounded-lg border px-4 py-2" onclick={loadView}>{$_('fileEval.retry')}</button>
+			{/if}
 		{:else}
 
 			<!-- Feedback banners -->
@@ -268,14 +286,14 @@
 			<!-- Group banner -->
 			{#if isGroupActivity() && maxGroupSize() !== null}
 				<div class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 mb-4 text-sm font-medium text-blue-800">
-					{$_('fileEval.upload.groupMaxStudents', { values: { count: maxGroupSize() } })}
+					{$_('fileEval.upload.groupMaxStudents', { values: { count: maxGroupSize() ?? 0 } })}
 				</div>
 			{/if}
 
 			<!-- ═══════════════════════════════════════════════════════════
 			     BRANCH A: Group member (joined, cannot replace)
 			     ═══════════════════════════════════════════════════════════ -->
-			{#if isGroupMemberOnly()}
+			{#if submission && isGroupMemberOnly()}
 				<!-- Status card — joined -->
 				<div class="bg-green-50 rounded-xl border border-green-200 p-6 mb-4">
 					<div class="flex items-center gap-2 mb-4">
@@ -315,12 +333,7 @@
 				<!-- Grade info -->
 				{#if submission.grade}
 					<div class="bg-white rounded-xl shadow-sm border p-4 mb-4 text-sm space-y-1">
-						{#if submission.grade.ai_score != null}
-							<p><span class="font-medium">{$_('fileEval.upload.aiGrade')}:</span> {submission.grade.ai_score}/10</p>
-						{/if}
-						{#if submission.grade.score != null}
-							<p class="text-lg font-bold">{$_('fileEval.upload.grade')}: {submission.grade.score}/10</p>
-						{/if}
+						<ReleasedGrade grade={submission.grade} />
 					</div>
 				{:else if submission.student_submission && !submission.student_submission.sent_to_moodle}
 					<p class="mb-4 rounded-lg bg-amber-50 border border-amber-100 p-3 text-sm text-amber-900">
@@ -350,7 +363,7 @@
 			<!-- ═══════════════════════════════════════════════════════════
 			     BRANCH B: Group leader (can replace submission)
 			     ═══════════════════════════════════════════════════════════ -->
-			{:else if showGroupSubmissionLayout() && isGroupLeader()}
+			{:else if submission && showGroupSubmissionLayout() && isGroupLeader()}
 				<!-- Status card — leader -->
 				<div class="bg-green-50 rounded-xl border border-green-200 p-6 mb-4">
 					<div class="flex items-center gap-2 mb-4">
@@ -413,12 +426,7 @@
 				<!-- Grade info -->
 				{#if submission.grade}
 					<div class="bg-white rounded-xl shadow-sm border p-4 mb-4 text-sm space-y-1">
-						{#if submission.grade.ai_score != null}
-							<p><span class="font-medium">{$_('fileEval.upload.aiGrade')}:</span> {submission.grade.ai_score}/10</p>
-						{/if}
-						{#if submission.grade.score != null}
-							<p class="text-lg font-bold">{$_('fileEval.upload.grade')}: {submission.grade.score}/10</p>
-						{/if}
+						<ReleasedGrade grade={submission.grade} />
 					</div>
 				{:else if submission.student_submission && !submission.student_submission.sent_to_moodle}
 					<p class="mb-4 rounded-lg bg-amber-50 border border-amber-100 p-3 text-sm text-amber-900">
@@ -466,6 +474,7 @@
 						{/if}
 					</div>
 					<h3 class="font-medium text-gray-700 mb-3">{$_('fileEval.upload.resubmit')}</h3>
+					<p class="mb-3 text-sm text-amber-900">{$_('fileEval.upload.replacementNotice')}</p>
 
 					<div
 						class="rounded-lg border-2 border-dashed p-8 text-center transition-colors mb-4
@@ -587,7 +596,7 @@
 								id="join-code-input"
 								type="text"
 								class="w-full rounded-lg border border-gray-200 px-4 py-2.5 font-mono uppercase tracking-widest text-sm mb-1"
-								placeholder="EJ: ABC12345"
+								placeholder={$_('fileEval.interface.groupExample')}
 								maxlength="8"
 								bind:value={groupCodeInput}
 							/>
@@ -629,12 +638,7 @@
 						</div>
 						{#if submission.grade}
 							<div class="mt-3 rounded-lg bg-gray-50 p-3 text-sm space-y-1">
-								{#if submission.grade.ai_score != null}
-									<p><span class="font-medium">{$_('fileEval.upload.aiGrade')}:</span> {submission.grade.ai_score}/10</p>
-								{/if}
-								{#if submission.grade.score != null}
-									<p class="text-lg font-bold">{$_('fileEval.upload.grade')}: {submission.grade.score}/10</p>
-								{/if}
+								<ReleasedGrade grade={submission.grade} />
 							</div>
 						{:else if submission.student_submission && !submission.student_submission.sent_to_moodle}
 							<p class="mt-3 rounded-lg bg-amber-50 border border-amber-100 p-3 text-sm text-amber-900">
@@ -672,6 +676,7 @@
 
 					{#if submission}
 						<h3 class="font-medium text-gray-700 mb-3">{$_('fileEval.upload.resubmit')}</h3>
+						<p class="mb-3 text-sm text-amber-900">{$_('fileEval.upload.replacementNotice')}</p>
 					{/if}
 
 					<div

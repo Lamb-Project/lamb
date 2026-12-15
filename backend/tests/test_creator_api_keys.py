@@ -1,79 +1,103 @@
-"""Creator API keys for the OpenAI-compatible facade (#519)."""
-import hashlib
-import time
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+"""Teachers' API keys through the Creator routes (#519; access design of 13 December 2026).
+
+Until December 2026 a key opened every published assistant of its owner, and the system token
+every assistant of every organization. A key now names its assistants: the ones the teacher
+picks, or what the teacher may use when the key is made. The resolution of keys, what they
+open and the call record are tested in test_access_keys.py.
+"""
+import uuid
 
 import pytest
-from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
-import main
-from config import API_KEY
-
-KEY = 'lamb_ak_fixture-only-key'
-
-
-def request(token=None):
-    return SimpleNamespace(headers={'Authorization': f'Bearer {token}'} if token is not None else {})
+from lamb import access_keys
+from lamb import auth as lamb_auth
+from lamb.database_manager import LambDatabaseManager
+from lamb.lamb_classes import Assistant
 
 
-def fake_db(status='active', expires_at=None, api_access=True, enabled=True, found=True):
-    db = MagicMock()
-    db.get_api_key_by_hash.side_effect = lambda h: ({'id': 3, 'creator_user_id': 8, 'organization_id': 2, 'status': status,
-        'expires_at': expires_at} if found and h == hashlib.sha256(KEY.encode()).hexdigest() else None)
-    db.get_organization_by_id.return_value = {'id': 2, 'config': {'features': {'api_access': api_access}}}
-    db.get_creator_user_by_id.return_value = {'id': 8, 'user_email': 'a1@example.invalid'}
-    db.get_creator_user_by_email.return_value = {'id': 8, 'enabled': enabled}
-    db.get_published_assistants_for_org_user.return_value = [{'id': 25}, {'id': 30}]
-    return db
+@pytest.fixture(scope="module")
+def place():
+    import main
+    db = LambDatabaseManager()
+    tag = uuid.uuid4().hex[:8]
+    org = db.create_organization(f"api-keys-{tag}", "API keys", config={"features": {"api_access": True}})
+    users = {}
+    for name in ("owner", "other"):
+        email = f"{name}-{tag}@example.invalid"
+        db.create_creator_user(user_email=email, user_name=name, password="a-password-0123456789", organization_id=org)
+        user = db.get_creator_user_by_email(email)
+        users[name] = (user, {"Authorization": "Bearer " + lamb_auth.create_token(
+            {"sub": str(user["id"]), "email": email, "role": "user"})})
+    owner = users["owner"][0]
+    made = []
+    for name, publish in (("one", True), ("two", True), ("draft", False)):
+        aid = db.add_assistant(Assistant(name=f"{name}-{tag}", organization_id=org, owner=owner["email"],
+                                         api_callback="{}", description="", system_prompt="", prompt_template="{user_input}",
+                                         pre_retrieval_endpoint="", post_retrieval_endpoint="", RAG_endpoint="",
+                                         RAG_Top_k=0, RAG_collections=""))
+        if publish:
+            db.publish_assistant(aid, name, owner["email"], f"g-{aid}", name, f"keys-{tag}-{aid}")
+        made.append(aid)
+    return {"db": db, "client": TestClient(main.app, raise_server_exceptions=False), "users": users,
+            "one": made[0], "two": made[1], "draft": made[2]}
 
 
-def resolve(token, **state):
-    db = fake_db(**state)
-    with patch.object(main, 'LambDatabaseManager', return_value=db):
-        return main._resolve_facade_identity(request(token)), db
+def test_a_key_made_without_a_choice_names_what_the_teacher_may_use(place):
+    made = place["client"].post("/creator/api-keys", headers=place["users"]["owner"][1], json={"label": "app"})
+    assert made.status_code == 201, made.text
+    body = made.json()
+    assert body["api_key"].startswith("lamb_ak_") and sorted(body["assistant_ids"]) == sorted([place["one"], place["two"]])
+    key = access_keys.from_bearer(place["db"], body["api_key"])
+    assert access_keys.assistant_ids(place["db"], key) == {place["one"], place["two"]}
 
 
-def test_system_token_is_system():
-    assert resolve(API_KEY)[0] == {'kind': 'system'}
+def test_a_key_can_name_one_assistant(place):
+    made = place["client"].post("/creator/api-keys", headers=place["users"]["owner"][1],
+                                json={"label": "one only", "assistant_ids": [place["one"]]})
+    assert made.status_code == 201 and made.json()["assistant_ids"] == [place["one"]]
+    key = access_keys.from_bearer(place["db"], made.json()["api_key"])
+    assert access_keys.assistant_ids(place["db"], key) == {place["one"]}
 
 
-def test_valid_creator_key_resolves_to_its_creator_and_is_touched():
-    identity, db = resolve(KEY)
-    assert identity == {'kind': 'creator', 'user_id': 8, 'organization_id': 2, 'email': 'a1@example.invalid'}
-    db.touch_api_key.assert_called_once_with(3)
+def test_a_key_cannot_name_an_assistant_the_teacher_may_not_use(place):
+    for named in ([place["draft"]], [place["one"], 999999]):
+        refused = place["client"].post("/creator/api-keys", headers=place["users"]["owner"][1], json={"assistant_ids": named})
+        assert refused.status_code == 400, named
+    assert place["client"].post("/creator/api-keys", headers=place["users"]["other"][1], json={}).status_code == 400
 
 
-@pytest.mark.parametrize('state', [
-    {'status': 'revoked'}, {'expires_at': int(time.time()) - 1}, {'api_access': False},
-    {'enabled': False}, {'found': False}])
-def test_invalid_creator_keys_resolve_to_nothing(state):
-    identity, db = resolve(KEY, **state)
-    assert identity is None
-    db.touch_api_key.assert_not_called()
+def test_the_list_shows_metadata_and_assistants_never_the_key(place):
+    made = place["client"].post("/creator/api-keys", headers=place["users"]["owner"][1], json={"assistant_ids": [place["two"]]}).json()
+    listed = place["client"].get("/creator/api-keys", headers=place["users"]["owner"][1])
+    assert listed.status_code == 200
+    entry = next(k for k in listed.json() if k["id"] == made["id"])
+    assert entry["assistant_ids"] == [place["two"]] and entry["status"] == "active"
+    assert made["api_key"] not in listed.text
+    assert all(k["id"] != made["id"] for k in place["client"].get("/creator/api-keys", headers=place["users"]["other"][1]).json())
 
 
-@pytest.mark.parametrize('token', [None, '', 'wrong', 'tést'])
-def test_missing_or_wrong_credentials_resolve_to_nothing(token):
-    assert resolve(token)[0] is None
+def test_only_its_owner_revokes_a_key(place):
+    made = place["client"].post("/creator/api-keys", headers=place["users"]["owner"][1], json={}).json()
+    assert place["client"].delete(f"/creator/api-keys/{made['id']}", headers=place["users"]["other"][1]).status_code == 404
+    assert access_keys.from_bearer(place["db"], made["api_key"]) is not None
+    assert place["client"].delete(f"/creator/api-keys/{made['id']}", headers=place["users"]["owner"][1]).status_code == 204
+    assert access_keys.from_bearer(place["db"], made["api_key"]) is None
 
 
-def test_models_list_requires_a_credential():
-    with patch.object(main, 'LambDatabaseManager', return_value=fake_db()), \
-         patch.object(main, 'helper_get_all_assistants', return_value=[{'id': 25}, {'id': 30}, {'id': 99}]):
-        import asyncio
-        with pytest.raises(HTTPException) as exc:
-            asyncio.run(main.get_models(request()))
-        assert exc.value.status_code == 401
+def test_no_key_without_api_access_for_the_organization(place):
+    db = place["db"]
+    org = db.get_organization_by_id(place["users"]["owner"][0]["organization_id"])
+    db.update_organization_config(org["id"], {**org["config"], "features": {"api_access": False}})
+    try:
+        assert place["client"].post("/creator/api-keys", headers=place["users"]["owner"][1], json={}).status_code == 403
+    finally:
+        db.update_organization_config(org["id"], {**org["config"], "features": {"api_access": True}})
 
 
-def test_models_list_is_scoped_for_a_creator_key_and_full_for_the_system_token():
-    import asyncio, json
-    assistants = [{'id': 25}, {'id': 30}, {'id': 99}]
-    with patch.object(main, 'LambDatabaseManager', return_value=fake_db()), \
-         patch.object(main, 'helper_get_all_assistants', return_value=assistants), \
-         patch.object(main, '_get_assistant_capabilities', return_value={}):
-        creator = json.loads(asyncio.run(main.get_models(request(KEY))).body)
-        system = json.loads(asyncio.run(main.get_models(request(API_KEY))).body)
-    assert [m['id'] for m in creator['data']] == ['lamb_assistant.25', 'lamb_assistant.30']
-    assert len(system['data']) == 3
+def test_the_page_lists_the_assistants_a_new_key_may_open(place):
+    listed = place["client"].get("/creator/api-keys/assistants", headers=place["users"]["owner"][1])
+    assert listed.status_code == 200, listed.text
+    assert sorted(a["id"] for a in listed.json()) == sorted([place["one"], place["two"]])
+    assert all(a["name"] for a in listed.json())
+    assert place["client"].get("/creator/api-keys/assistants", headers=place["users"]["other"][1]).json() == []

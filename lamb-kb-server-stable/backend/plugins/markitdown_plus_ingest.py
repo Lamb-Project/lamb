@@ -370,13 +370,17 @@ class MarkItDownPlusPlugin(IngestPlugin):
         
         return params, warnings
     
-    def _get_openai_client(self, api_key: str) -> Optional[Any]:
-        """Create an OpenAI client if available."""
+    def _get_openai_client(self, api_key: str, base_url: Optional[str] = None) -> Optional[Any]:
+        """Create an OpenAI client if available. `base_url` is the provider address the KB server
+        was given for this collection (the deployment's gateway, for instance); without it the
+        client uses the provider's public address."""
         if not api_key:
             return None
-        
+
         try:
             from openai import OpenAI
+            if base_url:
+                return OpenAI(api_key=api_key, base_url=base_url)
             return OpenAI(api_key=api_key)
         except ImportError:
             logger.warning("OpenAI package not installed, LLM image descriptions unavailable")
@@ -1012,6 +1016,7 @@ class MarkItDownPlusPlugin(IngestPlugin):
         citation = params.get("citation")
         provided_file_url = params.get("file_url", "")
         openai_api_key = params.get("openai_api_key")
+        openai_base_url = params.get("openai_base_url")
         collection_owner = params.get("collection_owner", "")
         collection_name = params.get("collection_name", "")
         stats_callback = kwargs.get("stats_callback")
@@ -1029,7 +1034,7 @@ class MarkItDownPlusPlugin(IngestPlugin):
         openai_client = None
         if image_mode == "llm":
             if openai_api_key:
-                openai_client = self._get_openai_client(openai_api_key)
+                openai_client = self._get_openai_client(openai_api_key, openai_base_url)
                 if not openai_client:
                     logger.warning("[markitdown_plus] Failed to create OpenAI client, falling back to 'basic' mode")
                     image_mode = "basic"

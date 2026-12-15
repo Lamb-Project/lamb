@@ -14,6 +14,7 @@ import time
 import uuid
 
 from lamb.aac.authorization import ActionAuthorizer
+from lamb.aac.plan_fields import STEP_ID, dependency_problem, report_problem
 from lamb.aac.liteshell.shell import COMMAND_CONTRACTS, prepare_command, report_json_problem, ShellResult
 
 LIMIT = 10
@@ -226,6 +227,9 @@ class AutoWork:
             raise ValueError('This plan already has its final report. Finish it before preparing further work.')
         if not extend and current and current.get('status') in {'approved', 'running', 'uncertain'}:
             raise ValueError('Finish or reconcile the current plan before preparing another one.')
+        problem = report_problem(payload.get('report', current.get('report') if extend else None))
+        if problem:
+            raise ValueError(f'{problem[0]}: {problem[1]}')
         raw = payload.get('steps', [])
         if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_STEPS:
             raise ValueError(f'Provide 1..{MAX_STEPS} concrete steps')
@@ -236,7 +240,7 @@ class AutoWork:
                 calls += call_count(key, kwargs)
         for position, item in enumerate(raw):
             # A refusal names its step, so that a correction touches that step and nothing else.
-            label = item['id'] if isinstance(item, dict) and isinstance(item.get('id'), str) and re.fullmatch(r'[a-z][a-z0-9_]{0,39}', item['id']) else f'#{position + 1}'
+            label = item['id'] if isinstance(item, dict) and isinstance(item.get('id'), str) and STEP_ID.fullmatch(item['id']) else f'#{position + 1}'
             try:
                 entry, key, kwargs = await self._step(item, steps)
             except ValueError as error:
@@ -291,14 +295,15 @@ class AutoWork:
         if not isinstance(item, dict) or set(item) - {'id', 'title', 'command', 'after', 'when'}:
             raise ValueError('Each step has id, title, command, optional after and when=success|failure|always')
         identifier = item.get('id', '')
-        if not re.fullmatch(r'[a-z][a-z0-9_]{0,39}', identifier) or any(s['id'] == identifier for s in steps):
+        if not isinstance(identifier, str) or not STEP_ID.fullmatch(identifier) or any(s['id'] == identifier for s in steps):
             raise ValueError('Step IDs must be unique lowercase identifiers')
         command = item.get('command', '')
         if not isinstance(command, str) or len(command) > 30000:
             raise ValueError('Invalid step command')
         after, when = item.get('after'), item.get('when', 'success')
-        if when not in {'success', 'failure', 'always'} or (after and not any(s['id'] == after for s in steps)):
-            raise ValueError('A conditional step must refer to an earlier step')
+        problem = dependency_problem(after, when, {step['id'] for step in steps})
+        if problem:
+            raise ValueError(f'{problem[0]}: {problem[1]}')
         preview = substitute(command, steps, preview=True)
         shell = self.agent.shell
         try:
@@ -350,8 +355,6 @@ class AutoWork:
         if type(evaluate) is not bool:
             raise ValueError('evaluate must be boolean; it covers only runs created by this plan')
         if report is not None:
-            if not isinstance(report, dict) or set(report) - {'title', 'assistant_id', 'analysis_id'} or not {'title', 'assistant_id'} <= set(report) or not isinstance(report['title'], str) or not 1 <= len(report['title']) <= 250:
-                raise ValueError('report requires title and a verified assistant_id')
             report = dict(report)
             report['assistant_id'] = await self._assistant(report['assistant_id'])
             if report.get('analysis_id'):
@@ -412,6 +415,17 @@ class AutoWork:
         assistant = str(assistant_argument('test.evaluate', args, kwargs or {}))
         return any(str(r.get('id')) == args[0] and str(r.get('assistant_id')) == assistant
                    for step in plan['steps'] for r in runs(step.get('result')) if step.get('status') == 'completed')
+
+    def report_spec(self):
+        """A missing or completed report cannot be repaired by another approval card."""
+        plan = self.task.get('plan') or {}
+        if plan.get('report_id'):
+            raise ValueError('This plan already saved its report. Use lamb plan status to find it.')
+        if not plan.get('report'):
+            raise ValueError('This plan has no report. If a report was requested, include title and assistant_id in the plan report field.')
+        if plan.get('status') not in {'approved', 'running'}:
+            raise ValueError('This plan is no longer active. Check lamb plan status.')
+        return plan['report']
 
     def covered(self, command):
         key, args, kwargs, _ = prepare_command(command)
@@ -488,8 +502,16 @@ class AutoWork:
                 self.save()
             await self.progress()
         pending = unevaluated(plan) if plan.get('evaluate') else []
-        evaluate = f"evaluate runs {', '.join(pending)} (debug runs need no evaluation)" if pending else 'evaluate the runs if requested'
-        return self.answer(plan, plan_id=plan['id'], next=f'Read actual results, {evaluate}, save the report, then plan finish.')
+        actions = ["Read actual results"]
+        if pending:
+            actions.append(f"evaluate runs {', '.join(pending)} (debug runs need no evaluation)")
+        if plan.get('report') and not plan.get('report_id'):
+            if plan['report'].get('analysis_id'):
+                actions.append('save the activity analysis with lamb report save --json using content and exact reviewed_labels')
+            else:
+                actions.append('save with lamb report save --content TEXT (LAMB attaches answered runs automatically)')
+        actions.append('run lamb plan finish')
+        return self.answer(plan, plan_id=plan['id'], next=', then '.join(actions) + '.')
 
     def answer(self, plan, **fields):
         """What the model gets back from a plan. Whole when it fits in one result. A larger one would be cut to a
@@ -550,7 +572,10 @@ class AutoWork:
         return cost, batch
 
     async def execute(self, command, *, confirmed=False, review=None, batch_snapshot=None):
-        key, args, kwargs, _ = prepare_command(command)
+        key, args, kwargs, help_requested = prepare_command(command)
+        # Syntax discovery must never create a journal entry for a write or spend a grant.
+        if help_requested and key.startswith('moodle.'):
+            return await self.agent.shell.execute(command)
         if key in CONTROL or key == 'report.save':
             return await self.agent.shell.execute(command, confirmed=confirmed, review=review)
         if self.task['tools'] >= MAX_TOOLS:
@@ -685,9 +710,7 @@ class AutoWork:
                 'session_id': self.agent.session_id, 'change_id': entry['id']})
         if key == 'report.save':
             plan = self.task.get('plan') or {}
-            spec = plan.get('report')
-            if not spec or plan.get('report_id'):
-                raise ValueError('Prepare a plan including report: {title, assistant_id} first')
+            spec = self.report_spec()
             if any(s['status'] in {'pending', 'running', 'uncertain'} for s in plan['steps']):
                 raise ValueError('Resolve the remaining plan steps before saving the final report.')
             missing = unevaluated(plan) if plan.get('evaluate') else []
@@ -696,6 +719,10 @@ class AutoWork:
                                  + '. Debug runs and runs a step only listed need no evaluation.')
             # Structured input preserves Markdown newlines without guessing at
             # whether literal backslash sequences in source text are escapes.
+            # The approved draft selects the evidence source. A test plan has
+            # no access to student conversations through this command.
+            analysis = bool(spec.get('analysis_id'))
+            unused = False
             if 'json' in kwargs:
                 if 'content' in kwargs or 'reviewed' in kwargs:
                     raise ValueError('Use --json or --content/--reviewed, not both')
@@ -705,51 +732,63 @@ class AutoWork:
                     raise ValueError(report_json_problem(kwargs['json'])) from None
                 if not isinstance(payload, dict) or set(payload) - {'content', 'reviewed_chat_ids', 'reviewed_labels'}:
                     raise ValueError('Report JSON accepts content and reviewed_chat_ids or reviewed_labels only')
+                if not analysis and ('reviewed_chat_ids' in payload or 'reviewed_labels' in payload):
+                    unused = True
+                    payload = {'content': payload.get('content')}
                 if 'reviewed_chat_ids' in payload and 'reviewed_labels' in payload:
                     raise ValueError('Choose reviewed_chat_ids or reviewed_labels, not both')
                 content = payload.get('content', '')
                 reviewed = payload.get('reviewed_chat_ids', [])
             else:
                 content = kwargs.get('content', '')
-                reviewed = json.loads(kwargs.get('reviewed', '[]'))
+                unused = not analysis and 'reviewed' in kwargs
+                reviewed = json.loads(kwargs.get('reviewed', '[]')) if analysis else []
             if not isinstance(content, str) or not 1 <= len(content) <= 100000:
                 raise ValueError('Report content must be 1..100000 characters')
             if not isinstance(reviewed, list) or any(not isinstance(v, str) for v in reviewed):
                 raise ValueError('reviewed_chat_ids must be a list of conversation IDs')
             assistant_id = await self._assistant(spec['assistant_id'])
+            if analysis:
+                path = f"/creator/analytics/assistant/{assistant_id}/analysis-reports/{spec['analysis_id']}"
+                # A previous POST may have committed before the session lost its connection.
+                # Read under current access before resolving labels or considering a retry.
+                receipt = await self.agent.shell._get_http().get(path, params={'draft': 'true'})
             if 'json' in kwargs and 'reviewed_labels' in payload:
                 labels = payload['reviewed_labels']
                 if not spec.get('analysis_id') or not isinstance(labels, list) or any(not isinstance(v, str) for v in labels):
                     raise ValueError('reviewed_labels requires an activity analysis and a list of exact Conversation labels')
-                receipt = await self.agent.shell._get_http().get(
-                    f"/creator/analytics/assistant/{assistant_id}/analysis-reports/{spec['analysis_id']}", params={'draft': 'true'})
                 references = {ref['label']: ref['chat_id'] for ref in receipt.get('evidence', [])}
                 if any(label not in references for label in labels):
                     raise ValueError('Unknown reviewed label. Reread the receipt and use its exact Conversation labels.')
                 reviewed = [references[label] for label in labels]
-            if spec.get('analysis_id') and not plan.get('partial_review_checked'):
+            if analysis and 'content' not in receipt and not plan.get('partial_review_checked'):
                 # JAP ANA-13, 2 December: a Full audit of 50 read one page (12) and its prose said 50.
                 plan['partial_review_checked'] = True
                 self.save()
-                receipt = await self.agent.shell._get_http().get(
-                    f"/creator/analytics/assistant/{assistant_id}/analysis-reports/{spec['analysis_id']}", params={'draft': 'true'})
                 provided = len(receipt.get('evidence', []))
                 if provided and len(set(reviewed)) < provided:
                     raise ValueError(PARTIAL_REVIEW.format(reviewed=len(set(reviewed)), provided=provided))
             report = {'id': str(uuid.uuid4()), 'title': spec['title'], 'content': content,
                       'task_id': self.task['id'], 'created_at': stamp(),
                       'destination': {'resource': 'assistant', 'id': assistant_id, 'tab': 'tests'},
-                      'run_ids': [r['id'] for s in plan['steps'] for r in runs(s.get('result'))],
+                      'run_ids': answered_runs(plan),
                       'calls': self.task['calls'], 'tools': self.task['tools']}
-            if spec.get('analysis_id'):
-                report = await self.agent.shell._get_http().post(
-                    f"/creator/analytics/assistant/{assistant_id}/analysis-reports/{spec['analysis_id']}",
-                    json={'title': spec['title'], 'content': content, 'reviewed_chat_ids': reviewed})
+            if analysis:
+                if 'content' in receipt:
+                    if (receipt.get('title'), receipt['content'], receipt.get('reviewed_chat_ids')) != (
+                            spec['title'], content, sorted(set(reviewed))):
+                        raise ValueError('The analysis was already saved with different content. Read it before preparing another report.')
+                    report = receipt
+                else:
+                    report = await self.agent.shell._get_http().post(path,
+                        json={'title': spec['title'], 'content': content, 'reviewed_chat_ids': reviewed})
                 report = {**report, 'task_id': self.task['id'], 'kind': 'activity-analysis'}
             self.state['reports'].append(report)
             plan['report_id'] = report['id']
             self.save()
             await self.progress()
+            if unused:
+                return {**report, 'notice': 'Ignored conversation fields. This report uses only the approved plan’s answered runs.'}
             return report
         if key == 'report.get':
             report = next((r for r in self.state['reports'] if r['id'] == args[0]), None)

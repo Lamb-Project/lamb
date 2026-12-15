@@ -62,6 +62,11 @@ def validate_archive(content, suffix):
         raise ValueError('Invalid Office/EPUB document') from None
 
 
+class TemporaryDownloadError(ValueError):
+    """A read-only transfer failed before an import was prepared."""
+    status_code = 503
+
+
 def download_file(base_url, token, item, *, single_file):
     base=urlsplit(base_url);url=urlsplit(item['url'])
     path=unquote(url.path)
@@ -92,6 +97,8 @@ def download_file(base_url, token, item, *, single_file):
             # Moodle required_param accepts form fields. Never put a credential
             # into a URL (including reverse-proxy and HTTP exception logs).
             with client.stream('POST',endpoint,data={'token':token}) as response:
+                if response.status_code in {408, 429} or 500 <= response.status_code < 600:
+                    raise TemporaryDownloadError('Moodle document is temporarily unavailable. Try again later.')
                 if response.status_code!=200:
                     raise ValueError('Moodle file download failed; no document imported')
                 content=bytearray()
@@ -101,7 +108,7 @@ def download_file(base_url, token, item, *, single_file):
                 mime=response.headers.get('content-type','application/octet-stream')
     except httpx.HTTPError:
         # HTTP exception URLs may contain the Moodle token.
-        raise ValueError('Moodle file download failed; no document imported') from None
+        raise TemporaryDownloadError('Moodle file download failed. No document imported.') from None
     if not content: raise ValueError('Moodle file is empty')
     validate_archive(content, suffix)
     if single_file:

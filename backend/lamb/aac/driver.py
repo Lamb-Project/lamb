@@ -39,7 +39,14 @@ def resolve_driver(resolver):
             raise HTTPException(status_code=503, detail="No OpenAI API key configured for this organization")
         if not model:
             raise HTTPException(503, "AAC requires a configured default model; ask the organization administrator")
-    return {'provider': provider, 'model': model, 'base_url': base_url, 'api_key': api_key}
+    target = {'provider': provider, 'model': model, 'base_url': base_url, 'api_key': api_key}
+    if settings.get("context_budget") is not None:
+        from lamb.aac.context_budget import validate
+        try:
+            target["context_budget"] = validate(settings["context_budget"], provider, model, base_url)
+        except ValueError as exc:
+            raise HTTPException(503, str(exc)) from exc
+    return target
 
 
 def public_driver(target):

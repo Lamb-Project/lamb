@@ -4,13 +4,14 @@ Provides endpoints for chat analytics and usage insights.
 
 Endpoints:
 - GET /creator/analytics/assistant/{id}/chats - List chats for an assistant
+- GET /creator/analytics/assistant/{id}/chats/export - Download filtered message rows
 - GET /creator/analytics/assistant/{id}/chats/{chat_id} - Get chat detail
 - GET /creator/analytics/assistant/{id}/stats - Get usage statistics
 - GET /creator/analytics/assistant/{id}/timeline - Get activity timeline
 
 Privacy:
 - Organization configuration determines if user data is anonymized (default: yes)
-- Only assistant owners can view analytics
+- Activity instructors read the activities they teach. Aggregate access excludes transcripts.
 
 Created: December 27, 2025
 """
@@ -19,7 +20,7 @@ from fastapi import APIRouter, HTTPException, Request, Query, Depends, Response
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 
 from lamb.services.chat_analytics_service import ChatAnalyticsService
@@ -37,6 +38,21 @@ security = HTTPBearer()
 analytics_service = ChatAnalyticsService()
 assistant_service = AssistantService()
 db_manager = LambDatabaseManager()
+
+
+def _date_range(start_date: Optional[str], end_date: Optional[str]):
+    """The bounds of an analytics date filter. A bare date as the end bound means the whole of that day,
+    as in the activity analysis (lamb.services.activity_analysis.period): "until 2026-12-14" includes the
+    14th. Until 14 December 2026 these routes read it as midnight at its start, so a one-day range was
+    always empty and LEGATUS reported "none" for conversations that exist (JAP PAG-05)."""
+    try:
+        start = datetime.fromisoformat(start_date.replace('Z', '+00:00')) if start_date else None
+        end = datetime.fromisoformat(end_date.replace('Z', '+00:00')) if end_date else None
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"Invalid date format: {e}")
+    if end is not None and len(end_date.strip()) == 10:
+        end += timedelta(days=1, microseconds=-1)
+    return start, end
 
 
 # --- Pydantic Models ---
@@ -62,8 +78,8 @@ class ChatListResponse(BaseModel):
 
 
 class ChatUser(BaseModel):
-    id: str
-    name: str
+    id: Optional[str] = None
+    name: Optional[str] = None
     email: Optional[str] = None
 
 
@@ -72,6 +88,8 @@ class ChatMessage(BaseModel):
     role: str
     content: str
     timestamp: Optional[str] = None
+    interrupted: bool = False
+    attachment_count: int = 0
 
 
 class ChatDetailResponse(BaseModel):
@@ -116,35 +134,29 @@ class AnalyticsTimelineResponse(BaseModel):
 # --- Helper Functions ---
 
 def check_assistant_access_for_analytics(auth: AuthContext, assistant_id: int) -> str:
-    """
-    Check user's analytics access level for an assistant using AuthContext.
-    
-    Returns:
-        'full' - Owner or System Admin: can see chats, stats, timeline
-        'aggregate' - Org Admin: can see stats and timeline only (no chat content)
-        'none' - No access
-    """
-    access = auth.can_access_assistant(assistant_id)
-    
-    if access == "none":
-        return "none"
-    
-    if access == "owner" or auth.is_system_admin:
-        return "full"
-    
-    if access == "org_admin":
-        return "aggregate"
-    
-    return "none"
+    """The reader's access to an assistant's conversations (lamb.teacher_access):
+
+    'full' (owner or system administrator), 'activity' (a teacher of an activity that uses the
+    assistant: those activities' conversations only), 'aggregate' (organization administrator:
+    counts only), 'none'."""
+    from lamb.teacher_access import level
+    return level(auth, assistant_id)
 
 
-def get_anonymize_setting(user: Dict[str, Any]) -> bool:
+def _require_chat_access(auth, assistant_id):
+    level = check_assistant_access_for_analytics(auth, assistant_id)
+    if level == 'aggregate':
+        raise HTTPException(403, "Chat content is not available. Use the stats or timeline endpoints for aggregate data.")
+    if level not in ('full', 'activity'):
+        raise HTTPException(403, "You don't have access to this assistant's analytics")
+
+
+def get_anonymize_setting(org: Dict[str, Any]) -> bool:
     """
     Get anonymization setting from organization config.
     Default: True (anonymize user data)
     """
     try:
-        org = user.get('organization', {})
         config = org.get('config', {})
         
         # Check if config is a string (JSON) and parse it
@@ -155,7 +167,7 @@ def get_anonymize_setting(user: Dict[str, Any]) -> bool:
         analytics_config = config.get('analytics', {})
         
         # Default to anonymized (privacy first)
-        return analytics_config.get('anonymize_users', True)
+        return analytics_config.get('anonymize_users') is not False
         
     except Exception as e:
         logger.warning(f"Error getting anonymize setting: {e}")
@@ -165,7 +177,7 @@ def get_anonymize_setting(user: Dict[str, Any]) -> bool:
 # --- Endpoints ---
 
 def require_analysis_access(auth, assistant_id):
-    if check_assistant_access_for_analytics(auth, assistant_id) != 'full':
+    if check_assistant_access_for_analytics(auth, assistant_id) not in ('full', 'activity'):
         raise HTTPException(403, 'Analysis reports require access to conversation content')
 
 
@@ -252,28 +264,13 @@ async def list_assistant_chats(
 ):
     """List all chats for an assistant with optional date and user filtering"""
     
-    user = auth.user
+    _require_chat_access(auth, assistant_id)
     
-    # Check access - chat content requires 'full' access (owner or system admin)
-    access_level = check_assistant_access_for_analytics(auth, assistant_id)
-    if access_level == 'none':
-        raise HTTPException(status_code=403, detail="You don't have access to this assistant's analytics")
-    if access_level == 'aggregate':
-        raise HTTPException(status_code=403, detail="Chat content is not available. Use the stats or timeline endpoints for aggregate data.")
-    
-    # Parse dates
-    start_dt = None
-    end_dt = None
-    try:
-        if start_date:
-            start_dt = datetime.fromisoformat(start_date.replace('Z', '+00:00'))
-        if end_date:
-            end_dt = datetime.fromisoformat(end_date.replace('Z', '+00:00'))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=f"Invalid date format: {e}")
+    # Parse dates (a bare end date covers that whole day)
+    start_dt, end_dt = _date_range(start_date, end_date)
     
     # Get anonymization setting
-    anonymize = get_anonymize_setting(user)
+    anonymize = get_anonymize_setting(auth.organization)
     
     # Get chats
     result = analytics_service.for_auth(auth).get_chats_for_assistant(
@@ -293,6 +290,36 @@ async def list_assistant_chats(
     return result
 
 
+@router.get("/assistant/{assistant_id}/chats/export", summary="Download the filtered chat history as CSV")
+def export_assistant_chats(
+    assistant_id: int,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    user_id: Optional[str] = None,
+    search_content: Optional[str] = None,
+    format: str = Query("csv", pattern="^csv$"),
+    auth: AuthContext = Depends(get_auth_context),
+):
+    from lamb.services.chat_csv import ChatCSV
+
+    _require_chat_access(auth, assistant_id)
+    assistant = db_manager.get_assistant_by_id(assistant_id)
+    if not assistant:
+        raise HTTPException(404, "Assistant not found")
+    start, end = _date_range(start_date, end_date)
+    anonymize = get_anonymize_setting(auth.organization)
+    chats, params = analytics_service.for_auth(auth).chat_query(
+        assistant_id, start, end, user_id, search_content, anonymize)
+    selection = f"""SELECT id, title, created_at, updated_at, chat, ? AS assistant_id,
+                       ? AS assistant_name, COALESCE(NULLIF(user_name, ''), 'Anonymous') AS user_label
+                     FROM ({chats})"""
+    return ChatCSV(db_manager, selection, [assistant_id, assistant.name, *params],
+                   name=assistant.name, organization_id=assistant.organization_id, actor_id=auth.user["id"],
+                   target_type="assistant", target_id=assistant_id,
+                   filters={"start_date": start_date, "end_date": end_date, "user_id": user_id,
+                            "search_content": search_content, "anonymize_users": anonymize})
+
+
 @router.get(
     "/assistant/{assistant_id}/chats/{chat_id}",
     response_model=ChatDetailResponse,
@@ -307,17 +334,10 @@ async def get_chat_detail(
 ):
     """Get detailed chat conversation including all messages"""
     
-    user = auth.user
-    
-    # Check access - chat content requires 'full' access (owner or system admin)
-    access_level = check_assistant_access_for_analytics(auth, assistant_id)
-    if access_level == 'none':
-        raise HTTPException(status_code=403, detail="You don't have access to this assistant's analytics")
-    if access_level == 'aggregate':
-        raise HTTPException(status_code=403, detail="Chat content is not available. Use the stats or timeline endpoints for aggregate data.")
+    _require_chat_access(auth, assistant_id)
     
     # Get anonymization setting
-    anonymize = get_anonymize_setting(user)
+    anonymize = get_anonymize_setting(auth.organization)
     
     # Get chat detail
     result = analytics_service.for_auth(auth).get_chat_detail(
@@ -328,6 +348,8 @@ async def get_chat_detail(
     
     if not result:
         raise HTTPException(status_code=404, detail="Chat not found or not associated with this assistant")
+    if anonymize and result.get("user", {}).get("id") is None:
+        result["user"] = {"id": None, "name": None, "email": None}
     
     return result
 
@@ -353,16 +375,8 @@ async def get_assistant_stats(
     if access_level == 'none':
         raise HTTPException(status_code=403, detail="You don't have access to this assistant's analytics")
     
-    # Parse dates
-    start_dt = None
-    end_dt = None
-    try:
-        if start_date:
-            start_dt = datetime.fromisoformat(start_date.replace('Z', '+00:00'))
-        if end_date:
-            end_dt = datetime.fromisoformat(end_date.replace('Z', '+00:00'))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=f"Invalid date format: {e}")
+    # Parse dates (a bare end date covers that whole day)
+    start_dt, end_dt = _date_range(start_date, end_date)
     
     # Get stats
     result = analytics_service.for_auth(auth).get_assistant_stats(
@@ -403,16 +417,8 @@ async def get_assistant_timeline(
     if period not in ["day", "week", "month"]:
         raise HTTPException(status_code=400, detail="Period must be 'day', 'week', or 'month'")
     
-    # Parse dates
-    start_dt = None
-    end_dt = None
-    try:
-        if start_date:
-            start_dt = datetime.fromisoformat(start_date.replace('Z', '+00:00'))
-        if end_date:
-            end_dt = datetime.fromisoformat(end_date.replace('Z', '+00:00'))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=f"Invalid date format: {e}")
+    # Parse dates (a bare end date covers that whole day)
+    start_dt, end_dt = _date_range(start_date, end_date)
     
     # Get timeline
     result = analytics_service.for_auth(auth).get_assistant_timeline(

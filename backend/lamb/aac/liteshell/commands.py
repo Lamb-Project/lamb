@@ -170,15 +170,15 @@ async def assistant_debug(ctx: "CommandContext", args: list[str], kwargs: dict) 
 
 @register("assistant.create")
 async def assistant_create(ctx: "CommandContext", args: list[str], kwargs: dict) -> Any:
-    """Create a new assistant."""
+    """Create an assistant. Use --model-role default or fast, or select a specific --connector and --llm."""
     if not args:
-        raise ValueError("Usage: lamb assistant create <name> [--system-prompt ...] [--llm ...]")
+        raise ValueError("Usage: lamb assistant create <name> [--system-prompt ...] [--model-role default|fast | --connector ... --llm ...] [--temperature lowest|standard|high]")
     name = args[0]
     if kwargs.get("rubric_id"):
         await ctx.http.get(f"/creator/rubrics/{kwargs['rubric_id']}")
 
     metadata: dict[str, Any] = {}
-    for key in ("llm", "connector", "prompt_processor", "rag_processor",
+    for key in ("model_role", "llm", "connector", "prompt_processor", "rag_processor", "temperature",
                 "rubric_id", "rubric_format"):
         if key in kwargs:
             metadata[key] = kwargs[key]
@@ -207,7 +207,7 @@ async def assistant_create(ctx: "CommandContext", args: list[str], kwargs: dict)
 
 @register("assistant.update")
 async def assistant_update(ctx: "CommandContext", args: list[str], kwargs: dict) -> Any:
-    """Update an assistant. Fetches current state and merges your changes."""
+    """Edit an assistant. Set --model-role default or fast, or switch to a specific --connector and --llm."""
     if not args:
         raise ValueError("Usage: lamb assistant update <id> [--name ...] [--system-prompt ...]")
     assistant_id = args[0]
@@ -243,18 +243,24 @@ async def assistant_update(ctx: "CommandContext", args: list[str], kwargs: dict)
     if "rag_collections" in kwargs:
         body["RAG_collections"] = await _resolve_kb_ids(ctx, kwargs["rag_collections"])
 
-    # Merge metadata: start from current, overlay changes
-    existing_meta = {}
+    # Keep the saved provider selection through unrelated edits, including empty discovery.
     raw_meta = current.get("metadata") or current.get("api_callback") or "{}"
-    if isinstance(raw_meta, str):
-        try:
-            existing_meta = json.loads(raw_meta)
-        except (json.JSONDecodeError, TypeError):
-            pass
-    elif isinstance(raw_meta, dict):
-        existing_meta = raw_meta
+    try:
+        existing_meta = json.loads(raw_meta) if isinstance(raw_meta, str) else raw_meta
+    except json.JSONDecodeError as exc:
+        raise ValueError("Cannot safely edit malformed saved assistant metadata.") from exc
+    if not isinstance(existing_meta, dict):
+        raise ValueError("Expected an object for saved assistant metadata.")
+    existing_meta = dict(existing_meta)
+    if "model_role" in kwargs:
+        existing_meta.pop("connector", None)
+        existing_meta.pop("llm", None)
+    elif "llm" in kwargs or "connector" in kwargs:
+        if "model_role" in existing_meta and not (kwargs.get("connector") and kwargs.get("llm")):
+            raise ValueError("Switching to a specific model requires both --connector and --llm.")
+        existing_meta.pop("model_role", None)
 
-    for key in ("llm", "connector", "prompt_processor", "rag_processor",
+    for key in ("model_role", "llm", "connector", "prompt_processor", "rag_processor", "temperature",
                 "rubric_id", "rubric_format"):
         if key in kwargs:
             existing_meta[key] = kwargs[key]
@@ -402,6 +408,8 @@ async def test_add(ctx: "CommandContext", args: list[str], kwargs: dict) -> Any:
         raise ValueError("Usage: lamb test add <assistant_id> <title> --message \"text\"")
     assistant_id = args[0]
     title = args[1] if len(args) > 1 else kwargs.get("title", "Test case")
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("Give this test case a title.")
     message = kwargs.get("message", kwargs.get("m", ""))
     if not message and "messages" not in kwargs:
         raise ValueError("Provide --message or --messages with the test input")
@@ -427,8 +435,10 @@ async def test_update(ctx: "CommandContext", args: list[str], kwargs: dict) -> A
             if name in kwargs:
                 body[field] = kwargs[name]
                 break
+    if "title" in body and (not isinstance(body["title"], str) or not body["title"].strip()):
+        raise ValueError("Give this test case a title.")
     if "message" in kwargs or "m" in kwargs:
-        body["messages"] = [{"role":"user","content":kwargs.get("message",kwargs.get("m"))}]
+        body["messages"] = _messages(kwargs)
     if not body:
         raise ValueError("Provide at least one field to update")
     return _unwrap(await ctx.http.put(
@@ -446,7 +456,9 @@ async def test_run(ctx: "CommandContext", args: list[str], kwargs: dict) -> Any:
         "debug_bypass": bypass is True or bypass == "true",
     }
     scenario_id = kwargs.get("case", kwargs.get("scenario", kwargs.get("s")))
-    if scenario_id:
+    if any(key in kwargs for key in ("case", "scenario", "s")):
+        if not isinstance(scenario_id, str) or not scenario_id.strip():
+            raise ValueError("Choose a saved test case or omit --case to run all cases.")
         body["scenario_id"] = scenario_id
         if ctx.knowledge.get('test_request_id'):
             body['request_id'] = ctx.knowledge['test_request_id']
@@ -798,13 +810,12 @@ def help_cmd(ctx: "CommandContext", args: list[str], kwargs: dict) -> dict[str, 
         result[f"lamb {key.replace('.', ' ')}"] = doc.split("\n")[0].strip()
     moodle=ctx.knowledge.get('moodle')
     if moodle:
-        from lamb.moodle.contract import command_specs
-        from lamb.moodle.task_contract import task_specs
-        from lamb.moodle.document_contract import document_specs
-        specs = {**command_specs(), **task_specs(), **document_specs()}
+        from lamb.moodle.contract import shell_specs
+        specs = shell_specs()
         for key in sorted(moodle.available()):
-            spec=specs.get(key.removeprefix('moodle.'))
-            result[key.replace('.', ' ')]=spec.description if spec else ('Import a listed Moodle file into owned LAMB grounding, after confirmation.' if key=='moodle.import.file' else 'Read or refresh the private Moodle course cache.')
+            spec = specs.get(key.removeprefix('moodle.'))
+            if spec:
+                result[key.replace('.', ' ')] = spec.description
 
     return result
 
@@ -969,14 +980,17 @@ def _messages(kwargs):
     if 'messages' in kwargs:
         if 'message' in kwargs or 'm' in kwargs:
             raise ValueError('Use either --messages JSON or --message TEXT')
-        messages = json.loads(kwargs['messages'])
+        try:
+            messages = json.loads(kwargs['messages'])
+        except (ValueError, TypeError):
+            raise ValueError("Use a JSON array of messages with role and content.") from None
         if not isinstance(messages, list) or not messages or not all(
-            isinstance(m, dict) and m.get('role') in {'user', 'assistant', 'system'}
+            isinstance(m, dict) and m.get('role') in ('user', 'assistant', 'system')
             and isinstance(m.get('content'), str) and m['content'].strip() for m in messages):
             raise ValueError('messages must be a nonempty JSON array of role/content messages')
         return messages
     message = kwargs.get('message', kwargs.get('m', ''))
-    if not message:
+    if not isinstance(message, str) or not message.strip():
         raise ValueError('Provide --message TEXT or --messages JSON')
     return [{'role': 'user', 'content': message}]
 
@@ -1320,7 +1334,8 @@ def _prompt_filters(metadata, kwargs):
         enabled = kwargs["random_filter"] in (True, "true")
     elif "no_random_filter" in kwargs:
         enabled = kwargs["no_random_filter"] not in (True, "true")
-    apply_prompt_filter_options(metadata, definition=kwargs.get("prompt_filters"), random_filter=enabled)
+    apply_prompt_filter_options(metadata, definition=kwargs.get("prompt_filters"), random_filter=enabled,
+                                notepad=kwargs.get("notepad"))
 
 
 @register("assistant.preview-filters")
@@ -1331,3 +1346,31 @@ async def assistant_preview_filters(ctx, args, kwargs):
     md = json.loads(md) if isinstance(md, str) else md
     return _unwrap(await ctx.http.post("/creator/assistant/prompt-filters/preview", json={
         "system_prompt": current.get("system_prompt", ""), "metadata": md}))
+
+
+@register("notepad.list")
+async def notepad_list(ctx, args, kwargs):
+    """List Notepads, optionally filtered with --search and --page."""
+    from .notepads import execute
+    return await execute(ctx, "notepad.list", args, kwargs)
+
+
+@register("notepad.get")
+async def notepad_get(ctx, args, kwargs):
+    """Show titles and revision. Add --page NUMBER to read that page."""
+    from .notepads import execute
+    return await execute(ctx, "notepad.get", args, kwargs)
+
+
+@register("notepad.create")
+async def notepad_create(ctx, args, kwargs):
+    """Create a private Notepad, optionally with --pages JSON containing title and text pairs."""
+    from .notepads import execute
+    return await execute(ctx, "notepad.create", args, kwargs)
+
+
+@register("notepad.add-page")
+async def notepad_add(ctx, args, kwargs):
+    """Append one page using --revision N --title TITLE --text TEXT."""
+    from .notepads import execute
+    return await execute(ctx, "notepad.add-page", args, kwargs)

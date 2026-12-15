@@ -1,12 +1,13 @@
 <!-- src/lib/components/assistants/AssistantForm.svelte -->
 <script>
  import { clearWorkspaceDirty } from '$lib/services/frontendManage';
-	import { _ } from '$lib/i18n';
+	import { _, locale } from '$lib/i18n';
+	import { promptStarter, followsPluginDefault } from './logic/promptStarters.js';
 	import { assistantConfigStore } from '$lib/stores/assistantConfigStore';
-	import { tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { createAssistant, updateAssistant, validatePromptFilters } from '$lib/services/assistantService';
-	import { extractModelsFromConnectorData, selectModel } from './logic/assistantFormUtils.svelte.js';
+	import { modelChoices, providerChoices, savedChoice } from './logic/modelChoice.js';
+	import { extractModelsFromConnectorData } from './logic/assistantFormUtils.svelte.js';
 	import { isKbBasedRag, isSingleFileRag, isRubricRag } from '$lib/utils/ragProcessorHelpers.js';
 	import { validateImportedAssistant } from './logic/importAssistantValidator.js';
 	import { createAssistantFormState, resetFormFieldsToDefaults, populateFormFields, revertToInitial, clearRagDependentState, handleFieldChange } from './logic/assistantFormState.svelte.js';
@@ -39,10 +40,7 @@
 	const form = createAssistantFormState();
 
 	// --- Derived values (component-level, depend on store) ---
-	let availableModels = $derived.by(() => {
-		const data = $assistantConfigStore?.systemCapabilities?.connectors?.[form.selectedConnector];
-		return extractModelsFromConnectorData(data);
-	});
+	let availableModels = $derived(modelChoices($assistantConfigStore?.systemCapabilities, form.selectedConnector));
 
 	// --- Reactive UI Logic ---
 	const showRubricSelector = $derived(isRubricRag(form.selectedRagProcessor));
@@ -59,9 +57,41 @@
 	}
 	// LAMB adds the rubric at the end of the system prompt, so the template is the input and nothing else.
 	const rubricTemplateFixed = $derived(showRubricSelector && !savedTheEarlierWay());
+	// Follow the selected source and UI language only on an untouched new draft.
+	let followStarter = $state(false);
+	/** @type {string | null} */
+	let beforeRubric = $state(null);
+	const suggestion = $derived(promptStarter(
+		$assistantConfigStore.systemCapabilities?.rag_prompt_starters,
+		form.selectedPromptProcessor, form.selectedRagProcessor, $locale
+	));
+
+	function startNewDraft() {
+		resetFormFieldsToDefaults(form, () => availableModels);
+		beforeRubric = null;
+		followStarter = followsPluginDefault(get(assistantConfigStore).configDefaults?.config?.prompt_template);
+	}
+
+	function keepTemplate() {
+		followStarter = false;
+		beforeRubric = null;
+	}
+
 	$effect(() => {
-		if (rubricTemplateFixed && form.configInitialized && form.prompt_template !== '{user_input}') {
-			form.prompt_template = '{user_input}';
+		if (!form.configInitialized) return;
+		if (rubricTemplateFixed) {
+			if (beforeRubric === null) beforeRubric = form.prompt_template;
+			if (form.prompt_template !== '{user_input}') form.prompt_template = '{user_input}';
+			return;
+		}
+		if (beforeRubric !== null) {
+			form.prompt_template = beforeRubric;
+			beforeRubric = null;
+		}
+		// The text itself must not be a dependency. A binding can update it
+		// before Svelte dispatches the teacher's input handler.
+		if (form.formState === 'create' && followStarter && suggestion) {
+			form.prompt_template = suggestion;
 		}
 	});
 
@@ -76,10 +106,21 @@
 		await fetchUserFiles(form, { force, assistant });
 	}
 
-	async function doFetchRubricsList() {
-		if (!isMounted) return;
-		await fetchRubricsList(form);
+	/** @param {Parameters<typeof fetchRubricsList>[1]} page */
+	async function doFetchRubricsList(page) {
+		if (!isMounted || page?.signal?.aborted) return;
+		return fetchRubricsList(form, page);
 	}
+
+	// Refresh on each new editor. Organization policy can change while Creator is open.
+	let requestedFor = $state(/** @type {string | null} */ (null));
+	$effect(() => {
+		const identity = assistant ? String(assistant.id) : 'create';
+		if (identity === requestedFor) return;
+		requestedFor = identity;
+		form.configInitialized = false;
+		void assistantConfigStore.loadConfig();
+	});
 
 	// --- Store Integration and Initialization ---
 	$effect(() => {
@@ -95,12 +136,15 @@
 			assistantDataChanged =
 				assistant.system_prompt !== form.initialAssistantData.system_prompt ||
 				assistant.prompt_template !== form.initialAssistantData.prompt_template ||
+				assistant.enabled !== form.initialAssistantData.enabled ||
+				assistant.published !== form.initialAssistantData.published ||
 				assistant.name !== form.initialAssistantData.name ||
 				assistant.description !== form.initialAssistantData.description;
 		}
 
 		if (assistantIdChanged || assistantNullStatusChanged || assistantDataChanged) {
 			if (assistant) {
+				keepTemplate();
 				form.initialAssistantData = { ...assistant };
 				form.formState = 'edit';
 				form.previousAssistantId = assistant.id;
@@ -116,7 +160,7 @@
 				form.previousAssistantId = null;
 				form.formDirty = false;
 				if (form.configInitialized) {
-					resetFormFieldsToDefaults(form, () => availableModels);
+					startNewDraft();
 				}
 			}
 		} else {
@@ -133,13 +177,6 @@
 		}
 	});
 
-	// Trigger config load if not yet loaded
-	$effect(() => {
-		if (!form.configInitialized && !$assistantConfigStore.loading && !$assistantConfigStore.systemCapabilities) {
-			assistantConfigStore.loadConfig();
-		}
-	});
-
 	// React to config becoming available
 	$effect(() => {
 		const state = $assistantConfigStore;
@@ -147,13 +184,13 @@
 			const capabilities = state.systemCapabilities;
 
 			form.promptProcessors = capabilities.prompt_processors || [];
-			form.connectorsList = Object.keys(capabilities.connectors || {});
+			form.connectorsList = providerChoices(capabilities);
 			form.ragProcessors = capabilities.rag_processors || [];
 
 			form.configInitialized = true;
 
 			if (form.formState === 'create') {
-				resetFormFieldsToDefaults(form, () => availableModels);
+				startNewDraft();
 			} else {
 				populateFormFields(form, form.initialAssistantData, () => availableModels);
 			}
@@ -184,11 +221,7 @@
 			if (!form.filesFetchAttempted && !form.loadingFiles) {
 				doFetchUserFiles();
 			}
-		} else if (isRubricRag(form.selectedRagProcessor) && form.configInitialized) {
-			if (!form.rubricsFetchAttempted && !form.loadingRubrics) {
-				tick().then(doFetchRubricsList);
-			}
-		} else {
+		} else if (!isRubricRag(form.selectedRagProcessor)) {
 			// Clear KB state AND reset attempted flag if RAG processor changes away
 			clearRagDependentState(form);
 		}
@@ -226,7 +259,8 @@
 		form.successMessage = '';
 		form.formLoading = true;
 
-		const validationError = validateSubmission(form);
+		const validationError = form.modelRole === 'named' && (!form.selectedConnector || !form.selectedLlm)
+			? $_('modelChoice.select') : validateSubmission(form);
 		if (validationError) {
 			form.formError = validationError;
 			form.formLoading = false;
@@ -321,20 +355,19 @@
 							form.name = parsedData.name || ''; // Keep original name for now, user can change
 							form.description = parsedData.description || '';
 							form.system_prompt = parsedData.system_prompt || '';
+							keepTemplate();
 							form.prompt_template = parsedData.prompt_template || '';
 							form.RAG_Top_k = parsedData.RAG_Top_k ?? 3;
 
 							// Populate selections from metadata
+							form.temperature = callbackData.temperature ?? 'standard';
+							form.attachmentLimit = callbackData.attachment_limit_bytes ? callbackData.attachment_limit_bytes / 1048576 : undefined;
 							form.promptFilters = callbackData.prompt_filters ? JSON.parse(JSON.stringify(callbackData.prompt_filters)) : null;
 							form.selectedPromptProcessor = callbackData.prompt_processor || (form.promptProcessors.length > 0 ? form.promptProcessors[0] : '');
-							form.selectedConnector = callbackData.connector || (form.connectorsList.length > 0 ? form.connectorsList[0] : '');
+							Object.assign(form, savedChoice(callbackData, storeState, true));
+							form.imageGenerationEnabled = false;
+							form.visionEnabled = callbackData.capabilities?.vision === true;
 							form.selectedRagProcessor = callbackData.rag_processor || (form.ragProcessors.length > 0 ? form.ragProcessors[0] : '');
-
-							// Set LLM based on connector
-							form.selectedLlm = selectModel(callbackData.llm, availableModels);
-							if (callbackData.llm && !availableModels.includes(callbackData.llm)) {
-								validationLog.push(`⚠️ Imported LLM '${callbackData.llm}' not available for connector '${form.selectedConnector}'. Defaulting to '${form.selectedLlm}'.`);
-							}
 
 						// Populate RAG specific fields
 						// FIX FOR ISSUE #96: Apply Load-Then-Select pattern for imports too
@@ -420,6 +453,18 @@
 				<div class="md:w-2/3 space-y-6">
 					<AssistantNameField bind:value={form.name} formState={form.formState} oninput={() => handleFieldChange(form)} />
 
+					<div>
+						<label class="inline-flex items-center gap-2 text-sm font-medium text-gray-800">
+							<input type="checkbox" bind:checked={form.enabled}
+								disabled={!!form.initialAssistantData?.published}
+								aria-describedby="assistant-availability-help"
+								onchange={() => handleFieldChange(form)} />
+							{$_('assistantAvailability.enabled')}
+						</label>
+						<p class="text-xs text-gray-600" id="assistant-availability-help">
+							{form.initialAssistantData?.published ? $_('assistantAvailability.unpublish') : $_('assistantAvailability.help')}
+						</p>
+					</div>
 					<AssistantDescriptionField
 						bind:value={form.description}
 						generationContext={{
@@ -437,6 +482,12 @@
 					bind:systemPrompt={form.system_prompt}
 					bind:promptTemplate={form.prompt_template}
 					templateFixed={rubricTemplateFixed}
+					suggestedTemplate={form.formState === 'create' ? suggestion : ''}
+					onTemplateEdited={keepTemplate}
+					onUseSuggestion={() => {
+						followStarter = true;
+						handleFieldChange(form);
+					}}
 					ragPlaceholders={form.ragPlaceholders}
 					selectedPromptProcessor={form.selectedPromptProcessor}
 					formState={form.formState}
@@ -448,6 +499,7 @@
 
 				{#if showRubricSelector}
 					<RubricSelector
+						loadPage={doFetchRubricsList}
 						rubrics={form.accessibleRubrics}
 						loading={form.loadingRubrics}
 						error={form.rubricError}
@@ -461,7 +513,7 @@
 			<div class="md:w-1/3">
 				<ConfigurationPanel
 					bind:promptFilters={form.promptFilters}
-					systemPrompt={form.system_prompt}
+					bind:systemPrompt={form.system_prompt}
 					formState={form.formState}
 					{availableModels}
 					bind:isAdvancedMode={form.isAdvancedMode}
@@ -469,8 +521,12 @@
 					connectorsList={form.connectorsList}
 					ragProcessors={form.ragProcessors}
 					bind:selectedPromptProcessor={form.selectedPromptProcessor}
+					bind:modelRole={form.modelRole}
+					bind:modelNotice={form.modelNotice}
 					bind:selectedConnector={form.selectedConnector}
 					bind:selectedLlm={form.selectedLlm}
+					bind:temperature={form.temperature}
+					bind:attachmentLimit={form.attachmentLimit}
 					bind:selectedRagProcessor={form.selectedRagProcessor}
 					bind:visionEnabled={form.visionEnabled}
 					bind:imageGenerationEnabled={form.imageGenerationEnabled}

@@ -105,7 +105,7 @@ async def invoke_small_fast_model(
             raise ValueError(f"Unsupported provider for small-fast-model: {provider}")
     
     except Exception as e:
-        logger.error(f"Error invoking small-fast-model: {e}")
+        logger.error("Fast model invocation failed (%s)", type(e).__name__)
         raise
 
 

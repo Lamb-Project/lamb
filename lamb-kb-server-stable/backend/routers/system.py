@@ -251,6 +251,11 @@ async def update_embeddings_config(
     Returns:
         A message indicating success or failure
     """
+    if config_module.embeddings_locked():
+        raise HTTPException(
+            status_code=409,
+            detail="The embeddings configuration of this KB server is set by its deployment and cannot be changed here"
+        )
     try:
         # Update the configuration (only provided fields)
         success = config_module.update_embeddings_config(

@@ -1,6 +1,10 @@
 from fastapi import APIRouter, HTTPException, Depends
+from lamb.completions.prompt_starters import rag_prompt_starters
 from fastapi.responses import StreamingResponse, Response
-from utils.pipelines.auth import bearer_security
+from lamb.completions.image_input import ImageInputRejected
+from lamb.completions import image_access
+from fastapi.security import HTTPBearer
+bearer_security = HTTPBearer()
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Any, Dict, Optional, Tuple
 import importlib
@@ -9,11 +13,10 @@ import glob
 from lamb.database_manager import LambDatabaseManager
 import json
 from lamb.logging_config import get_logger
-import config
 from lamb.auth_context import AuthContext, get_optional_auth_context
-from lamb.completions.task_routing import maybe_route_non_streaming_task
-from utils.langsmith_config import traceable_llm_call, add_trace_metadata, is_tracing_enabled
-import traceback
+from lamb.completions.task_routing import require_chat_request
+from lamb.completions.provider_error import ProviderFailure
+from utils.langsmith_config import traceable_llm_call
 import asyncio
 import time
 import uuid
@@ -50,6 +53,9 @@ async def list_processors_and_connectors(
     # Get available LLMs for each connector (organization-aware if assistant_owner is set)
     connector_info = {}
     for connector_name, connector_module in connectors.items():
+        if (connector_name == image_access.IMAGE_CONNECTOR and auth
+                and not image_access.creator_allowed(db_manager, assistant_owner)):
+            continue
         module = importlib.import_module(f"lamb.completions.connectors.{connector_name}")
         available_llms = []
         models_with_metadata = []
@@ -107,154 +113,51 @@ async def list_processors_and_connectors(
         # Add extended metadata if available
         if connector_metadata:
             connector_info[connector_name]["metadata"] = connector_metadata
-        if models_with_metadata:
-            connector_info[connector_name]["models"] = models_with_metadata
+        if models_with_metadata or available_llms:
+            from .generation_options import accepts_temperature
+            known = {row["id"]: row for row in models_with_metadata}
+            for model in available_llms:
+                known.setdefault(model, {"id": model})
+            connector_info[connector_name]["models"] = [
+                {**row, "accepts_temperature": connector_name in ("openai", "ollama")
+                 and accepts_temperature(model)}
+                for model, row in known.items()
+            ]
     
     return {
         "prompt_processors": list(pps.keys()),
         "connectors": connector_info,
-        "rag_processors": list(rag_processors.keys())
+        "rag_processors": list(rag_processors.keys()),
+        "rag_prompt_starters": rag_prompt_starters(rag_processors)
     }
+
+def bearer_key(credentials: HTTPAuthorizationCredentials = Depends(bearer_security)):
+    """The key of LAMB the caller presents. The system token is not one (access design, decision 31).
+
+    Until December 2026 this route took the system token (and before the June 2026 audit, any
+    bearer at all), and ran its own copy of the pipeline without a call record.
+    """
+    from lamb import access_keys
+    key = access_keys.from_bearer(db_manager, (credentials.credentials or "").strip())
+    if key is None:
+        raise HTTPException(status_code=401, detail="Invalid authentication token")
+    return key
+
 
 @router.post("/")
 @traceable_llm_call(name="lamb_completion_pipeline", run_type="chain", tags=["lamb", "completion"])
 async def create_completion(
     request: Dict[str, Any],
-    assistant: int,  # now expect only an assistant id as int
-    credentials: HTTPAuthorizationCredentials = Depends(bearer_security)
+    assistant: int,
+    key=Depends(bearer_key),
 ):
-    """
-    Create a completion using the specified assistant id.
-    Retrieves the assistant from the database and applies the default prompt processor and connector.
-    Returns a format compatible with OpenAI API.
-    """
-    try:
-        logger.info("Starting completion request")
-        logger.debug(f"Parameters: assistant={assistant}")
-        logger.info(f"Starting completion request: assistant={assistant}")
-        # Use helper functions to structure the process:
-        assistant_details = get_assistant_details(assistant)
-        logger.debug(f"Assistant details: {assistant_details}")
-        
-        # Add trace metadata for the assistant
-        if is_tracing_enabled():
-            add_trace_metadata("assistant_id", assistant)
-            add_trace_metadata("assistant_name", assistant_details.name)
-            add_trace_metadata("assistant_owner", assistant_details.owner)
-        
-        plugin_config = resolve_completion_config(assistant_details, parse_plugin_config(assistant_details))
-        logger.debug(f"Plugin config: {plugin_config}")
-
-        connector = plugin_config["connector"]
-        llm = plugin_config["llm"]
-        provider = _provider_for_connector(connector)
-
-        # Quota pre-check (skipped for ollama — free LLMs)
-        if connector != "ollama":
-            _check_quota(assistant, assistant_details)
-        
-        # Add trace metadata for plugins
-        if is_tracing_enabled():
-            add_trace_metadata("connector", plugin_config["connector"])
-            add_trace_metadata("llm", plugin_config["llm"])
-            add_trace_metadata("prompt_processor", plugin_config["prompt_processor"])
-            add_trace_metadata("rag_processor", plugin_config["rag_processor"])
-
-        task_response = await maybe_route_non_streaming_task(
-            request=request,
-            assistant_owner=assistant_details.owner,
-        )
-        if task_response is not None:
-            logger.info("Returning routed task response without RAG")
-            return task_response
-        
-        from .conversation_state import prepare_assistant
-        from .conversation_bridge import unseal
-        conversation = unseal(request['lamb_conversation'], assistant, config.API_KEY) if request.get('lamb_conversation') else None
-        if not request.get("metadata", {}).get("task"):
-            assistant_details = prepare_assistant(assistant_details, plugin_config, request, conversation)
-        pps, connectors, rag_processors = load_and_validate_plugins(plugin_config)
-        logger.debug(f"Plugins loaded: {pps}, {connectors}, {rag_processors}")
-        rag_context = await get_rag_context(request, rag_processors, plugin_config["rag_processor"], assistant_details)
-        logger.debug(f"RAG context: {rag_context}")
-        messages = process_completion_request(request, assistant_details, plugin_config, rag_context, pps)
-        logger.debug(f"Messages: {messages}")
-        stream = request.get("stream", False)
-        logger.debug(f"Stream mode: {stream}")
-        logger.info("Getting completion from LLM")
-
-        if stream:
-            llm_response = await connectors[plugin_config["connector"]](
-                messages,
-                stream=True,
-                body=request,
-                llm=plugin_config["llm"],
-                assistant_owner=assistant_details.owner,
-            )
-            logger.debug("Returning streaming response")
-            if connector == "ollama":
-                # Ollama is free — no usage tracking needed
-                return StreamingResponse(
-                    llm_response[0] if isinstance(llm_response, tuple) else llm_response,
-                    media_type="text/event-stream"
-                )
-            
-            if isinstance(llm_response, tuple):
-                generator, usage_out = llm_response
-            else:
-                generator, usage_out = llm_response, None
-            
-            async def _tracked_stream():
-                async for chunk in generator:
-                    yield chunk
-                # Stream finished — fire-and-forget usage log
-                if usage_out and provider:
-                    db_manager.log_token_usage(
-                        assistant_id=assistant,
-                        org_id=assistant_details.organization_id,
-                        model_name=llm,
-                        provider=provider,
-                        usage_data=usage_out
-                    )
-
-            return StreamingResponse(_tracked_stream(), media_type="text/event-stream")
-        else:
-            logger.debug("Returning direct response")
-            result = await connectors[connector](
-                messages, 
-                stream=False, 
-                body=request, 
-                llm=llm, 
-                assistant_owner=assistant_details.owner
-            )
-            
-            if connector != "ollama" and isinstance(result, dict) and result.get("usage") and provider:
-                db_manager.log_token_usage(
-                    assistant_id=assistant,
-                    org_id=assistant_details.organization_id,
-                    model_name=llm,
-                    provider=provider,
-                    usage_data=result["usage"]
-                )
-            return result
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error in create_completion: {str(e)}", exc_info=True)
-        logger.debug(f"Error in create_completion: {str(e)}")
-        stream = request.get("stream", False)
-        logger.debug(f"Stream mode: {stream}")
-        error_msg = f"Error in create_completion: {str(e)}"
-        logger.debug(f"Error message: {error_msg}")
-        if stream:
-            logger.debug(f"Returning streaming response")
-            return StreamingResponse(
-                iter([("data: " + json.dumps({"error": {"message": error_msg,
-                        "type": "internal_server_error"}}) + "\n\n").encode()]),
-                media_type="text/event-stream",
-                status_code=500,
-            )
-        raise HTTPException(status_code=500, detail=error_msg)
+    """Run an assistant with an OpenAI-compatible body: the same runner, checks and call record
+    as /v1/chat/completions. The key must open the assistant."""
+    from lamb import access_keys
+    if not access_keys.opens(db_manager, key, assistant):
+        access_keys.refuse(db_manager, key, assistant)
+        raise HTTPException(status_code=403, detail="This API key is not authorized for the requested assistant.")
+    return await run_lamb_assistant(request, assistant, key=key)
 
 def get_assistant_details(assistant: int) -> Any:
     """
@@ -269,7 +172,7 @@ def get_assistant_details(assistant: int) -> Any:
 
 def _provider_for_connector(connector: str) -> str | None:
     """Map connector name to provider string used in model_pricing table."""
-    return {"openai": "openai", "anthropic": "anthropic"}.get(connector)
+    return {"openai": "openai", "anthropic": "anthropic", "banana_img": "google"}.get(connector)
 
 
 def _check_quota(assistant_id: int, assistant_details) -> None:
@@ -350,12 +253,19 @@ def parse_plugin_config(assistant_details) -> Dict[str, str]:
 def resolve_completion_config(assistant, preference):
     from lamb.completions.org_config_resolver import OrganizationConfigResolver
     # Debug bypass is an explicit diagnostic connector, not a fallback provider.
+    if preference.get("connector") == image_access.IMAGE_CONNECTOR:
+        image_access.require_owner(db_manager, assistant.owner, assistant.organization_id)
     if preference.get('connector') == 'bypass':
         return dict(preference)
     try:
-        resolved = OrganizationConfigResolver(assistant.owner).resolve_model_for_completion(
-            preference.get('llm'), preference.get('connector'),
-            available_providers=set(load_plugins('connectors')))
+        resolver = OrganizationConfigResolver(assistant.owner)
+        installed = set(load_plugins("connectors"))
+        if "model_role" in preference:
+            resolved = resolver.resolve_model_for_completion(
+                available_providers=installed, model_role=preference["model_role"])
+        else:
+            resolved = resolver.resolve_model_for_completion(
+                preference.get("llm"), preference.get("connector"), available_providers=installed)
     except ValueError as error:
         raise HTTPException(503, str(error))
     logger.info('Completion model resolution: preferred=%s/%s effective=%s/%s',
@@ -383,6 +293,25 @@ def load_and_validate_plugins(plugin_config: Dict[str, str]) -> Tuple[Dict[str, 
 
     return pps, connectors, rag_processors
 
+class RequiredSourceError(ValueError):
+    """A fixed source is unavailable. Do not send an ungrounded prompt to a model."""
+
+
+def _check_required_source(processor, result):
+    # A vector search may legitimately return zero matches. These two processors
+    # promise a particular document, which may have changed since configuration.
+    kind = {"single_file_rag": "file", "rubric_rag": "rubric"}.get(processor)
+    if kind is None:
+        return
+    if isinstance(result, dict) and not result.get("error"):
+        # A rubric can be inserted in either the user or the system prompt.
+        fields = ("context", "system_context") if processor == "rubric_rag" else ("context",)
+        if any(isinstance(result.get(field), str) and result[field].strip() for field in fields):
+            return
+    # The plugin's error can contain private paths, identifiers or parser output.
+    raise RequiredSourceError(f"The required {kind} is unavailable or empty. Ask the assistant owner to check it.")
+
+
 async def get_rag_context(request: Dict[str, Any], rag_processors: Dict[str, Any], rag_processor: str, assistant_details: Any) -> Any:
     """
     If a RAG processor is specified, process the RAG context using the plugin.
@@ -401,7 +330,8 @@ async def get_rag_context(request: Dict[str, Any], rag_processors: Dict[str, Any
             logger.debug(f"RAG processor '{rag_processor}' is sync, calling directly...")
             rag_context = rag_func(messages=messages, assistant=assistant_details, request=request)
         
-        logger.debug(f"RAG context generated: {rag_context}")
+        _check_required_source(rag_processor, rag_context)
+        logger.debug("RAG context prepared by %s", rag_processor)
         return rag_context
     logger.debug("No RAG processor requested")
     return None
@@ -428,7 +358,11 @@ def process_completion_request(request: Dict[str, Any], assistant_details: Any, 
             message for message in messages
             if not (message.get("role") == "system" and message.get("content") in (base, owned))
         ]
-    logger.debug(f"Processed messages: {messages}")
+    if (plugin_config.get("rag_processor") == "single_file_rag" and isinstance(rag_context, dict)
+            and rag_context.get("reference_picture")):
+        from lamb.reference_files import with_picture
+        messages = with_picture(messages, rag_context["reference_picture"])
+    logger.debug("Prepared %d messages", len(messages))
     return messages
 
 def load_plugins(plugin_type: str) -> Dict[str, Any]:
@@ -503,19 +437,37 @@ async def run_lamb_assistant(
     conversation=None,
     prompt_context=None,
     return_prompt_context=False,
+    *,
+    key,
+    scenario_snapshot: dict | None = None,
 ):
     """
     Implements a non WS version of create completion.
+
+    ``key`` is the access key the call is made with (lamb.access_keys): the activity's for the
+    student chat and file evaluation, the Creator session's for the Creator chat, a teacher's
+    or an administrator's for the OpenAI-compatible routes. It must open the assistant. The
+    call leaves one line in the call log, closed as completed, interrupted, refused or failed.
     Retrieves the assistant, applies plugins, and calls the connector.
     Returns a format compatible with OpenAI API, including headers.
     Assumes the connector (like openai.py) returns OpenAI-compatible output.
     """
     final_headers = headers if headers is not None else {}
+    from lamb import access_keys
+    call = access_keys.Call(db_manager, key, "chat", assistant_id=int(assistant),
+                            conversation_id=getattr(conversation, "id", None))
+    if not access_keys.opens(db_manager, key, assistant):
+        call.finish("refused", detail=access_keys.NOT_OPENED)
+        raise HTTPException(status_code=403, detail="This key does not open this assistant.")
 
     try:
+        require_chat_request(request)
         assistant_details = get_assistant_details(assistant)
-        logger.debug(f"Run assistant, details: {assistant_details}")
-        plugin_config = resolve_completion_config(assistant_details, parse_plugin_config(assistant_details))
+        logger.debug("Run assistant %s", assistant)
+        from lamb import service_log
+        org_id = assistant_details.organization_id
+        with service_log.monitor(db_manager, org_id, "model", reason="configuration"):
+            plugin_config = resolve_completion_config(assistant_details, parse_plugin_config(assistant_details))
 
         # Debug bypass: override connector to show what the LLM would see.
         # Only honored when called via the creator interface (user-authenticated).
@@ -525,33 +477,39 @@ async def run_lamb_assistant(
             plugin_config["connector"] = "bypass"
             plugin_config["llm"] = "debug-bypass"
 
-        connector = plugin_config["connector"]
-        provider = _provider_for_connector(connector)
+        # Only the internal saved-test runner requests a snapshot. Capture
+        # the same resolved settings that this call uses before preprocessing.
+        if scenario_snapshot is not None:
+            scenario_snapshot.update({
+                "system_prompt": (assistant_details.system_prompt or "")[:500],
+                "debug_bypass": bool(request.get("debug_bypass")),
+                **{name: plugin_config.get(name, "") for name in
+                   ("llm", "connector", "rag_processor", "prompt_processor")},
+            })
+            if "temperature" in plugin_config:
+                scenario_snapshot["temperature"] = plugin_config["temperature"]
 
-        task_response = await maybe_route_non_streaming_task(
-            request=request,
-            assistant_owner=assistant_details.owner,
-        )
-        if task_response is not None:
-            logger.info("Returning routed task response without RAG")
-            return Response(
-                content=json.dumps(task_response, indent=2),
-                media_type="application/json",
-                headers=final_headers
-            )
+        connector = plugin_config["connector"]
+        # Ollama has a token ledger even without a price or a dollar quota.
+        provider = "ollama" if connector == "ollama" else _provider_for_connector(connector)
+        call.note(organization_id=assistant_details.organization_id, model=plugin_config.get("llm"),
+                  provider=provider or connector)
+        if connector != "ollama":
+            _check_quota(assistant, assistant_details)
+
         from .conversation_state import prepare_assistant, PromptContext
-        if not request.get("metadata", {}).get("task"):
-            if return_prompt_context and prompt_context is None and conversation is None:
-                from .conversation_state import has_prior_answer
-                if has_prior_answer(request.get("messages", [])):
-                    raise HTTPException(409, "Continuation requires initialized prompt context or a saved conversation.")
-                prompt_context = PromptContext()
-            assistant_details = prepare_assistant(assistant_details, plugin_config, request, conversation,
-                                                  prompt_context=prompt_context)
-            if return_prompt_context and prompt_context is not None:
-                # Ensure an exported context can be accepted again before any provider call.
-                PromptContext.from_payload(prompt_context.export())
-        pps, connectors, rag_processors = load_and_validate_plugins(plugin_config)
+        if return_prompt_context and prompt_context is None and conversation is None:
+            from .conversation_state import has_prior_answer
+            if has_prior_answer(request.get("messages", [])):
+                raise HTTPException(409, "Continuation requires initialized prompt context or a saved conversation.")
+            prompt_context = PromptContext()
+        assistant_details = prepare_assistant(assistant_details, plugin_config, request, conversation,
+                                              prompt_context=prompt_context)
+        if return_prompt_context and prompt_context is not None:
+            # Ensure an exported context can be accepted again before any provider call.
+            PromptContext.from_payload(prompt_context.export())
+        with service_log.monitor(db_manager, org_id, "connector", reason="configuration"):
+            pps, connectors, rag_processors = load_and_validate_plugins(plugin_config)
         rag_context = await get_rag_context(request, rag_processors, plugin_config["rag_processor"], assistant_details)
         messages = process_completion_request(request, assistant_details, plugin_config, rag_context, pps)
         stream = request.get("stream", False)
@@ -560,16 +518,21 @@ async def run_lamb_assistant(
         logger.debug(f"Calling connector '{connector}' with stream={stream}, llm={llm}")
 
         # Get the connector function
-        connector_func = connectors[connector]
+        connector_func = service_log.monitored_connector(db_manager, org_id, connectors[connector])
 
         # Call the connector function, passing all necessary arguments
         # The openai.py connector expects: messages, stream, body (original request), llm, assistant_owner
-        llm_response = await connector_func( # Use await as connector is now async
+        # Pull the preset from the stored assistant, never from chat input.
+        sampling = {}
+        if connector in ("openai", "ollama") and "temperature" in plugin_config:
+            sampling["temperature_preset"] = plugin_config["temperature"]
+        llm_response = await connector_func(
             messages=messages,
             stream=stream,
             body=request, # Pass the original request dict as body
             llm=llm,
-            assistant_owner=assistant_details.owner
+            assistant_owner=assistant_details.owner,
+            **sampling,
         )
 
         if stream:
@@ -579,50 +542,79 @@ async def run_lamb_assistant(
             else:
                 generator, usage_out = llm_response, None
 
+            durable = getattr(conversation, "source", None) == "core"
+
+            def finish_stream(outcome, detail=None):
+                """Persistent callers finalize after storage. The HTTP stream owns other calls."""
+                model = getattr(usage_out, "served_model", None) or llm
+                closed = call.finish(outcome, detail=detail, usage=usage_out, model=model)
+                if (closed and usage_out and provider
+                        and assistant_details.organization_id is not None):
+                    db_manager.log_token_usage(assistant_id=assistant, org_id=assistant_details.organization_id,
+                                               model_name=model, provider=provider, usage_data=usage_out)
+
             async def _tracked_stream():
-                if return_prompt_context and prompt_context is not None:
-                    yield "data: " + json.dumps({"id": "chatcmpl-" + uuid.uuid4().hex,
-                                                "object": "chat.completion.chunk", "created": int(time.time()),
-                                                "model": request.get("model", f"lamb_assistant.{assistant}"), "choices": [],
-                                                "prompt_context": prompt_context.export()}) + "\n\n"
-                async for chunk in generator:
-                    yield chunk
-                # Log usage when stream completes for tracked connectors
-                if connector != "ollama" and usage_out and provider and assistant_details.organization_id is not None:
-                    db_manager.log_token_usage(
-                        assistant_id=assistant,
-                        org_id=assistant_details.organization_id,
-                        model_name=llm,
-                        provider=provider,
-                        usage_data=usage_out
-                    )
+                outcome, detail = "interrupted", None
+                try:
+                    if return_prompt_context and prompt_context is not None:
+                        yield "data: " + json.dumps({"id": "chatcmpl-" + uuid.uuid4().hex,
+                                                    "object": "chat.completion.chunk", "created": int(time.time()),
+                                                    "model": request.get("model", f"lamb_assistant.{assistant}"), "choices": [],
+                                                    "prompt_context": prompt_context.export()}) + "\n\n"
+                    async for chunk in service_log.monitored_stream(db_manager, org_id, generator):
+                        yield chunk
+                    outcome = "completed"
+                except ImageInputRejected as problem:
+                    outcome, detail = "refused", problem.code
+                    if durable:
+                        raise
+                    yield "data: " + json.dumps({"error": {**problem.detail, "type": "invalid_request_error"}}) + "\n\n"
+                except Exception as problem:
+                    outcome, detail = "failed", type(problem).__name__
+                    if durable:
+                        raise
+                    # Provider diagnostics can contain URLs, credentials or student material.
+                    error = problem if isinstance(problem, ProviderFailure) else ProviderFailure()
+                    yield "data: " + json.dumps({"error": error.error()}) + "\n\n"
+                finally:
+                    if not durable:
+                        finish_stream(outcome, detail)
+                    if hasattr(generator, "aclose"):
+                        await generator.aclose()
 
             # The openai.py connector returns an async generator yielding SSE strings
             # Wrap this directly in StreamingResponse
             logger.debug("Returning StreamingResponse for async generator from connector.")
-            return StreamingResponse(
+            streamed = StreamingResponse(
                 _tracked_stream(),
                 media_type="text/event-stream",
                 headers=final_headers
             )
+            if durable:
+                streamed.finish_stream = finish_stream
+                streamed.usage_out = usage_out
+            return streamed
         else:
             # The openai.py connector returns a dictionary (result of model_dump())
             # Wrap this directly in a Response
             logger.debug("Returning Response with dictionary from connector.")
             if not isinstance(llm_response, dict):
+                 service_log.record(org_id, "model", reason="unexpected", db=db_manager)
                  logger.error(f"Non-streaming connector did not return a dict, got: {type(llm_response)}")
                  raise HTTPException(status_code=500, detail="Internal server error: Connector returned unexpected type for non-streaming response.")
 
-            # Log usage for tracked connectors on non-streaming responses
-            if connector != "ollama" and llm_response.get("usage") and provider and assistant_details.organization_id is not None:
+            # Price the configured model actually served, including a successful fallback.
+            served = getattr(llm_response, "served_model", None) or llm
+            if llm_response.get("usage") and provider and assistant_details.organization_id is not None:
                 db_manager.log_token_usage(
                     assistant_id=assistant,
                     org_id=assistant_details.organization_id,
-                    model_name=llm,
+                    model_name=served,
                     provider=provider,
                     usage_data=llm_response["usage"]
                 )
 
+            call.finish("completed", usage=llm_response.get("usage"), model=served)
             if return_prompt_context and prompt_context is not None:
                 llm_response = {**llm_response, "prompt_context": prompt_context.export()}
             return Response(
@@ -631,12 +623,34 @@ async def run_lamb_assistant(
                 headers=final_headers
             )
 
+    except RequiredSourceError as exc:
+        call.finish("refused", detail="required_source_unavailable")
+        if getattr(conversation, "source", None) == "core":
+            # Saved chats start their own stream after this call succeeds.
+            raise HTTPException(422, str(exc)) from exc
+        error = {"error": {"message": str(exc), "type": "invalid_request_error",
+                           "code": "required_source_unavailable"}}
+        if request.get("stream"):
+            return StreamingResponse(iter([f"data: {json.dumps(error)}\n\n"]),
+                                     status_code=422, media_type="text/event-stream", headers=final_headers)
+        return Response(content=json.dumps(error), status_code=422,
+                        media_type="application/json", headers=final_headers)
+    except asyncio.CancelledError:
+        # Cancellation during connector setup precedes the stream's finally block.
+        call.finish("interrupted")
+        raise
+    except ProviderFailure as problem:
+        call.finish("failed", detail=problem.code)
+        return Response(content=json.dumps({"error": problem.error()}), media_type="application/json",
+                        headers=final_headers, status_code=problem.status)
     except HTTPException as http_exc:
         # Re-raise known HTTP exceptions from helpers or connector
         logger.warning(f"HTTPException caught in run_lamb_assistant: {http_exc.status_code} - {http_exc.detail}")
+        call.finish("refused" if http_exc.status_code < 500 else "failed", detail=f"{http_exc.status_code}")
         raise http_exc
     except Exception as e:
         logger.error(f"Error in run_lamb_assistant: {str(e)}", exc_info=True)
+        call.finish("failed", detail=type(e).__name__)
         stream = request.get("stream", False) # Check stream flag again for error response
         error_detail = {
              "error": {
@@ -645,7 +659,6 @@ async def run_lamb_assistant(
                  "param": None,
                  "code": None
                  },
-             "traceback": traceback.format_exc() # Optional: include for debugging
         }
         error_status_code = 500
 

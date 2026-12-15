@@ -26,6 +26,60 @@ Commands return JSON. Read the current revision before updating or removing; sta
 
 Omitting `--scenario` starts empty. The frontend new-conversation picker offers Empty, Default (when configured), or a saved scenario. AAC writes require approval of the proposed command. The authenticated API keeps file paths out of the command contract; Library-backed storage is planned for 1.0-alpha (#484).
 
+## Using a grading assistant from an application
+
+For a grading assistant that uses OpenAI or Ollama, choose a model with a
+temperature control. In Creator, enable **Advanced Mode** and choose
+**Lowest**. With the CLI, replace `42` with the assistant ID.
+
+```sh
+lamb assistant update 42 --temperature lowest
+lamb assistant get 42
+```
+
+The Creator update route is `PUT /creator/assistant/update_assistant/42`.
+The equivalent partial JSON request keeps the other assistant settings.
+
+```json
+{"metadata":"{\"temperature\":\"lowest\"}"}
+```
+
+Save and publish the assistant. If your organization enables API access,
+create a teacher key limited to this assistant and use it as the bearer
+credential in the application. Keep the key on the server. Send the assistant
+ID and the messages to `POST /v1/chat/completions`.
+
+```json
+{
+  "model": "lamb_assistant.42",
+  "messages": [{"role": "user", "content": "print(2 + 2)"}],
+  "stream": false
+}
+```
+
+The preset is stored on the assistant and applies to subsequent calls made
+with the same key, including streaming calls. Unpublishing the assistant ends
+access through that key while it remains unpublished.
+
+| Preset | Behaviour on a model that supports temperature |
+| --- | --- |
+| `lowest` | Sends zero. Ollama receives `options.temperature`. |
+| `standard` or omitted | Keeps the existing default. Remove per-request sampling fields. Unsupported fields return HTTP 400 with a path in `error.param`. |
+| `high` | Sends 1.2 in this release candidate. |
+
+Use `lamb assistant update 42 --temperature standard` to restore the default.
+Numeric presets are rejected. LAMB omits temperature for models it recognizes
+as incompatible, including o3. A client cannot override the assistant's
+preset by including a sampling value in the chat request. See the
+[full chat request fields](../backend/lamb/completions/README.md#public-chat-request-fields)
+for the JSON and multipart formats.
+
+Zero reduces sampling variation. Grades can still vary. Compare repeated
+runs on a fixed set of synthetic submissions and record changes in the model,
+rubric, prompts or retrieved sources before using the results for assessment.
+
 ## Assistant test cases
+
+See [six prompt instructions and a comparison using the CLI](prompt-snippets.md) for a classroom example.
 
 A learning scenario describes creator context. A test case stores an assistant input and expected behaviour; a test run records its execution. Use `lamb test cases ASSISTANT_ID`, `lamb test case-detail CASE_ID ASSISTANT_ID`, `lamb test delete-case CASE_ID ASSISTANT_ID`, and `lamb test run ASSISTANT_ID --case CASE_ID`. Create and update remain `lamb test add` and `lamb test update`. The old `scenarios`, `scenario-detail`, `delete-scenario` commands and `--scenario` option remain compatibility aliases. Existing saved IDs, API paths and JSON fields are unchanged.

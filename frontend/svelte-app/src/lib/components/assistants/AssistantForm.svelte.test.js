@@ -15,7 +15,8 @@ vi.mock('$lib/stores/assistantConfigStore', async () => {
 				openai: {
 					available_llms: ['gpt-4', 'gpt-3.5-turbo'],
 					models: [
-						{ id: 'gpt-4', forced_capabilities: {} },
+						{ id: 'gpt-4', forced_capabilities: {}, accepts_temperature: true },
+						{ id: 'o3', forced_capabilities: {}, accepts_temperature: false },
 						{ id: 'gpt-3.5-turbo', forced_capabilities: {} }
 					],
 					metadata: {
@@ -144,14 +145,42 @@ describe('AssistantForm.svelte — baseline contract tests', () => {
 			});
 		});
 
-		test('renders LLM dropdown', async () => {
+		test('shows just Default and Fast in simple mode', async () => {
 			const component = await import('./AssistantForm.svelte');
 			render(component.default, { props: { assistant: null } });
+			const role = await screen.findByLabelText('modelChoice.label');
+			if (!(role instanceof HTMLSelectElement)) throw new Error('Expected the model role selector');
+			expect(role.value).toBe('default');
+			expect(Array.from(role.options, (option) => option.value)).toEqual(['default', 'fast']);
+			await fireEvent.change(role, { target: { value: 'fast' } });
+			expect(role.value).toBe('fast');
+			expect(document.getElementById('connector')).toBeNull();
+			expect(document.getElementById('llm')).toBeNull();
+		});
 
-			await waitFor(() => {
-				const llm = document.getElementById('llm');
-				expect(llm).toBeInTheDocument();
-			});
+		test('temperature is advanced, model-aware and retains the creator choice', async () => {
+			const component = await import('./components/ConfigurationPanel.svelte');
+			const { container, rerender } = render(component.default, { props: {
+				formState: 'create', selectedConnector: 'openai', selectedLlm: 'gpt-4',
+				onchange: vi.fn(), onFilesChanged: vi.fn(),
+				connectorsList: ['openai', 'bypass', 'banana_img'], availableModels: ['gpt-4', 'o3']
+			} });
+			const control = () => container.querySelector('input[name="temperature"]:checked');
+			expect(control()).toBeNull();
+			await fireEvent.click(screen.getByText('assistants.form.advancedMode'));
+			expect(control()?.getAttribute('value')).toBe('standard');
+			expect(container.querySelectorAll('input[name="temperature"]')).toHaveLength(3);
+			await fireEvent.click(screen.getByRole('radio', { name: /temperature.high/ }));
+			await fireEvent.change(screen.getByLabelText('Language Model (LLM)'), { target: { value: 'o3' } });
+			expect(control()).toBeNull();
+			expect(screen.getByTestId('temperature-fixed')).toBeInTheDocument();
+			await fireEvent.change(screen.getByLabelText('Language Model (LLM)'), { target: { value: 'gpt-4' } });
+			expect(control()?.getAttribute('value')).toBe('high');
+			for (const selectedConnector of ['bypass', 'banana_img']) {
+				await rerender({ selectedConnector });
+				expect(control()).toBeNull();
+				expect(screen.queryByTestId('temperature-fixed')).toBeNull();
+			}
 		});
 
 		test('renders save button', async () => {
@@ -278,6 +307,11 @@ describe('AssistantForm.svelte — behavioral test coverage', () => {
 				}
 			});
 
+			const role = await screen.findByLabelText('modelChoice.label');
+			if (!(role instanceof HTMLSelectElement)) throw new Error('Expected the model role selector');
+			expect(role.value).toBe('named');
+			await fireEvent.click(screen.getByText('assistants.form.advancedMode'));
+			expect(document.getElementById('connector')).toBeInTheDocument();
 			await waitFor(() => {
 				const llm = document.getElementById('llm');
 				expect(llm).toBeInTheDocument();
@@ -356,6 +390,12 @@ describe('AssistantForm.svelte — behavioral test coverage', () => {
 			const component = await import('./AssistantForm.svelte');
 			render(component.default, { props: { assistant: null } });
 
+			const role = await screen.findByLabelText('modelChoice.label');
+			if (!(role instanceof HTMLSelectElement)) throw new Error('Expected the model role selector');
+			expect(role.value).toBe('default');
+			await fireEvent.click(screen.getByText('assistants.form.advancedMode'));
+			await fireEvent.change(role, { target: { value: 'named' } });
+			expect(document.getElementById('connector')).toBeInTheDocument();
 			await waitFor(() => {
 				const llm = document.getElementById('llm');
 				expect(llm).toBeInTheDocument();

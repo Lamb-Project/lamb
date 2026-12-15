@@ -9,6 +9,11 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
 backend/.env
 lamb-kb-server-stable/backend/.env
 
@@ -17,6 +22,11 @@ lamb-kb-server-stable/
 
 Documentation/
 scripts/
+
+# Local deployment and gateway settings
+/.env
+token-dealer/config.yaml
+token-dealer/proxy.env
 
 frontend/svelte-app/node_modules/
 frontend/svelte-app/.svelte-kit/
@@ -28,3 +38,4 @@ frontend/module-*/static/config.js
 
 frontend/build/
 backend/test_output/
+archive/0.8-open-webui/

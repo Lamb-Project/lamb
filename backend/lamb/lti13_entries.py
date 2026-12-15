@@ -52,5 +52,8 @@ async def open_entry(request: Request, verified: dict, entry: str):
             lti_access.require_organization(db_manager, organization, instance)
         except ValueError:
             return lti_problem.page(request, {}, 'unknown_assistant', 404, key)
-        return await lti_users_router.open_published_assistant(verified['username'], key)
+        from lamb.modules.chat.student import in_frame
+        return await lti_users_router.open_published_assistant(verified['username'], key,
+            subject=verified['lms_user_id'], installation=verified['installation'],
+            resource=verified['external_resource_link_id'], session_instance=instance, embedded=in_frame(request))
     return lti_problem.page(request, {}, 'unknown_entry', 400, entry)

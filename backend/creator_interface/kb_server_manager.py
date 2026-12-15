@@ -6,9 +6,12 @@ import datetime
 from typing import Dict, Any, List, Optional
 from dotenv import load_dotenv
 from fastapi import HTTPException
+from lamb.service_log import kb_failure, kb_request, upstream_failure
 from .knowledgebase_classes import KnowledgeBaseCreate, KnowledgeBaseUpdate
+from .kb_document_citations import document_attribution
 from utils.name_sanitizer import sanitize_name
 from lamb.logging_config import get_logger
+from creator_interface.kb_file_edits import available_settings
 
 # Load environment variables early so we can read module-specific env vars
 load_dotenv()
@@ -54,6 +57,7 @@ class KBServerManager:
         if not user_email:
             logger.warning("No email in creator_user, falling back to global KB config")
             if not self.global_kb_server_url:
+                kb_failure(creator_user, reason="configuration")
                 raise ValueError("LAMB_KB_SERVER environment variable is required")
             return {
                 'url': self.global_kb_server_url,
@@ -63,6 +67,7 @@ class KBServerManager:
         resolver = OrganizationConfigResolver(user_email)
         kb = resolver.get_knowledge_base_config()
         if not kb.get("server_url") or not kb.get("api_token"):
+            kb_failure(creator_user, reason="configuration")
             raise ValueError("Knowledge Base connection is not configured for this organization")
         result = {"url": kb["server_url"], "token": kb["api_token"]}
         for key in ("embedding_model", "collection_defaults"):
@@ -96,10 +101,12 @@ class KBServerManager:
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
                 headers = self._get_auth_headers(kb_token) if kb_token else None
-                response = await client.get(f"{kb_server_url}/health", headers=headers)
+                response = await kb_request(creator_user, client.get, f"{kb_server_url}/health", headers=headers)
                 if response.status_code == 200:
                     return True
                 else:
+                    if not upstream_failure(response.status_code):
+                        kb_failure(creator_user, reason="unavailable")
                     logger.warning(
                         f"KB server healthcheck returned non-200 status: {response.status_code} (url={kb_server_url})"
                     )
@@ -198,7 +205,7 @@ class KBServerManager:
                     continue
                     
                 try:
-                    response = await client.get(
+                    response = await kb_request(creator_user, client.get,
                         f"{kb_server_url}/collections/{kb_id}",
                         headers=self._get_auth_headers(kb_token)
                     )
@@ -298,7 +305,7 @@ class KBServerManager:
                     continue
                     
                 try:
-                    response = await client.get(
+                    response = await kb_request(creator_user, client.get,
                         f"{kb_server_url}/collections/{kb_id}",
                         headers=self._get_auth_headers(kb_token)
                     )
@@ -385,7 +392,7 @@ class KBServerManager:
         
         async with httpx.AsyncClient() as client:
             try:
-                response = await client.get(
+                response = await kb_request(creator_user, client.get,
                     kb_server_collections_url, 
                     headers=self._get_auth_headers(kb_token), 
                     params=params
@@ -426,6 +433,22 @@ class KBServerManager:
                 logger.error(f"Unexpected error fetching owned KBs: {e}")
                 return []
                 
+    async def moodle_destination(self, request_id, creator_user):
+        """Read an authenticated, owner-scoped creation receipt without issuing another create."""
+        from uuid import UUID
+        expected = UUID(request_id)
+        if expected.version != 4 or str(expected) != request_id:
+            return None
+        config = self._get_kb_config_for_user(creator_user)
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(config['url'].rstrip('/') + '/collections/moodle-creations/' + request_id,
+                                         headers=self._get_auth_headers(config['token']),
+                                         params={'owner':str(creator_user['id'])})
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return response.json()
+
     async def create_knowledge_base(self, kb_data: KnowledgeBaseCreate, creator_user: Dict[str, Any]) -> Dict[str, Any]:
         """
         Create a new knowledge base in the KB server.
@@ -511,12 +534,14 @@ class KBServerManager:
                 "embeddings_model": embeddings_model
             }
             
-            # Log the final data being sent to the KB server
-            logger.info(f"Sending collection data to KB server: {collection_data}")
+            metadata = kb_data.metadata or {}
+            if metadata.get("moodle_creation_id"):
+                collection_data["moodle_creation_id"] = metadata["moodle_creation_id"]
+            logger.info("Sending request for a new collection to the KB server")
             
             try:
                 # Send request to KB server
-                response = await client.post(
+                response = await kb_request(creator_user, client.post,
                     kb_server_collections_url, 
                     headers=self._get_content_type_headers(kb_token), 
                     json=collection_data
@@ -587,7 +612,9 @@ class KBServerManager:
                     detail=f"Unable to connect to KB server: {str(req_err)}"
                 )
 
-    async def get_knowledge_base_details(self, kb_id: str, creator_user: Dict[str, Any], access_type: Optional[str] = None) -> Dict[str, Any]:
+    async def get_knowledge_base_details(self, kb_id: str, creator_user: Dict[str, Any],
+                                         access_type: Optional[str] = None, *,
+                                         include_document_sources: bool = False) -> Dict[str, Any]:
         """
         Get details of a specific knowledge base from the KB server
         
@@ -613,7 +640,7 @@ class KBServerManager:
             
             try:
                 # Send request to KB server
-                response = await client.get(
+                response = await kb_request(creator_user, client.get,
                     kb_server_collection_url, 
                     headers=self._get_auth_headers(kb_token)
                 )
@@ -637,12 +664,11 @@ class KBServerManager:
                     
                     # Get files associated with this collection
                     files_url = f"{kb_server_url}/collections/{kb_id}/files"
-                    files_response = await client.get(files_url, headers=self._get_auth_headers(kb_token))
+                    files_response = await kb_request(creator_user, client.get, files_url, headers=self._get_auth_headers(kb_token))
                     
                     files = []
                     if files_response.status_code == 200:
                         files_data = files_response.json()
-                        logger.info(f"DEBUG: Raw files data from KB server: {files_data}")
                         for file in files_data:
                             # Improved mapping with fallbacks for different field names
                             file_id = str(file.get('id'))
@@ -664,10 +690,8 @@ class KBServerManager:
                                 # If it's a string, try to convert to timestamp
                                 if isinstance(file['created_at'], str):
                                     try:
-                                        # Remove microseconds if present
-                                        created_at_str = file['created_at'].split('.')[0]
-                                        # Parse datetime and convert to timestamp
-                                        dt = datetime.datetime.strptime(created_at_str, "%Y-%m-%d %H:%M:%S")
+                                        # The jobs endpoint returns ISO dates, including fractional seconds.
+                                        dt = datetime.datetime.fromisoformat(file['created_at'].replace('Z', '+00:00'))
                                         created_at = int(dt.timestamp())
                                     except Exception as e:
                                         logger.warning(f"Failed to parse created_at: {e}")
@@ -677,13 +701,20 @@ class KBServerManager:
                             else:
                                 created_at = int(time.time())
                             
-                            # Add the file with all the mapped fields
+                            # Only expose editable, non-secret fields. Plugin parameters can include credentials.
+                            params = file.get("plugin_params") or {}
+                            citation = params.get("citation") if isinstance(params, dict) else None
                             files.append({
                                 "id": file_id,
                                 "filename": filename,
+                                "citation": citation if isinstance(citation, str) else "",
+                                "rebuild": available_settings(file),
+                                "status": file.get("status"),
+                                "document_count": file.get("document_count", 0),
                                 "size": size,
                                 "content_type": content_type,
                                 "created_at": created_at,
+                                **(document_attribution(file) if include_document_sources else {}),
                                 "file_url": file_url
                             })
                             
@@ -797,7 +828,7 @@ class KBServerManager:
             
             try:
                 # Get current collection data to verify ownership
-                get_response = await client.get(kb_server_collection_url, headers=self._get_auth_headers(kb_token))
+                get_response = await kb_request(creator_user, client.get, kb_server_collection_url, headers=self._get_auth_headers(kb_token))
                 
                 if get_response.status_code == 200:
                     collection_data = get_response.json()
@@ -814,7 +845,7 @@ class KBServerManager:
                     collection_name = collection_data.get('name', '')
                     
                     # Send update request to KB server
-                    response = await client.patch(
+                    response = await kb_request(creator_user, client.patch,
                         kb_server_collection_url, 
                         headers=self._get_content_type_headers(kb_token), 
                         json=update_data
@@ -913,7 +944,7 @@ class KBServerManager:
             async with httpx.AsyncClient() as client:
                 # 1. Retrieve collection to verify existence & ownership
                 logger.info(f"Verifying ownership before hard delete: {collection_url}")
-                get_resp = await client.get(collection_url, headers=headers)
+                get_resp = await kb_request(creator_user, client.get, collection_url, headers=headers)
 
                 if get_resp.status_code == 404:
                     logger.error(f"Knowledge base with ID {kb_id} not found in KB server (already deleted?)")
@@ -934,7 +965,7 @@ class KBServerManager:
 
                 # 2. Perform HARD DELETE via new endpoint
                 logger.info(f"Issuing HARD DELETE to KB server: {collection_url}")
-                delete_resp = await client.delete(collection_url, headers=headers)
+                delete_resp = await kb_request(creator_user, client.delete, collection_url, headers=headers)
                 logger.info(f"Hard delete status: {delete_resp.status_code}")
 
                 if delete_resp.status_code in (200, 202, 204):
@@ -1010,7 +1041,7 @@ class KBServerManager:
                 
                 headers = self._get_content_type_headers(kb_token)
                 
-                get_response = await client.get(kb_server_collection_url, headers=headers)
+                get_response = await kb_request(creator_user, client.get, kb_server_collection_url, headers=headers)
                 
                 if get_response.status_code != 200:
                     if get_response.status_code == 404:
@@ -1056,7 +1087,7 @@ class KBServerManager:
                 }
                 
                 logger.info(f"Sending query to KB server: {query_url}")
-                query_response = await client.post(query_url, headers=headers, json=query_payload)
+                query_response = await kb_request(creator_user, client.post, query_url, headers=headers, json=query_payload)
                 
                 if query_response.status_code == 200:
                     # Successfully queried
@@ -1134,7 +1165,7 @@ class KBServerManager:
                 headers = self._get_auth_headers(kb_token)
                 
                 # Get collection details to verify ownership
-                get_response = await client.get(kb_server_collection_url, headers=headers)
+                get_response = await kb_request(creator_user, client.get, kb_server_collection_url, headers=headers)
                 
                 if get_response.status_code != 200:
                     if get_response.status_code == 404:
@@ -1230,7 +1261,7 @@ class KBServerManager:
                         # Create a new client with extended timeout for just this request
                         async with httpx.AsyncClient(timeout=300.0) as ingestion_client:  # 5 minutes timeout
                             logger.info(f"Sending ingestion request with extended timeout (300s)")
-                            ingest_response = await ingestion_client.post(
+                            ingest_response = await kb_request(creator_user, ingestion_client.post,
                                 ingest_url, 
                                 headers=upload_headers, 
                                 files=upload_files,
@@ -1317,7 +1348,7 @@ class KBServerManager:
                 headers = self._get_auth_headers(kb_token)
                 
                 # Get collection details to verify ownership
-                get_response = await client.get(kb_server_collection_url, headers=headers)
+                get_response = await kb_request(creator_user, client.get, kb_server_collection_url, headers=headers)
                 
                 if get_response.status_code != 200:
                     if get_response.status_code == 404:
@@ -1353,7 +1384,7 @@ class KBServerManager:
                 delete_url = f"{kb_server_url}/collections/{kb_id}/files/{file_id}"
                 logger.info(f"Deleting file from KB server at: {delete_url}")
                 
-                delete_response = await client.delete(delete_url, headers=headers)
+                delete_response = await kb_request(creator_user, client.delete, delete_url, headers=headers)
                 logger.info(f"KB server delete file response status: {delete_response.status_code}")
                 
                 if delete_response.status_code == 200 or delete_response.status_code == 204:
@@ -1441,7 +1472,7 @@ class KBServerManager:
         
         try:
             async with httpx.AsyncClient() as client:
-                response = await client.get(
+                response = await kb_request(creator_user, client.get,
                     jobs_url,
                     headers=self._get_auth_headers(kb_token),
                     params=params
@@ -1491,7 +1522,7 @@ class KBServerManager:
         
         try:
             async with httpx.AsyncClient() as client:
-                response = await client.get(
+                response = await kb_request(creator_user, client.get,
                     job_url,
                     headers=self._get_auth_headers(kb_token)
                 )
@@ -1541,7 +1572,7 @@ class KBServerManager:
         
         try:
             async with httpx.AsyncClient() as client:
-                response = await client.get(
+                response = await kb_request(creator_user, client.get,
                     status_url,
                     headers=self._get_auth_headers(kb_token)
                 )
@@ -1597,7 +1628,7 @@ class KBServerManager:
         
         try:
             async with httpx.AsyncClient() as client:
-                response = await client.post(
+                response = await kb_request(creator_user, client.post,
                     retry_url,
                     headers=self._get_content_type_headers(kb_token),
                     json=body if body else None
@@ -1651,7 +1682,7 @@ class KBServerManager:
         
         try:
             async with httpx.AsyncClient() as client:
-                response = await client.post(
+                response = await kb_request(creator_user, client.post,
                     cancel_url,
                     headers=self._get_auth_headers(kb_token)
                 )
@@ -1695,7 +1726,7 @@ class KBServerManager:
         kb_config = self._get_kb_config_for_user(creator_user)
         try:
             async with httpx.AsyncClient() as client:
-                response = await client.get(
+                response = await kb_request(creator_user, client.get,
                     f"{kb_config['url'].rstrip('/')}/query/plugins",
                     headers=self._get_auth_headers(kb_config['token']),
                 )
@@ -1782,7 +1813,7 @@ class KBServerManager:
                 headers = self._get_auth_headers(kb_token)
                 
                 # Check ownership
-                get_response = await client.get(kb_server_collection_url, headers=headers)
+                get_response = await kb_request(creator_user, client.get, kb_server_collection_url, headers=headers)
                 
                 if get_response.status_code != 200:
                     if get_response.status_code == 404:
@@ -1874,7 +1905,7 @@ class KBServerManager:
                 # --- End curl command logging ---
 
                 # Make a direct single call to the ingest-file endpoint
-                ingest_response = await client.post(
+                ingest_response = await kb_request(creator_user, client.post,
                     ingest_url,
                     headers=upload_headers,
                     files=upload_files,

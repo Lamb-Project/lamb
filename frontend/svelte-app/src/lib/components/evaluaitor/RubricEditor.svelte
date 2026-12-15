@@ -1,18 +1,19 @@
 <script>
   import { onMount } from 'svelte';
+  import { _, locale } from '$lib/i18n';
   import { goto } from '$app/navigation';
+  import { base } from '$app/paths';
   import { page } from '$app/stores';
   import { rubricStore } from '$lib/stores/rubricStore.svelte.js';
   import {
     fetchRubric,
     createRubric,
+    savedRubricId,
     updateRubric,
-    aiGenerateRubric,
-    aiModifyRubric
+    editorRubric
   } from '$lib/services/rubricService';
   import RubricTable from './RubricTable.svelte';
   import RubricMetadataForm from './RubricMetadataForm.svelte';
-  import RubricAIChat from './RubricAIChat.svelte';
   import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
 
   // Props
@@ -21,15 +22,29 @@
   // Local state
   let loading = $state(true);
   let saving = $state(false);
+  /** @type {string|null} */
   let error = $state(null);
-  let showAIChat = $state(false);
-  let aiGenerating = $state(false);
+  /** @type {string|null} */
   let successMessage = $state(null);
   let showSaveAsModal = $state(false);
   let saveAsTitle = $state('');
 
-  // Check if this is a new rubric (generated from template)
-  let isNewRubric = $state(false);
+  /** @type {AbortController | null} */
+  let active = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let expiry;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let dismiss;
+
+  function begin() {
+    active?.abort();
+    clearTimeout(expiry);
+    clearTimeout(dismiss);
+    const request = new AbortController();
+    active = request;
+    expiry = setTimeout(() => request.abort(), 20000);
+    return request;
+  }
 
   // Check if we're in edit mode - default to false (view mode)
   let isEditMode = $state(false);
@@ -69,39 +84,50 @@
 
   // Load rubric data
   async function loadRubric() {
+    rubricStore.reset();
+    error = null;
+    successMessage = null;
     if (!rubricId) {
-      error = 'No rubric ID provided';
+      error = ($locale ? $_('rubrics.editor.missingId') : 'No rubric ID provided');
       loading = false;
       return;
     }
 
+    const request = begin();
+    loading = true;
     try {
-      loading = true;
-      const rubricData = await fetchRubric(rubricId);
-      rubricStore.loadRubric(rubricData.rubric_data);
-    } catch (err) {
-      error = err.message || 'Failed to load rubric';
-      console.error('Error loading rubric:', err);
+      const row = await fetchRubric(rubricId, request.signal);
+      if (request !== active) return;
+      const data = editorRubric(row, rubricId);
+      if (!data || request.signal.aborted) throw new Error('Invalid rubric response');
+      rubricStore.loadRubric(data);
+    } catch {
+      if (request === active) error = $locale ? $_('rubrics.editor.loadError') : 'Failed to load rubric';
     } finally {
-      loading = false;
+      if (request === active) {
+        clearTimeout(expiry);
+        active = null;
+        loading = false;
+      }
     }
   }
 
-  // Save rubric
   async function saveRubric() {
+    if (loading || saving || showSaveAsModal) return;
     const rubricData = rubricStore.getRubricData();
     if (!rubricData) {
-      error = 'No rubric data to save';
+      error = ($locale ? $_('rubrics.editor.empty') : 'No rubric data to save');
       return;
     }
 
     // Validate rubric
-    const validation = rubricStore.validate();
+    const validation = rubricStore.validate((key, fallback, values) => $locale ? $_('rubrics.editor.' + key, {values, default: fallback}) : fallback);
     if (!validation.isValid) {
-      error = `Validation errors: ${validation.errors.join(', ')}`;
+      error = `${$locale ? $_('rubrics.editor.validation') : 'Validation errors'}: ${validation.errors.join(', ')}`;
       return;
     }
 
+    const request = begin();
     try {
       saving = true;
       error = null;
@@ -117,26 +143,25 @@
         }
       };
 
-      await updateRubric(rubricId, fullRubricData);
+      const row = await updateRubric(rubricId, fullRubricData, request.signal);
+      if (request !== active) return;
+      const saved = editorRubric(row, rubricId);
+      if (!saved || request.signal.aborted) throw new Error('Missing update confirmation');
 
-      // Show success message
-      successMessage = 'Rubric updated';
-      
-      // Exit edit mode
+      // This is the committed row. Another GET can fail, or return a later edit.
+      rubricStore.loadRubric(saved);
       isEditMode = false;
-      
-      // Reload rubric to ensure we have the latest data
-      await loadRubric();
-      
-      // Clear success message after 3 seconds
-      setTimeout(() => {
-        successMessage = null;
-      }, 3000);
-    } catch (err) {
-      error = err.message || 'Failed to save rubric';
-      console.error('Error saving rubric:', err);
+      successMessage = $locale ? $_('rubrics.editor.updated') : 'Rubric updated';
+      dismiss = setTimeout(() => { successMessage = null; }, 3000);
+    } catch {
+      if (request === active) error = $locale ? $_('rubrics.editor.updateUnconfirmed')
+        : 'Update unconfirmed. Your edits are still here. Check the saved rubric before trying again.';
     } finally {
-      saving = false;
+      if (request === active) {
+        clearTimeout(expiry);
+        active = null;
+        saving = false;
+      }
     }
   }
 
@@ -144,31 +169,38 @@
   async function saveAsNewVersion() {
     const rubricData = rubricStore.getRubricData();
     if (!rubricData) {
-      error = 'No rubric data to save';
+      error = ($locale ? $_('rubrics.editor.empty') : 'No rubric data to save');
       return;
     }
 
     // Validate rubric
-    const validation = rubricStore.validate();
+    const validation = rubricStore.validate((key, fallback, values) => $locale ? $_('rubrics.editor.' + key, {values, default: fallback}) : fallback);
     if (!validation.isValid) {
-      error = `Validation errors: ${validation.errors.join(', ')}`;
+      error = `${$locale ? $_('rubrics.editor.validation') : 'Validation errors'}: ${validation.errors.join(', ')}`;
       return;
     }
 
     // Show modal to ask for new title
-    saveAsTitle = `${rubricData.title} (Copy)`;
+    saveAsTitle = `${rubricData.title} (${$locale ? $_('rubrics.editor.copy') : 'Copy'})`;
+    error = null;
     showSaveAsModal = true;
   }
 
   // Confirm save as with the new title
   async function confirmSaveAs() {
+    if (saving || loading || !showSaveAsModal) return;
     if (!saveAsTitle.trim()) {
-      error = 'Please enter a title for the new rubric';
+      error = ($locale ? $_('rubrics.editor.titleNeeded') : 'Please enter a title for the new rubric');
       return;
     }
 
     const rubricData = rubricStore.getRubricData();
-    
+    if (!rubricData) {
+      error = ($locale ? $_('rubrics.editor.empty') : 'No rubric data to save');
+      return;
+    }
+
+    const request = begin();
     try {
       saving = true;
       error = null;
@@ -185,133 +217,69 @@
         }
       };
 
-      const response = await createRubric(versionedData);
-
-      console.log('Create rubric response:', response);
-
-      // Extract rubric ID from response
-      // Backend returns: { success: true, rubric: { rubric_id: "...", ... } }
-      const newRubricId = response.rubric?.rubric_id || response.rubricId || response.id;
-
-      console.log('New rubric ID:', newRubricId);
-      console.log('Current rubric ID (should be different):', rubricId);
-
-      if (!newRubricId) {
-        console.error('Failed to extract rubric ID from response:', response);
-        throw new Error('Failed to get new rubric ID from response');
+      const response = await createRubric(versionedData, request.signal);
+      if (request !== active) return;
+      const id = savedRubricId(response);
+      if (typeof id !== 'string' || !id.trim() || id === rubricId || request.signal.aborted) {
+        throw new Error('Missing version confirmation');
       }
-
-      // Close modal
       showSaveAsModal = false;
       saveAsTitle = '';
-
-      // Show success message
-      successMessage = 'Rubric saved as new version';
-
-      // Wait a moment for success message to be visible, then navigate to new rubric in VIEW mode
-      // Use window.location.href to force a full page reload and ensure we're in view mode
-      setTimeout(() => {
-        console.log('Navigating to new rubric:', `/evaluaitor/${newRubricId}`);
-        window.location.href = `/evaluaitor/${newRubricId}`;
-      }, 1500);
-
-    } catch (err) {
-      error = err.message || 'Failed to create new version';
-      console.error('Error creating new version:', err);
+      successMessage = $locale ? $_('rubrics.editor.versionSaved') : 'Rubric saved as new version';
+      window.location.assign(base + '/evaluaitor/' + encodeURIComponent(id));
+    } catch {
+      if (request === active) error = $locale ? $_('rubrics.editor.copyUnconfirmed')
+        : 'Check the rubric list before creating another copy.';
     } finally {
-      saving = false;
+      if (request === active) {
+        clearTimeout(expiry);
+        active = null;
+        saving = false;
+      }
     }
   }
 
   // Cancel save as
   function cancelSaveAs() {
+    if (saving) return;
     showSaveAsModal = false;
     saveAsTitle = '';
     error = null;
   }
 
-  // Handle AI generation
-  async function handleAIGenerate(prompt) {
-    try {
-      aiGenerating = true;
-      error = null;
-
-      const response = await aiGenerateRubric(prompt);
-
-      // Load the generated rubric into the store
-      rubricStore.loadRubric(response.rubric_data);
-
-      // Mark as new rubric (not saved yet)
-      isNewRubric = true;
-
-      showAIChat = false;
-
-      console.log('AI generation completed:', response.explanation);
-    } catch (err) {
-      error = err.message || 'Failed to generate rubric with AI';
-      console.error('Error generating rubric:', err);
-    } finally {
-      aiGenerating = false;
-    }
-  }
-
-  // Handle AI modification
-  async function handleAIModify(prompt) {
-    const currentRubricData = rubricStore.getRubricData();
-    if (!currentRubricData) {
-      error = 'No rubric to modify';
-      return;
-    }
-
-    try {
-      aiGenerating = true;
-      error = null;
-
-      const response = await aiModifyRubric(rubricId, prompt);
-
-      // Show changes preview (you could add a modal here)
-      const changes = rubricStore.getChanges(response.rubric_data);
-
-      // For now, just apply the changes directly
-      rubricStore.replaceRubric(response.rubric_data);
-
-      console.log('AI modification completed:', response.explanation);
-      console.log('Changes:', changes);
-    } catch (err) {
-      error = err.message || 'Failed to modify rubric with AI';
-      console.error('Error modifying rubric:', err);
-    } finally {
-      aiGenerating = false;
-    }
-  }
-
   // Handle undo/redo
   function handleUndo() {
     rubricStore.undo();
+    error = null;
   }
 
   function handleRedo() {
     rubricStore.redo();
+    error = null;
   }
 
   // Handle back navigation
   function handleBack() {
-    goto('/evaluaitor');
+    goto(base + '/evaluaitor');
   }
 
   // Initialize
   onMount(() => {
     loadRubric();
+    return () => {
+      active?.abort();
+      active = null;
+      clearTimeout(expiry);
+      clearTimeout(dismiss);
+    };
   });
 
-  // Reactive effects
-  $effect(() => {
-    // Update document title when rubric title changes
-    if (rubricStore.rubric?.title) {
-      document.title = `${rubricStore.rubric.title} - Evaluaitor`;
-    }
-  });
+  let section = $derived($locale ? $_('rubrics.title') : 'Rubrics');
 </script>
+
+<svelte:head>
+  <title>{!loading && !error && rubricStore.rubric?.title ? rubricStore.rubric.title + ' - ' : ''}{section} - LAMB</title>
+</svelte:head>
 
 {#if !loading && !error && rubricStore.rubric}
 <span hidden data-aac-resource="rubric" data-aac-id={rubricId} data-aac-tab="view"></span>
@@ -335,7 +303,7 @@
             <button
               onclick={() => successMessage = null}
               class="inline-flex text-green-400 hover:text-green-600"
-              aria-label="Dismiss success message"
+              aria-label={($locale ? $_('rubrics.editor.dismiss') : 'Dismiss success message')}
             >
               <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
@@ -361,7 +329,7 @@
             }
           }}
           role="button"
-          aria-label="Close modal"
+          aria-label={($locale ? $_('rubrics.editor.close') : 'Close modal')}
           tabindex="-1"
         ></div>
 
@@ -370,18 +338,19 @@
           <div>
             <div class="mt-3 text-center sm:mt-0 sm:text-left">
               <h3 class="text-lg leading-6 font-medium text-gray-900">
-                Save as New Rubric
+                {($locale ? $_('rubrics.editor.saveAs') : 'Save as New Rubric')}
               </h3>
               <div class="mt-4">
                 <label for="rubric-title" class="block text-sm font-medium text-gray-700">
-                  Rubric Title
+                  {($locale ? $_('rubrics.editor.rubricTitle') : 'Rubric Title')}
                 </label>
                 <input
                   id="rubric-title"
                   type="text"
                   bind:value={saveAsTitle}
+                  disabled={saving}
                   class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                  placeholder="Enter new rubric title"
+                  placeholder={($locale ? $_('rubrics.editor.newTitle') : 'Enter new rubric title')}
                   onkeydown={(e) => {
                     if (e.key === 'Enter') {
                       confirmSaveAs();
@@ -391,8 +360,9 @@
                   }}
                 />
                 <p class="mt-2 text-sm text-gray-500">
-                  A new rubric will be created with this title.
+                  {($locale ? $_('rubrics.editor.saveAsHint') : 'A new rubric will be created with this title.')}
                 </p>
+                {#if error}<p role="alert" class="mt-2 text-sm text-red-700">{error}</p>{/if}
               </div>
             </div>
           </div>
@@ -408,9 +378,9 @@
                   <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                   <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
-                Creating...
+                {($locale ? $_('rubrics.editor.creating') : 'Creating...')}
               {:else}
-                Create Rubric
+                {($locale ? $_('rubrics.createRubric') : 'Create Rubric')}
               {/if}
             </button>
             <button
@@ -419,7 +389,7 @@
               disabled={saving}
               class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 sm:mt-0 sm:w-auto sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              Cancel
+              {($locale ? $_('rubrics.editor.cancel') : 'Cancel')}
             </button>
           </div>
         </div>
@@ -436,7 +406,7 @@
           <button
             onclick={handleBack}
             class="p-2 rounded-md text-gray-400 hover:text-gray-500 hover:bg-gray-100"
-            aria-label="Go back"
+            aria-label={($locale ? $_('rubrics.editor.back') : 'Go back')}
           >
             <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
@@ -444,22 +414,23 @@
           </button>
 
           <!-- Status Badge and Action Buttons -->
+          {#if !loading && rubricStore.rubric}
           <div class="flex items-center space-x-3">
-            {#if isEditMode || isNewRubric}
+            {#if isEditMode}
               <!-- Edit Mode Indicator -->
               <span class="inline-flex items-center px-3 py-1 rounded-md text-sm font-medium bg-blue-100 text-blue-800 border border-blue-200">
                 <svg class="-ml-0.5 mr-2 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                 </svg>
-                Editing Rubric
+                {($locale ? $_('rubrics.editor.editing') : 'Editing Rubric')}
               </span>
               
               <!-- Undo/Redo buttons -->
               <button
                 onclick={handleUndo}
-                disabled={!rubricStore.canUndo}
+                disabled={saving || !rubricStore.canUndo}
                 class="p-2 rounded-md text-gray-400 hover:text-gray-500 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Undo"
+                title={($locale ? $_('rubrics.editor.undo') : 'Undo')}
               >
                 <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/>
@@ -467,16 +438,15 @@
               </button>
               <button
                 onclick={handleRedo}
-                disabled={!rubricStore.canRedo}
+                disabled={saving || !rubricStore.canRedo}
                 class="p-2 rounded-md text-gray-400 hover:text-gray-500 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Redo"
+                title={($locale ? $_('rubrics.editor.redo') : 'Redo')}
               >
                 <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10H11a8 8 0 00-8 8v2M21 10l-6 6m6-6l-6-6"/>
                 </svg>
               </button>
 
-              {#if !isNewRubric}
               <!-- Cancel Edit Button -->
               <button
                 onclick={cancelEdit}
@@ -486,9 +456,8 @@
                 <svg class="-ml-1 mr-2 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                 </svg>
-                Cancel
+                {($locale ? $_('rubrics.editor.cancel') : 'Cancel')}
               </button>
-              {/if}
 
               <!-- Update/Save Button -->
               <button
@@ -501,25 +470,23 @@
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                     <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                   </svg>
-                  {isNewRubric ? 'Saving...' : 'Updating...'}
+                  {$locale ? $_('rubrics.editor.updating') : 'Updating...'}
                 {:else}
                   <svg class="-ml-1 mr-2 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
                   </svg>
-                  {isNewRubric ? 'Save' : 'Update Rubric'}
+                  {$locale ? $_('rubrics.editor.update') : 'Update Rubric'}
                 {/if}
               </button>
 
               <!-- Save as New Version -->
-              {#if !isNewRubric}
               <button
                 onclick={saveAsNewVersion}
                 disabled={saving || loading}
                 class="inline-flex items-center px-4 py-2 border border-gray-300 shadow-sm text-sm leading-4 font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Save as New Version
+                {($locale ? $_('rubrics.editor.newVersion') : 'Save as New Version')}
               </button>
-              {/if}
             {:else}
               <!-- VIEW MODE: Show view label and edit button -->
               
@@ -529,7 +496,7 @@
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
                 </svg>
-                View Only
+                {($locale ? $_('rubrics.editor.readOnly') : 'View Only')}
               </span>
 
               <!-- Edit Button -->
@@ -540,15 +507,16 @@
                 <svg class="-ml-1 mr-2 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                 </svg>
-                Edit
+                {($locale ? $_('rubrics.editor.edit') : 'Edit')}
               </button>
             {/if}
           </div>
+          {/if}
         </div>
 
         <!-- Rubric Title (Bigger) -->
         <h1 class="text-3xl font-bold text-gray-900 mb-3">
-          {rubricStore.rubric?.title || 'Loading...'}
+          {rubricStore.rubric?.title || ($locale ? $_('rubrics.editor.loading') : 'Loading...')}
         </h1>
 
         <!-- Description (Wide box below title) -->
@@ -568,10 +536,10 @@
     {#if loading}
       <div class="text-center py-12">
         <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-        <p class="mt-4 text-lg text-gray-600">Loading rubric...</p>
+        <p class="mt-4 text-lg text-gray-600">{($locale ? $_('rubrics.editor.loadingRubric') : 'Loading rubric...')}</p>
       </div>
-    {:else if error}
-      <div class="bg-red-50 border border-red-200 rounded-md p-4 mb-6">
+    {:else if error && !showSaveAsModal}
+      <div role="alert" class="bg-red-50 border border-red-200 rounded-md p-4 mb-6">
         <div class="flex">
           <div class="flex-shrink-0">
             <svg class="h-5 w-5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -579,41 +547,33 @@
             </svg>
           </div>
           <div class="ml-3">
-            <h3 class="text-sm font-medium text-red-800">Error</h3>
+            <h3 class="text-sm font-medium text-red-800">{($locale ? $_('rubrics.editor.error') : 'Error')}</h3>
             <div class="mt-2 text-sm text-red-700">{error}</div>
+            {#if !rubricStore.rubric}
             <div class="mt-4">
               <button
-                onclick={() => goto('/evaluaitor')}
+                onclick={loadRubric}
+                type="button"
+                class="mr-3 rounded bg-white px-3 py-1 text-red-800"
+              >
+                {$locale ? $_('rubrics.editor.retryLoad') : 'Try again'}
+              </button>
+              <button
+                onclick={() => goto(base + '/evaluaitor')}
                 class="bg-red-100 px-3 py-2 rounded-md text-sm font-medium text-red-800 hover:bg-red-200"
               >
-                Back to Rubrics
+                {($locale ? $_('rubrics.editor.backToList') : 'Back to Rubrics')}
               </button>
             </div>
+            {/if}
           </div>
         </div>
       </div>
-    {:else}
-      <div class="grid grid-cols-1 {showAIChat ? 'xl:grid-cols-4' : ''} gap-8">
-        <!-- Main Editor Area -->
-        <div class="{showAIChat ? 'xl:col-span-3' : ''} space-y-8">
-          <!-- Rubric Metadata -->
-          <RubricMetadataForm {isEditMode} />
-
-          <!-- Rubric Table -->
-          <RubricTable {isEditMode} />
-        </div>
-
-        <!-- AI Chat Panel -->
-        {#if showAIChat}
-          <div class="xl:col-span-1">
-            <RubricAIChat
-              {rubricId}
-              {aiGenerating}
-              onGenerate={handleAIGenerate}
-              onModify={handleAIModify}
-            />
-          </div>
-        {/if}
+    {/if}
+    {#if !loading && rubricStore.rubric}
+      <div class="space-y-8" inert={saving || showSaveAsModal} aria-busy={saving}>
+        <RubricMetadataForm {isEditMode} />
+        <RubricTable {isEditMode} />
       </div>
     {/if}
   </div>
@@ -622,9 +582,9 @@
 <!-- Discard Changes Confirmation Modal -->
 <ConfirmationModal
     bind:isOpen={showDiscardModal}
-    title="Discard Changes"
-    message="Are you sure you want to discard all changes and exit edit mode? Any unsaved changes will be lost."
-    confirmText="Discard"
+    title={($locale ? $_('rubrics.editor.discardTitle') : 'Discard Changes')}
+    message={($locale ? $_('rubrics.editor.discardHint') : 'Discard unsaved changes and leave the editor?')}
+    confirmText={($locale ? $_('rubrics.editor.discard') : 'Discard')}
     variant="warning"
     onconfirm={confirmDiscard}
     oncancel={cancelDiscard}

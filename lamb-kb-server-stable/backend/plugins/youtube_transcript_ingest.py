@@ -19,7 +19,8 @@ Usage (API Example):
   plugin_name: youtube_transcript_ingest
   plugin_params: {
       "video_url": "https://www.youtube.com/watch?v=XXXXXXXXXXX",
-      "language": "en",                 # optional (default: en)
+      "language": "en",                   # optional (default: en)
+      "allow_auto_translation": false,    # optional, JSON true to permit translations
       "chunk_duration": 60,               # seconds, optional
       "proxy_url": "http://proxy:8080"   # optional
   }
@@ -39,7 +40,8 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Iterable
+from typing import Dict, List, Any, Optional
+from html import unescape
 from datetime import datetime
 
 try:
@@ -49,6 +51,7 @@ except ImportError:  # pragma: no cover - optional dependency
     _YT_DLP_AVAILABLE = False
 
 from .base import IngestPlugin, PluginRegistry
+from ._youtube_captions import CaptionProblem, json3_pieces, language_code, select_track
 
 
 def _parse_youtube_url(url: str) -> Optional[str]:
@@ -117,121 +120,75 @@ def _chunk_transcript(pieces: List[Dict[str, Any]], chunk_duration: float) -> Li
     return chunks
 
 
-def _fetch_transcript(video_id: str, languages: Iterable[str], proxy_url: Optional[str]) -> tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """Fetch raw transcript pieces using yt-dlp.
-    
-    Returns:
-        tuple: (transcript_pieces, video_info) where video_info contains title, duration, etc.
-    """
+def _fetch_transcript(video_id: str, language: str, proxy_url: Optional[str],
+                      *, allow_translation=False) -> tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Read metadata, choose an allowed track and download only that track."""
     if not _YT_DLP_AVAILABLE:
-        raise ImportError(
-            'yt-dlp not installed. Install with "pip install yt-dlp".'
-        )
+        raise ImportError('yt-dlp not installed. Install with "pip install yt-dlp".')
 
-    # Configure yt-dlp options
-    ydl_opts = {
-        'writesubtitles': True,
-        'writeautomaticsub': True,
-        'subtitleslangs': list(languages),
-        'skip_download': True,
-        'quiet': True,
-        'no_warnings': True,
-        # Request SRT format subtitles
-        'subtitlesformat': 'srt',
-        'convert_subs': 'srt',
+    import requests
+
+    opts = {
+        # Ask yt-dlp for the full caption catalogue, including translations
+        # of uploader tracks. extract_info(download=False) fetches metadata only.
+        "writesubtitles": True,
+        "writeautomaticsub": True,
+        "subtitleslangs": [language],
+        "skip_download": True,
+        "quiet": True,
+        "no_warnings": True,
+        "socket_timeout": 20,
+        "retries": 0,
+        "extractor_retries": 0,
+        "noplaylist": True,
+    }
+    if proxy_url:
+        opts["proxy"] = proxy_url
+    video_url = f"https://www.youtube.com/watch?v={video_id}"
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(video_url, download=False)
+    except Exception as exc:
+        # Keep signed URLs, proxy details and provider errors out of job history.
+        limited = re.search(r"\b(?:HTTP(?: Error)?\s*429|429: Too Many Requests)\b", str(exc), re.I)
+        raise CaptionProblem("limited" if limited else "unavailable", language) from None
+
+    track = select_track(info or {}, language, allow_translation)
+    try:
+        response = requests.get(
+            track.url, timeout=(5, 30),
+            proxies={"http": proxy_url, "https": proxy_url} if proxy_url else None,
+        )
+        if response.status_code == 429:
+            raise CaptionProblem("limited", language, track.source)
+        response.raise_for_status()
+        response.encoding = "utf-8"
+        if track.ext == "json3":
+            pieces = json3_pieces(response.text)
+        else:
+            pieces = _parse_srt_content(response.text, webvtt=track.ext == "vtt")
+    except CaptionProblem:
+        raise
+    except (requests.RequestException, TypeError, ValueError, AttributeError):
+        raise CaptionProblem("unavailable", language, track.source) from None
+    if not pieces:
+        raise CaptionProblem("missing", language, track.source)
+
+    return pieces, {
+        "title": info.get("title", "Unknown"),
+        "caption_kind": track.kind,
+        "caption_source_language": track.source,
     }
 
-    if proxy_url:
-        ydl_opts['proxy'] = proxy_url
 
-    # Try to extract subtitles using yt-dlp
-    video_url = f"https://www.youtube.com/watch?v={video_id}"
-
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        try:
-            # Extract video info and subtitles
-            info = ydl.extract_info(video_url, download=False)
-
-            # Get available subtitles
-            subtitles = info.get('subtitles', {})
-            automatic_captions = info.get('automatic_captions', {})
-            # Try requested languages first, then fall back to English, then any available
-            available_subs = None
-
-            for lang in languages:
-                # Check for manual subtitles (safe)
-                if lang in subtitles:
-                    available_subs = subtitles[lang]
-                    break
-                
-                # Check for original automatic captions (also safe)
-                orig_key = f"{lang}-orig"
-                if orig_key in automatic_captions:
-                    available_subs = automatic_captions[orig_key]
-                    break
-                
-                # Check for auto-translated captions
-                if lang in automatic_captions:
-                    available_subs = automatic_captions[lang]
-                    break
-
-            # Fallback to English if requested language not found
-            if not available_subs:
-                if 'en' in subtitles:
-                    available_subs = subtitles['en']
-                elif 'en-orig' in automatic_captions:
-                    available_subs = automatic_captions['en-orig']
-                elif 'en' in automatic_captions:
-                    available_subs = automatic_captions['en']
-                else:
-                    # Take the first available subtitle
-                    all_subs = {**subtitles, **automatic_captions}
-                    if all_subs:
-                        first_key = list(all_subs.keys())[0]
-                        available_subs = all_subs[first_key]
-
-            if not available_subs:
-                raise ValueError("No subtitles available for this video")
-
-            # Find the best subtitle format (prefer srt, then others)
-            subtitle_url = None
-            for sub in available_subs:
-                if sub['ext'] == 'srt':
-                    subtitle_url = sub['url']
-                    break
-
-            if not subtitle_url:
-                # Take the first available format
-                subtitle_url = available_subs[0]['url']
-
-            # Download and parse the subtitle file
-            import requests
-            response = requests.get(subtitle_url, proxies={
-                                    'http': proxy_url, 'https': proxy_url} if proxy_url else None)
-            
-            # Handle 429 rate-limit errors
-            if response.status_code == 429:
-                raise ValueError("YouTube rate-limited this request (429).")
-
-            response.raise_for_status()
-            
-            # Extract video metadata
-            video_info = {
-                'title': info.get('title', 'Unknown'),
-                'duration': info.get('duration'),
-                'uploader': info.get('uploader'),
-                'upload_date': info.get('upload_date')
-            }
-
-            return _parse_srt_content(response.text), video_info
-
-        except Exception as e:
-            raise ValueError(f"Failed to extract subtitles: {e}")
-
-
-def _parse_srt_content(srt_content: str) -> List[Dict[str, Any]]:
-    """Parse SRT subtitle content into transcript pieces."""
-    import re
+def _parse_srt_content(srt_content: str, *, webvtt=False) -> List[Dict[str, Any]]:
+    """Read SubRip or WebVTT cues, including optional WebVTT hours and settings."""
+    if webvtt:
+        srt_content = re.sub(
+            r"(?m)^(?:(\d{2}):)?(\d\d:\d\d)\.(\d{3})\s*-->\s*(?:(\d{2}):)?(\d\d:\d\d)\.(\d{3})",
+            lambda m: f"{m[1] or '00'}:{m[2]},{m[3]} --> {m[4] or '00'}:{m[5]},{m[6]}",
+            srt_content,
+        )
 
     pieces = []
     lines = srt_content.split('\n')
@@ -255,7 +212,7 @@ def _parse_srt_content(srt_content: str) -> List[Dict[str, Any]]:
                 # Remove SRT formatting tags
                 text_line = re.sub(r'<[^>]+>', '', text_line)
                 if text_line:
-                    text_lines.append(text_line)
+                    text_lines.append(unescape(text_line) if webvtt else text_line)
                 i += 1
 
             if text_lines:
@@ -309,7 +266,8 @@ class YouTubeTranscriptIngestPlugin(IngestPlugin):
             "_manual_subtitles_fallback": {
                 "type": "info",
                 "description": (
-                    "You can upload an .srt subtitle file as a manual fallback. "
+                    "Automatic translations may be rate-limited (HTTP 429). Choose the original "
+                    "language, use uploader captions or upload an .srt file. "
                     "Provide video_url optionally to keep YouTube citation links."
                 ),
                 "required": False,
@@ -326,8 +284,12 @@ class YouTubeTranscriptIngestPlugin(IngestPlugin):
             },
             "language": {
                 "type": "string",
-                "description": "Preferred subtitle language code (ISO 639-1).",
-                "default": "en",
+                "description": "Subtitle language code (for example es, ca or eu). Leave blank for en.",
+                "required": False,
+            },
+            "allow_auto_translation": {
+                "type": "boolean",
+                "description": "Allow auto-translation for this import only (HTTP 429 risk). Off by default.",
                 "required": False,
             },
             "chunk_duration": {
@@ -368,7 +330,9 @@ class YouTubeTranscriptIngestPlugin(IngestPlugin):
             List of document chunks with metadata
         """
         video_url: Optional[str] = kwargs.get("video_url")
-        language: str = kwargs.get("language", "en")
+        language = language_code(str(kwargs.get("language") or "").strip() or "en")
+        if not language:
+            raise ValueError("Provide a subtitle language code, for example en, es, ca or eu.")
         chunk_duration: float = float(kwargs.get("chunk_duration", 60))
         proxy_url: Optional[str] = kwargs.get("proxy_url")
         # supplied by ingestion service
@@ -461,9 +425,12 @@ class YouTubeTranscriptIngestPlugin(IngestPlugin):
             urls), f"Starting transcript extraction for {len(urls)} video(s)...")
 
         all_chunks: List[Dict[str, Any]] = []
+        failures = []
+        completed = 0
         for url_idx, url in enumerate(urls):
             video_id = _parse_youtube_url(url)
             if not video_id:
+                failures.append(("", CaptionProblem("missing", language)))
                 self.report_progress(
                     kwargs, url_idx + 1, len(urls), f"Skipped invalid URL: {url[:30]}...")
                 continue  # skip invalid
@@ -471,27 +438,20 @@ class YouTubeTranscriptIngestPlugin(IngestPlugin):
             self.report_progress(kwargs, url_idx, len(
                 urls), f"Fetching transcript for video {video_id}...")
 
-            try:    
-                pieces, video_info = _fetch_transcript(video_id, [language], proxy_url)
+            try:
+                pieces, video_info = _fetch_transcript(
+                    video_id, language, proxy_url,
+                    allow_translation=kwargs.get("allow_auto_translation") is True,
+                )
+                chunk_objs = _chunk_transcript(pieces, chunk_duration)
+                if not chunk_objs:
+                    raise CaptionProblem("missing", language, video_info["caption_source_language"])
+            except CaptionProblem as problem:
+                failures.append((video_id, problem.with_traceback(None)))
+                self.report_progress(kwargs, url_idx + 1, len(urls), str(problem))
+                continue
 
-            except ValueError as e:
-                # Skip videos without transcripts or other extraction failures
-                if "No subtitles available" in str(e):
-                    self.report_progress(
-                        kwargs, url_idx + 1, len(urls), f"No subtitles for {video_id}, skipping...")
-                    continue
-                elif "429" in str(e):
-                    self.report_progress(
-                        kwargs, url_idx + 1, len(urls), f"Transcript unavailable for {video_id}, skipping..."
-                    )
-                    continue
-                else:
-                    raise e
-            except Exception as e:  # pragma: no cover
-                raise ValueError(f"Failed to fetch transcript for {url}: {e}")
-
-            chunk_objs = _chunk_transcript(pieces, chunk_duration)
-
+            completed += 1
             # Build documents list for this video
             total = len(chunk_objs)
             for idx, c in enumerate(chunk_objs):
@@ -512,6 +472,8 @@ class YouTubeTranscriptIngestPlugin(IngestPlugin):
                     "source_url": youtube_url_with_timestamp,
                     "video_id": video_id,
                     "video_title": video_info.get('title', 'Unknown'),
+                    "caption_kind": video_info["caption_kind"],
+                    "caption_source_language": video_info["caption_source_language"],
                     "language": language,
                     "chunk_index": idx,
                     "chunk_count": total,
@@ -535,11 +497,27 @@ class YouTubeTranscriptIngestPlugin(IngestPlugin):
             self.report_progress(kwargs, url_idx + 1, len(urls),
                                  f"Processed video {video_id}: {total} chunks")
 
-        if not all_chunks:
-            raise ValueError(
-                "No chunks produced from provided YouTube URL(s).")
+        callback = kwargs.get("stats_callback")
+        if not failures and callable(callback):
+            # A successful retry must clear any warning from the previous attempt.
+            callback({"content_length": sum(len(c["text"]) for c in all_chunks)})
+        if failures:
+            # Preserve successful videos and expose partial outcomes after progress is reset.
+            video, issue = next((f for f in failures if f[1].reason == "translation"), failures[0])
+            summary = {
+                "skipped": len(failures), "total": len(urls), "video": video,
+                "reason": issue.reason, "requested": issue.requested, "source": issue.source,
+            }
+            if callable(callback):
+                callback({
+                    "content_length": sum(len(c["text"]) for c in all_chunks),
+                    "caption_warning": summary,
+                })
+            if not all_chunks:
+                raise issue
+            for chunk in all_chunks:
+                chunk["metadata"]["skipped_video_count"] = len(failures)
 
-        # Report completion
-        self.report_progress(kwargs, len(urls), len(
-            urls), f"Completed: {len(all_chunks)} chunks from {len(urls)} video(s)")
+        self.report_progress(kwargs, len(urls), len(urls),
+                             f"Imported {completed} of {len(urls)} video(s). Skipped {len(failures)}.")
         return all_chunks

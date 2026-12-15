@@ -1,3 +1,5 @@
+> **LAMB 0.9** uses a single web origin. Follow the [native installation guide](native-09.md) and [upgrade procedure](../native-student-chat-upgrade.md) for this release. The Open WebUI service, second domain and proxy headers below belong to earlier releases.
+
 If you are already using nginx as a web server, you can deploy Lamb behind nginx using the following configuration. This setup uses nginx as a reverse proxy to forward requests to the appropriate services.
 
 For a host-based proxy with LAMB Next, use the base Compose file with

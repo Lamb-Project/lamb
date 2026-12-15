@@ -24,7 +24,7 @@ unless the user asks. They know their assistant — just tell them what to fix.
 On startup, inspect the prompt processor. For simple_augment:
 1. An empty template with no_rag passes the original question through and is valid.
 2. A non-empty template without `{user_input}` omits the question; flag it.
-3. A RAG template without `{context}`, including an empty template, discards retrieved context. Confirm this with debug and propose a correction.
+3. A KB or single-file template without `{context}`, including an empty template, discards retrieved context. Confirm this with debug and propose a correction.
 
 Do not silently change the template during an unrelated edit. Preserve it unless
 the user-approved change includes it. Inspect custom processors before claiming
@@ -86,6 +86,8 @@ Translate the user's suggestion into specific fields and queue the complete upda
 lamb assistant update ASSISTANT_ID --system-prompt "Original instructions plus the approved shorter-answer constraint"
 lamb assistant get ASSISTANT_ID
 ```
+Keep the saved `model_role` or the explicit connector and model on unrelated edits. When asked to change the model, check `lamb assistant config` and the installed command reference. Use `--model-role default` or `--model-role fast` for a role. To switch to a specific enabled model, supply both `--connector PROVIDER --llm MODEL` and omit the role. Confirm through the application and verify with `lamb assistant get ASSISTANT_ID`.
+
 Compare requested changes and unrelated model/RAG/rubric/template settings with the original. On an error, report it and inspect before retrying. Never reset model or RAG settings during a text-only edit. Use chat-with-assistant for the same representative question before/after; use test-and-evaluate to rerun the user's selected saved scenarios. A debug result is not a behavioral pass.
 
 Deletion is separate from improvement. Only for an explicit deletion request, identify the assistant and explain the deletion before the normal confirmation:
@@ -125,7 +127,7 @@ Do not omit the reference and then claim single-file assistants require browser 
 
 For simulated clients or varied interviews, use a random prompt filter with simple_augment. Put markers such as {{RANDOM:25-70}}, {{RANDOM:3000-40000}} and {{RANDOM:2-24}} in the system prompt. The common completion workflow samples inclusive integers once when a conversation starts, before prompt processing. All assistants, including those without filters, retain their initialized system prompt for that conversation. Follow-ups, reloads and forks retain those values. A new conversation draws again; different conversations can coincidentally match. Never ask the model itself to supply the randomness.
 
-Use --random-filter to enable the random filter or --no-random-filter to disable it for new conversations. Existing filter IDs and other filters survive this toggle. For an ordered chain, --prompt-filters accepts the complete JSON object {"version":1,"items":[...]}; each item needs a unique stable id, type, enabled, target, run_on and options. Currently the supported enabled type is random, target system_prompt, run_on conversation_start, options {}. Use --prompt-filters null to clear the definition. Do not combine the JSON option with a random toggle. Ordinary edits must preserve unrelated metadata. Check available filters with lamb assistant config.
+Use --random-filter to enable the random filter or --no-random-filter to disable it for new conversations. Existing filter IDs and other filters survive this toggle. For an ordered chain, --prompt-filters accepts the complete JSON object {"version":1,"items":[...]}; each item needs a unique stable id, type, enabled, target, run_on and options. Use type random, target system_prompt, run_on conversation_start, options {} for random integers. When the installation lists the page filter, follow manage-notepads to bind a title, number or draw. Use --prompt-filters null to clear the definition. Do not combine the JSON option with a random toggle. Ordinary edits must preserve unrelated metadata. Check available filters with lamb assistant config.
 
 ```aac-command
 lamb assistant update ASSISTANT_ID --random-filter

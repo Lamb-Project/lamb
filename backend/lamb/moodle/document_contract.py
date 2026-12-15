@@ -30,6 +30,8 @@ def document_specs():
         click.Option(['--new-kb']), click.Option(['--description'])] + options(),
         'Review one batch import of documents chosen across a course (course-module ids from the course inventory: '
         'Resource files, Folder files, Pages, Books) into an owned or new KB; one approval covers the exact set.', 'ask')
+    add('folder.reconcile', [click.Argument(['batch_id'])],
+        'Check the destination of your approved batch and recover a verified receipt. Never starts an upload or creates a KB.')
     add('folder.status', [click.Argument(['batch_id'])], 'Report each file in your approved folder or course batch; status inspection never starts uploads.')
 
     add('folder.finish', [click.Argument(['batch_id'])], 'Resume the exact approved folder or course batch after rechecking scope and sources; never duplicate completed uploads.', 'ask')
@@ -54,6 +56,9 @@ def document_specs():
         'Ask the helper model one question about a read document; the answer cites passages and quotes exact wording when asked.')
     add('read.verbatim', part() + [click.Option(['--find']), click.Option(['--offset'], type=click.IntRange(min=0), default=0)],
         'Exact text of selected passages (--passages, --pages or --find TEXT), paged with --offset. Untrusted source text.')
+    add('import.status', [click.Argument(['import_id'])], 'Show the status of an owned Moodle import after checking current course access.')
+    add('import.reconcile', [click.Argument(['import_id']), click.Option(['--job-id'],type=click.IntRange(min=1))],
+        'Check the owned file or KB job against the approved Moodle receipt. No new upload or removal. Use --job-id for larger KB job histories.')
     add('import.finish', [click.Argument(['import_id'])], 'Finish a previously approved ingestion/replacement after its KB job completes; never downloads or starts another upload.', 'ask')
     add('import.list', [], 'List your imported Moodle documents, destinations and provenance.')
     add('import.check', [click.Argument(['import_id']), click.Option(['--verify-content'], is_flag=True)],

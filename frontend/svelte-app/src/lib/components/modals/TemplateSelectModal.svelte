@@ -1,268 +1,121 @@
-<script>
-  import { onMount } from 'svelte';
-  import { _, locale } from '$lib/i18n';
-  import {
-    currentTab,
-    currentTemplates,
-    currentLoading,
-    userTemplates,
-    sharedTemplates,
-    loadUserTemplates,
-    loadSharedTemplates,
-    templateSelectModalOpen,
-    closeTemplateSelectModal,
-    selectTemplateFromModal
-  } from '$lib/stores/templateStore';
-  
-  // Props
-  let {
-    onSelect = (/** @type {any} */ template) => {}
-  } = $props();
-  
-  // Local state
-  let searchQuery = $state('');
-  /** @type {any | null} */
-  let selectedTemplate = $state(null);
-  
-  // Load templates when modal opens. Dedupe across re-runs of the effect so
-  // the same open state doesn't keep firing fetches if other reactive deps
-  // change while the modal is open. The store-level sequence guards already
-  // protect against in-flight races, but skipping the duplicate work here
-  // saves bandwidth. (#353, M3)
-  let lastLoadedOpen = false;
-  $effect(() => {
-    if ($templateSelectModalOpen && !lastLoadedOpen) {
-      lastLoadedOpen = true;
-      loadUserTemplates();
-      loadSharedTemplates();
-    } else if (!$templateSelectModalOpen) {
-      lastLoadedOpen = false;
+<script lang="ts">
+    import { onDestroy } from 'svelte';
+    import { _, locale } from '$lib/i18n';
+    import Pagination from '$lib/components/common/Pagination.svelte';
+    import { TemplatePager, type PromptTemplate, type TemplateTab } from '$lib/stores/templatePager.svelte';
+    import {
+        templateSelectModalOpen, closeTemplateSelectModal, selectTemplateFromModal
+    } from '$lib/stores/templateStore';
+
+    let { onSelect }: { onSelect?: (template: PromptTemplate) => void } = $props();
+    let pager = $state(new TemplatePager());
+    let selected = $state<number | null>(null);
+    const chosen = $derived(pager.items.find(item => item.id === selected));
+
+    function showPicker(dialog: HTMLDialogElement) {
+        const session = new TemplatePager();
+        pager = session;
+        selected = null;
+        dialog.showModal();
+        void session.refresh();
+        return {
+            destroy() {
+                session.cancel();
+                dialog.close();
+            }
+        };
     }
-  });
-  
-  // Filtered templates based on search
-  let filteredUserTemplates = $derived(
-    searchQuery
-      ? $userTemplates.filter(t =>
-          t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (t.description && t.description.toLowerCase().includes(searchQuery.toLowerCase()))
-        )
-      : $userTemplates
-  );
-  
-  let filteredSharedTemplates = $derived(
-    searchQuery
-      ? $sharedTemplates.filter(t =>
-          t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (t.description && t.description.toLowerCase().includes(searchQuery.toLowerCase()))
-        )
-      : $sharedTemplates
-  );
-  
-  // Handle apply
-  function handleApply() {
-    if (selectedTemplate) {
-      selectTemplateFromModal(selectedTemplate);
-      onSelect(selectedTemplate);
-      handleClose();
+
+    onDestroy(() => {
+        if ($templateSelectModalOpen) closeTemplateSelectModal();
+    });
+
+    function change(next: { tab?: TemplateTab; page?: number; limit?: number; search?: string }) {
+        selected = null;
+        void pager.change(next, next.search !== undefined);
     }
-  }
-  
-  // Handle close
-  function handleClose() {
-    closeTemplateSelectModal();
-    selectedTemplate = null;
-    searchQuery = '';
-  }
-  
-  // Handle click outside to close
-  function handleBackdropClick(/** @type {MouseEvent} */ event) {
-    if (event.target === event.currentTarget) {
-      handleClose();
+
+    function apply() {
+        const item = chosen;
+        if (!item || pager.loading || pager.error) return;
+        selectTemplateFromModal(item);
+        onSelect?.(item);
     }
-  }
-  
-  // Tab handlers
-  function handleMyTabClick() {
-    currentTab.set('my');
-  }
-  
-  function handleSharedTabClick() {
-    currentTab.set('shared');
-  }
-  
-  // Template selection handler
-  function handleTemplateClick(event) {
-    const templateId = parseInt(event.currentTarget.dataset.templateId);
-    const template = [...filteredUserTemplates, ...filteredSharedTemplates].find(t => t.id === templateId);
-    if (template) {
-      selectedTemplate = template;
-    }
-  }
 </script>
 
 {#if $templateSelectModalOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div
-    class="fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50"
-    onclick={handleBackdropClick}
-    role="button"
-    tabindex="-1"
-  >
-    <div class="bg-white rounded-lg shadow-xl w-full max-w-5xl max-h-[80vh] flex flex-col">
-      <!-- Header -->
-      <div class="px-6 py-4 border-b border-gray-200">
-        <div class="flex items-center justify-between">
-          <h2 class="text-xl font-bold text-gray-900">
-            {$locale ? $_('promptTemplates.selectTemplate', { default: 'Select Prompt Template' }) : 'Select Prompt Template'}
-          </h2>
-          <button
-            onclick={handleClose}
-            class="text-gray-400 hover:text-gray-500"
-            aria-label="Close modal"
-          >
-            <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-            </svg>
-          </button>
-        </div>
-        
-        <!-- Search -->
-        <div class="mt-4">
-          <input
-            type="text"
-            bind:value={searchQuery}
-            placeholder={$locale ? $_('promptTemplates.search', { default: 'Search templates...' }) : 'Search templates...'}
-            class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
-          />
-        </div>
-      </div>
-
-      <!-- Tabs -->
-      <div class="flex border-b border-gray-200 px-6">
-        <button
-          onclick={handleMyTabClick}
-          class="px-4 py-3 text-sm font-medium border-b-2 {$currentTab === 'my' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
-        >
-          {$locale ? $_('promptTemplates.myTemplates', { default: 'My Templates' }) : 'My Templates'}
-          <span class="ml-2 text-xs">({filteredUserTemplates.length})</span>
-        </button>
-        <button
-          onclick={handleSharedTabClick}
-          class="px-4 py-3 text-sm font-medium border-b-2 {$currentTab === 'shared' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
-        >
-          {$locale ? $_('promptTemplates.sharedTemplates', { default: 'Shared Templates' }) : 'Shared Templates'}
-          <span class="ml-2 text-xs">({filteredSharedTemplates.length})</span>
-        </button>
-      </div>
-
-      <!-- Templates List -->
-      <div class="flex-1 overflow-y-auto px-6 py-4">
-        {#if $currentLoading}
-          <div class="text-center py-8 text-gray-500">
-            {$locale ? $_('common.loading', { default: 'Loading...' }) : 'Loading...'}
-          </div>
-        {:else}
-          {#if $currentTab === 'my'}
-            {#if filteredUserTemplates.length === 0}
-              <div class="text-center py-8 text-gray-500">
-                {searchQuery
-                  ? ($locale ? $_('promptTemplates.noResults', { default: 'No templates found' }) : 'No templates found')
-                  : ($locale ? $_('promptTemplates.noTemplates', { default: 'No templates yet' }) : 'No templates yet')}
-              </div>
-            {:else}
-              <div class="space-y-2">
-                {#each filteredUserTemplates as template (template.id)}
-                  <button
-                    onclick={handleTemplateClick}
-                    data-template-id={template.id}
-                    class="w-full text-left px-4 py-3 rounded-lg border-2 transition-colors {selectedTemplate?.id === template.id ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'}"
-                  >
-                    <div class="flex items-start justify-between">
-                      <div class="flex-1">
-                        <h3 class="font-medium text-gray-900">{template.name}</h3>
-                        {#if template.description}
-                          <p class="mt-1 text-sm text-gray-600">{template.description}</p>
+    <dialog use:showPicker aria-labelledby="template-picker-title"
+        class="m-auto w-11/12 max-w-4xl rounded-lg bg-white p-0 text-gray-900 shadow-xl backdrop:bg-black/50"
+        oncancel={closeTemplateSelectModal}
+        onpointerdown={event => { if (event.target === event.currentTarget) closeTemplateSelectModal(); }}>
+        <div class="flex max-h-[85dvh] flex-col">
+            <div class="space-y-3 border-b p-4">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-lg font-semibold" id="template-picker-title">{$_('promptTemplates.selectTemplate')}</h2>
+                    <button type="button" class="rounded p-2 text-sm hover:bg-gray-100"
+                        onclick={closeTemplateSelectModal}>{$_('common.close')}</button>
+                </div>
+                <input type="search" class="w-full rounded border-gray-300 text-sm"
+                    placeholder={$_('promptTemplates.search')} aria-label={$_('promptTemplates.searchPlaceholder')}
+                    value={pager.search} oninput={event => change({ search: event.currentTarget.value })}
+                    onkeydown={event => { if (event.key === 'Enter') event.preventDefault(); }} />
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" aria-pressed={pager.tab === 'my'} onclick={() => change({ tab: 'my' })}
+                        class="rounded px-3 py-2 text-sm aria-pressed:bg-brand aria-pressed:text-white">
+                        {$_('promptTemplates.myTemplates')}
+                    </button>
+                    <button type="button" aria-pressed={pager.tab === 'shared'} onclick={() => change({ tab: 'shared' })}
+                        class="rounded px-3 py-2 text-sm aria-pressed:bg-brand aria-pressed:text-white">
+                        {$_('promptTemplates.sharedTemplates')}
+                    </button>
+                </div>
+            </div>
+            <div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-4" aria-busy={pager.loading}>
+                {#if pager.error}
+                    <div class="py-4 text-center text-sm" role="alert">
+                        {pager.error === 'length' ? $_('templatePages.length') : $_('templatePages.read')}
+                        {#if pager.error === 'read'}
+                            <button type="button" class="ml-2 underline" onclick={() => pager.refresh()}>{$_('common.retry')}</button>
                         {/if}
-                        <div class="mt-2 flex items-center space-x-2 text-xs text-gray-500">
-                          {#if template.is_shared}
-                            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">
-                              Shared
+                    </div>
+                {:else if pager.loading}
+                    <p role="status">{$_('common.loading')}</p>
+                {:else if !pager.items.length}
+                    <p role="status">
+                        {pager.search.trim() ? $_('promptTemplates.noResults')
+                            : pager.tab === 'my' ? $_('promptTemplates.noTemplates') : $_('promptTemplates.noShared')}
+                    </p>
+                {:else}
+                    {#each pager.items as item (item.id)}
+                        <button type="button" data-template-id={item.id} aria-pressed={chosen?.id === item.id}
+                            onclick={() => selected = item.id}
+                            class="block w-full break-words rounded-lg border p-3 text-left hover:bg-gray-50 aria-pressed:border-brand aria-pressed:bg-blue-50">
+                            <span class="block font-medium">{item.name}</span>
+                            {#if item.description}<span class="block text-sm">{item.description}</span>{/if}
+                            <span class="flex flex-wrap gap-3 text-xs text-gray-600">
+                                {#if item.owner_name}<span>{$_('templateList.owner', { values: { name: item.owner_name } })}</span>{/if}
+                                {#if item.is_shared}<span>{$_('templateList.shared')}</span>{/if}
+                                <span>{$_('templateList.updated', { values: { date: new Date(item.updated_at * 1000).toLocaleDateString($locale || 'en') } })}</span>
                             </span>
-                          {/if}
-                          <span>Updated: {new Date(template.updated_at * 1000).toLocaleDateString()}</span>
-                        </div>
-                      </div>
-                      {#if selectedTemplate?.id === template.id}
-                        <svg class="h-5 w-5 text-blue-500 flex-shrink-0 ml-2" fill="currentColor" viewBox="0 0 20 20">
-                          <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
-                        </svg>
-                      {/if}
-                    </div>
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          {:else}
-            {#if filteredSharedTemplates.length === 0}
-              <div class="text-center py-8 text-gray-500">
-                {searchQuery
-                  ? ($locale ? $_('promptTemplates.noResults', { default: 'No templates found' }) : 'No templates found')
-                  : ($locale ? $_('promptTemplates.noShared', { default: 'No shared templates available' }) : 'No shared templates available')}
-              </div>
-            {:else}
-              <div class="space-y-2">
-                {#each filteredSharedTemplates as template (template.id)}
-                  <button
-                    onclick={handleTemplateClick}
-                    data-template-id={template.id}
-                    class="w-full text-left px-4 py-3 rounded-lg border-2 transition-colors {selectedTemplate?.id === template.id ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'}"
-                  >
-                    <div class="flex items-start justify-between">
-                      <div class="flex-1">
-                        <h3 class="font-medium text-gray-900">{template.name}</h3>
-                        {#if template.description}
-                          <p class="mt-1 text-sm text-gray-600">{template.description}</p>
-                        {/if}
-                        <div class="mt-2 flex items-center space-x-2 text-xs text-gray-500">
-                          {#if template.owner_name}
-                            <span>By: {template.owner_name}</span>
-                          {/if}
-                          <span>Updated: {new Date(template.updated_at * 1000).toLocaleDateString()}</span>
-                        </div>
-                      </div>
-                      {#if selectedTemplate?.id === template.id}
-                        <svg class="h-5 w-5 text-blue-500 flex-shrink-0 ml-2" fill="currentColor" viewBox="0 0 20 20">
-                          <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
-                        </svg>
-                      {/if}
-                    </div>
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          {/if}
-        {/if}
-      </div>
-
-      <!-- Footer Actions -->
-      <div class="px-6 py-4 border-t border-gray-200 flex justify-end space-x-3">
-        <button
-          onclick={handleClose}
-          class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-200 hover:bg-gray-300 rounded-md"
-        >
-          {$locale ? $_('common.cancel', { default: 'Cancel' }) : 'Cancel'}
-        </button>
-        <button
-          onclick={handleApply}
-          disabled={!selectedTemplate}
-          class="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed rounded-md"
-        >
-          {$locale ? $_('promptTemplates.applyTemplate', { default: 'Apply Template' }) : 'Apply Template'}
-        </button>
-      </div>
-    </div>
-  </div>
+                        </button>
+                    {/each}
+                    {#if pager.pages > 1}
+                        <Pagination currentPage={pager.page} totalPages={pager.pages}
+                            totalItems={pager.total} itemsPerPage={pager.limit}
+                            on:pageChange={event => change({ page: event.detail.page })}
+                            on:itemsPerPageChange={event => change({ limit: event.detail.itemsPerPage })} />
+                    {/if}
+                {/if}
+            </div>
+            <div class="flex flex-wrap justify-end gap-3 border-t p-4">
+                <button type="button" class="rounded px-3 py-2 text-sm hover:bg-gray-100" onclick={closeTemplateSelectModal}>
+                    {$_('common.cancel')}
+                </button>
+                <button type="button" class="rounded bg-brand px-3 py-2 text-sm text-white disabled:opacity-50"
+                    disabled={!chosen || pager.loading || Boolean(pager.error)} onclick={apply}>
+                    {$_('promptTemplates.applyTemplate')}
+                </button>
+            </div>
+        </div>
+    </dialog>
 {/if}
-

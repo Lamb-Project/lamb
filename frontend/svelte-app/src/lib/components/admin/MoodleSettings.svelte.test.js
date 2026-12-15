@@ -5,7 +5,7 @@ vi.mock('$lib/services/frontendManage',()=>({clearWorkspaceDirty:vi.fn()}));
 import {getMoodleSettings,configureMoodle} from '$lib/services/moodleService';
 import {clearWorkspaceDirty} from '$lib/services/frontendManage';
 import Settings from './MoodleSettings.svelte';
-beforeEach(()=>{cleanup();vi.resetAllMocks();getMoodleSettings.mockResolvedValue({settings:{enabled:false,base_url:'',mode:'readonly',write_groups:[],allow_grade_write:false},privacy_notice:'Privacy'});configureMoodle.mockResolvedValue({});});
+beforeEach(()=>{cleanup();vi.resetAllMocks();vi.mocked(getMoodleSettings).mockResolvedValue({settings:{enabled:false,base_url:'',mode:'readonly',write_groups:[],allow_grade_write:false},privacy_notice:'Privacy'});vi.mocked(configureMoodle).mockResolvedValue({});});
 it('saves selected organization policy and refreshes navigation after success',async()=>{
  const changed=vi.fn();window.addEventListener('moodle-settings-changed',changed);
  render(Settings,{org:'fixture-org'});
@@ -20,7 +20,7 @@ it('saves selected organization policy and refreshes navigation after success',a
  window.removeEventListener('moodle-settings-changed',changed);
 });
 it('failure preserves draft and does not report success',async()=>{
- configureMoodle.mockRejectedValue(new Error('Denied'));
+ vi.mocked(configureMoodle).mockRejectedValue(new Error('Denied'));
  render(Settings);const enabled=await screen.findByLabelText('Enable Moodle connector');
  await fireEvent.click(enabled);await fireEvent.submit(enabled.closest('form'));
  expect(await screen.findByRole('alert')).toHaveTextContent('Denied');

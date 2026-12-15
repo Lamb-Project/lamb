@@ -114,6 +114,21 @@
       "kb.status",
       "kb.update"
     ],
+    "design-evaluator": [
+      "assistant.create",
+      "assistant.get",
+      "assistant.update",
+      "assistant.debug",
+      "rubric.create",
+      "rubric.get",
+      "rubric.generate",
+      "rubric.update",
+      "moodle.course.search",
+      "moodle.course.list",
+      "moodle.course.get",
+      "moodle.assign.list",
+      "moodle.assign.statement"
+    ],
     "manage-rubric": [
       "rubric.create",
       "rubric.delete",
@@ -524,6 +539,7 @@
     "test.cases": "test-and-evaluate",
     "test.case-detail": "test-and-evaluate",
     "test.delete-case": "test-and-evaluate",
+    "moodle.assign.statement": "design-evaluator",
     "moodle.assign.list": "moodle-assessment-draft",
     "moodle.cohort.list": "moodle-triage",
     "moodle.course.search": "moodle-triage",
@@ -636,6 +652,16 @@
       "testing": "\\b(tests?|test-and-evaluate|casos? de prueba|casos? de prova|pruebas?|proves|prova|evaluate|evaluar)\\b"
     },
     "rules": [
+      {
+        "skill": "design-evaluator",
+        "pattern": "\\b(?:(?:need|want|build|design|make|check|review|improve|create|prepare|help|set up|configure|revise|test|quiero|necesito|prepara|configura|crea|crear|mejora|disena|comprueba|revisa|vull|necessito|creeu|crea'm|crear|millora|dissenya|comprova)\\b[^.?!\\n]{0,90}\\b(?:evaluator(?: assistant)?|grading assistant|assistant (?:that |to )(?:grades?|assess(?:es)?|evaluates?)|evaluador(?:a)?|avaluador(?:a)?|(?:asistente|assistent) (?:que |para |per )(?:califi(?:car|que)|avalu(?:i|ar)|evalu(?:e|ar)))|(?:evaluator|grading|evaluador(?:a)?|avaluador(?:a)?) (?:assistant|for|para|per)|(?:supervised assessment|evaluacion supervisada|avaluacio supervisada)\\b[^.?!\\n]{0,60}\\b(?:evaluator|evaluador(?:a)?|avaluador(?:a)?)|(?:laguntzaile ebaluatzaile\\w*|ebaluatzaile(?:a| bat| laguntzaile\\w*)?)\\b[^.?!\\n]{0,75}\\b(?:sortu|behar|prestatu|hobetu|berrikusi|diseinatu))\\b",
+        "priority": 2
+      },
+      {
+        "skill": "manage-notepads",
+        "pattern": "\\b(?:notepads?(?!\\+)|blocs? de not(?:as|es)|ohar[ -]?blok\\w*)\\b",
+        "priority": 2
+      },
       {
         "skill": "moodle-triage",
         "pattern": "\\b(chart|grafico|grafic|grafica|submission|submissions|entregas|lliuraments)\\b"

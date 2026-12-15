@@ -63,7 +63,9 @@ class AnalysisStore:
         start_dt, end_dt = period(start, end)
         listing = service.analysis_inventory(assistant_id, start_date=start_dt, end_date=end_dt, limit=limit)
         if listing.get('error'):
-            raise HTTPException(503, 'Activity source unavailable; no empty-data conclusion can be drawn')
+            raise HTTPException(503, 'Activity sources are unavailable. The number of conversations is unknown.')
+        unavailable = [name for name, status in listing.get('source_status', {}).items() if status == 'unavailable']
+        complete = bool(listing.get('sources_complete', False)) and not unavailable
         chats, evidence, failed, truncated = [], [], [], []
         roles, sources = Counter(), Counter()
         turns, user_lengths, assistant_lengths = [], [], []
@@ -92,7 +94,9 @@ class AnalysisStore:
                     truncated.append(summary['id'])
                 selected.append({'id': str(msg['id']), 'role': msg['role'], 'content': content[:allowance],
                                  'original_characters': len(content), 'provided_characters': min(len(content), allowance),
-                                 'truncated': len(content) > allowance})
+                                 'truncated': len(content) > allowance,
+                                 **({'interrupted': True} if msg.get('interrupted') else {}),
+                                 **({'attachment_count': msg['attachment_count']} if msg.get('attachment_count') else {})})
                 remaining -= min(len(content), allowance)
             turns.append(message_count)
             source = summary.get('source', 'unknown')
@@ -100,18 +104,22 @@ class AnalysisStore:
             ref = {'chat_id': summary['id'], 'label': f'Conversation {index + 1}', 'source': source,
                    'created_at': summary['created_at']}
             evidence.append(ref)
-            chats.append({**ref, 'messages': selected})
+            conversation = {**ref, 'messages': selected}
+            if source == 'activity' and detail.get('originator'):
+                conversation['originator'] = detail['originator']
+            chats.append(conversation)
         receipt = {'id': str(uuid.uuid4()), 'assistant_id': assistant_id, 'prepared_at': time.time(),
                    'period': {'start': start, 'end': end, 'basis': 'conversation creation time, inclusive; date-only end includes the whole day; UTC without a zone'},
                    'dimensions': dimensions, 'full_audit': set(dimensions) == set(DIMENSIONS),
                    'scenario': scenario, 'evidence': evidence,
                    'coverage': {'total_conversations': listing['total'], 'provided_conversations': len(chats),
+                                'sources_complete': complete, 'unavailable_sources': unavailable,
                                 'selection': 'newest conversations first', 'limit': limit,
                                 'failed_chat_ids': failed, 'truncated_chat_ids': sorted(set(truncated)),
                                 'provided_by_source': dict(sources),
                                 'available_by_source': listing.get('total_by_source', {}),
                                 'source_status': listing.get('source_status', {}),
-                                'exhaustive': len(chats) == listing['total'] and not failed and not truncated and listing.get('sources_complete', False)},
+                                'exhaustive': len(chats) == listing['total'] and not failed and not truncated and complete},
                    'metrics': {'scope': 'provided conversations; stored user/assistant messages, possibly including branches',
                                'messages_by_role': dict(roles),
                                'messages_per_conversation': {**distribution(turns), 'histogram': dict(sorted(Counter(turns).items()))},
@@ -122,6 +130,9 @@ class AnalysisStore:
                                    'Stored branches may not form a single dialogue trajectory.',
                                    'A newest-first sample may not represent the whole period.',
                                    'Conversation content may contain personal information; user identity headers are omitted.']}
+        if unavailable:
+            receipt['limitations'].insert(0, 'Counts cover available sources only. A source could not be read. '
+                'The overall total is unknown, even when the available sources returned zero conversations.')
         with closing(self.db.get_connection()) as c, c:
             c.execute(f'INSERT INTO {self.table} VALUES (?,?,?,?,?,NULL,?)',
                       (receipt['id'], assistant_id, self.organization(auth, assistant_id), auth.user['id'],
@@ -165,5 +176,14 @@ class AnalysisStore:
             changed = c.execute(f'UPDATE {self.table} SET saved_at=?, payload=? WHERE id=? AND owner_id=? AND saved_at IS NULL',
                                 (report['created_at'], json.dumps(report, ensure_ascii=False), identifier, auth.user['id'])).rowcount
             if not changed:
+                # Another request may have committed between our read and this update.
+                # Match the saved result exactly, without changing its timestamp or author.
+                row = c.execute(f'SELECT payload FROM {self.table} WHERE id=? AND assistant_id=? '
+                                'AND owner_id=? AND saved_at IS NOT NULL',
+                                (identifier, assistant_id, auth.user['id'])).fetchone()
+                if row:
+                    prior = json.loads(row[0])
+                    if (prior['title'], prior['content'], prior['reviewed_chat_ids']) == (title, content, reviewed):
+                        return prior
                 raise HTTPException(409, 'Analysis already saved or belongs to another creator')
         return report

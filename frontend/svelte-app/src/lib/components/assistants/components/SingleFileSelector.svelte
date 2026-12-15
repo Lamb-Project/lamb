@@ -1,22 +1,33 @@
 <!-- src/lib/components/assistants/SingleFileSelector.svelte -->
-<script>
+<script lang="ts">
 	import { _ } from '$lib/i18n';
 	import { apiFetch } from '$lib/services/apiClient';
 
 	let {
 		userFiles = [],
+		visionEnabled = false,
 		selectedFilePath = $bindable(''),
 		loading = false,
 		error = '',
 		formState,
 		onFilesChanged
+	}: {
+		userFiles?: { name:string, path:string }[]
+		visionEnabled?: boolean
+		selectedFilePath?: string
+		loading?: boolean
+		error?: string
+		formState?: string
+		onFilesChanged?: () => unknown
 	} = $props();
+
+	const picture = (name:string) => /\.(?:png|jpe?g|gif|webp)$/i.test(name);
+	const key = (name:string) => $_('assistants.form.singleFile.' + name);
 
 	let fileUploadLoading = $state(false);
 	let fileUploadError = $state('');
 
-	/** @param {Event} event */
-	async function handleFileUpload(event) {
+	async function handleFileUpload(event:Event) {
 		const input = event.target;
 		if (
 			!input ||
@@ -27,6 +38,11 @@
 			return;
 		const file = input.files[0];
 		if (!file) return;
+		if (picture(file.name) && !visionEnabled) {
+			fileUploadError = 'needVision';
+			input.value = '';
+			return;
+		}
 		fileUploadLoading = true;
 		fileUploadError = '';
 		const formData = new FormData();
@@ -37,19 +53,19 @@
 				body: formData
 			});
 			if (!response.ok) {
-				const errorText = await response.text();
-				throw new Error(`API error: ${response.status} - ${errorText || 'Unknown error'}`);
+				fileUploadError = ({409:'duplicate',413:'tooLarge',415:'invalid',422:'noText'} as Record<number,string>)[response.status] || 'failed';
+				return;
 			}
 			const data = await response.json();
 			await onFilesChanged?.();
 			if (data.path) {
 				selectedFilePath = data.path;
 			}
-			input.value = '';
 		} catch (err) {
 			if (err instanceof Error && err.message.startsWith('Session expired')) return;
-			fileUploadError = err instanceof Error ? err.message : 'Failed to upload file';
+			fileUploadError = 'failed';
 		} finally {
+			input.value = '';
 			fileUploadLoading = false;
 		}
 	}
@@ -65,7 +81,7 @@
 			<input
 				id="file-upload"
 				type="file"
-				accept=".txt,.json,.md,.pdf,.doc,.docx"
+				accept={'.txt,.json,.md,.pdf,.docx' + (visionEnabled ? ',.png,.jpg,.jpeg,.gif,.webp' : '')}
 				class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100 disabled:cursor-not-allowed"
 				onchange={handleFileUpload}
 				disabled={fileUploadLoading}
@@ -74,8 +90,12 @@
 				<span class="ml-2 text-sm text-gray-500">{$_('assistants.form.singleFile.uploading', { default: 'Uploading...' })}</span>
 			{/if}
 		</div>
+		<p class="mt-1 text-xs text-gray-600">{key('formats')}</p>
+		{#if !visionEnabled && (picture(selectedFilePath) || userFiles.some(file => picture(file.name)))}
+			<p class="mt-1 text-xs text-amber-900">{key('needVision')}</p>
+		{/if}
 		{#if fileUploadError}
-			<p class="mt-1 text-sm text-red-600">{fileUploadError}</p>
+			<p role="alert" class="mt-1 text-sm text-red-600">{key(fileUploadError)}</p>
 		{/if}
 	</div>
 	{#if loading}
@@ -89,6 +109,7 @@
 			{#each userFiles as file (file.path)}
 				<label class="flex items-center space-x-2 p-1 cursor-pointer {selectedFilePath === file.path ? 'bg-blue-50' : 'hover:bg-gray-50'}">
 					<input type="radio" name="file-selector" value={file.path} bind:group={selectedFilePath}
+						disabled={!visionEnabled && picture(file.name)}
 						class="h-4 w-4 text-brand rounded focus:ring-brand" />
 					<span class="text-sm text-gray-700">{file.name}</span>
 				</label>

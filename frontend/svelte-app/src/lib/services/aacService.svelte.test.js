@@ -5,7 +5,7 @@ vi.mock('$lib/services/apiClient',()=>({apiJson:vi.fn(),apiFetch:vi.fn()}));
 import {serveFrontendAction} from '$lib/services/frontendManage';
 import {locale} from '$lib/i18n';
 import {apiFetch,apiJson} from '$lib/services/apiClient';
-import {createSession,sendMessage,sendMessageStream} from './aacService';
+import {createSession,sendMessage,sendMessageStream,previewContinuation,confirmContinuation} from './aacService';
 describe('AAC language metadata',()=>{
  it('reads the current UI locale for each normal or startup turn and preserves exact user text',async()=>{
   for(const language of ['es','en','ca','eu']){
@@ -38,4 +38,24 @@ it('captures the UI language when creating both free-form and skill sessions',as
   locale.set('es');await createSession(params);
   expect(JSON.parse(apiJson.mock.lastCall[1].body).ui_language).toBe('es');
  }
+});
+
+
+it.each(['new_conversation','shorter_answer'])('keeps %s after an error without a second failure', async recovery => {
+    const status = vi.fn(), onError = vi.fn(), done = vi.fn();
+    const line = JSON.stringify({error:'size stop', recovery});
+    vi.mocked(apiFetch).mockResolvedValueOnce(new Response('data: '+line+'\n\ndata: [DONE]\n\n'));
+    await sendMessageStream('s','hello',vi.fn(),done,onError,status);
+    expect(status).toHaveBeenCalledWith({status:'size_recovery', recovery});
+    expect(onError).toHaveBeenCalledExactlyOnceWith('size stop');
+    expect(done).not.toHaveBeenCalled();
+});
+
+it('sends only the preview revision to the same owner-scoped route', async () => {
+    const signal = new AbortController().signal;
+    await previewContinuation('a/b', signal);
+    expect(apiJson).toHaveBeenLastCalledWith('/aac/sessions/a%2Fb/continuation',{signal,cache:'no-store'});
+    await confirmContinuation('a/b', 'selected', signal);
+    expect(apiJson).toHaveBeenLastCalledWith('/aac/sessions/a%2Fb/continuation',
+        {method:'POST',signal,body:JSON.stringify({revision:'selected'})});
 });

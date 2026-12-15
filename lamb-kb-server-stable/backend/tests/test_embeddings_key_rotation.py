@@ -55,7 +55,9 @@ class ResetScript(unittest.TestCase):
         from sqlalchemy.orm import sessionmaker
         from database.models import Base, Collection
         import reset_embedding_keys
-        engine = create_engine('sqlite://'); Base.metadata.create_all(engine)
+        engine = create_engine('sqlite://')
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
         Session = sessionmaker(bind=engine)
         with Session() as s:
             s.add_all([Collection(name='old', owner='7', embeddings_model={'vendor': 'openai', 'model': 'm', 'apikey': 'sk-old'}),

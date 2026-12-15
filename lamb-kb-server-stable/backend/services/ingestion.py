@@ -394,9 +394,8 @@ class IngestionService:
             collection_embedding_function = get_embedding_function(db_collection)
             print(f"DEBUG: [add_documents_to_collection] Created embedding function: {collection_embedding_function is not None}")
             
-            # Test the embedding function to verify it works
-            test_result = collection_embedding_function(["Test embedding function verification"])
-            print(f"DEBUG: [add_documents_to_collection] Embedding function test successful, dimensions: {len(test_result[0])}")
+            # Collection creation validates the provider. Chroma's first real batch
+            # propagates any subsequent provider failure without a paid test request.
         except Exception as ef_e:
             print(f"DEBUG: [add_documents_to_collection] ERROR creating embedding function: {str(ef_e)}")
             import traceback
@@ -488,6 +487,14 @@ class IngestionService:
         ids = []
         texts = []
         metadatas = []
+        from services.file_edits import TAG, registry_key
+        key = None
+        if file_registry_id is not None:
+            row = db.query(FileRegistry).filter(FileRegistry.collection_id == collection_id,
+                                                FileRegistry.id == file_registry_id).first()
+            if not row:
+                raise HTTPException(404, "Upload disappeared before indexing")
+            key = registry_key(row)
         
         for i, doc in enumerate(documents):
             doc_id = f"{uuid.uuid4().hex}"
@@ -496,6 +503,9 @@ class IngestionService:
             
             # Add document ID and timestamp to metadata
             metadata = doc.get("metadata", {}).copy()
+            metadata.pop(TAG, None)
+            if key:
+                metadata[TAG] = key
             metadata["document_id"] = doc_id
             metadata["ingestion_timestamp"] = datetime.utcnow().isoformat()
             
@@ -540,7 +550,6 @@ class IngestionService:
                 
                 # Update progress in database if file_registry_id is provided
                 if file_registry_id:
-                    from database.models import FileRegistry
                     
                     file_reg = db.query(FileRegistry).filter(FileRegistry.id == file_registry_id).first()
                     if file_reg:

@@ -1,4 +1,5 @@
 <script>
+    import { workspace } from '$lib/session/team';
 	import { onMount } from 'svelte';
 	import {
 		getScenarios, createScenario, deleteScenario,
@@ -45,6 +46,8 @@
 	/** @type {number | null} */
 	let scenarioToDelete = $state(null);
 
+	let isMounted = true;
+	let loadId = 0;
 	onMount(() => {
 		expandedRunId = new URLSearchParams(window.location.search).get('aacRun');
 		void loadData();
@@ -55,22 +58,29 @@
 			if (changed === undefined || Number(changed) === Number(assistantId)) void loadData();
 		};
 		window.addEventListener('lamb-tests-changed', reload);
-		return () => window.removeEventListener('lamb-tests-changed', reload);
+		return () => {
+			isMounted = false;
+			window.removeEventListener('lamb-tests-changed', reload);
+		};
 	});
 
 	async function loadData() {
+		const run = ++loadId;
 		loading = true;
 		error = '';
 		try {
-			[scenarios, runs, evaluations] = await Promise.all([
+			const data = await Promise.all([
 				getScenarios(assistantId),
 				getRuns(assistantId),
 				getEvaluations(assistantId),
 			]);
+			if (!isMounted || run !== loadId) return;
+			[scenarios, runs, evaluations] = data;
 		} catch (e) {
-			error = e.message;
+			if (isMounted && run === loadId) error = e instanceof Error ? e.message : String(e);
+		} finally {
+			if (isMounted && run === loadId) loading = false;
 		}
-		loading = false;
 	}
 
 	async function handleAddScenario() {
@@ -282,10 +292,10 @@
 						class="px-3 py-1.5 text-sm font-medium rounded-md bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 disabled:opacity-50">
 						{running ? '⏳ Running...' : '🔍 Debug All (bypass)'}
 					</button>
-					<button onclick={() => onLaunchSkill('test-and-evaluate')}
+					{#if !workspace}<button onclick={() => onLaunchSkill('test-and-evaluate')}
 						class="px-3 py-1.5 text-sm font-medium rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200">
 						🤖 Test & Evaluate with Agent
-					</button>
+					</button>{/if}
 				</div>
 			{/if}
 		</div>

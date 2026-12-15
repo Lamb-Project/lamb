@@ -112,8 +112,7 @@ OPTIMAL QUERY:"""
                 optimized_query = response['message'].get('content', '').strip()
 
         if optimized_query:
-            logger.info(f"✅ Optimized query generated: {optimized_query[:100]}...")
-            logger.debug(f"Full optimized query: {optimized_query}")
+            logger.debug("Generated the retrieval query")
             return optimized_query
         else:
             logger.warning("Empty response from small-fast-model, falling back to last user message")
@@ -128,7 +127,7 @@ OPTIMAL QUERY:"""
             return ""
             
     except Exception as e:
-        logger.error(f"Error generating optimal query: {e}", exc_info=True)
+        logger.warning("Query optimization failed (%s), using the user message", type(e).__name__)
         # Fallback: return last user message
         for msg in reversed(messages):
             if msg.get("role") == "user":
@@ -150,19 +149,7 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
     - Uses parent_child_query plugin to return parent chunks for better structural understanding
     - Optimal for queries like "How many steps?", "List all X", "What is in section Y?"
     """
-    logger.info("Using hierarchical_rag processor with assistant: %s", assistant.name if assistant else "None")
-    
-    # Print the messages passed to the processor
-    logger.debug("=== MESSAGES ===")
-    try:
-        logger.debug(f"Messages count: {len(messages)}")
-        logger.debug(f"Messages content: {json.dumps(messages, indent=2)}")
-    except Exception as e:
-        logger.debug(f"Error logging messages: {str(e)}")
-        logger.debug(f"Messages type: {type(messages)}")
-        for i, msg in enumerate(messages):
-            logger.debug(f"Message {i+1}: {msg}")
-    logger.debug("=== END MESSAGES ===")
+    logger.debug("Retrieving context for %d messages", len(messages))
     
     # Create a JSON-serializable dictionary from the assistant
     assistant_dict = {}
@@ -175,13 +162,10 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
                     # Check if the value is JSON serializable
                     json.dumps({key: value})
                     assistant_dict[key] = value
-                except (TypeError, OverflowError, Exception) as e:
-                    logger.debug(f"Cannot serialize {key}: {str(e)}")
+                except Exception:
+                    logger.debug("Skipped a non-serializable assistant attribute")
                     assistant_dict[key] = str(value)
     
-    # Log the assistant dictionary
-    logger.debug(f"Assistant Dictionary: {json.dumps(assistant_dict, indent=2)}")
-
     # Generate optimal query from full conversation context
     logger.info("Analyzing conversation context for optimal query generation...")
     optimal_query = await _generate_optimal_query(messages, assistant)
@@ -198,8 +182,6 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
                     optimal_query = content
                 break
     
-    logger.info(f"Query for RAG retrieval: {optimal_query}")
-
     # Check if we have what we need to make a query
     if not assistant or not hasattr(assistant, 'RAG_collections') or not assistant.RAG_collections:
         error_message = "No RAG collections specified in the assistant configuration"
@@ -235,15 +217,13 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
     
     # Clean up collection IDs
     collections = [cid.strip() for cid in collections if cid.strip()]
-    logger.info(f"Found {len(collections)} collections: {collections}")
+    logger.info("Retrieving from %d collections", len(collections))
     
     # Get the top_k value or use a default
     top_k = getattr(assistant, 'RAG_Top_k', 3)
     
     # Hierarchical RAG always uses parent_child_query plugin for better context
     query_plugin = 'parent_child_query'
-    logger.info(f"Hierarchical RAG processor using query plugin: {query_plugin}")
-    
     config_resolver = OrganizationConfigResolver(assistant.owner)
     kb_config = config_resolver.get_knowledge_base_config()
     KB_SERVER_URL = kb_config.get("server_url")
@@ -270,28 +250,16 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
     try:
         # Query each collection
         for collection_id in collections:
-            print(f"\n===== QUERYING COLLECTION: {collection_id} =====")
-            
             # Use parent_child_query plugin for hierarchical context
             url = f"{KB_SERVER_URL}/collections/{collection_id}/query?plugin_name={query_plugin}"
-            
-            print(f"URL: {url}")
-            print(f"Query plugin: {query_plugin} (hierarchical parent-child)")
-            print(f"Payload: {json.dumps(payload, indent=2)}")
             
             try:
                 # Make the request to the KB server
                 response = requests.post(url, headers=headers, json=payload)
                 
-                print(f"Status Code: {response.status_code}")
-                
                 if response.status_code == 200:
                     # Parse the JSON response
                     raw_response = response.json()
-                    # Print the entire raw response
-                    print(f"Response Summary: {len(raw_response.get('results', raw_response.get('documents', [])))} documents returned")
-                    print(f"Raw Response:\n{json.dumps(raw_response, indent=2)}")
-                    
                     # Store the response
                     all_responses[collection_id] = {
                         "status": "success",
@@ -299,23 +267,19 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
                     }
                 else:
                     error_text = response.text
-                    print(f"Error: {error_text}")
+                    logger.error("Knowledge base returned HTTP %s", response.status_code)
                     all_responses[collection_id] = {
                         "status": "error",
                         "error": f"Status code: {response.status_code}, Message: {error_text}"
                     }
             except Exception as collection_error:
                 error_msg = f"Error querying collection {collection_id}: {str(collection_error)}"
-                print(f"Error: {error_msg}")
+                logger.error("Knowledge base request failed (%s)", type(collection_error).__name__)
                 all_responses[collection_id] = {
                     "status": "error",
                     "error": error_msg
                 }
             
-            print("===========================================\n")
-        
-        # Print a summary of all responses
-        print("\n===== SUMMARY OF ALL QUERIES =====")
         sources = []
         contexts = []
         
@@ -325,7 +289,7 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
                 # KB server returns hits under 'results'; fall back to legacy 'documents' (#330)
                 documents = result["data"].get("results", result["data"].get("documents", []))
                 doc_count = len(documents)
-                print(f"Collection {cid}: {status} - {doc_count} documents")
+                logger.info("Retrieved %d documents", doc_count)
                 
                 # Extract file_urls and create source URLs
                 # Supports both legacy (file_url) and new (original_file_url, markdown_file_url) metadata
@@ -383,11 +347,7 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
                     # Add the document content to contexts
                     if "data" in doc:
                         contexts.append(passage(doc))
-            else:
-                print(f"Collection {cid}: {status} - {result.get('error', 'Unknown error')}")
-        
-        print("===================================\n")
-        print(f"Extracted {len(sources)} source URLs")
+        logger.debug("Extracted %d source URLs", len(sources))
         
         # Combine contexts into a single string
         combined_context = "\n\n".join(contexts) if contexts else ""
@@ -402,8 +362,7 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
         
     except Exception as e:
         error_message = f"Error in overall RAG process: {str(e)}"
-        logger.error(error_message)
-        print(f"Error: {error_message}")
+        logger.error("Retrieval failed (%s)", type(e).__name__)
         return {
             "context": "",
             "error": error_message,
@@ -412,6 +371,13 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
             "raw_responses": all_responses if all_responses else None
         }
 
+
+PROMPT_TEMPLATES = {
+    "en": "Sections from the knowledge base\n{context}\n\nQuestion\n{user_input}",
+    "es": "Secciones de la base de conocimiento\n{context}\n\nPregunta\n{user_input}",
+    "ca": "Seccions de la base de coneixement\n{context}\n\nPregunta\n{user_input}",
+    "eu": "Ezagutza-baseko atalak\n{context}\n\nGaldera\n{user_input}",
+}
 
 AAC_DESCRIPTION = 'Retrieves hierarchical knowledge-base chunks using a model-generated query.'
 

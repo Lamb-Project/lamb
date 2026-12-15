@@ -50,7 +50,7 @@ from datetime import datetime
 from urllib.parse import urlparse
 
 try:
-	from firecrawl import Firecrawl
+	from firecrawl.v2.client import FirecrawlClient
 	from langchain_text_splitters import (
 		RecursiveCharacterTextSplitter,
 		CharacterTextSplitter,
@@ -61,13 +61,14 @@ except ImportError:
 	_DEPENDENCIES_AVAILABLE = False
 
 from .base import IngestPlugin, PluginRegistry
+from ._crawl_jobs import CrawlFailure, crawl, deadline
 
 
 def _is_valid_url(url: str) -> bool:
     """Validate if a string is a valid URL."""
     try:
         result = urlparse(url)
-        return all([result.scheme, result.netloc])
+        return result.scheme in {'http','https'} and bool(result.hostname)
     except Exception:
         return False
 
@@ -211,20 +212,26 @@ class URLIngestPlugin(IngestPlugin):
 		chunk_size: int = int(kwargs.get("chunk_size", 1000))
 		chunk_overlap: int = int(kwargs.get("chunk_overlap", 200))
 		splitter_type: str = kwargs.get("splitter_type", "RecursiveCharacterTextSplitter")
-		api_url: Optional[str] = kwargs.get("api_url") or os.getenv("FIRECRAWL_API_URL", "https://api.firecrawl.dev")
-		api_key: Optional[str] = kwargs.get("api_key") or os.getenv("FIRECRAWL_API_KEY")
+		service = (os.getenv("FIRECRAWL_API_URL") or "https://api.firecrawl.dev").rstrip("/")
+		api_url = (kwargs.get("api_url") or service).rstrip("/")
+		api_key = kwargs.get("api_key") or (os.getenv("FIRECRAWL_API_KEY") if api_url == service else None)
 		exclude_paths: Optional[List[str]] = kwargs.get("exclude_paths")
 		include_paths: Optional[List[str]] = kwargs.get("include_paths")
 		description: Optional[str] = kwargs.get("description")
 		citation: Optional[str] = kwargs.get("citation")
 		file_url: str = kwargs.get("file_url", "")
-		job_timeout: Optional[int] = kwargs.get("timeout", 300)
+		end = deadline(kwargs.get("timeout",300))
 
 		# Collect URLs to process
 		urls: List[str] = []
-		if target_url:
+		if kwargs.get("urls") is not None:
+			supplied = kwargs["urls"]
+			if not isinstance(supplied,list) or not all(isinstance(s,str) and _is_valid_url(s) for s in supplied):
+				raise ValueError("Provide a list of HTTP or HTTPS source addresses.")
+			urls.extend(supplied)
+		elif target_url:
 			if not _is_valid_url(target_url):
-				raise ValueError(f"Invalid URL provided: {target_url}")
+				raise ValueError("Provide an HTTP or HTTPS source address.")
 			urls.append(target_url)
 		else:
 			urls.extend(_extract_urls_from_file(file_path))
@@ -255,20 +262,21 @@ class URLIngestPlugin(IngestPlugin):
 			raise ValueError(f"Failed to initialize text splitter: {str(e)}")
 
 		# Initialize crawling client
-		print(f"INFO: [url_ingest] Initializing crawler with API URL: {api_url}")
+		if not api_key and api_url=="https://api.firecrawl.dev":
+			raise ValueError("Configure the hosted crawler credentials before importing.")
 		try:
-			# For self-hosted instances, use a dummy API key if none provided
-			if not api_key and api_url != "https://api.firecrawl.dev":
-				api_key = "dummy-key-for-self-hosted"
-			firecrawl = Firecrawl(api_key=api_key, api_url=api_url)
-		except Exception as e:
-			raise ValueError(f"Failed to initialize crawler client: {str(e)}")
+			firecrawl = FirecrawlClient(api_key=api_key or "dummy-key-for-self-hosted", api_url=api_url, max_retries=1)
+		except Exception:
+			raise ValueError("Failed to initialize the crawler. Check its configuration.") from None
 
 		all_chunks: List[Dict[str, Any]] = []
 
+		failures = []
 		for url_idx, url in enumerate(urls):
-			print(f"INFO: [url_ingest] Processing URL: {url}")
-			self.report_progress(kwargs, url_idx, len(urls), f"Crawling {url}...")
+			def progress(message):
+				self.report_progress(kwargs, url_idx, len(urls), message)
+			progress(f"Waiting for crawler capacity for source {url_idx+1} of {len(urls)}.")
+			before = len(all_chunks)
 			try:
 				# Prepare crawl options for v2 API
 				crawl_options = {
@@ -297,42 +305,13 @@ class URLIngestPlugin(IngestPlugin):
 						include_paths = [p.strip() for p in include_paths.split('\n') if p.strip()]
 					crawl_options["include_paths"] = include_paths
 
-				# Crawl the website
-				print(f"INFO: [url_ingest] Starting crawl with limit={limit}, max_discovery_depth={max_discovery_depth}, crawl_entire_domain={crawl_entire_domain}")
-				if job_timeout is not None:
-					crawl_result = firecrawl.crawl(url, **crawl_options, timeout=int(job_timeout))
-				else:
-					crawl_result = firecrawl.crawl(url, **crawl_options)
-				if not crawl_result or not hasattr(crawl_result, 'data'):
-					print(f"WARNING: [url_ingest] No data returned from crawl for {url}")
-					continue
-
-				documents = crawl_result.data
-				print(f"INFO: [url_ingest] Crawled {len(documents)} pages from {url}")
-
-				# Log the URLs that were crawled for debugging
-				if documents:
-					print(f"INFO: [url_ingest] Pages crawled:")
-					for i, doc in enumerate(documents[:10]):  # Show first 10
-						page_url = "unknown"
-						if hasattr(doc, 'metadata'):
-							md = doc.metadata
-							if hasattr(md, 'sourceURL'):
-								page_url = md.sourceURL
-							elif hasattr(md, 'source_url'):
-								page_url = md.source_url
-							elif isinstance(md, dict):
-								page_url = md.get('sourceURL') or md.get('source_url') or 'unknown'
-						print(f"  [{i+1}] {page_url}")
-					if len(documents) > 10:
-						print(f"  ... and {len(documents) - 10} more pages")
+				documents = crawl(firecrawl,url,crawl_options,end,progress)
 
 				# Process each document
 				for doc in documents:
 					# Get markdown content
 					content = doc.markdown if hasattr(doc, 'markdown') else ""
-					if not content:
-						print(f"WARNING: [url_ingest] No markdown content in document from {url}")
+					if not isinstance(content,str) or not content.strip():
 						continue
 
 					# Get metadata in a robust way (support dict and Pydantic objects)
@@ -384,7 +363,7 @@ class URLIngestPlugin(IngestPlugin):
 						"file_url": file_url,
 						"retrieval_timestamp": datetime.utcnow().isoformat(),
 						"plugin_version": "2.0.0",
-						"crawler_api_url": api_url,
+						"crawler_api_url": urlparse(api_url).hostname or "",
 					}
 					if description:
 						base_metadata["description"] = description
@@ -415,17 +394,19 @@ class URLIngestPlugin(IngestPlugin):
 							"metadata": chunk_metadata,
 						})
 
-			except Exception as e:
-				print(f"ERROR: [url_ingest] Failed to process {url}: {str(e)}")
-				import traceback
-				traceback.print_exc()
-				self.report_progress(kwargs, url_idx + 1, len(urls), f"Failed to crawl {url}: {str(e)[:50]}")
-				continue
+				if len(all_chunks)==before:
+					raise CrawlFailure("Crawl completed without readable Markdown. Check the source URL and crawling permissions.")
+			except Exception as exc:
+				del all_chunks[before:]
+				reason = str(exc) if isinstance(exc,CrawlFailure) else "Crawler data could not be converted into text."
+				failures.append(reason)
+				self.report_progress(kwargs,url_idx+1,len(urls),reason)
 
 		if not all_chunks:
-			raise ValueError("No content could be extracted from the provided URL(s).")
-
-		# Report completion
-		self.report_progress(kwargs, len(urls), len(urls), f"Completed: {len(all_chunks)} chunks from {len(urls)} URL(s)")
-		print(f"INFO: [url_ingest] Successfully created {len(all_chunks)} chunks from {len(urls)} URL(s)")
+			raise ValueError(failures[0] if failures else "No readable URLs were provided.") from None
+		if failures:
+			for chunk in all_chunks:
+				chunk["metadata"]["failed_url_count"] = len(failures)
+		self.report_progress(kwargs,len(urls),len(urls),
+			f"Completed {len(urls)-len(failures)} of {len(urls)} sources with {len(all_chunks)} chunks.")
 		return all_chunks

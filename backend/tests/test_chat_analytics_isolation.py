@@ -2,6 +2,8 @@
 import json
 import sqlite3
 import unittest
+from types import SimpleNamespace
+from tests.native_chat_analytics_fixture import create_reports,create_reviewer
 from unittest.mock import Mock
 from lamb.services.chat_analytics_service import ChatAnalyticsService
 
@@ -10,12 +12,17 @@ class AnalyticsIsolation(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(':memory:')
         self.addCleanup(self.db.close)
-        self.db.executescript('CREATE TABLE chat(id TEXT,user_id TEXT,title TEXT,created_at INTEGER,updated_at INTEGER,chat TEXT); CREATE TABLE user(id TEXT,name TEXT,email TEXT);')
+        create_reports(self.db)
         for chat_id, models in [('own', ['lamb_assistant.25']), ('foreign', ['lamb_assistant.250']), ('suffix', ['other_lamb_assistant.25']), ('multi', ['another-model','lamb_assistant.25'])]:
             data = {'models': models, 'history': {'messages': {'q': {'role':'user','content':'Hi'}, 'a': {'role':'assistant','content':'Hello'}}}}
-            self.db.execute('INSERT INTO chat VALUES (?,?,?,?,?,?)',(chat_id,'student',chat_id,1789200000,1789200000,json.dumps(data)))
+            self.db.execute('INSERT INTO activity_chat_reports VALUES (?,?,?,?,?,?,?,?,?)',(chat_id,1,chat_id,1789200000,1789200000,json.dumps(data),25 if 'lamb_assistant.25' in models else 250,1,None))
         self.service = ChatAnalyticsService.__new__(ChatAnalyticsService)
-        self.service._get_lamb_internal_chats = Mock(return_value=[])
+        self.service.lamb_db = SimpleNamespace(table_prefix="")
+        self.service.reviewer = create_reviewer(self.db)
+        self.db.executescript('''
+            CREATE TABLE lamb_chats(id TEXT,user_id INTEGER,assistant_id INTEGER,title TEXT,created_at INTEGER,updated_at INTEGER,chat TEXT);
+            CREATE TABLE Creator_users(id INTEGER,user_name TEXT,user_email TEXT);
+        ''')
         self.service._get_lamb_chat_detail = Mock(return_value=None)
         def query(sql, params=(), fetch_one=False):
             cursor = self.db.execute(sql, params)
@@ -28,9 +35,8 @@ class AnalyticsIsolation(unittest.TestCase):
         self.assertEqual({c['id'] for c in result['chats']}, {'own','multi'})
 
     def test_merged_sources_paginate_once(self):
-        self.service._get_lamb_internal_chats.return_value = [
-            {'id': 'lamb_a', 'created_at': '2027-01-01', 'source': 'lamb_internal'},
-            {'id': 'lamb_b', 'created_at': '2020-01-01', 'source': 'lamb_internal'}]
+        self.db.executemany('INSERT INTO lamb_chats VALUES(?,1,25,?, ?, ?, ?)',
+                            [(cid, cid, stamp, stamp, '{}') for cid, stamp in [('lamb_a',1798761600), ('lamb_b',1577836800)]])
         pages = [self.service.get_chats_for_assistant(25, page=p, per_page=1) for p in range(1, 6)]
         self.assertEqual([len(p['chats']) for p in pages], [1, 1, 1, 1, 0])
         self.assertEqual(len({p['chats'][0]['id'] for p in pages[:4]}), 4)

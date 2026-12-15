@@ -1,3 +1,4 @@
+import { activeToken } from '$lib/session/team';
 // Use the shared axios instance from apiClient so all KB requests get
 // global 401 handling (clear session + redirect on token expiry). The local
 // alias keeps existing call sites compiling unchanged. (#352, M1/M2/M3)
@@ -5,10 +6,7 @@ import { apiAxios as axios } from '$lib/services/apiClient';
 import { getApiUrl } from '$lib/config'; // Use the helper for API base
 import { browser } from '$app/environment';
 
-// Keep `axios.isAxiosError` available — re-export from the real package for
-// the few places this service uses it for error-shape detection.
 import { isAxiosError } from 'axios';
-axios.isAxiosError = isAxiosError;
 
 /**
  * @typedef {Object} IngestionConfig
@@ -60,7 +58,7 @@ export async function getUserKnowledgeBases() {
         throw new Error('Knowledge base fetching is only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.'); 
     }
@@ -90,7 +88,7 @@ export async function getUserKnowledgeBases() {
         console.error('Raw Error fetching owned knowledge bases:', error);
         
         let errorMessage = 'Failed to fetch owned knowledge bases.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             console.error('Axios Error Response Data:', error.response?.data);
             if (error.response) {
                 errorMessage = error.response.data?.detail || error.response.data?.message || `Request failed with status ${error.response.status}`;
@@ -112,7 +110,7 @@ export async function getSharedKnowledgeBases() {
         throw new Error('Knowledge base fetching is only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.'); 
     }
@@ -142,7 +140,7 @@ export async function getSharedKnowledgeBases() {
         console.error('Raw Error fetching shared knowledge bases:', error);
         
         let errorMessage = 'Failed to fetch shared knowledge bases.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             console.error('Axios Error Response Data:', error.response?.data);
             if (error.response) {
                 errorMessage = error.response.data?.detail || error.response.data?.message || `Request failed with status ${error.response.status}`;
@@ -192,7 +190,7 @@ export async function createKnowledgeBase(data) {
         throw new Error('Knowledge base creation is only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -221,7 +219,7 @@ export async function createKnowledgeBase(data) {
         console.error('Error creating knowledge base:', error);
         
         let errorMessage = 'Failed to create knowledge base.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             console.error('Axios Error Response Data:', error.response?.data);
             // Check for KB server offline error
             if (error.response?.data?.kb_server_available === false) {
@@ -259,7 +257,7 @@ export async function getKnowledgeBaseDetails(kbId) {
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -293,7 +291,7 @@ export async function getKnowledgeBaseDetails(kbId) {
         console.error('Error fetching knowledge base details:', error);
         
         let errorMessage = 'Failed to fetch knowledge base details.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             console.error('Axios Error Response Data:', error.response?.data);
             
             // Check for specific error cases
@@ -348,7 +346,7 @@ export async function getIngestionPlugins() {
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -382,7 +380,7 @@ export async function getIngestionPlugins() {
         console.error('Error fetching ingestion plugins:', error);
         
         let errorMessage = 'Failed to fetch ingestion plugins.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             console.error('Axios Error Response Data:', error.response?.data);
             
             // Check for specific error cases
@@ -415,7 +413,7 @@ export async function uploadFileWithPlugin(kbId, file, pluginName, pluginParams 
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -463,7 +461,7 @@ export async function uploadFileWithPlugin(kbId, file, pluginName, pluginParams 
         console.error('Error uploading file:', error);
         
         let errorMessage = 'Failed to upload file.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             console.error('Axios Error Response Data:', error.response?.data);
             
             // Check for specific error cases
@@ -504,7 +502,7 @@ export async function getQueryPlugins() {
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -535,7 +533,7 @@ export async function getQueryPlugins() {
     } catch (error) {
         console.error('Error fetching query plugins:', error);
         let errorMessage = 'Failed to fetch query plugins.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             console.error('Axios Error Response Data:', error.response?.data);
             if (error.response?.data?.kb_server_available === false) {
                 errorMessage = 'Knowledge Base server offline. Please try again later.';
@@ -578,7 +576,7 @@ export async function queryKnowledgeBase(kbId, queryText, pluginName, pluginPara
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -621,7 +619,7 @@ export async function queryKnowledgeBase(kbId, queryText, pluginName, pluginPara
     } catch (error) {
         console.error('Error querying knowledge base:', error);
         let errorMessage = 'Failed to execute query.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             console.error('Axios Error Response Data:', error.response?.data);
             if (error.response?.data?.kb_server_available === false) {
                 errorMessage = 'Knowledge Base server offline. Please try again later.';
@@ -650,7 +648,7 @@ export async function runBaseIngestionPlugin(kbId, pluginName, pluginParams = {}
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -689,7 +687,7 @@ export async function runBaseIngestionPlugin(kbId, pluginName, pluginParams = {}
         console.error('Error running base ingestion:', error);
         
         let errorMessage = 'Failed to run base ingestion.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             console.error('Axios Error Response Data:', error.response?.data);
             
             // Check for specific error cases
@@ -717,7 +715,7 @@ export async function deleteKnowledgeBaseFile(kbId, fileId, hard = true) {
     if (!browser) {
         throw new Error('Knowledge base operations are only available in the browser.');
     }
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -729,7 +727,7 @@ export async function deleteKnowledgeBaseFile(kbId, fileId, hard = true) {
         return response.data;
     } catch (error) {
         let msg = 'Failed to delete file.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             msg = error.response?.data?.detail || error.response?.data?.message || msg;
         } else if (error instanceof Error) {
             msg = error.message;
@@ -744,7 +742,7 @@ export async function deleteKnowledgeBaseFile(kbId, fileId, hard = true) {
  */
 export async function deleteKnowledgeBase(kbId) {
     if (!browser) throw new Error('Knowledge base operations are only available in the browser.');
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) throw new Error('User not authenticated.');
     const url = getApiUrl(`/knowledgebases/kb/${kbId}`);
     try {
@@ -752,7 +750,7 @@ export async function deleteKnowledgeBase(kbId) {
         return response.data;
     } catch (error) {
         let msg = 'Failed to delete knowledge base.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             msg = error.response?.data?.detail || error.response?.data?.message || msg;
         } else if (error instanceof Error) {
             msg = error.message;
@@ -882,7 +880,7 @@ export async function listIngestionJobs(kbId, options = {}) {
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -920,7 +918,7 @@ export async function listIngestionJobs(kbId, options = {}) {
         console.error('Error listing ingestion jobs:', error);
         
         let errorMessage = 'Failed to list ingestion jobs.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             if (error.response?.data?.kb_server_available === false) {
                 errorMessage = 'Knowledge Base server offline. Please try again later.';
             } else if (error.response) {
@@ -948,7 +946,7 @@ export async function getIngestionJobStatus(kbId, jobId) {
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -974,7 +972,7 @@ export async function getIngestionJobStatus(kbId, jobId) {
         console.error('Error getting ingestion job status:', error);
         
         let errorMessage = 'Failed to get ingestion job status.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             if (error.response?.status === 404) {
                 errorMessage = 'Ingestion job not found.';
             } else if (error.response?.data?.kb_server_available === false) {
@@ -1003,7 +1001,7 @@ export async function getIngestionStatusSummary(kbId) {
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -1029,7 +1027,7 @@ export async function getIngestionStatusSummary(kbId) {
         console.error('Error getting ingestion status summary:', error);
         
         let errorMessage = 'Failed to get ingestion status summary.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             if (error.response?.data?.kb_server_available === false) {
                 errorMessage = 'Knowledge Base server offline. Please try again later.';
             } else if (error.response) {
@@ -1058,7 +1056,7 @@ export async function retryIngestionJob(kbId, jobId, overrideParams = null) {
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -1087,7 +1085,7 @@ export async function retryIngestionJob(kbId, jobId, overrideParams = null) {
         console.error('Error retrying ingestion job:', error);
         
         let errorMessage = 'Failed to retry ingestion job.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             if (error.response?.status === 400) {
                 errorMessage = 'Only failed jobs can be retried.';
             } else if (error.response?.status === 403) {
@@ -1121,7 +1119,7 @@ export async function cancelIngestionJob(kbId, jobId) {
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -1147,7 +1145,7 @@ export async function cancelIngestionJob(kbId, jobId) {
         console.error('Error cancelling ingestion job:', error);
         
         let errorMessage = 'Failed to cancel ingestion job.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             if (error.response?.status === 400) {
                 errorMessage = 'Only pending or processing jobs can be cancelled.';
             } else if (error.response?.status === 403) {
@@ -1181,7 +1179,7 @@ export async function toggleKBSharing(kbId, isShared) {
         throw new Error('Knowledge base operations are only available in the browser.');
     }
 
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('User not authenticated.');
     }
@@ -1207,7 +1205,7 @@ export async function toggleKBSharing(kbId, isShared) {
         console.error('Error toggling KB sharing:', error);
         
         let errorMessage = 'Failed to toggle sharing status.';
-        if (axios.isAxiosError(error)) {
+        if (isAxiosError(error)) {
             console.error('Axios Error Response Data:', error.response?.data);
             if (error.response) {
                 errorMessage = error.response.data?.detail || error.response.data?.message || 

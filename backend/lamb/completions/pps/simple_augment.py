@@ -1,6 +1,7 @@
 from typing import Dict, Any, List, Optional
 from lamb.lamb_classes import Assistant
 import json
+import re
 from lamb.logging_config import get_logger
 
 logger = get_logger(__name__, component="MAIN")
@@ -70,6 +71,23 @@ def _has_image_generation_capability(assistant: Assistant) -> bool:
         return capabilities.get('image_generation', False)
     except (json.JSONDecodeError, AttributeError):
         return False
+
+
+_TEMPLATE_SLOT = re.compile(r"\{(?:user_input|context)\}")
+
+
+def _render_template(template: str, user_input: str, rag_context: Any) -> str:
+    """Replace only slots in the teacher's template, never inside inserted content."""
+    values = {"{user_input}": "\n\n" + user_input + "\n\n", "{context}": ""}
+    if rag_context and "{context}" in template:
+        if isinstance(rag_context, dict):
+            context = (rag_context.get("context") or "") + _format_sources(rag_context.get("sources") or [])
+        else:
+            context = str(rag_context)
+        values["{context}"] = "\n\n" + context + "\n\n"
+    return _TEMPLATE_SLOT.sub(lambda match: values[match.group()], template)
+
+
 def prompt_processor(
     request: Dict[str, Any],
     assistant: Optional[Assistant] = None,
@@ -134,26 +152,7 @@ def prompt_processor(
 
                 user_input_text = ' '.join(text_parts)
 
-                # Create augmented text content with template
-                logger.debug(f"User message: {user_input_text}")
-                augmented_text = assistant.prompt_template.replace("{user_input}", "\n\n" + user_input_text + "\n\n")
-
-                # Add RAG context if available
-                if rag_context:
-                    context = rag_context.get("context", "") if isinstance(rag_context, dict) else str(rag_context)
-
-                    # Format sources if available
-                    sources_text = ""
-                    if isinstance(rag_context, dict) and "sources" in rag_context:
-                        sources = rag_context["sources"]
-                        if sources:
-                            sources_text = _format_sources(sources)
-
-                    # Combine context with sources
-                    full_context = context + sources_text
-                    augmented_text = augmented_text.replace("{context}", "\n\n" + full_context + "\n\n")
-                else:
-                    augmented_text = augmented_text.replace("{context}", "")
+                augmented_text = _render_template(assistant.prompt_template, user_input_text, rag_context)
 
                 # Add the augmented text as first element
                 augmented_content.append({
@@ -185,26 +184,7 @@ def prompt_processor(
                     # Legacy string format
                     user_input_text = str(last_message)
 
-                # Replace placeholders in template
-                logger.debug(f"User message: {user_input_text}")
-                prompt = assistant.prompt_template.replace("{user_input}", "\n\n" + user_input_text + "\n\n")
-
-                # Add RAG context if available
-                if rag_context:
-                    context = rag_context.get("context", "") if isinstance(rag_context, dict) else str(rag_context)
-
-                    # Format sources if available
-                    sources_text = ""
-                    if isinstance(rag_context, dict) and "sources" in rag_context:
-                        sources = rag_context["sources"]
-                        if sources:
-                            sources_text = _format_sources(sources)
-
-                    # Combine context with sources
-                    full_context = context + sources_text
-                    prompt = prompt.replace("{context}", "\n\n" + full_context + "\n\n")
-                else:
-                    prompt = prompt.replace("{context}", "")
+                prompt = _render_template(assistant.prompt_template, user_input_text, rag_context)
 
                 # Add processed text message
                 processed_messages.append({

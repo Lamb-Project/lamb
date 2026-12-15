@@ -1,3 +1,4 @@
+import re
 import json
 import asyncio
 from typing import Dict, Any, Optional
@@ -14,7 +15,6 @@ def format_debug_response(messages: list, body: Dict[str, Any]) -> str:
 
 def format_simple_response(messages: list) -> str:
     """Get the last message content"""
-    print(messages[-1]["content"])
     return messages[-1]["content"] if messages else "No messages provided"
 
 
@@ -63,7 +63,7 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
 
             # Simulate streaming response
             response_text = content  # Use the formatted content
-            for word in response_text.split():
+            for chunk_text in re.findall(r"\s+|\S+\s*", response_text):
                 chunk = {
                     "id": "chatcmpl-123",
                     "object": "chat.completion.chunk",
@@ -72,7 +72,7 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
                     "choices": [{
                         "index": 0,
                         "delta": {
-                            "content": word + " "
+                            "content": chunk_text
                         },
                         "finish_reason": None
                     }]
@@ -94,11 +94,9 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
             }
             yield f"data: {json.dumps(final_chunk)}\n\n"
             yield "data: [DONE]\n\n"
-        print("generate_stream")
         return generate_stream()
     else:
         # Regular response
-        print("regular response")
         return {
             "id": "chatcmpl-123",
             "object": "chat.completion",

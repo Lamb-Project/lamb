@@ -5,7 +5,9 @@
 -->
 <script>
     import axios from 'axios';
+    import { LibraryImportError } from '$lib/utils/libraryPluginError';
     import { createEventDispatcher, tick } from 'svelte';
+    import { modalFocus } from './modalFocus.js';
     import { importUrl, importYouTube, importLibrary } from '$lib/services/libraryService';
     import { _ } from '$lib/i18n';
 
@@ -15,6 +17,8 @@
 
     /** @type {string} */
     let libraryId = '';
+    /** @type {HTMLElement|null} */
+    let opener = $state(null);
     let isOpen = $state(false);
     let isSubmitting = $state(false);
     let error = $state('');
@@ -30,23 +34,14 @@
     /**
      * Open the modal for a specific library.
      * @param {string} id - Library ID.
+     * @param {HTMLElement} [trigger]
      */
-    export async function open(id) {
+    export async function open(id, trigger) {
         libraryId = id;
-        isOpen = true;
+        opener = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
         resetForm();
+        isOpen = true;
         await tick();
-        focusFirstInput();
-    }
-
-    function focusFirstInput() {
-        if (importType === 'url') {
-            document.getElementById('import-url')?.focus();
-        } else if (importType === 'youtube') {
-            document.getElementById('import-yt-url')?.focus();
-        } else if (importType === 'zip') {
-            document.getElementById('import-zip')?.focus();
-        }
     }
 
     function close() {
@@ -116,8 +111,10 @@
             }
             resetForm();
         } catch (/** @type {unknown} */ err) {
-            error = axios.isAxiosError(err) && err.response?.data?.detail
-                ? err.response.data.detail
+            const detail = axios.isAxiosError(err) ? err.response?.data?.detail : null;
+            error = err instanceof LibraryImportError
+                ? err.message
+                : typeof detail === 'string' && detail ? detail
                 : $_('libraries.importModal.importFailed', { default: 'Import failed. Please try again.' });
             isSubmitting = false;
         }
@@ -144,6 +141,7 @@
         aria-modal="true"
         aria-labelledby="import-modal-title"
         tabindex="-1"
+        use:modalFocus={{ opener, first: '#import-url' }}
         onclick={handleBackdropClick}
         onkeydown={handleKeydown}
     >

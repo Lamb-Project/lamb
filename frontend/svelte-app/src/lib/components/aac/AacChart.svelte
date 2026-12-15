@@ -3,7 +3,8 @@
     import { apiFetch, apiJson } from '$lib/services/apiClient';
     import { chartText, chartReason } from '$lib/utils/aacChartText';
     import { workspaceText } from '$lib/utils/moodleChartWorkspaceText';
-    let { chartId } = $props();
+    let { chartId, onSnapshot = null } = $props();
+    let deleted = $state(false);
     let data = $state(null), imageUrl = $state(''), error = $state(false), imageError = $state(false);
     let attempt = $state(0);
     const text = $derived(chartText(data?.language || $locale));
@@ -16,11 +17,13 @@
         void attempt;
         const controller = new AbortController();
         let url = '', alive = true;
-        data = null; imageUrl = ''; error = false; imageError = false;
+        data = null; imageUrl = ''; error = false; imageError = false; deleted = false;
         (async () => {
             try {
                 const snapshot = await apiJson(`/moodle/charts/${encodeURIComponent(id)}`, {signal:controller.signal});
                 if (!alive) return;
+                if (typeof onSnapshot === 'function') onSnapshot(snapshot);
+                if (snapshot.status === 'deleted') { deleted = true; return; }
                 data = snapshot;
                 if (!snapshot.rows.some(row => row.status === 'ok')) return;
                 try {
@@ -37,7 +40,9 @@
 </script>
 
 <div class="chart-content" data-chart-id={chartId}>
-{#if error}
+{#if deleted}
+    <p role="status" data-chart-deleted>{workspaceText($locale).removed}</p>
+{:else if error}
     <p role="alert">{text.error}</p><button onclick={() => attempt++}>{text.retry}</button>
 {:else if data}
     <h3>{data.course_name}</h3>

@@ -154,7 +154,7 @@ async def lti_creator_launch(request: Request):
             logger.error("Missing oauth_consumer_key in LTI launch")
             raise HTTPException(status_code=400, detail="Missing oauth_consumer_key")
         
-        logger.info(f"LTI creator launch attempt with consumer key: {oauth_consumer_key}")
+        logger.info("LTI creator launch attempt")
         
         # Look up organization by consumer key
         org = db_manager.get_organization_by_lti_consumer_key(oauth_consumer_key)
@@ -173,6 +173,19 @@ async def lti_creator_launch(request: Request):
         if not consumer_secret:
             logger.error(f"No consumer secret configured for org {org['slug']}")
             raise HTTPException(status_code=500, detail="LTI not properly configured")
+
+        # The signature is the only proof a launch carries: a public or trivial secret proves nothing.
+        from lamb import lti_security
+        refusal = lti_security.launch_refusal(consumer_secret, oauth_consumer_key)
+        if refusal:
+            logger.error(f"LTI creator launch refused for org {org['slug']}: {refusal}. "
+                         "Set a strong secret in the organization's LTI settings and in the LMS.")
+            from lamb import lti_problem
+            return lti_problem.page(request, post_data, "creator_weak_secret", 503)
+        tolerated = lti_security.weak_but_allowed(consumer_secret, oauth_consumer_key)
+        if tolerated:
+            logger.warning(f"LTI creator launch for org {org['slug']} accepted although {tolerated}: "
+                           f"{lti_security.ALLOW_WEAK_ENV} is set")
         
         # Construct base URL for signature validation
         proto = request.headers.get("X-Forwarded-Proto", request.url.scheme)
@@ -188,11 +201,19 @@ async def lti_creator_launch(request: Request):
         )
         received_signature = post_data.get("oauth_signature")
         
-        if computed_signature != received_signature:
-            logger.error(f"OAuth signature mismatch. Computed: {computed_signature}, Received: {received_signature}")
+        # The computed value is the valid signature for this request, so it never reaches the log.
+        if not lti_security.signatures_match(computed_signature, received_signature):
+            logger.error(f"OAuth signature mismatch on an LTI creator launch for org {org['slug']}")
             from lamb import lti_problem
             return lti_problem.page(request, post_data, "creator_secret", 401)
-        
+
+        # A valid signature on an old or repeated launch is a copy of somebody's launch.
+        stale = lti_security.stale_launch(post_data)
+        if stale:
+            logger.warning(f"LTI creator launch refused for org {org['slug']}: {stale}")
+            from lamb import lti_problem
+            return lti_problem.page(request, post_data, "stale_launch", 401)
+
         logger.debug("OAuth signature validated successfully")
         from lamb import lti_access
         try:

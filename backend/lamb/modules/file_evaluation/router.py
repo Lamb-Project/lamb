@@ -11,7 +11,7 @@ import os
 import json
 import sqlite3
 
-from lamb import auth as lamb_auth, activity_access
+from lamb import auth as lamb_auth, activity_access, lti_onboarding
 from lamb.logging_config import get_logger
 
 from .service import FileEvalService
@@ -114,6 +114,9 @@ async def get_activity_view(activity_id: int, request: Request, token: str = "")
     activity_info['is_owner'] = bool(is_instructor and activity_access.owner_for_payload(_service.db, activity, payload))
 
     if is_instructor:
+        if lti_onboarding.grading_creator_access(activity, payload):
+            from lamb.lti_activity_manager import LtiActivityManager
+            activity_info['creator_access'] = lti_onboarding.creator_access(_service.db, LtiActivityManager(), payload)
         subs = _service.get_submissions_by_activity(activity_id)
         stats = _service.get_dashboard_stats(activity_id)
         return {"activity_id": activity_id, "setup_config": cfg, "activity_info": activity_info, "submissions": subs, "stats": stats}
@@ -418,7 +421,11 @@ async def update_grade(file_submission_id: str, body: GradeUpdate, request: Requ
     payload = _decode_jwt(request, token)
     _require_instructor(payload)
     _assert_activity(payload, _lookup_submission_activity_id(file_submission_id))
-    grade = _grade_svc.create_or_update_grade(file_submission_id, body.score, body.comment)
+    from .replacement import SubmissionReplaced
+    try:
+        grade = _grade_svc.create_or_update_grade(file_submission_id, body.score, body.comment)
+    except SubmissionReplaced as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"success": True, "grade": grade}
 
 

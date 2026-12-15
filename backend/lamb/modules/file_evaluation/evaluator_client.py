@@ -77,12 +77,14 @@ class EvaluatorClient:
     """Evaluate text using a LAMB assistant and extract a numeric score."""
 
     @staticmethod
-    async def evaluate_text(text: str, evaluator_id: int, assignment: str = "", placement: str = "none") -> Dict[str, Any]:
+    async def evaluate_text(text: str, evaluator_id: int, assignment: str = "", placement: str = "none", *, key) -> Dict[str, Any]:
         """Send *text* to the LAMB assistant identified by *evaluator_id*.
 
         `assignment` is the activity's description. With placement "system_prompt" it is added after the
         evaluator's own instructions, so that the rubric and the grade line still come last (#577); with
         "submission" it comes before the submission in the user message; with "none" it is not sent.
+
+        ``key`` is the activity's access key; it must open the evaluator.
 
         Returns ``{"success": bool, "response": dict | None, "error": str | None}``.
         """
@@ -107,7 +109,8 @@ class EvaluatorClient:
                 base = PromptContext().prepare(details, config).system_prompt or ""   # prompt filters applied
                 prompt_context = PromptContext(f"{base}\n\n{ASSIGNMENT_HEADING}\n{assignment}".strip(),
                                                details.id, details.organization_id)
-            raw = await run_lamb_assistant(request=request_body, assistant=int(evaluator_id), prompt_context=prompt_context)
+            raw = await run_lamb_assistant(request=request_body, assistant=int(evaluator_id), prompt_context=prompt_context,
+                                           key=key)
             unwrapped = _unwrap_run_lamb_assistant_result(raw)
             if not unwrapped.get("ok"):
                 return {

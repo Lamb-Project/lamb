@@ -14,8 +14,10 @@ OTHER = "bd4b4a0887ba45f695b6eda7c028b9d2"
 class SourceNames(unittest.TestCase):
     def setUp(self):
         engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
         Base.metadata.create_all(engine)
         self.db = sessionmaker(bind=engine)()
+        self.addCleanup(self.db.close)
         for cid in (1, 2):
             self.db.add(Collection(id=cid, name=f"c{cid}", owner="7", chromadb_uuid=f"u{cid}", embeddings_model={}))
         self.db.add(FileRegistry(collection_id=1, original_filename="Course guide.pdf", owner="7",

@@ -52,3 +52,21 @@ files and the knowledge-base plugin sources of the repository checkout.
 `python -m lamb.aac.unguided` lists, from the private session traces, the commands that ran
 without a guide and how they ended. The ones that recur and succeed are the candidates for the
 next guides.
+
+An action awaiting confirmation counts once. When the teacher acts on it, its recorded outcome replaces the waiting count. The report distinguishes successful, failed, rejected, cancelled and interrupted operations. An interruption can leave the result unknown. Approved plans are observed step by step, with the same permissions as before. Skipped steps do not count as attempts.
+
+The exploration events contain the command name, routing reason, pack version, outcome and, for queued actions, a random correlation ID. They exclude arguments, prompts, command results, approval tokens and user replies. Older entries without a correlation ID remain separate. The underlying full session traces remain private.
+
+## What happens during promotion
+
+Run workspace edits and promotion as separate commands. Promotion checks a complete staged copy, including the hashes, guide references, capability catalog and routing of the exact candidate. Editing a newer beta cannot mask a broken release candidate.
+
+The new release is installed before `lines.yaml` changes. That manifest is replaced in one rename. Only then are superseded releases moved aside. A failed publication restores the previous files. If the disk also refuses a restoring move, the command keeps `.pack-promotion/` with the original manifest and any displaced releases. A second promotion stops while that directory exists.
+
+After an interruption, inspect the installed `lines.yaml`, the retained `.pack-promotion/original.yaml` and the directories under `releases/lamb-default/` and `.pack-promotion/previous/`. Retain the recovery copy until the selected manifest and release directories agree and `python -m lamb.aac.pack_build` passes. Move the recovery directory outside the pack root for archival before the next promotion.
+
+## What an organization follows
+
+When an organization follows an empty line, new sessions use the stable version. The original choice remains saved. For example, after a release candidate becomes stable, an organization following RC uses stable until the next candidate appears. Changing other settings leaves that choice intact. Turning off development mode returns a beta or RC selection to stable.
+
+The settings API returns `pack_resolution` separately from editable settings. It names the requested line, effective line, effective version and reason for a fallback. Only an empty line causes a fallback. If an installed pack fails verification, the API reports the error and leaves the effective version empty.

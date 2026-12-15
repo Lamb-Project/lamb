@@ -1,8 +1,10 @@
 <script>
+import { activeToken } from '$lib/session/team';
  import { knowledgeBaseFileUrl } from '$lib/services/knowledgeBaseFileUrl';
  import { clearWorkspaceDirty } from '$lib/services/frontendManage';
  let ingestionForm;
     import { onMount } from 'svelte';
+    import CaptionNotice from './CaptionNotice.svelte';
     import { getKnowledgeBaseDetails, getIngestionPlugins, uploadFileWithPlugin, runBaseIngestionPlugin, deleteKnowledgeBaseFile, listIngestionJobs, retryIngestionJob, cancelIngestionJob, getIngestionJobStatus, getIngestionConfig } from '$lib/services/knowledgeBaseService';
     import { _ } from '$lib/i18n';
     import { page } from '$app/stores';
@@ -10,6 +12,8 @@
     import { getApiUrl } from '$lib/config'; // Import getApiUrl
     import { browser } from '$app/environment'; // Import browser
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
+    import KnowledgeFileEditor from '$lib/components/KnowledgeFileEditor.svelte';
+    import KnowledgeFileRebuild from '$lib/components/KnowledgeFileRebuild.svelte';
     import NotificationModal from '$lib/components/modals/NotificationModal.svelte';
     
     /** 
@@ -85,6 +89,7 @@
 
     /**
      * @typedef {Object} ProcessingStats
+     * @property {{reason:string, requested:string, source:string, video:string, skipped:number, total:number}} [caption_warning]
      * @property {number} content_length
      * @property {number} images_extracted
      * @property {number} images_with_llm_descriptions
@@ -160,6 +165,8 @@
     let pluginsError = $state('');
     /** @type {IngestionPlugin | null} */
     let selectedPlugin = $state(null);
+    let captionChoices = $derived.by(() => selectedPlugin?.name === 'youtube_transcript_ingest'
+        && !!selectedPlugin.parameters?.allow_auto_translation);
     let selectedPluginIndex = $state(0);
     /** @type {Record<string, any>} */
     let pluginParams = $state({});
@@ -1016,7 +1023,7 @@
             return;
         }
 
-        const token = localStorage.getItem('userToken');
+        const token = activeToken();
         if (!token) {
             queryError = 'User not authenticated. Please log in.';
             // Optionally, redirect to login or show a more prominent message
@@ -1301,6 +1308,9 @@
                                                                 {:else}
                                                                     <span class="truncate block">{file.filename}</span>
                                                                 {/if}
+                                                                {#if file.citation}
+                                                                    <p class="text-xs text-gray-600 truncate" title={file.citation}>{file.citation}</p>
+                                                                {/if}
                                                                 {#if moodleOrigin}
                                                                     <a class="block text-xs text-blue-700 underline" href={moodleOrigin.source_url} target="_blank" rel="noopener noreferrer" title={moodleOrigin.title}>Moodle: {moodleOrigin.title}</a>
                                                                 {/if}
@@ -1345,6 +1355,9 @@
                                                                 {/if}
                                                                 {job.status}
                                                             </button>
+                                                            {#if job.processing_stats?.caption_warning && (job.status === 'failed' || job.status === 'completed')}
+                                                                <CaptionNotice warning={job.processing_stats.caption_warning} />
+                                                            {/if}
                                                         {:else if loadingJobs}
                                                             <span class="text-xs text-gray-400 italic">Loading...</span>
                                                         {:else}
@@ -1355,6 +1368,11 @@
                                                     </td>
                                                     <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                                         {#if kb.can_modify === true}
+                                                        <KnowledgeFileEditor {kbId} {file} onSaved={citation => {
+                                                            file.citation = citation;
+                                                            if (file.rebuild) void loadKnowledgeBase(kbId);
+                                                        }} />
+                                                        <KnowledgeFileRebuild {kbId} {file} onSaved={() => loadKnowledgeBase(kbId)} />
                                                         <button 
                                                             onclick={() => handleDeleteFile(file.id, file.filename)}
                                                             class="text-red-600 hover:text-red-900"
@@ -1462,10 +1480,12 @@
                                                     </svg>
                                                     <div>
                                                         <h4 class="text-sm font-medium text-amber-800">
-                                                            {paramName.replace(/^_/, '').replace(/_/g, ' ')}
+                                                            {captionChoices && paramName === '_manual_subtitles_fallback'
+                                                                ? $_('knowledgeBases.captions.title') : paramName.replace(/^_/, '').replace(/_/g, ' ')}
                                                         </h4>
                                                         <p class="mt-1 text-sm text-amber-700">
-                                                            {paramDef.description || paramDef.default || ''}
+                                                            {captionChoices && paramName === '_manual_subtitles_fallback'
+                                                                ? $_('knowledgeBases.captions.warning') : paramDef.description || paramDef.default || ''}
                                                         </p>
                                                     </div>
                                                 </div>
@@ -1511,9 +1531,17 @@
                                                             for={`param-${paramName}-inline`} 
                                                             class="block text-sm font-medium {hasVisibleWhenDependents(paramName) ? 'text-[#2271b3]' : 'text-gray-700'}"
                                                         >
-                                                            {paramName}
+                                                            {#if captionChoices && paramName === 'allow_auto_translation'}
+                                                                {$_('knowledgeBases.captions.allow')}
+                                                            {:else if captionChoices && paramName === 'language'}
+                                                                {$_('knowledgeBases.captions.language')}
+                                                            {:else}
+                                                                {paramName}
+                                                            {/if}
                                                             {paramDef.required ? ' *' : ''}
-                                                            {#if paramDef.description}
+                                                            {#if captionChoices && paramName === 'language'}
+                                                                <span class="ml-1 text-sm font-normal text-gray-600">{$_('knowledgeBases.captions.hint')}</span>
+                                                            {:else if paramDef.description && !(captionChoices && paramName === 'allow_auto_translation')}
                                                                 <span class="text-xs text-gray-500 ml-1 font-normal">({paramDef.description})</span>
                                                             {/if}
                                                             {#if hasVisibleWhenDependents(paramName)}
@@ -1549,7 +1577,11 @@
                                                                         onchange={(e) => updateParamValue(paramName, e)}
                                                                     />
                                                                     <label for={`param-${paramName}-inline`} class="ml-2 block text-sm text-gray-900">
-                                                                        {paramDef.default ? 'Enabled' : 'Disabled'} by default
+                                                                        {#if captionChoices && paramName === 'allow_auto_translation'}
+                                                                            {$_('knowledgeBases.captions.disabled')}
+                                                                        {:else}
+                                                                            {paramDef.default ? 'Enabled' : 'Disabled'} by default
+                                                                        {/if}
                                                                     </label>
                                                                 </div>
                                                             {:else if paramDef.type === 'integer' || paramDef.type === 'number'}
@@ -1839,6 +1871,9 @@
 
                 <!-- Modal body -->
                 <div class="px-4 py-5 sm:px-6 max-h-[60vh] overflow-y-auto">
+                    {#if selectedJob.processing_stats?.caption_warning && (selectedJob.status === 'failed' || selectedJob.status === 'completed')}
+                        <CaptionNotice warning={selectedJob.processing_stats.caption_warning} />
+                    {/if}
                     <!-- File info -->
                     <div class="mb-6">
                         <h4 class="text-sm font-medium text-gray-500 uppercase tracking-wider mb-3">File Information</h4>

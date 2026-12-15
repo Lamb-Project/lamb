@@ -39,6 +39,8 @@ class QueryService:
             wanted = {}
             for result in results if isinstance(results, list) else []:
                 metadata = result.get("metadata") if isinstance(result, dict) else None
+                if isinstance(metadata, dict):
+                    metadata.pop("lamb_registry_key", None)
                 if not isinstance(metadata, dict) or metadata.get("original_filename"):
                     continue
                 for key in _SOURCE_KEYS:
@@ -241,11 +243,13 @@ class QueryService:
             start_time = time.time()
             
             # Execute query
-            results = plugin.query(
-                collection_id=collection_id,
-                query_text=query_text,
-                **params
-            )
+            from services.replacement import protected
+            with protected(db, collection_id):
+                results = plugin.query(
+                    collection_id=collection_id,
+                    query_text=query_text,
+                    **params
+                )
             
             # Record end time
             end_time = time.time()

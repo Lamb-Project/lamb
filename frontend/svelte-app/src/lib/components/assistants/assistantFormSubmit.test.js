@@ -70,6 +70,13 @@ describe('buildAssistantPayload', () => {
 		expect(JSON.parse(payload.metadata).prompt_filters).toEqual(promptFilters);
 		expect(payload.system_prompt).toBe('{{RANDOM:1-2}}');
 	});
+	test('persists fractional MB as exact bytes and omits inherited limits', () => {
+		const form = { name:'Notes', selectedRagProcessor: 'no_rag' };
+		expect(JSON.parse(buildAssistantPayload(form).metadata)).not.toHaveProperty('attachment_limit_bytes');
+		const saved = buildAssistantPayload({ ...form, attachmentLimit: 0.125 });
+		expect(JSON.parse(saved.metadata).attachment_limit_bytes).toBe(131072);
+	});
+
 	test('builds payload with metadata', () => {
 		const form = {
 			name: ' test ',

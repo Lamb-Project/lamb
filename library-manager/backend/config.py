@@ -25,6 +25,8 @@ DB_PATH: Path = DATA_DIR / "library-manager.db"
 # --- Task processing ---
 MAX_CONCURRENT_IMPORTS: int = int(os.getenv("MAX_CONCURRENT_IMPORTS", "3"))
 IMPORT_TASK_TIMEOUT_SECONDS: int = int(os.getenv("IMPORT_TASK_TIMEOUT_SECONDS", "600"))
+if IMPORT_TASK_TIMEOUT_SECONDS <= 0 or MAX_CONCURRENT_IMPORTS <= 0:
+    raise ValueError("Both IMPORT_TASK_TIMEOUT_SECONDS and MAX_CONCURRENT_IMPORTS must be positive")
 
 # --- Plugin governance ---
 # PLUGIN_<NAME>=DISABLE|SIMPLIFIED|ADVANCED  (default: ADVANCED)

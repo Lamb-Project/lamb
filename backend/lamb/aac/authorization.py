@@ -131,6 +131,10 @@ DEFAULT_POLICY: dict[str, str] = {
     # Debug — auto (read-only, zero tokens for bypass)
     "assistant.debug": "auto",
     "assistant.preview-filters": "auto",
+    "notepad.list": "auto",
+    "notepad.get": "auto",
+    "notepad.create": "ask",
+    "notepad.add-page": "ask",
     # Writes — ask by default
     "assistant.create": "ask",
     "assistant.update": "ask",

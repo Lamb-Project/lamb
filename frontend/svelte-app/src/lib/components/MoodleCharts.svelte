@@ -1,6 +1,8 @@
 <script>
     import { onMount } from 'svelte';
     import { base } from '$app/paths';
+    import { goto } from '$app/navigation';
+    import { takeoverReturn } from '$lib/session/takeover';
     import { locale } from '$lib/i18n';
     import { apiJson } from '$lib/services/apiClient';
     import { createSession } from '$lib/services/aacService';
@@ -8,7 +10,14 @@
     import { workspaceText } from '$lib/utils/moodleChartWorkspaceText';
     import { chartText } from '$lib/utils/aacChartText';
     import AacChart from './aac/AacChart.svelte';
+    import MoodleChartDelete from './MoodleChartDelete.svelte';
     let { chartId = null } = $props();
+    /** @type {any} */
+    let snapshot = $state(null);
+    const selected = $derived(snapshot?.chart_id === chartId ? snapshot : null);
+    let removed = $state(false);
+    /** @param {any} value */
+    function received(value) { snapshot = value; }
     let charts = $state([]), next = $state(null), loading = $state(true), error = $state(''), opening = $state(false);
     const text = $derived(workspaceText($locale));
     const groups = $derived([...new Set(charts.map(c => c.course_id))].map(id => ({
@@ -34,8 +43,17 @@
         return () => { requestId++; window.removeEventListener('moodle-charts-changed', changed); };
     });
     function date(item) { return new Intl.DateTimeFormat($locale || 'en', {dateStyle:'medium',timeStyle:'short',timeZone:item.timezone}).format(new Date(item.as_of)); }
+    /** @param {string} id */
+    function deleted(id) {
+        charts = charts.filter(c => c.chart_id !== id);
+        window.dispatchEvent(new CustomEvent('moodle-charts-changed', {detail:{deleted:id}}));
+        if (chartId !== id) return;
+        snapshot = {chart_id:id,status:'deleted'};
+        removed = true;
+        void goto(`${base}/moodle?tab=charts`, {replaceState:true});
+    }
     async function ask() {
-        if ($sidebarBusy || opening) return;
+        if ($sidebarBusy || opening || !selected || selected.status === 'deleted') return;
         opening = true; error = '';
         try {
             const session = await createSession({skill:'moodle-triage', chartId});
@@ -49,6 +67,7 @@
     {#if error}<p class="workspace-error" role="alert">{error}</p>{/if}
     <aside class="chart-sidebar" aria-label={text.list}>
         <h2>{text.list}</h2>
+        {#if removed && !chartId}<p role="status">{text.removed}</p>{/if}
         <button disabled={loading} onclick={() => load()}>{text.reload}</button>
         {#each groups as group}
             <section><h3>{group.name}</h3><ul>
@@ -68,11 +87,20 @@
         {#if chartId}
             <div class="toolbar">
                 <a class="back" href={`${base}/moodle?tab=charts`}>← {text.back}</a>
-                <button data-ask-chart disabled={opening || $sidebarBusy} onclick={ask}>{text.ask}</button>
+                {#if selected?.status !== 'deleted'}
+                    <button data-ask-chart disabled={!selected || opening || $sidebarBusy} onclick={ask}>{text.ask}</button>
+                    {#if selected && !takeoverReturn()}
+                        {#key selected.chart_id}<MoodleChartDelete chart={selected} onDeleted={deleted} disabled={opening} />{/key}
+                    {/if}
+                {/if}
             </div>
-            {#if $sidebarBusy}<p role="status">{text.busy}</p>{/if}
-            <p class="snapshot-notice">{text.snapshot}</p>
-            {#key chartId}<AacChart {chartId} />{/key}
+            {#if selected?.status === 'deleted'}
+                <p role="status" data-chart-deleted>{text.removed}</p>
+            {:else}
+                {#if $sidebarBusy}<p role="status">{text.busy}</p>{/if}
+                <p class="snapshot-notice">{text.snapshot}</p>
+                {#key chartId}<AacChart {chartId} onSnapshot={received} />{/key}
+            {/if}
         {:else}<h2>{text.select}</h2>{/if}
     </section>
 </div>

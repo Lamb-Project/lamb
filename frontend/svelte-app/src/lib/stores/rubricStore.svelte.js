@@ -3,11 +3,53 @@
  * Manages rubric editing state with undo/redo functionality
  */
 
+/**
+ * @typedef {{ id: string, label: string, description: string, score: number }} Level
+ * @typedef {{ id: string, name: string, description: string, weight: number, levels: Level[] }} Criterion
+ * @typedef {Omit<Level, 'id'> & {id?: string}} NewLevel
+ * @typedef {Omit<Criterion, 'id' | 'levels'> & {levels: NewLevel[], id?: string}} NewCriterion
+ * @typedef {{subject?: string, gradeLevel?: string, modifiedAt?: string, [key: string]: unknown}} RubricMetadata
+ * @typedef {{title: string, description: string, scoringType?: string, maxScore?: number, criteria: Criterion[], metadata: RubricMetadata}} EditableRubric
+ */
+
+/**
+ * Criteria may have different level IDs, order and lengths. Equal scores are
+ * legal too. Use the occurrence within each score to keep all cells visible.
+ * @typedef {{key: string, label: string, score: number,
+ *   cells: Array<Level | undefined>, removable: boolean}} LevelColumn
+ * @param {Criterion[]} criteria
+ * @returns {LevelColumn[]}
+ */
+export function rubricColumns(criteria) {
+  /** @type {Map<string, LevelColumn>} */
+  const columns = new Map();
+  criteria.forEach((criterion, row) => {
+    /** @type {Map<number, number>} */
+    const seen = new Map();
+    for (const cell of criterion.levels ?? []) {
+      const occurrence = seen.get(cell.score) ?? 0;
+      seen.set(cell.score, occurrence + 1);
+      const key = cell.score + '/' + occurrence;
+      let column = columns.get(key);
+      if (!column) {
+        column = { key, label: cell.label, score: cell.score, cells: [], removable: true };
+        columns.set(key, column);
+      }
+      column.cells[row] = cell;
+      if (criterion.levels.length <= 2) column.removable = false;
+    }
+  });
+  return [...columns.values()];
+}
+
 class RubricStore {
+  /** @type {EditableRubric | null} */
   #rubric = $state(null);
+  /** @type {EditableRubric[]} */
   #history = $state([]);
   #historyIndex = $state(-1);
   #loading = $state(false);
+  /** @type {string | null} */
   #error = $state(null);
 
   // Computed state
@@ -71,13 +113,11 @@ class RubricStore {
    * Update a cell in the rubric (criterion level description)
    * @param {string} criterionId - The criterion ID
    * @param {string} levelId - The level ID
-   * @param {string} field - The field to update ('description', 'score', 'label')
-   * @param {any} value - The new value
+   * @param {'description' | 'score' | 'label'} field - The field to update ('description', 'score', 'label')
+   * @param {string | number} value - The new value
    */
   updateCell(criterionId, levelId, field, value) {
     if (!this.#rubric) return;
-
-    this.#saveToHistory();
 
     const criteria = this.#rubric.criteria || [];
     const criterion = criteria.find(c => c.id === criterionId);
@@ -87,7 +127,13 @@ class RubricStore {
     const level = levels.find(l => l.id === levelId);
     if (!level) return;
 
-    level[field] = value;
+    if (field === 'score') {
+      if (level.score === Number(value)) return;
+      level.score = Number(value);
+    } else {
+      if (level[field] === String(value)) return;
+      level[field] = String(value);
+    }
     this.#updateTimestamps();
   }
 
@@ -99,42 +145,34 @@ class RubricStore {
   updateCriterion(criterionId, updates) {
     if (!this.#rubric) return;
 
-    this.#saveToHistory();
-
     const criteria = this.#rubric.criteria || [];
     const criterion = criteria.find(c => c.id === criterionId);
     if (!criterion) return;
 
+    if (Object.entries(updates).every(([key, value]) => Reflect.get(criterion, key) === value)) return;
     Object.assign(criterion, updates);
     this.#updateTimestamps();
   }
 
   /**
    * Add a new criterion
-   * @param {Object} criterion - The criterion to add
+   * @param {NewCriterion} criterion - The criterion to add
    */
   addCriterion(criterion) {
     if (!this.#rubric) return;
-
-    this.#saveToHistory();
 
     if (!this.#rubric.criteria) {
       this.#rubric.criteria = [];
     }
 
-    // Generate unique ID
-    criterion.id = this.#generateId('criterion');
-
-    // Ensure levels have IDs
-    if (criterion.levels) {
-      criterion.levels.forEach(level => {
-        if (!level.id) {
-          level.id = this.#generateId('level');
-        }
-      });
-    }
-
-    this.#rubric.criteria.push(criterion);
+    this.#rubric.criteria.push({
+      ...criterion,
+      id: this.#generateId('criterion'),
+      levels: (criterion.levels ?? []).map(level => ({
+        ...level,
+        id: level.id || this.#generateId('level')
+      }))
+    });
     this.#updateTimestamps();
   }
 
@@ -144,8 +182,6 @@ class RubricStore {
    */
   removeCriterion(criterionId) {
     if (!this.#rubric) return;
-
-    this.#saveToHistory();
 
     const criteria = this.#rubric.criteria || [];
     const index = criteria.findIndex(c => c.id === criterionId);
@@ -157,12 +193,10 @@ class RubricStore {
 
   /**
    * Add a new performance level to all criteria
-   * @param {Object} levelData - The level data to add
+   * @param {NewLevel} levelData - The level data to add
    */
   addLevel(levelData) {
     if (!this.#rubric) return;
-
-    this.#saveToHistory();
 
     const criteria = this.#rubric.criteria || [];
     const levelId = this.#generateId('level');
@@ -181,33 +215,29 @@ class RubricStore {
   }
 
   /**
-   * Remove a performance level from all criteria
-   * @param {string} levelId - The level ID to remove
+   * Remove exactly the cells shown in this column, including zero scores.
+   * Keep the validator's minimum of two levels in every affected criterion.
+   * @param {string} key
    */
-  removeLevel(levelId) {
+  removeLevel(key) {
     if (!this.#rubric) return;
-
-    this.#saveToHistory();
-
-    const criteria = this.#rubric.criteria || [];
-    criteria.forEach(criterion => {
-      if (criterion.levels) {
-        criterion.levels = criterion.levels.filter(level => level.id !== levelId);
-      }
+    const criteria = this.#rubric.criteria;
+    const column = rubricColumns(criteria).find(candidate => candidate.key === key);
+    if (!column?.removable) return;
+    criteria.forEach((criterion, row) => {
+      const cell = column.cells[row];
+      if (cell) criterion.levels = criterion.levels.filter(level => level.id !== cell.id);
     });
-
     this.#updateTimestamps();
   }
 
   /**
    * Add a performance level to a specific criterion
    * @param {string} criterionId - The criterion ID to add the level to
-   * @param {Object} levelData - The level data to add (score, label, description)
+   * @param {NewLevel} levelData - The level data to add (score, label, description)
    */
   addLevelToCriterion(criterionId, levelData) {
     if (!this.#rubric) return;
-
-    this.#saveToHistory();
 
     const criteria = this.#rubric.criteria || [];
     const criterion = criteria.find(c => c.id === criterionId);
@@ -234,8 +264,6 @@ class RubricStore {
   updateMetadata(metadata) {
     if (!this.#rubric) return;
 
-    this.#saveToHistory();
-
     if (!this.#rubric.metadata) {
       this.#rubric.metadata = {};
     }
@@ -251,8 +279,6 @@ class RubricStore {
   updateRubric(updates) {
     if (!this.#rubric) return;
 
-    this.#saveToHistory();
-
     Object.assign(this.#rubric, updates);
     this.#updateTimestamps();
   }
@@ -263,8 +289,8 @@ class RubricStore {
    */
   replaceRubric(newRubric) {
     this.#rubric = JSON.parse(JSON.stringify(newRubric)); // Deep copy
-    this.#history = [JSON.parse(JSON.stringify(newRubric))];
-    this.#historyIndex = 0;
+    this.#history = [];
+    this.#historyIndex = -1;
     this.#error = null;
     this.#updateTimestamps();
   }
@@ -305,12 +331,13 @@ class RubricStore {
 
   /**
    * Get changes summary between current and proposed rubric
-   * @param {Object} proposedRubric - The proposed rubric to compare against
+   * @param {EditableRubric} proposedRubric - The proposed rubric to compare against
    * @returns {Object} Summary of changes
    */
   getChanges(proposedRubric) {
     if (!this.#rubric) return {};
 
+    /** @type {{ criteria_added: string[], criteria_modified: string[], criteria_removed: string[], other_changes: string }} */
     const changes = {
       criteria_added: [],
       criteria_modified: [],
@@ -388,57 +415,58 @@ class RubricStore {
 
   /**
    * Validate current rubric structure
-   * @returns {Object} Validation result {isValid: boolean, errors: string[]}
+   * @param {(key: string, fallback: string, values?: Record<string,number>) => string} [message]
+   * @returns {{isValid: boolean, errors: string[]}}
    */
-  validate() {
+  validate(message = (_key, fallback) => fallback) {
     if (!this.#rubric) {
-      return { isValid: false, errors: ['No rubric loaded'] };
+      return { isValid: false, errors: [message('unloaded', 'No rubric loaded')] };
     }
 
     const errors = [];
 
     // Required fields
     if (!this.#rubric.title?.trim()) {
-      errors.push('Title is required');
+      errors.push(message('titleRequired', 'Title is required'));
     }
 
     if (!this.#rubric.description?.trim()) {
-      errors.push('Description is required');
+      errors.push(message('descriptionRequired', 'Description is required'));
     }
 
     // Subject and grade level are optional - no validation needed
 
     const criteria = this.#rubric.criteria || [];
     if (criteria.length === 0) {
-      errors.push('At least one criterion is required');
+      errors.push(message('criterionRequired', 'At least one criterion is required'));
     }
 
     // Validate each criterion
     criteria.forEach((criterion, index) => {
       if (!criterion.name?.trim()) {
-        errors.push(`Criterion ${index + 1}: Name is required`);
+        errors.push(message('nameRequired', `Criterion ${index + 1}: Name is required`, {row: index + 1}));
       }
 
       if (!criterion.description?.trim()) {
-        errors.push(`Criterion ${index + 1}: Description is required`);
+        errors.push(message('describeRow', `Criterion ${index + 1}: Description is required`, {row: index + 1}));
       }
 
       if (!criterion.weight || criterion.weight <= 0) {
-        errors.push(`Criterion ${index + 1}: Weight must be greater than 0`);
+        errors.push(message('weightRequired', `Criterion ${index + 1}: Weight must be greater than 0`, {row: index + 1}));
       }
 
       const levels = criterion.levels || [];
       if (levels.length < 2) {
-        errors.push(`Criterion ${index + 1}: At least 2 performance levels required`);
+        errors.push(message('twoLevels', `Criterion ${index + 1}: At least 2 performance levels required`, {row: index + 1}));
       }
 
       levels.forEach((level, levelIndex) => {
         if (!level.label?.trim()) {
-          errors.push(`Criterion ${index + 1}, Level ${levelIndex + 1}: Label is required`);
+          errors.push(message('nameLevel', `Criterion ${index + 1}, Level ${levelIndex + 1}: Label is required`, {row: index + 1, level: levelIndex + 1}));
         }
 
         if (!level.description?.trim()) {
-          errors.push(`Criterion ${index + 1}, Level ${levelIndex + 1}: Description is required`);
+          errors.push(message('describeLevel', `Criterion ${index + 1}, Level ${levelIndex + 1}: Description is required`, {row: index + 1, level: levelIndex + 1}));
         }
       });
     });
@@ -451,7 +479,7 @@ class RubricStore {
 
   /**
    * Get the current rubric data for saving
-   * @returns {Object|null} The current rubric data
+   * @returns {EditableRubric|null} The current rubric data
    */
   getRubricData() {
     return this.#rubric ? JSON.parse(JSON.stringify(this.#rubric)) : null;
@@ -490,6 +518,9 @@ class RubricStore {
     }
 
     this.#rubric.metadata.modifiedAt = new Date().toISOString();
+    // The initial state is already in history. Snapshot successful edits
+    // afterwards so undo and redo each advance by exactly one edit.
+    this.#saveToHistory();
   }
 
   /**

@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 import main
+from tests.access_key_fixture import open_key
 
 TOKEN = "lamb-secret-token-0123456789abcdefXYZ"
 
@@ -46,7 +47,7 @@ def test_bearer_token_never_reaches_the_log_at_debug():
     printed = io.StringIO()
     try:
         # Stop right after the request has been logged: the assistant lookup fails.
-        with patch.object(main, "_resolve_facade_identity", return_value={"kind": "system"}), \
+        with patch.object(main, "_resolve_facade_identity", return_value=open_key()), \
              patch.object(main, "helper_get_assistant_id", side_effect=HTTPException(status_code=404, detail="stop")), \
              redirect_stdout(printed):
             try:
@@ -91,9 +92,8 @@ def _through_to_the_assistant(request):
     async def answer(**_kwargs):
         return {"choices": []}
     import lamb.completions.conversation_bridge as bridge
-    with patch.object(main, "_resolve_facade_identity", return_value={"kind": "system"}), \
+    with patch.object(main, "_resolve_facade_identity", return_value=open_key()), \
          patch.object(main, "helper_get_assistant_id", return_value="1"), \
-         patch.object(bridge, "facade_conversation", return_value=None), \
          patch.object(bridge, "facade_prompt_context", side_effect=lambda t, a, c: (None, False, t["messages"])), \
          patch.object(main, "run_lamb_assistant", side_effect=answer) as called:
         asyncio.run(main.generate_openai_chat_completion(request))

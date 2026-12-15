@@ -1,9 +1,34 @@
 <script>
+  import { workspace, leaveTeam } from '$lib/session/team';
+  import { listTeams, enterTeam, teamChoices } from '$lib/services/teams';
+  import { teamText } from '$lib/utils/teams';
+  import { takeoverReturn } from '$lib/session/takeover';
+  let labels = $derived(teamText($locale));
+  let canManageTeams = $derived($user.isLoggedIn && !workspace && !takeoverReturn() && $user.data?.user_type !== 'end_user');
+
+  $effect(() => {
+    const identity = canManageTeams && $user.token;
+    let active = true;
+    teamChoices.set([]);
+    if (identity) listTeams().then(data => {
+      if (active && Array.isArray(data?.teams)) teamChoices.set(data.teams);
+    }).catch(() => {});
+    return () => {active = false;};
+  });
+  /** @param {number} id */
+  async function switchTeam(id) {
+    if (switchingTo !== null) return;
+    switchingTo = id;
+    switchError = '';
+    try { await enterTeam(id); }
+    catch { switchError = labels.error; switchingTo = null; }
+  }
   import { scenarioText } from '$lib/utils/learningScenarioText';
   import { activitiesText } from '$lib/utils/activities';
   import { moodleStatus } from '$lib/services/moodleService';
   import { apiKeysEnabled } from '$lib/services/apiKeysService';
   import { apiKeysText } from '$lib/utils/apiKeysText';
+  import TranscriptionLink from '$lib/components/TranscriptionLink.svelte';
   let moodleEnabled = $state(false);
   let keysEnabled = $state(false);
   async function refreshMoodle() {
@@ -13,7 +38,7 @@
   $effect(() => {
     const identity = $user.isLoggedIn && ($user.email || $user.data?.id);
     moodleEnabled=false; keysEnabled=false;
-    if (identity) {
+    if (identity && !workspace) {
       let active=true;
       moodleStatus().then(s => {if(active) moodleEnabled=s.settings.enabled === true;}).catch(() => {});
       apiKeysEnabled().then(ok => {if(active) keysEnabled=ok;});
@@ -43,7 +68,7 @@
       || ltiOrganizations.find((/** @type {any} */ account) => account.current)?.organization_name
       || ''
   );
-  let canSwitchOrganization = $derived(ltiOrganizations.length >= 2);
+  let canSwitchOrganization = $derived(ltiOrganizations.length >= 2 || (canManageTeams && $teamChoices.length > 0));
   let orgMenuOpen = $state(false);
   let switchingTo = $state(/** @type {number | null} */ (null));
   let switchError = $state('');
@@ -157,7 +182,7 @@
             <!-- Image path updated to be relative to static dir -->
             <img src="{base}/img/lamb_1.png" alt="LAMB Logo" class="h-14">
             <div class="text-lg font-bold">
-              <a href="{base}/">{localeLoaded ? $_('app.logoText', { default: 'LAMB' }) : 'LAMB'}</a> 
+              <a href={workspace ? base + "/assistants" : base + "/"}>{localeLoaded ? $_('app.logoText', { default: 'LAMB' }) : 'LAMB'}</a>
               <span class="text-xs bg-gray-200 px-1 py-0.5 rounded" title="Version: {VERSION_INFO.version}, Commit: {VERSION_INFO.commit}, Branch: {VERSION_INFO.branch}">{versionDisplay}</span>
             </div>
           </div>
@@ -177,7 +202,7 @@
           </a>
 
 
-          {#if $user.isLoggedIn}
+          {#if $user.isLoggedIn && !workspace}
           <a href="{base}/activities" aria-current={$page.url.pathname === base + '/activities' ? 'page' : undefined}
              class="inline-flex items-center px-2 pt-1 border-b-2 text-sm font-medium whitespace-nowrap {$page.url.pathname === base + '/activities' ? 'border-[#2271b3] text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-700'}">{activitiesText($locale).title}</a>
           <a href="{base}/learning-scenarios" aria-current={$page.url.pathname === base + '/learning-scenarios' ? 'page' : undefined}
@@ -209,7 +234,7 @@
             <button
               type="button"
               onclick={() => toolsMenuOpen = !toolsMenuOpen}
-              class="inline-flex items-center h-full px-2 py-4 border-b-2 text-sm font-medium cursor-pointer select-none whitespace-nowrap {($page.url.pathname.startsWith(base + '/knowledgebases') || (librariesEnabled && $page.url.pathname.startsWith(base + '/libraries')) || $page.url.pathname.startsWith(base + '/evaluaitor')) ? 'border-[#2271b3] text-gray-900' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'} {!$user.isLoggedIn ? 'opacity-50 pointer-events-none' : ''}"
+              class="inline-flex items-center h-full px-2 py-4 border-b-2 text-sm font-medium cursor-pointer select-none whitespace-nowrap {($page.url.pathname.startsWith(base + '/files') || $page.url.pathname.startsWith(base + '/knowledgebases') || (librariesEnabled && $page.url.pathname.startsWith(base + '/libraries')) || $page.url.pathname.startsWith(base + '/notepads') || $page.url.pathname.startsWith(base + '/evaluaitor')) ? 'border-[#2271b3] text-gray-900' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'} {!$user.isLoggedIn ? 'opacity-50 pointer-events-none' : ''}"
               aria-disabled={!$user.isLoggedIn}
               aria-expanded={toolsMenuOpen}
               aria-haspopup="true"
@@ -230,6 +255,13 @@
                   >
                     {localeLoaded ? $_('knowledgeBases.title') : 'Knowledge Bases'}
                   </a>
+                  {#if $user.isLoggedIn}
+                    <a href="{base}/files" onclick={() => toolsMenuOpen = false}
+                      class="block px-4 py-3 text-sm font-medium text-gray-700 hover:text-[#2271b3] hover:bg-gray-50 transition-colors duration-150">
+                      {localeLoaded ? $_('personalFiles.title') : 'My files'}
+                    </a>
+                    <TranscriptionLink close={() => toolsMenuOpen = false} />
+                  {/if}
                   {#if librariesEnabled}
                     <a
                       href="{base}/libraries"
@@ -239,6 +271,10 @@
                       {localeLoaded ? $_('libraries.title', { default: 'Libraries' }) : 'Libraries'}
                     </a>
                   {/if}
+                  <a href="{base}/notepads" onclick={() => toolsMenuOpen = false} data-nav-notepads
+                     class="block px-4 py-3 text-sm font-medium text-gray-700 hover:text-[#2271b3] hover:bg-gray-50 {$page.url.pathname.startsWith(base + '/notepads') ? 'bg-blue-50 text-[#2271b3]' : ''}">
+                    {localeLoaded ? $_('notepads.title') : 'Notepads'}
+                  </a>
                   <a
                     href="{base}/evaluaitor"
                     onclick={() => toolsMenuOpen = false}
@@ -254,16 +290,22 @@
         </div>
       </div>
       
-      {#if $user.isLoggedIn}
+      {#if $user.isLoggedIn && !workspace}
       <a href="{base}/activities" class="sm:hidden order-last w-full py-2 text-sm font-medium text-[#173f64]">{activitiesText($locale).title}</a>
       <a href="{base}/learning-scenarios" class="sm:hidden order-last w-full py-2 text-sm font-medium text-[#173f64]" aria-current={$page.url.pathname === base + '/learning-scenarios' ? 'page' : undefined}>{scenarioText($locale).plural}</a>
       {#if moodleEnabled}<a href="{base}/moodle" class="sm:hidden order-last w-full py-2 text-sm font-medium text-[#173f64]">Moodle</a>{/if}
+      <a href="{base}/files" class="sm:hidden order-last w-full py-2 text-sm font-medium text-[#173f64]">{localeLoaded ? $_('personalFiles.title') : 'My files'}</a>
       {#if keysEnabled}<a href="{base}/api-keys" class="sm:hidden order-last w-full py-2 text-sm font-medium text-[#173f64]">{apiKeysText($locale).nav}</a>{/if}
       {/if}
       <!-- User info and Language selector section -->
       <div class="flex items-center gap-3 min-w-0">
         {#if $user.isLoggedIn}
-          <button class="rounded bg-[#173f64] text-white px-3 py-2 text-xs font-semibold whitespace-nowrap" onclick={() => sidebarOpen.set(true)} aria-label="Open LAMB LEGATUS">LAMB LEGATUS</button>
+          {#if !workspace}
+            {#if canManageTeams}
+              <a data-nav-teams href={base + '/teams'} class="text-sm font-semibold text-[#173f64] hover:underline" aria-current={$page.url.pathname === base + '/teams' ? 'page' : undefined}>{labels.teams}</a>
+            {/if}
+            <button class="rounded bg-[#173f64] text-white px-3 py-2 text-xs font-semibold whitespace-nowrap" onclick={() => sidebarOpen.set(true)} aria-label="Open LAMB LEGATUS">LAMB LEGATUS</button>
+          {/if}
           <!-- Username, and under it the organization of this session (#562) -->
           <div class="{organizationName ? 'flex' : 'hidden sm:flex'} flex-col items-end min-w-0">
             <span class="text-sm font-medium text-gray-600 hidden sm:block">{$user.name || $user.email || ''}</span>
@@ -302,10 +344,19 @@
                               class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm {account.current ? 'font-semibold text-[#173f64]' : switchingTo !== null ? 'text-gray-400' : 'text-gray-700 hover:bg-gray-50 hover:text-[#2271b3]'}"
                             >
                               <span class="w-4 flex-shrink-0 text-center" aria-hidden="true">{account.current ? '✓' : ''}</span>
-                              <span class="min-w-0 flex-1 break-words">{account.organization_name || `#${account.organization_id}`}</span>
+                              <span class="min-w-0 flex-1 break-words">{account.organization_name || `#${account.organization_id}`}{#if $teamChoices.length}{' › '}{labels.mine}{/if}</span>
                               {#if account.current}
                                 <span class="flex-shrink-0 text-xs font-normal text-gray-500">{localeLoaded ? $_('ltiSession.current', { default: 'current' }) : 'current'}</span>
                               {/if}
+                            </button>
+                          </li>
+                        {/each}
+                        {#each $teamChoices as choice (choice.team_id)}
+                          <li>
+                            <button data-team-choice={choice.team_id} type="button" disabled={switchingTo !== null}
+                              class="w-full border-t border-gray-100 px-3 py-2 text-left text-sm text-[#173f64] hover:bg-gray-50"
+                              onclick={() => switchTeam(choice.team_id)}>
+                              {choice.organization_name} › {choice.name}
                             </button>
                           </li>
                         {/each}
@@ -328,7 +379,11 @@
         
         <!-- Logout and Language stacked vertically -->
         <div class="flex flex-col items-end gap-0.5">
-          {#if $user.isLoggedIn}
+          {#if workspace}
+            <button data-leave-team type="button" onclick={leaveTeam} class="rounded bg-[#173f64] px-3 py-1.5 text-sm font-medium text-white">
+              {workspace.personal ? labels.mine : labels.exit}
+            </button>
+          {:else if $user.isLoggedIn}
             <button
               onclick={logout}
               class="inline-flex items-center justify-center px-2 py-1 text-xs font-medium rounded text-white bg-red-600 hover:bg-red-700"
@@ -343,4 +398,12 @@
       
     </div>
   </div>
+  {#if workspace}
+    <div data-team-banner class="bg-[#173f64] text-white">
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-5 py-2">
+        <strong class="break-words">{workspace.team.organization_name} › {workspace.team.name}</strong>
+        <span class="text-xs">{workspace.team.display_name} · {workspace.team.role === 'owner' ? labels.owner : labels.member}</span>
+      </div>
+    </div>
+  {/if}
 </nav>

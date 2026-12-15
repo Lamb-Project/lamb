@@ -1,7 +1,7 @@
-# Optional Moodle connector (0.7)
+# Optional Moodle connector in LAMB 0.9
 
 The connector is disabled by default. Before enabling it, generate a dedicated
-Fernet key using the backend Python environment:
+Fernet key in the backend Python environment.
 
 ```sh
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -11,34 +11,54 @@ Set `LAMB_MOODLE_ENCRYPTION_KEY` in the environment file used by Compose
 (`.env.next.example` includes the setting), or in the backend environment for a
 non-container installation. Recreate the LAMB container after changing its
 environment. Keep the key stable and back it up separately from the database.
-Changing or losing it makes existing stored Moodle tokens unreadable; affected
+Changing or losing it makes existing stored Moodle tokens unreadable. Affected
 creators must reconnect. There is no plaintext or application-signing-key fallback.
 
-In the Moodle page, an organization administrator enables the connector and sets
-one allowed Moodle base URL. Start with readonly mode. Forum posting requires
-full mode and the forum write group; saving grades additionally requires the
-separate grade flag. Both write paths require user approval in the LAMB LEGATUS.
-The administrator sees the disclosure that student names, posts and grades reach
-the configured AAC model provider.
+## Set up the school
 
-Each creator connects their own account using a mobile-service token or a fresh
-Moodle mobile QR passport. The backend verifies the site and account before
-storing the encrypted token. Moodle must expose the mobile web services, and the
-account needs instructor permissions for course-wide reads. Moodle's own
-permissions continue to apply. Disconnect on this page removes the stored token.
-Do not paste credentials into an agent conversation.
+1. Enable the standard mobile service in Moodle. For QR sign-in, enable
+   automatic login by QR. A site-address QR alone cannot sign someone in.
+2. In LAMB organization administration, enable the Moodle connector and enter
+   the exact HTTPS site URL, including any custom port and installation path.
+   It must match Moodle's public `wwwroot`. The instructor's browser, local
+   command and LAMB backend must all trust the certificate chain. For a private
+   CA, install its public root in each client's trust store. Keep certificate
+   verification enabled.
+3. Start in read-only mode. Forum posting needs full mode and the forum write
+   group. Saving grades needs a separate flag. LEGATUS asks for approval before
+   either write. Confirm the organization's model provider is approved for the
+   information in student names, posts, grades and submission contents.
+   Moodle's own permissions apply to each instructor.
 
+## Connect a Creator account
 
-### Connecting with a QR image
+If you already have your own Moodle mobile-service token, go to **Moodle**,
+paste it in **Mobile-service token** and choose **Connect Moodle**. Otherwise
+use your profile's login QR.
 
-On the LAMB Moodle page, select **QR code image** and upload a fresh PNG, JPEG or
-WebP screenshot of your Moodle automatic-login QR code, then click **Connect with
-QR image**. The complete QR code and its border should be visible. Images are
-limited to 5 MiB and 12 megapixels and are decoded in memory, not stored as
-uploaded documents or sent to the AAC. The selected image is cleared after each
-attempt. An expired or already-used passport requires a fresh QR code.
+1. In Moodle, open your profile and display a new automatic-login QR. Take a
+   screenshot that shows the complete code and its border. Use one code per
+   PNG, JPEG or WebP file, up to 5 MiB and 12 megapixels.
+2. In LAMB, choose the image, select your computer's operating system and
+   click **Prepare local command**. LAMB checks the school and decodes the
+   image in memory. It does not save it as a document or send it to a model.
+3. Check that the command names your approved Moodle site. Run it immediately
+   on the computer and network that generated the QR. The school sets the
+   lifetime. If it expires, has already been used or the network changes,
+   generate a fresh code. See [Moodle app security](https://docs.moodle.org/405/en/Moodle_app_security).
+4. When your terminal confirms the copy, paste the token in LAMB and click
+   **Connect Moodle**. Check the displayed account, site and course list.
+   LAMB verifies the identity before storing an encrypted token.
+5. The screenshot, command and clipboard all contain private login information.
+   Remove your copy of the screenshot, clear the command from terminal history
+   and replace the clipboard contents. Keep credentials out of chats and tickets.
 
-The Moodle administrator must enable automatic-login QR codes on an HTTPS site.
-A QR containing only the site address cannot authenticate you. LAMB also rejects
-QR codes for a site other than the organization's configured Moodle URL.
-**Advanced options** retain pasted mobile passports and mobile-service tokens.
+macOS needs Terminal, curl and Python 3. Linux also needs a desktop clipboard
+tool such as wl-clipboard, xclip or xsel. On Windows use PowerShell with curl.exe
+and Set-Clipboard. A small screen can show the form while you use an existing
+mobile-service token.
+
+If the save or disconnect confirmation is interrupted, choose **Check saved
+account**. This only reads the current state. **Try again** on the course list
+reloads it without reconnecting. **Disconnect Moodle** removes LAMB's stored
+credential. It does not revoke a token at the school.

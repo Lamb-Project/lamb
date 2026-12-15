@@ -5,17 +5,20 @@ from threading import Semaphore
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from fastapi import APIRouter, Depends, HTTPException, status, Query, File, Form, UploadFile, BackgroundTasks
 from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field
 import json # Needed for ingest-file params
-from typing import List # Needed for background tasks and helper
+from typing import List, Literal, Optional
 
 # Database imports
-from database.connection import get_db, get_chroma_client, SessionLocal, effective_apikey
+from database.collection_page import collection_page
+from database.connection import get_db, get_chroma_client, SessionLocal, effective_apikey, image_description_settings
 from database.service import CollectionService # Assuming this is the correct location
 from database.models import Collection # Import Collection model
 from database.models import FileRegistry, FileStatus # Needed for ingest background tasks
 
 # Schema imports
 from schemas.collection import (
+    OwnedCollectionPage,
     CollectionCreate,
     CollectionPropertiesUpdate,
     CollectionResponse,
@@ -31,7 +34,7 @@ from schemas.ingestion import (
     IngestBaseRequest
 )
 from schemas.query import QueryRequest, QueryResponse
-from schemas.files import FileRegistryResponse # Assuming schemas/files.py exists or will be created
+from schemas.files import FileRegistryResponse, RebuildFile
 
 # Service imports
 from services.collections import CollectionsService
@@ -152,6 +155,14 @@ def _update_job_progress(db: Session, file_id: int,
         db.commit()
 
 
+def _source_progress(plugin_name, documents, completed):
+    if plugin_name == 'url_ingest' and documents:
+        failed = documents[0].get('metadata',{}).get('failed_url_count')
+        if type(failed) is int and failed > 0:
+            return f"Partial URL import. {len(documents)} chunks added. {failed} source(s) failed."
+    return completed
+
+
 def process_file_in_background_enhanced(file_path: str, plugin_name: str, params: dict, 
                                         collection_id: int, file_registry_id: int):
     """
@@ -222,9 +233,11 @@ def process_file_in_background_enhanced(file_path: str, plugin_name: str, params
             # Pass OpenAI API key to plugin for LLM-powered image descriptions
             # ONLY if the collection uses OpenAI for embeddings (respects user's privacy choice)
             if embeddings_config.get("vendor") == "openai":
-                openai_key = effective_apikey(embeddings_config.get("apikey"))
-                if openai_key:
-                    params['openai_api_key'] = openai_key
+                # Same provider, same rule as embeddings: with EMBEDDINGS_FORCE_GLOBAL the key and
+                # the address are the deployment's, never the ones stored in the collection.
+                description_settings = image_description_settings(embeddings_config)
+                if description_settings:
+                    params.update(description_settings)
                     print(f"INFO: [background_task] Collection uses OpenAI - API key available for LLM image descriptions")
                 else:
                     print(f"INFO: [background_task] Collection uses OpenAI but no API key configured")
@@ -309,7 +322,8 @@ def process_file_in_background_enhanced(file_path: str, plugin_name: str, params
             file_reg.processing_completed_at = datetime.utcnow()
             file_reg.progress_current = total_docs
             file_reg.progress_total = total_docs
-            file_reg.progress_message = f"Completed: {total_docs} chunks added"
+            file_reg.progress_message = _source_progress(
+                plugin_name,documents,f"Completed: {total_docs} chunks added")
             file_reg.error_message = None
             file_reg.error_details = None
             
@@ -413,9 +427,11 @@ def process_urls_in_background_enhanced(urls: List[str], plugin_name: str, param
             # Pass OpenAI API key to plugin for LLM-powered image descriptions
             # ONLY if the collection uses OpenAI for embeddings (respects user's privacy choice)
             if embeddings_config.get("vendor") == "openai":
-                openai_key = effective_apikey(embeddings_config.get("apikey"))
-                if openai_key:
-                    params['openai_api_key'] = openai_key
+                # Same provider, same rule as embeddings: with EMBEDDINGS_FORCE_GLOBAL the key and
+                # the address are the deployment's, never the ones stored in the collection.
+                description_settings = image_description_settings(embeddings_config)
+                if description_settings:
+                    params.update(description_settings)
                     print(f"INFO: [background_task] Collection uses OpenAI - API key available for LLM image descriptions")
                 else:
                     print(f"INFO: [background_task] Collection uses OpenAI but no API key configured")
@@ -472,7 +488,8 @@ def process_urls_in_background_enhanced(urls: List[str], plugin_name: str, param
             file_reg.processing_completed_at = datetime.utcnow()
             file_reg.progress_current = total_docs
             file_reg.progress_total = total_docs
-            file_reg.progress_message = f"Completed: {total_docs} chunks from {len(urls)} URL(s)"
+            file_reg.progress_message = _source_progress(
+                plugin_name,documents,f"Completed: {total_docs} chunks from {len(urls)} URL(s)")
             db_background.commit()
             
             print(f"INFO: [background_task] Job {file_registry_id} completed with {total_docs} chunks")
@@ -512,6 +529,26 @@ router = APIRouter(
     tags=["Collections"],
     dependencies=[Depends(verify_token)]
 )
+
+@router.get("/moodle-creations/{request_id}", summary="Verify a Moodle batch destination")
+def moodle_destination(request_id: str, owner: str, db: Session = Depends(get_db)):
+    """Require the original owner, a matching SQL row and the original Chroma collection."""
+    from database.models import MoodleCreation
+    receipt = db.get(MoodleCreation, request_id)
+    missing = HTTPException(404, "Creation not found")
+    if not receipt or receipt.owner != owner:
+        raise missing
+    collection = db.get(Collection, receipt.collection_id)
+    if not collection or collection.owner != owner or collection.chromadb_uuid != receipt.chromadb_uuid:
+        raise missing
+    try:
+        index = get_chroma_client().get_collection(name=collection.name, embedding_function=None)
+    except Exception:
+        raise HTTPException(503, "Unable to verify the destination index") from None
+    if str(index.id) != receipt.chromadb_uuid:
+        raise missing
+    return {"kb_id": collection.id, "owner": owner, "name": collection.name, "request_id": request_id}
+
 
 @router.delete(
     "/{collection_id}",
@@ -697,6 +734,20 @@ async def create_collection(
     created_collection = CollectionsService.create_collection(collection, db)
     # Return the full collection object as defined by CollectionResponse
     return created_collection
+
+
+@router.get("/page", response_model=OwnedCollectionPage, summary="Page one owner's collection summaries")
+def list_owner_page(
+    owner: str = Query(..., min_length=1, max_length=255),
+    search: Optional[str] = Query(None, max_length=256),
+    sort_by: Literal["name", "created_at", "document_count"] = "created_at",
+    sort_order: Literal["asc", "desc"] = "desc",
+    limit: int = Query(10, ge=1, le=100),
+    offset: int = Query(0, ge=0, lt=2**63),
+    db: Session = Depends(get_db),
+):
+    """Filter before paging. Counts reflect indexed documents from completed ingestion jobs."""
+    return collection_page(db, owner, search, sort_by, sort_order, limit, offset)
 
 
 # List collections (handle both /collections and /collections/)
@@ -1394,6 +1445,28 @@ async def list_files(
     """
     # Use CollectionsService which is already imported
     return CollectionsService.list_files(collection_id, db, status)
+
+@router.post("/{collection_id}/files/{file_id}/rebuild", tags=["Files"])
+def rebuild_file(collection_id: int, file_id: int, body: RebuildFile, db: Session = Depends(get_db)):
+    """Reprocess the retained upload with its original plugin and the collection's embedding model."""
+    from services.file_rebuild import rebuild
+    from services.replacement import building
+    with building(file_id), ingestion_semaphore:
+        return rebuild(db, collection_id, file_id, body)
+
+
+class CitationUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    citation: str = Field(max_length=2000, strict=True)
+    expected_citation: str | None = Field(default=None, max_length=2000, strict=True)
+
+
+@router.patch("/{collection_id}/files/{file_id}/metadata", tags=["Files"])
+def update_file_metadata(collection_id: int, file_id: int, body: CitationUpdate, db: Session = Depends(get_db)):
+    """Set a file citation on every stored chunk. An empty value clears it."""
+    from services.file_edits import edit_citation
+    return edit_citation(db, collection_id, file_id, body.citation, body.expected_citation)
+
 
 @router.delete(
     "/{collection_id}/files/{file_id}",

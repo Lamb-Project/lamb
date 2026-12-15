@@ -1,3 +1,4 @@
+import { activeToken } from '$lib/session/team';
 /**
  * Analytics Service
  * Provides API calls for assistant chat analytics
@@ -9,8 +10,6 @@ import { getApiUrl } from '$lib/config';
 import { browser } from '$app/environment';
 // Shared axios instance with global 401 handling (#352, M1/M2/M3).
 import { apiAxios as axios } from '$lib/services/apiClient';
-import { isAxiosError } from 'axios';
-axios.isAxiosError = isAxiosError;
 
 /**
  * @typedef {Object} ChatSummary
@@ -68,10 +67,10 @@ axios.isAxiosError = isAxiosError;
 
 /**
  * Helper function to get auth headers
- * @returns {Object} Headers object with Authorization
+ * @returns {Record<string, string>} Headers object with Authorization
  */
 function getAuthHeaders() {
-    const token = browser ? localStorage.getItem('userToken') : null;
+    const token = browser ? activeToken() : null;
     if (!token) {
         throw new Error('Not authenticated');
     }
@@ -79,6 +78,45 @@ function getAuthHeaders() {
         'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json'
     };
+}
+
+/**
+ * @typedef {{startDate?: string, endDate?: string, userId?: string, searchContent?: string}} ChatFilters
+ */
+
+/** @param {ChatFilters} filters */
+function chatParams({ startDate, endDate, userId, searchContent }) {
+    const params = new URLSearchParams();
+    if (startDate) params.set('start_date', startDate);
+    if (endDate) params.set('end_date', endDate);
+    if (userId) params.set('user_id', userId);
+    if (searchContent) params.set('search_content', searchContent);
+    return params;
+}
+
+/**
+ * @param {number|string} assistantId
+ * @param {ChatFilters} [filters]
+ */
+export async function exportAssistantChats(assistantId, filters = {}) {
+    const url = getApiUrl(`/analytics/assistant/${assistantId}/chats/export?${chatParams(filters)}`);
+    const response = await axios.get(url, { headers: getAuthHeaders(), responseType: 'blob' });
+    const type = response.headers['content-type'];
+    if (typeof type !== 'string' || type.split(';')[0].trim().toLowerCase() !== 'text/csv') {
+        throw new Error('Expected CSV');
+    }
+    const disposition = String(response.headers['content-disposition'] || '');
+    const filename = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    const anchor = document.createElement('a');
+    anchor.download = filename ? decodeURIComponent(filename) : 'chats.csv';
+    anchor.href = URL.createObjectURL(response.data);
+    document.body.appendChild(anchor);
+    try {
+        anchor.click();
+    } finally {
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
+    }
 }
 
 /**
@@ -98,16 +136,11 @@ export async function getAssistantChats(assistantId, options = {}) {
         throw new Error('This operation is only available in the browser');
     }
     
-    const { startDate, endDate, userId, searchContent, page = 1, perPage = 20 } = options;
+    const { page = 1, perPage = 20 } = options;
+    const params = chatParams(options);
+    params.set('page', page.toString());
+    params.set('per_page', perPage.toString());
 
-    const params = new URLSearchParams();
-    params.append('page', page.toString());
-    params.append('per_page', perPage.toString());
-    if (startDate) params.append('start_date', startDate);
-    if (endDate) params.append('end_date', endDate);
-    if (userId) params.append('user_id', userId);
-    if (searchContent) params.append('search_content', searchContent);
-    
     const url = getApiUrl(`/analytics/assistant/${assistantId}/chats?${params.toString()}`);
     
     const response = await axios.get(url, {

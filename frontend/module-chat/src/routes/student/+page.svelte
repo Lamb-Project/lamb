@@ -1,0 +1,335 @@
+<script>
+	import { onMount, tick } from 'svelte';
+	import { _, locale, initI18n, waitLocale } from '$lib/i18n.js';
+	import { activityClient, savedTurn, turnId } from '$lib/studentChat.js';
+	import ChatMarkdown from '$lib/ChatMarkdown.svelte';
+	import { EditOutline, PlusOutline, ArchiveOutline, UndoOutline, OpenSidebarOutline, CloseOutline,
+		MessageDotsOutline, FileCopyOutline, ArrowUpOutline, StopSolid, PaperClipOutline } from 'flowbite-svelte-icons';
+	import '@fontsource-variable/dm-sans/wght.css';
+	import './student.css';
+
+	let ready = $state(false), busy = $state(false), sidebar = $state(false), archived = $state(false);
+	/** @typedef {{id:string,message_id:string,filename:string,mime:string,truncated?:boolean}} ChatFile */
+	/** @typedef {{id:string,role:string,content:string,interrupted?:boolean}} Message */
+	/** @typedef {{id:string,assistant_id:number,title:string,archived:boolean,read_only?:boolean}} Summary */
+	/** @typedef {Summary & {revision:number,attachments:ChatFile[],messages:Message[]}} Chat */
+	/** @type {{id:number,name:string}[]} */
+	let assistants = $state([]);
+	/** @type {Summary[]} */
+	let chats = $state([]);
+	let chat = $state(/** @type {Chat | null} */ (null));
+	let assistant = $state(0);
+	let draft = $state(''), question = $state(''), reply = $state(''), editing = $state(false), title = $state('');
+	let error = $state(''), notice = $state(''), dashboard = $state(false), left = $state(false);
+	/** @type {AbortController | null} */
+	let controller = $state(null);
+	/** @type {{enabled:boolean,limit_bytes:number,pictures:number[],assistant_limits?:Record<string,number>,conversation_limit_bytes?:number,text_limit?:number}} */
+	let uploads = $state({enabled:false, limit_bytes:0, pictures:[]});
+	let uploading = $state(false), failedFile = $state('');
+	const locked = $derived(busy || uploading);
+	/** @type {HTMLInputElement | undefined} */
+	let picker = $state();
+	/** @type {string[] | undefined} */
+	let sites = $state(undefined);
+	/** @type {ReturnType<typeof activityClient> | undefined} */
+	let api = $state();
+	function client() {
+		if (!api) throw new Error('invalidActivity');
+		return api;
+	}
+	/** @type {HTMLElement | undefined} */
+	let thread = $state();
+	/** @type {HTMLTextAreaElement | undefined} */
+	let composer = $state();
+	/** @type {HTMLButtonElement | undefined} */
+	let historyButton = $state();
+	/** @type {HTMLButtonElement | undefined} */
+	let closeHistoryButton = $state();
+	$effect(() => { if ($locale) document.documentElement.lang = $locale; });
+	/** @param {string} key */
+	const t = (key) => $_('studentChat.' + key);
+	const visibleChats = $derived(chats.filter(c => Boolean(c.archived) === archived));
+	const assistantName = $derived(assistants.find(a => a.id === (chat?.assistant_id ?? assistant))?.name || '');
+	const pending = $derived((chat?.attachments || []).filter(f => !f.message_id));
+	const canSend = $derived(!locked && !failedFile && (!pending.length || uploads.enabled) && !chat?.archived && !chat?.read_only && assistants.some(a => a.id === (chat?.assistant_id ?? assistant)) && !!draft.trim());
+	const knownErrors = ['invalidActivity','expired','unavailable','conflict','rate','failed','interrupted',
+		'uploadsOff','tooLarge','fileType','noPictures','imageRejected','noText','tooManyFiles','conversationFull'];
+	const selectedLimit = $derived(uploads.assistant_limits?.[String(chat?.assistant_id ?? assistant)] ?? uploads.limit_bytes);
+	const readsPictures = $derived(uploads.pictures.includes(chat?.assistant_id ?? assistant));
+	/** @param {string} id */
+	const shownWith = (id) => (chat?.attachments || []).filter(f => f.message_id === id);
+	const elsewhere = $derived((chat?.attachments || []).filter(f => f.message_id && !(chat?.messages || []).some(m => m.id === f.message_id)));
+	/** @param {unknown} e */
+	function report(e) { error = e instanceof Error && knownErrors.includes(e.message) ? e.message : 'failed'; }
+	async function refresh() {
+		const data = await client().json('/history');
+		assistants = data.assistants;
+		chats = data.chats;
+		dashboard = Boolean(data.dashboard);
+		uploads = data.uploads || {enabled:false, limit_bytes:0, pictures:[]};
+		sites = Array.isArray(data.sites) ? data.sites : undefined;
+		if (!assistants.some(a => a.id === assistant)) assistant = assistants[0]?.id ?? 0;
+	}
+	onMount(() => {
+		let live = true;
+		const desktop = matchMedia('(min-width:701px)');
+		const resetDrawer = () => { if (desktop.matches) sidebar = false; };
+		desktop.addEventListener('change', resetDrawer);
+		(async () => {
+			initI18n(); await waitLocale();
+			try { api = activityClient(new URL(location.href).searchParams.get('activity')); await refresh(); }
+			catch(e) { report(e); }
+			if (live) ready = true;
+		})();
+		return () => { live = false; desktop.removeEventListener('change', resetDrawer); controller?.abort(); };
+	});
+	async function toggleHistory() {
+		sidebar = !sidebar;
+		await tick();
+		if (sidebar) closeHistoryButton?.focus();
+		else historyButton?.focus();
+	}
+	async function reset() {
+		if (locked) return;
+		failedFile = '';
+		chat = null; draft = ''; editing = false; sidebar = false; archived = false; error = ''; notice = '';
+		await tick(); composer?.focus();
+	}
+	/** @param {string} id */
+	async function open(id) {
+		if (locked) return;
+		failedFile = '';
+		busy = true; error = ''; notice = '';
+		try {
+			chat = await client().json('/chats/' + id); editing = false; sidebar = false; draft = '';
+			await tick(); thread?.scrollTo(0, thread.scrollHeight);
+		} catch(e) { report(e); } finally { busy = false; }
+	}
+	/** @param {{archived?:boolean,title?:string}} changes */
+	async function update(changes) {
+		if (!chat || locked) return;
+		busy = true; error = '';
+		try {
+			await client().json('/chats/' + chat.id, 'PATCH', changes);
+			chat = await client().json('/chats/' + chat.id); editing = false;
+			await refresh();
+			if (changes.archived !== undefined) { archived = changes.archived; notice = archived ? 'archived' : 'restored'; }
+		} catch(e) { report(e); } finally { busy = false; }
+	}
+	async function ensureChat() {
+		if (!chat) {
+			const created = await client().json('/chats', 'POST', { assistant_id: assistant });
+			chat = await client().json('/chats/' + created.id);
+		}
+		if (!chat) throw new Error('unavailable');
+		return chat;
+	}
+	async function send() {
+		if (!canSend) return;
+		let requestId;
+		try { requestId = turnId(); }
+		catch (e) { report(e); return; }
+		const request = new AbortController();
+		const attachments = pending.map(file => file.id);
+		busy = true; error = ''; notice = ''; question = draft.trim(); reply = ''; draft = '';
+		controller = request;
+		try {
+			const target = await ensureChat();
+			await client().turn(target.id, {content: question, revision: target.revision, request_id: requestId, attachments},
+				request.signal, (chunk) => {
+					const follow = thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120;
+					reply += chunk;
+					if (follow) tick().then(() => thread?.scrollTo(0,thread.scrollHeight));
+				});
+		} catch(e) {
+			draft = question;
+			if (request.signal.aborted) notice = 'stopped'; else report(e);
+		} finally {
+			try {
+				if (chat) {
+					const id = chat.id;
+					/** @type {Chat} */
+					let saved = await client().json('/chats/' + id);
+					// Cancellation and the server's final write can cross in flight.
+					for (let tries = 0; request.signal.aborted && tries < 5; tries++) {
+						if (['complete','interrupted'].includes(savedTurn(saved.messages, requestId))) break;
+						await new Promise(resolve => setTimeout(resolve, 200));
+						saved = await client().json('/chats/' + id);
+					}
+					chat = saved;
+					const outcome = savedTurn(saved.messages, requestId);
+					if (outcome !== 'missing') {
+						draft = ''; notice = '';
+						error = outcome === 'unanswered' ? 'unanswered' : '';
+					}
+				}
+				await refresh();
+			}
+			catch(e) { report(e); }
+			question = ''; reply = ''; busy = false; controller = null;
+			await tick(); composer?.focus();
+		}
+	}
+	/** @param {Event & {currentTarget:HTMLInputElement}} event */
+	async function attach(event) {
+		const file = event.currentTarget.files?.[0];
+		event.currentTarget.value = '';
+		if (!file || locked || failedFile || chat?.read_only) return;
+		error = ''; notice = '';
+		uploading = true;
+		let accepted = false;
+		try {
+			if (file.size > selectedLimit) throw new Error('tooLarge');
+			const target = await ensureChat();
+			const added = await client().upload(target.id, file);
+			if (chat?.id !== target.id) return;
+			accepted = true;
+			chat.attachments = [...chat.attachments, added];
+			await refresh();
+		} catch(e) {
+			if (!accepted) failedFile = file.name;
+			report(e);
+		} finally { uploading = false; await tick(); composer?.focus(); }
+	}
+	/** @param {ChatFile} file */
+	async function takeBack(file) {
+		if (!chat || locked) return;
+		error = ''; uploading = true;
+		try {
+			await client().takeBack(chat.id, file.id);
+			chat.attachments = chat.attachments.filter(f => f.id !== file.id);
+			await refresh();
+		} catch(e) { report(e); } finally { uploading = false; }
+	}
+	async function leave() {
+		busy = true; error = '';
+		try { controller?.abort(); await client().json('/exit', 'POST', {}); left = true; }
+		catch(e) { report(e); } finally { busy = false; }
+	}
+	/** @param {string} content */
+	async function copy(content) {
+		try { await navigator.clipboard.writeText(content); notice = 'copied'; } catch(e) { report(e); }
+	}
+</script>
+
+<svelte:head><title>{ready ? t('title') : 'LAMB'}</title></svelte:head>
+<svelte:window onkeydown={e => { if (sidebar && e.key === 'Escape') { toggleHistory(); } }} />
+
+{#if ready && left}
+	<main class="left"><p role="status">{t('left')}</p></main>
+{:else if ready}
+<div class="chat-shell" class:welcome={!chat && !question}>
+	{#if sidebar}<button class="drawer-scrim" aria-label={t('closeHistory')} onclick={() => { toggleHistory(); }}></button>{/if}
+	<nav class:shown={sidebar} id="chat-history" aria-label={t('history')}>
+		<div class="brand"><img src="/img/lamb_icon.png" alt="" /><span>LAMB</span>
+			<button class="icon mobile" bind:this={closeHistoryButton} aria-label={t('closeHistory')} onclick={() => { toggleHistory(); }}><CloseOutline/></button>
+		</div>
+		<button class="new" disabled={locked} onclick={reset}><PlusOutline size="sm"/>{t('newChat')}</button>
+		<div class="tabs">
+			<button disabled={locked} aria-pressed={!archived} onclick={() => archived=false}>{t('recent')}</button>
+			<button disabled={locked} aria-pressed={archived} onclick={() => archived=true}>{t('archive')}</button>
+		</div>
+		<div class="history-list">
+			{#each visibleChats as item (item.id)}
+				<button class="item" title={item.title || t('newChat')} aria-current={chat?.id === item.id ? 'page' : undefined}
+					disabled={locked} onclick={() => open(item.id)}><MessageDotsOutline size="sm"/><span>{item.title || t('newChat')}</span></button>
+			{:else}<p class="empty-list">{t('empty')}</p>{/each}
+		</div>
+			<div class="leave">
+			{#if dashboard}<a class="dashboard-link" href={'/lamb/v1/modules/chat/student/' + new URL(location.href).searchParams.get('activity') + '/dashboard'}>{t('dashboard')}</a>{/if}
+			<button class="exit" disabled={locked} onclick={leave}>{t('exit')}</button>
+		</div>
+	</nav>
+	<main inert={sidebar}>
+		<header>
+			<button class="icon mobile" bind:this={historyButton} aria-controls="chat-history" aria-expanded={sidebar}
+				aria-label={t('history')} onclick={toggleHistory}><OpenSidebarOutline/></button>
+			{#if chat}
+				<div class="chat-heading"><strong>{chat.title || t('newChat')}</strong><span>{assistantName}</span></div>
+				<button class="icon" title={t('rename')} aria-label={t('rename')} disabled={locked}
+					onclick={() => { editing=!editing; title=chat?.title || ''; }}><EditOutline size="sm"/></button>
+				<button class="icon" title={t(chat.archived ? 'restore' : 'archiveAction')} aria-label={t(chat.archived ? 'restore' : 'archiveAction')}
+					disabled={locked} onclick={() => update({archived:!chat?.archived})}>
+					{#if chat.archived}<UndoOutline size="sm"/>{:else}<ArchiveOutline size="sm"/>{/if}
+				</button>
+			{:else}
+				<select aria-label={t('assistant')} bind:value={assistant} disabled={locked || !assistants.length}>
+					{#each assistants as a}<option value={a.id}>{a.name}</option>{/each}
+				</select>
+			{/if}
+		</header>
+		{#if editing}
+			<form class="rename" onsubmit={e => { e.preventDefault(); if(title.trim()) update({title:title.trim()}); }}>
+				<input aria-label={t('name')} bind:value={title} maxlength="255" required/>
+				<button disabled={locked}>{t('save')}</button>
+				<button type="button" onclick={() => editing=false}>{t('cancel')}</button>
+			</form>
+		{/if}
+		<section class="thread" bind:this={thread} aria-label={t('messages')}>
+			{#if !chat && !question}
+				<div class="greeting"><div class="tutor-mark"><img src="/img/lamb_icon.png" alt=""/></div><h1>{t('welcome')}</h1></div>
+			{/if}
+			{#each chat?.messages || [] as message (message.id)}
+				{#if message.role === 'user' || message.role === 'assistant'}
+					<article class:mine={message.role==='user'}>
+						<h2>{#if message.role==='assistant'}<img src="/img/lamb_icon.png" alt=""/>{/if}{message.role === 'user' ? t('you') : assistantName || t('assistant')}</h2>
+						<ChatMarkdown {sites} text={typeof message.content === 'string' ? message.content : ''}/>
+						{#if message.interrupted}<p class="stopped-answer">{t('answerStopped')}</p>{/if}
+						{#each shownWith(message.id) as file (file.id)}
+							<a class="attachment" href={client().attachment(chat?.id || '',file.id)} download={file.filename}><PaperClipOutline size="sm"/>{file.filename}</a>
+						{/each}
+						{#if message.role==='assistant'}
+							<button class="icon copy" title={t('copy')} aria-label={t('copy')} disabled={locked} onclick={() => copy(message.content)}><FileCopyOutline size="sm"/></button>
+						{/if}
+					</article>
+				{/if}
+			{/each}
+			{#each elsewhere as file (file.id)}
+				<a class="attachment" href={client().attachment(chat?.id || '',file.id)} download={file.filename}><PaperClipOutline size="sm"/>{file.filename}</a>
+			{/each}
+			{#if question}
+				<article class="mine"><h2>{t('you')}</h2><ChatMarkdown {sites} text={question} streaming/></article>
+				<article><h2><img src="/img/lamb_icon.png" alt=""/>{assistantName}</h2><ChatMarkdown {sites} text={reply} streaming/></article>
+			{/if}
+		</section>
+		<footer>
+			{#if error}<p role="alert">{t(error)}</p>{/if}
+			<p role="status">{controller ? t('answering') : notice ? t(notice) : chat?.read_only ? t('readOnlyHistory') : ''}</p>
+			{#if failedFile}
+				<button class="discard-file" type="button" disabled={locked}
+					onclick={() => { failedFile = ''; error = ''; composer?.focus(); }}>{t('discardUpload')} ({failedFile})</button>
+			{/if}
+			{#if pending.length && !uploads.enabled && error !== 'uploadsOff'}<p role="alert">{t('uploadsOff')}</p>{/if}
+			{#if pending.length}
+				<ul class="pending-files" aria-label={t('attached')}>
+					{#each pending as file (file.id)}
+						<li><PaperClipOutline size="xs"/><span>{file.filename}</span>
+							{#if file.truncated}<span role="status">{$_('studentChat.shortText',{values:{limit:uploads.text_limit}})}</span>{/if}
+							<button type="button" class="icon" title={t('removeFile')} aria-label={t('removeFile') + ': ' + file.filename}
+								disabled={locked} onclick={() => takeBack(file)}><CloseOutline size="xs"/></button></li>
+					{/each}
+				</ul>
+			{/if}
+			{#if uploads.enabled && uploads.conversation_limit_bytes}
+				<p class="file-limits">{$_('studentChat.limits', {values:{
+					file: Number((selectedLimit / 1048576).toPrecision(4)), total: uploads.conversation_limit_bytes / 1048576
+				}})}</p>
+			{/if}
+			{#if uploading}<p role="status">{t('uploading')}</p>{/if}
+			<form class="composer" onsubmit={e => { e.preventDefault(); send(); }}>
+				{#if uploads.enabled}
+					<input class="file-picker" type="file" disabled={chat?.read_only} bind:this={picker} onchange={attach} tabindex="-1" aria-hidden="true"
+						accept={'.txt,.md,.csv,.json,.pdf,.docx' + (readsPictures ? ',image/png,image/jpeg,image/gif,image/webp' : '')}/>
+					<button class="icon attach" type="button" title={t('attach')} aria-label={t('attach')} onclick={() => picker?.click()}
+						disabled={locked || !!failedFile || chat?.archived || chat?.read_only || !assistants.length || pending.length >= 5}><PaperClipOutline size="sm"/></button>
+				{/if}
+				<textarea bind:this={composer} bind:value={draft} aria-label={t('message')} placeholder={t('composerPlaceholder')} maxlength="16000" rows="1"
+					disabled={busy || chat?.archived || chat?.read_only || !assistants.length}
+					onkeydown={e => { if(e.key==='Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }}></textarea>
+				{#if controller}<button class="send" type="button" title={t('stop')} aria-label={t('stop')} onclick={() => controller?.abort()}><StopSolid size="sm"/></button>
+				{:else}<button class="send" title={t('send')} aria-label={t('send')} disabled={!canSend}><ArrowUpOutline/></button>{/if}
+			</form>
+		</footer>
+	</main>
+</div>
+{/if}

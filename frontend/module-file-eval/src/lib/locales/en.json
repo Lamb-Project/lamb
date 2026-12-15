@@ -1,5 +1,31 @@
 {
+	"creatorAccess": {
+		"open": "Open LAMB Creator",
+		"openIn": "Open LAMB Creator in {organization}",
+		"code": "Enter a Creator code"
+	},
 	"fileEval": {
+		"interface": {
+			"activities": "Activities",
+			"lms": "LMS not yet recorded",
+			"course": "Course not yet recorded",
+			"scoreExample": "For example, 8.5",
+			"groupExample": "For example, ABC12345",
+			"launch": "Open the assessment from your course.",
+			"expired": "Your session has expired. Reopen this activity from the course.",
+			"unavailable": "The assessment service is unavailable. Check the latest status before repeating an action.",
+			"invalidView": "The server returned an incomplete activity. Try loading it again.",
+			"pdfOnly": "Export your document as a PDF before submitting it.",
+			"leaderOnly": "Only the person who submitted this PDF can replace it.",
+			"noEvaluator": "Select an evaluator before reviewing submissions.",
+			"syncFailed": "Grade return failed. Check the gradebook before trying again.",
+			"missingFile": "File unavailable",
+			"offline": "Connection interrupted. Check the activity before repeating an action.",
+			"unexpected": "Could not read the response. Check the activity before repeating an action."
+		},
+		"incompleteDeadline": "Enter both a date and a time, or clear both fields.",
+		"checkStatus": "Check evaluation status",
+		"retry": "Try again",
 		"activityName": "Supervised Assessment",
 		"upload": {
 			"title": "Submit your work",
@@ -11,6 +37,7 @@
 			"submitting": "Submitting…",
 			"submitted": "Submission saved.",
 			"alreadySubmitted": "You already submitted",
+			"replacementNotice": "A replacement PDF needs a new review. The previous grade may remain in the course gradebook until the instructor sends a new one.",
 			"resubmit": "Replace submission",
 			"groupCode": "Group code",
 			"groupCodeHint": "Share this code so classmates can join your group.",
@@ -124,12 +151,14 @@
 			"selectAll": "Select all for automatic evaluation",
 			"submissionsFound": "{count} submissions found",
 			"noStudentNote": "No note",
+			"previousReview": "Previous review for a replaced file",
 			"syncProblems": {
 				"no_grade_service": "The LMS has not told LAMB where to send grades for this activity. In the LMS, allow this activity to send grades, then open it once from the LMS.",
 				"no_targets": "No graded student has a place for the grade yet. Each student must open the activity from the LMS after grades are allowed.",
 				"lti_not_configured": "LAMB has no LTI key and secret configured. Ask your LAMB administrator.",
 				"lms_unreachable": "LAMB's server could not reach the LMS. The LMS needs an address that LAMB's server can reach. Ask your administrators.",
 				"lms_refused_signature": "The LMS refused the grade. If the LAMB tool was changed to LTI 1.3 in the LMS, each student must open the activity again. Otherwise the secret in the LMS is not LAMB's.",
+				"stale_grade": "The submission or grade changed while grades were being sent. Review the current submission before retrying.",
 				"student_must_reopen": "The LMS has no place for this student's grade yet. The student must open the activity from the LMS.",
 				"grades_not_enabled": "The LMS does not let this activity send grades. Allow grades for it in the LMS, then open it once from the LMS.",
 				"detail": "Detail"

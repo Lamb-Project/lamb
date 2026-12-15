@@ -1,9 +1,10 @@
 <script>
 	import { onMount } from 'svelte';
-	import { _ } from 'svelte-i18n';
+	import { _, locale } from 'svelte-i18n';
+	import { assessmentMessage } from '$lib/services/assessmentMessage.js';
 	import { setLocale, supportedLocales } from '$lib/i18n.js';
 	import {
-		getActivityView,
+		getInstructorView,
 		startEvaluation,
 		getEvaluationStatus,
 		updateGrade,
@@ -12,7 +13,7 @@
 		downloadSubmission,
 		updateActivityConfig
 	} from '$lib/services/gradingService.js';
-	import { getActivityId } from '$lib/services/api.js';
+	import { getActivityId, getToken } from '$lib/services/api.js';
 	import { marked } from 'marked';
 	import DOMPurify from 'dompurify';
 
@@ -38,23 +39,28 @@
 	}
 
 	let activityId = $state('');
+	/** @type {import('$lib/services/assessment').InstructorView | null} */
 	let data = $state(null);
 	let loading = $state(true);
 	let error = $state('');
 	let success = $state('');
 
 	let evaluating = $state(false);
+	/** @type {import('$lib/services/assessment').Status | null} */
 	let evalStatus = $state(null);
 	let syncing = $state(false);
 
+	/** @type {string | null} */
 	let editingGrade = $state(null);
 	let editScore = $state(0);
 	let editComment = $state('');
 
-	let pollInterval = $state(null);
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let pollInterval = $state();
 
 	let editingConfig = $state(false);
 	let editDescription = $state('');
+	/** @type {import('$lib/services/assessment').AssignmentPlacement} */
 	let editPlacement = $state('none');
 	let editDeadlineDate = $state('');
 	let editDeadlineTime = $state('');
@@ -71,10 +77,12 @@
 	/** @type {Set<string>} */
 	let expandedAiCommentIds = $state(new Set());
 
+	/** @param {string} fsId */
 	function isAiCommentExpanded(fsId) {
 		return expandedAiCommentIds.has(fsId);
 	}
 
+	/** @param {string} fsId @param {boolean} expanded */
 	function setAiCommentExpanded(fsId, expanded) {
 		const next = new Set(expandedAiCommentIds);
 		if (expanded) next.add(fsId);
@@ -99,6 +107,7 @@
 		}
 	}
 
+	/** @param {string} fsId */
 	function toggleSelected(fsId) {
 		const next = new Set(selectedIds);
 		if (next.has(fsId)) {
@@ -109,6 +118,7 @@
 		selectedIds = next;
 	}
 
+	/** @param {import('$lib/services/assessment').Deadline} deadline */
 	function parseDeadline(deadline) {
 		if (deadline == null || deadline === '') return null;
 		if (typeof deadline === 'number') {
@@ -120,34 +130,40 @@
 		return Number.isNaN(d.getTime()) ? null : d;
 	}
 
+	/** @param {import('$lib/services/assessment').Deadline} ts */
 	function formatTime(ts) {
 		if (!ts) return '';
 		const d = new Date(typeof ts === 'number' ? ts * 1000 : ts);
-		return d.toLocaleString();
+		return d.toLocaleString($locale || 'en');
 	}
 
+	/** @param {import('$lib/services/assessment').Deadline} deadline */
 	function formatDeadlineDisplay(deadline) {
 		const d = parseDeadline(deadline);
 		if (!d) return '';
-		return d.toLocaleDateString() + ' ' + d.toLocaleTimeString();
+		return d.toLocaleDateString($locale || 'en') + ' ' + d.toLocaleTimeString($locale || 'en');
 	}
 
+	/** @param {import('$lib/services/assessment').Deadline} deadline */
 	function isDeadlinePast(deadline) {
 		const d = parseDeadline(deadline);
 		if (!d) return false;
 		return d.getTime() < Date.now();
 	}
 
+	/** @param {import('$lib/services/assessment').Member | undefined} m */
 	function memberLabel(m) {
 		if (!m) return '-';
 		return (m.student_name || m.student_id || '').trim() || '-';
 	}
 
+	/** @param {import('$lib/services/assessment').Review} sub */
 	function studentSortKey(sub) {
 		const m = sub.members?.[0];
 		return (m?.student_name || m?.student_id || '').toLowerCase();
 	}
 
+	/** @param {number | null | undefined} bytes */
 	function formatFileSize(bytes) {
 		if (!bytes) return '';
 		if (bytes < 1024) return `${bytes} B`;
@@ -161,7 +177,9 @@
 		editPlacement = data?.setup_config?.assignment_to_evaluator || 'none';
 		const dl = parseDeadline(data?.activity_info?.deadline);
 		if (dl) {
-			editDeadlineDate = dl.toISOString().split('T')[0];
+			// Date and time inputs both use the instructor's local timezone.
+			editDeadlineDate = [dl.getFullYear(), dl.getMonth() + 1, dl.getDate()]
+				.map((part) => String(part).padStart(2, '0')).join('-');
 			editDeadlineTime = dl.toTimeString().slice(0, 5);
 		} else {
 			editDeadlineDate = '';
@@ -174,7 +192,12 @@
 	}
 
 	async function saveConfig() {
+		resetMessages();
 		try {
+			if (!!editDeadlineDate !== !!editDeadlineTime) {
+				error = $_('fileEval.incompleteDeadline');
+				return;
+			}
 			let deadline = null;
 			if (editDeadlineDate && editDeadlineTime) {
 				const dlDate = new Date(`${editDeadlineDate}T${editDeadlineTime}`);
@@ -185,14 +208,14 @@
 				assignment_to_evaluator: editPlacement,
 				deadline: deadline
 			});
-			await refresh();
 			editingConfig = false;
-			success = $_('fileEval.grading.activityConfigSaved');
+			if (await refresh()) success = $_('fileEval.grading.activityConfigSaved');
 		} catch (e) {
-			error = e.message;
+			error = assessmentMessage(e, $_);
 		}
 	}
 
+	/** @param {import('$lib/services/assessment').Review[] | undefined} submissions */
 	function sortSubmissions(submissions) {
 		if (!submissions) return [];
 		return [...submissions].sort((a, b) => {
@@ -229,10 +252,11 @@
 			if (typeof aVal === 'string' && typeof bVal === 'string') {
 				return sortDirection === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
 			}
-			return sortDirection === 'asc' ? aVal - bVal : bVal - aVal;
+			return sortDirection === 'asc' ? Number(aVal) - Number(bVal) : Number(bVal) - Number(aVal);
 		});
 	}
 
+	/** @param {string} field */
 	function handleSort(field) {
 		if (sortField === field) {
 			sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
@@ -243,6 +267,7 @@
 		currentPage = 1;
 	}
 
+	/** @param {string} field */
 	function getSortIcon(field) {
 		if (sortField !== field) return '↕';
 		return sortDirection === 'asc' ? '↑' : '↓';
@@ -259,6 +284,7 @@
 		return Math.ceil(data.submissions.length / perPage);
 	}
 
+	/** @param {number} page */
 	function goToPage(page) {
 		const maxPage = getTotalPages();
 		if (page < 1) page = 1;
@@ -266,92 +292,126 @@
 		currentPage = page;
 	}
 
-	onMount(async () => {
+	let active = false;
+	onMount(() => {
+		active = true;
 		activityId = getActivityId();
 		if (!activityId) {
-			error = 'No activity ID';
+			error = $_('fileEval.interface.launch');
 			loading = false;
-			return;
-		}
-		await refresh();
-		const actLang = data?.setup_config?.language?.toLowerCase();
-		if (actLang && supportedLocales.includes(actLang)) {
-			setLocale(actLang);
+		} else {
+			void loadView();
 		}
 		return () => {
-			if (pollInterval) clearInterval(pollInterval);
+			active = false;
+			clearTimeout(pollInterval);
 		};
 	});
+
+	function resetMessages() {
+		error = '';
+		success = '';
+	}
+
+	async function loadView() {
+		resetMessages();
+		await refresh();
+		const lang = data?.setup_config?.language?.toLowerCase();
+		if (active && lang && supportedLocales.includes(lang)) setLocale(lang);
+	}
 
 	async function refresh() {
 		loading = true;
 		try {
-			data = await getActivityView(activityId);
+			data = await getInstructorView(activityId);
 			selectedIds = new Set(allSubmissionIds());
+			return true;
 		} catch (e) {
-			error = e.message;
+			data = null;
+			error = [error, assessmentMessage(e, $_)].filter(Boolean).join(' ');
+			return false;
+		} finally {
+			loading = false;
 		}
-		loading = false;
 	}
 
 	async function handleEvaluateSelected() {
 		const ids = [...selectedIds];
 		if (!ids.length) return;
 		evaluating = true;
-		error = '';
+		pollFailed = false;
+		evalStatus = null;
+		resetMessages();
 		try {
 			await startEvaluation(activityId, ids);
-			pollInterval = setInterval(pollEvalStatus, 3000);
+			if (active) pollInterval = setTimeout(pollEvalStatus, 3000);
 		} catch (e) {
-			error = e.message;
+			error = assessmentMessage(e, $_);
 			evaluating = false;
 		}
 	}
 
 	async function pollEvalStatus() {
 		try {
-			evalStatus = await getEvaluationStatus(activityId);
-			if (['completed', 'completed_with_errors', 'idle'].includes(evalStatus.overall_status)) {
-				clearInterval(pollInterval);
-				pollInterval = null;
-				evaluating = false;
-				await refresh();
+			const status = await getEvaluationStatus(activityId);
+			if (!active) return;
+			if (status.overall_status === 'in_progress') {
+				evalStatus = status;
+				pollInterval = setTimeout(pollEvalStatus, 3000);
+				return;
 			}
-		} catch (e) {
-			clearInterval(pollInterval);
-			pollInterval = null;
 			evaluating = false;
+			if (status.overall_status === 'error') throw new Error($_('fileEval.status.error'));
+			await refresh();
+		} catch (e) {
+			error = assessmentMessage(e, $_);
+			// A status read failed. A retry should only check status, never
+			// submit another batch and incur another model call.
+			evaluating = false;
+			pollFailed = true;
 		}
 	}
 
+	let pollFailed = $state(false);
+	function retryStatus() {
+		resetMessages();
+		pollFailed = false;
+		evaluating = true;
+		void pollEvalStatus();
+	}
+
+	/** @param {import('$lib/services/assessment').Review} sub */
 	function startEditGrade(sub) {
 		editingGrade = sub.file_submission.id;
 		editScore = sub.grade?.score ?? sub.grade?.ai_score ?? 0;
 		editComment = sub.grade?.comment ?? sub.grade?.ai_comment ?? '';
 	}
 
+	/** @param {string} fsId */
 	async function saveGrade(fsId) {
+		resetMessages();
 		try {
 			await updateGrade(fsId, editScore, editComment);
 			editingGrade = null;
 			await refresh();
 		} catch (e) {
-			error = e.message;
+			error = assessmentMessage(e, $_);
 		}
 	}
 
 	async function handleAcceptAll() {
+		resetMessages();
 		try {
 			await acceptAiGrades(activityId);
 			await refresh();
 		} catch (e) {
-			error = e.message;
+			error = assessmentMessage(e, $_);
 		}
 	}
 
 	async function handleSyncMoodle() {
 		syncing = true;
-		error = '';
+		resetMessages();
 		try {
 			const result = await syncGradesToMoodle(activityId);
 			if (result.success) {
@@ -363,7 +423,7 @@
 						?.filter((r) => !r.success)
 						.map((r) => `${r.student_id}: ${r.error || '?'}`)
 						.join(' · ')) ||
-					'Sync failed';
+					$_('fileEval.interface.syncFailed');
 				// A known problem is said in the teacher's language, with what to do (#586); the raw message stays as the detail.
 				const code = result.error_code || result.results?.find((r) => !r.success)?.error_code;
 				const known = code && code !== 'other' ? $_(`fileEval.grading.syncProblems.${code}`, { default: '' }) : '';
@@ -371,19 +431,21 @@
 			}
 			await refresh();
 		} catch (e) {
-			error = e.message;
+			error = assessmentMessage(e, $_);
 		}
 		syncing = false;
 	}
 
+	/** @param {string} fsId @param {string} fileName */
 	async function handleDownload(fsId, fileName) {
 		try {
 			await downloadSubmission(fsId, fileName);
 		} catch (e) {
-			error = e.message;
+			error = assessmentMessage(e, $_);
 		}
 	}
 
+	/** @param {string | null | undefined} status */
 	function statusBadgeClass(status) {
 		switch (status) {
 			case 'completed': return 'bg-green-100 text-green-800';
@@ -398,7 +460,7 @@
 	}
 
 	function hasEvaluator() {
-		return !!data?.setup_config?.evaluator_id?.trim();
+		return !!String(data?.setup_config?.evaluator_id ?? '').trim();
 	}
 </script>
 
@@ -408,6 +470,9 @@
 		{#if error}
 			<div class="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">{error}</div>
 		{/if}
+		{#if pollFailed}
+			<button class="mb-4 rounded-lg border px-4 py-2" onclick={retryStatus}>{$_('fileEval.checkStatus')}</button>
+		{/if}
 		{#if success}
 			<div class="mb-4 rounded-xl border border-green-200 bg-green-50 p-4 text-green-700">{success}</div>
 		{/if}
@@ -416,6 +481,8 @@
 			<div class="flex justify-center p-12">
 				<div class="h-8 w-8 animate-spin rounded-full border-b-2 border-blue-600"></div>
 			</div>
+		{:else if !data && activityId}
+			<button class="rounded-lg border px-4 py-2" onclick={loadView}>{$_('fileEval.retry')}</button>
 		{:else if data}
 
 			<!-- Header Card -->
@@ -426,13 +493,13 @@
 							<svg class="h-5 w-5 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
 						</div>
 						<div>
-							<a href="/activities" class="text-sm text-blue-700">Activities</a>
+							<a href="/activities" class="text-sm text-blue-700">{$_('fileEval.interface.activities')}</a>
                             <h1 class="text-xl font-bold text-gray-900">{data.activity_info.title || $_('fileEval.grading.title')}</h1>
 							{#if data.activity_info.title}
 								<p class="text-sm font-medium text-purple-700">{$_('fileEval.activityName')}</p>
 							{/if}
 							<p class="text-sm text-gray-500">
-								{data.activity_info.org_name} / {data.activity_info.lms_origin || 'LMS not yet recorded'} / {data.activity_info.context_title || data.activity_info.context_id || 'Course not yet recorded'}
+								{data.activity_info.org_name} / {data.activity_info.lms_origin || $_('fileEval.interface.lms')} / {data.activity_info.context_title || data.activity_info.context_id || $_('fileEval.interface.course')}
 							</p>
 							<p class="text-xs text-gray-400 mt-0.5">
 								{#if data.activity_info.owner_display}{$_('fileEval.grading.owner')}: {data.activity_info.owner_display}{/if}
@@ -440,6 +507,23 @@
 							</p>
 						</div>
 					</div>
+					{#if Array.isArray(data.activity_info.creator_access)}
+						<form method="POST" action="/lamb/v1/lti/grading/creator" class="mt-4 flex flex-wrap gap-2">
+							<input type="hidden" name="token" value={getToken()} />
+							{#each data.activity_info.creator_access as account (account.creator_user_id)}
+								<button type="submit" name="creator_user_id" value={account.creator_user_id}
+									class="rounded-lg border border-blue-200 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50">
+									{data.activity_info.creator_access.length === 1
+										? $_('creatorAccess.open')
+										: $_('creatorAccess.openIn', { values: { organization: account.organization_name || account.user_name } })}
+								</button>
+							{:else}
+								<button type="submit" class="rounded-lg border border-blue-200 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50">
+									{$_('creatorAccess.code')}
+								</button>
+							{/each}
+						</form>
+					{/if}
 				</div>
 			{/if}
 
@@ -468,8 +552,8 @@
 					{#if editingConfig && data.activity_info?.is_owner}
 						<div class="space-y-4">
 							<div>
-								<label class="block text-sm font-medium text-gray-700 mb-1">{$_('fileEval.grading.description')}</label>
-								<textarea
+								<label class="block text-sm font-medium text-gray-700 mb-1" for="review-description">{$_('fileEval.grading.description')}</label>
+								<textarea id="review-description"
 									class="w-full rounded-lg border border-gray-300 p-3 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
 									rows="3"
 									bind:value={editDescription}
@@ -486,12 +570,12 @@
 							</div>
 							<div class="flex gap-4">
 								<div class="flex-1">
-									<label class="block text-sm font-medium text-gray-700 mb-1">{$_('fileEval.grading.deadlineDate')}</label>
-									<input type="date" class="w-full rounded-lg border border-gray-300 p-2 text-sm" bind:value={editDeadlineDate} />
+									<label class="block text-sm font-medium text-gray-700 mb-1" for="review-deadlineDate">{$_('fileEval.grading.deadlineDate')}</label>
+									<input id="review-deadlineDate" type="date" class="w-full rounded-lg border border-gray-300 p-2 text-sm" bind:value={editDeadlineDate} />
 								</div>
 								<div class="w-40">
-									<label class="block text-sm font-medium text-gray-700 mb-1">{$_('fileEval.grading.deadlineTime')}</label>
-									<input type="time" class="w-full rounded-lg border border-gray-300 p-2 text-sm" bind:value={editDeadlineTime} />
+									<label class="block text-sm font-medium text-gray-700 mb-1" for="review-deadlineTime">{$_('fileEval.grading.deadlineTime')}</label>
+									<input id="review-deadlineTime" type="time" class="w-full rounded-lg border border-gray-300 p-2 text-sm" bind:value={editDeadlineTime} />
 								</div>
 							</div>
 						</div>
@@ -504,7 +588,7 @@
 							{/if}
 							<p>
 								<span class="font-medium">{$_('fileEval.grading.assignmentPlacement')}:</span>
-								{$_({system_prompt: 'fileEval.grading.placementSystemPrompt', submission: 'fileEval.grading.placementSubmission'}[data?.setup_config?.assignment_to_evaluator] || 'fileEval.grading.placementNone')}
+								{$_({system_prompt: 'fileEval.grading.placementSystemPrompt', submission: 'fileEval.grading.placementSubmission', none: 'fileEval.grading.placementNone'}[data.setup_config.assignment_to_evaluator ?? 'none'] || 'fileEval.grading.placementNone')}
 							</p>
 							{#if data.activity_info.deadline}
 								<p class="flex items-center gap-2">
@@ -637,8 +721,8 @@
 							</div>
 						</div>
 						<div class="flex items-center gap-2">
-							<label class="text-gray-500">{$_('fileEval.grading.perPage')}:</label>
-							<select
+							<label class="text-gray-500" for="review-perPage">{$_('fileEval.grading.perPage')}:</label>
+							<select id="review-perPage"
 								bind:value={perPage}
 								onchange={() => (currentPage = 1)}
 								class="rounded-lg border px-2 py-1 text-sm"
@@ -708,7 +792,7 @@
 											class="flex items-center gap-1 text-blue-600 hover:text-blue-800 hover:underline font-medium"
 										>
 											<svg class="h-4 w-4 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" /></svg>
-											{fs?.file_name || 'N/A'}
+											{fs?.file_name || $_('fileEval.interface.missingFile')}
 										</button>
 										{#if fs?.file_size}
 											<span class="text-gray-400">{formatFileSize(fs.file_size)}</span>
@@ -718,6 +802,26 @@
 											{formatTime(fs?.uploaded_at)}
 										</span>
 									</div>
+
+									{#if sub.previous_review}
+										{@const prior = sub.previous_review}
+										<details class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-previous-review>
+											<summary class="cursor-pointer font-medium break-words">{$_('fileEval.grading.previousReview')} · {prior.file_name}</summary>
+											<p class="my-2">{$_('fileEval.upload.replacementNotice')}</p>
+											{#if prior.grade.score != null}
+												<p>{$_('fileEval.upload.grade')} {prior.grade.score}/10</p>
+											{/if}
+											{#if prior.grade.comment}
+												<p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{prior.grade.comment}</p>
+											{/if}
+											{#if prior.grade.ai_score != null}
+												<p>{$_('fileEval.upload.aiGrade')} {prior.grade.ai_score}/10</p>
+											{/if}
+											{#if prior.grade.ai_comment}
+												<p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{prior.grade.ai_comment}</p>
+											{/if}
+										</details>
+									{/if}
 
 									<!-- Student note — always visible -->
 									<div class="rounded-lg bg-amber-50 border border-amber-100 px-4 py-2.5">
@@ -752,12 +856,12 @@
 										{#if isEditing}
 											<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
 												<div>
-													<label class="block text-xs font-medium text-gray-500 mb-1">{$_('fileEval.grading.finalScore')}</label>
-													<input type="number" min="0" max="10" step="0.1" class="w-full rounded-lg border border-gray-300 p-2 text-sm" bind:value={editScore} placeholder="Ej: 8.5" />
+													<label class="block text-xs font-medium text-gray-500 mb-1" for="review-finalScore">{$_('fileEval.grading.finalScore')}</label>
+													<input id="review-finalScore" type="number" min="0" max="10" step="0.1" class="w-full rounded-lg border border-gray-300 p-2 text-sm" bind:value={editScore} placeholder={$_('fileEval.interface.scoreExample')} />
 												</div>
 												<div class="sm:col-span-2">
-													<label class="block text-xs font-medium text-gray-500 mb-1">{$_('fileEval.grading.comment')}</label>
-													<textarea class="w-full rounded-lg border border-gray-300 p-2 text-sm" rows="2" bind:value={editComment} placeholder={$_('fileEval.grading.commentPlaceholder')}></textarea>
+													<label class="block text-xs font-medium text-gray-500 mb-1" for="review-comment">{$_('fileEval.grading.comment')}</label>
+													<textarea id="review-comment" class="w-full rounded-lg border border-gray-300 p-2 text-sm" rows="2" bind:value={editComment} placeholder={$_('fileEval.grading.commentPlaceholder')}></textarea>
 												</div>
 											</div>
 											<div class="flex gap-2 mt-2">

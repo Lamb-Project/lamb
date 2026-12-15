@@ -19,22 +19,26 @@ Use context already given. Ask only for missing choices, briefly (not a checklis
 
 ## Prompt Template — CRITICAL
 
-For simple_augment, use an explicit template as shown below. A new RAG assistant also receives a context-bearing default if you omit the template. Inspect the saved configuration.
+For simple_augment, use an explicit template as shown below. A new KB or single-file assistant also receives a context-bearing default if you omit the template. Inspect the saved configuration.
 
 **Non-RAG assistant** (no knowledge base):
 ```
 --prompt-template "{user_input}"
 ```
 
-**RAG assistant** (with knowledge base):
+**KB or single-file assistant**
 ```
 --prompt-template "Context:\n{context}\n\nStudent question: {user_input}\n\nAnswer using the provided context."
 ```
 
 - In a non-empty template, `{user_input}` inserts the student's message.
-- `{context}` = where KB content goes. Required when RAG is enabled.
+- `{context}` = where KB content goes. Required for KB and single-file content.
 - A non-empty template without `{user_input}` omits the question; an empty template passes the original message through.
-- Without `{context}` on a RAG assistant, KB content is silently discarded.
+- Without `{context}` on a KB or single-file assistant, the retrieved content is discarded.
+
+For Supervised Assessment use design-evaluator. New rubric_rag assistants
+use only `{user_input}`. The plugin appends the rubric and the score
+instruction to the system prompt. Leave the fixed template alone.
 
 An empty template is valid for no_rag but does not inject RAG context. For a custom prompt processor, inspect its behavior before applying these simple_augment rules.
 
@@ -45,9 +49,9 @@ An empty template is valid for no_rag but does not inject RAG context. For a cus
 3. Once the name is chosen, rename the session so it's findable later:
    `lamb session rename "Create: <name>"`
 4. Invoke ONE complete create command now to prepare the application approval card. Nothing is created until the user approves that card. Include:
-   - `--system-prompt`, `--llm`, `--prompt-template` (always)
+   - `--system-prompt` and `--prompt-template`
    - `--rag-processor`, `--rag-collections` (if using a KB)
-   - `--connector PROVIDER` (or whatever the org default is)
+   - `--model-role default` unless the teacher wants Fast or a specific model
    Do NOT create first and then update to add RAG. Put everything in one command.
 5. Verify with `lamb assistant get ASSISTANT_ID`
 6. Offer to run a quick test with a sample question
@@ -55,9 +59,13 @@ An empty template is valid for no_rag but does not inject RAG context. For a cus
 Do NOT run debug/bypass after creation just to "verify" — for non-RAG assistants it returns
 the raw prompt assembly which is expected and not useful to show the user. Just offer a real test.
 
-Model discovery: run `lamb assistant config`. `global_default_model` is the configured org default; `global_default_available` says whether discovery lists it. `capabilities.connectors` lists models currently reported available. `defaults.connector` and `defaults.llm` are the reconciled new-assistant form choice. `form_defaults` are raw saved form values and may be stale: never call them the global default. If discovery is empty or fails, report that models could not be verified; do not invent availability or infer licensing. Answer model questions directly from this tool, not guessed documentation topics. Listing models is read-only and needs no confirmation.
-If RAG is enabled, ALWAYS include --rag-processor and --rag-collections in the create command.
-ALWAYS include --connector (from the organization configuration) and --prompt-processor simple_augment.
+## Model selection
+
+Run `lamb assistant config` to check `capabilities.model_roles` and the installed command reference. Use `--model-role default` for the organization's general model and `--model-role fast` when the teacher wants Fast. The school can change either model at any time. A Fast choice with `uses_default` currently uses Default and returns to Fast when available. Explain a missing target. Keep the saved role in the command. Do not copy the provider and model that happen to serve it today.
+
+For an explicit named choice, check `capabilities.enabled_text_models` and `capabilities.connectors`. Supply `--connector PROVIDER --llm MODEL` together and omit `--model-role`. Report a failed discovery as unverified. A model disabled later uses the organization default for completions. Never select an image generator or diagnostic connector as a text fallback. The assistant's choice leaves the LEGATUS and translation models alone.
+
+On a server without role support, use the installed command reference and verified reconciled `defaults.connector` and `defaults.llm`. The saved `form_defaults` can be stale. Listing models is read-only. Creating the assistant requires the application's approval card.
 
 
 ## Explicit knowledge and rubric bindings
@@ -71,14 +79,14 @@ For user-operated configuration or single-file selection, read `lamb docs read u
 
 ## Validated creation recipes
 
-First run `lamb assistant config`. Use the returned reconciled `defaults.connector` and `defaults.llm` for PROVIDER and MODEL, unless the user selects another listed model. Never use raw `form_defaults` as the organization default. Replace uppercase placeholders with the requested content and verified returned IDs. The application will review the complete proposal with the user. Select ONE mode. These examples use simple_augment; do not mix file, KB and rubric bindings.
+The recipes use the implicit organization Default on servers with role support. For Fast, add `--model-role fast`. For an explicit choice, use the connector and model instead. On older servers add the verified named options described above. Replace uppercase placeholders with the requested content and verified returned IDs. Prepare one complete proposal for the teacher. Pick one retrieval mode and use its corresponding file, knowledge base or rubric binding.
 
 ```aac-command
-lamb assistant create NAME --description "Purpose and audience" --system-prompt "Assistant instructions" --connector PROVIDER --llm MODEL --prompt-processor simple_augment --rag-processor no_rag --prompt-template "{user_input}"
-lamb assistant create NAME --description "Purpose and audience" --system-prompt "Answer using the supplied sources" --connector PROVIDER --llm MODEL --prompt-processor simple_augment --rag-processor simple_rag --rag-collections KB_ID --rag-top-k 5 --prompt-template "Context: {context} Question: {user_input}"
+lamb assistant create NAME --description "Purpose and audience" --system-prompt "Assistant instructions" --prompt-processor simple_augment --rag-processor no_rag --prompt-template "{user_input}"
+lamb assistant create NAME --description "Purpose and audience" --system-prompt "Answer using the supplied sources" --prompt-processor simple_augment --rag-processor simple_rag --rag-collections KB_ID --rag-top-k 5 --prompt-template "Context: {context} Question: {user_input}"
 lamb docs read ui-assistants
-lamb assistant create NAME --description "Purpose and audience" --system-prompt "Answer using relevant supplied context" --connector PROVIDER --llm MODEL --prompt-processor simple_augment --rag-processor context_aware_rag --rag-collections KB_ID --rag-top-k 5 --prompt-template "Context: {context} Question: {user_input}"
-lamb assistant create NAME --description "Assessment purpose and audience" --system-prompt "Assess the submission against the supplied rubric" --connector PROVIDER --llm MODEL --prompt-processor simple_augment --rag-processor rubric_rag --rubric-id RUBRIC_ID --rubric-format markdown --prompt-template "{user_input}"
+lamb assistant create NAME --description "Purpose and audience" --system-prompt "Answer using relevant supplied context" --prompt-processor simple_augment --rag-processor context_aware_rag --rag-collections KB_ID --rag-top-k 5 --prompt-template "Context: {context} Question: {user_input}"
+lamb assistant create NAME --description "Assessment purpose and audience" --system-prompt "Assess the submission against the supplied rubric" --prompt-processor simple_augment --rag-processor rubric_rag --rubric-id RUBRIC_ID --rubric-format markdown --prompt-template "{user_input}"
 ```
 
 Top-k 5 suits a small course knowledge base: a passage ranked fourth or fifth still reaches the answer, for two more chunks of text in each prompt. Create requires confirmation. Keep the returned assistant ID. Read back `lamb assistant get ASSISTANT_ID` and compare every requested setting. Do not create twice after an unclear response; inspect the list first. If no existing owned reference was supplied, for single-file frontend selection show the ui-assistants guide and let the user choose/upload through the form; let the user finish saving the binding in the form, then inspect the assistant; never invent a reference or use --file-path in liteshell. For KB setup activate manage-knowledge-base, and for a missing rubric activate manage-rubric. Return to this recipe after that prerequisite exists. A readback proves configuration, not behavior: use chat-with-assistant and test-and-evaluate for real responses and saved tests.
@@ -111,10 +119,10 @@ If the user selects “create with your proposal”, prepare the create command 
 
 For simulated clients or varied interviews, use a random prompt filter with simple_augment. Put markers such as {{RANDOM:25-70}}, {{RANDOM:3000-40000}} and {{RANDOM:2-24}} in the system prompt. The common completion workflow samples inclusive integers once when a conversation starts, before prompt processing. All assistants, including those without filters, retain their initialized system prompt for that conversation. Follow-ups, reloads and forks retain those values. A new conversation draws again; different conversations can coincidentally match. Never ask the model itself to supply the randomness.
 
-Use --random-filter to enable the random filter or --no-random-filter to disable it for new conversations. Existing filter IDs and other filters survive this toggle. For an ordered chain, --prompt-filters accepts the complete JSON object {"version":1,"items":[...]}; each item needs a unique stable id, type, enabled, target, run_on and options. Currently the supported enabled type is random, target system_prompt, run_on conversation_start, options {}. Use --prompt-filters null to clear the definition. Do not combine the JSON option with a random toggle. Ordinary edits must preserve unrelated metadata. Check available filters with lamb assistant config.
+Use --random-filter to enable the random filter or --no-random-filter to disable it for new conversations. Existing filter IDs and other filters survive this toggle. For an ordered chain, --prompt-filters accepts the complete JSON object {"version":1,"items":[...]}; each item needs a unique stable id, type, enabled, target, run_on and options. Use type random, target system_prompt, run_on conversation_start, options {} for random integers. When the installation lists the page filter, follow manage-notepads to bind a title, number or draw. Use --prompt-filters null to clear the definition. Do not combine the JSON option with a random toggle. Ordinary edits must preserve unrelated metadata. Check available filters with lamb assistant config.
 
 ```aac-command
-lamb assistant create Interview --description "Practice a requirements interview" --system-prompt "You are a renovation client. Age: {{RANDOM:25-70}}. Budget: {{RANDOM:3000-40000}} euros. Deadline: {{RANDOM:2-24}} weeks. Reveal these details only when asked." --connector PROVIDER --llm MODEL --prompt-processor simple_augment --rag-processor no_rag --prompt-template "{user_input}" --random-filter
+lamb assistant create Interview --description "Practice a requirements interview" --system-prompt "You are a renovation client. Age: {{RANDOM:25-70}}. Budget: {{RANDOM:3000-40000}} euros. Deadline: {{RANDOM:2-24}} weeks. Reveal these details only when asked." --prompt-processor simple_augment --rag-processor no_rag --prompt-template "{user_input}" --random-filter
 lamb assistant preview-filters ASSISTANT_ID
 ```
 

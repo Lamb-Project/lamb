@@ -57,15 +57,38 @@ def _save_config(config: Dict[str, Any]) -> bool:
         return False
 
 
+def embeddings_locked() -> bool:
+    """Whether the deployment decides where embeddings are computed (EMBEDDINGS_FORCE_GLOBAL).
+
+    Off by default. When on, the embeddings settings come from the environment alone: the
+    configuration file is not read and cannot be changed through the API, and what a collection
+    stores is ignored. The file can be written by whoever holds the KB token, and LAMB lets
+    administrators reach that route, so it is not the deployment's word.
+    """
+    return os.getenv("EMBEDDINGS_FORCE_GLOBAL", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def deployment_embeddings_config() -> Dict[str, Any]:
+    """Embeddings settings from the environment alone: what the deployment decided."""
+    return {
+        "vendor": os.getenv("EMBEDDINGS_VENDOR", "ollama"),
+        "model": os.getenv("EMBEDDINGS_MODEL", "nomic-embed-text"),
+        "api_endpoint": os.getenv("EMBEDDINGS_ENDPOINT", "http://localhost:11434/api/embeddings"),
+        "apikey": os.getenv("EMBEDDINGS_APIKEY", ""),
+    }
+
+
 def get_embeddings_config() -> Dict[str, Any]:
     """Get embeddings configuration.
-    
+
     Returns the configured embeddings settings, falling back to environment variables
-    if not set in the config file.
-    
+    if not set in the config file. With EMBEDDINGS_FORCE_GLOBAL the file is not read.
+
     Returns:
         Dictionary with vendor, model, api_endpoint, and apikey
     """
+    if embeddings_locked():
+        return deployment_embeddings_config()
     config = _load_config()
     embeddings_config = config.get("embeddings", {})
     
@@ -97,9 +120,12 @@ def update_embeddings_config(
     Returns:
         True if update was successful, False otherwise
     """
+    if embeddings_locked():
+        logger.warning("Embeddings configuration is set by the deployment (EMBEDDINGS_FORCE_GLOBAL): change refused")
+        return False
     try:
         config = _load_config()
-        
+
         # Initialize embeddings config if it doesn't exist
         if "embeddings" not in config:
             config["embeddings"] = {}

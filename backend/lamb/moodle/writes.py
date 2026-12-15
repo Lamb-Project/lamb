@@ -2,6 +2,7 @@
 from moodle_cli.services.course import CourseService
 from moodle_cli.services.forum import ForumService
 from .scope import MoodleScope
+from .forum_targets import forum_ids, locate, thread, NO_TARGET
 
 FORUM_WRITES = frozenset({'forum.post', 'forum.reply'})
 
@@ -10,22 +11,20 @@ def verify_forum_target(client, key, params, *, owner_moodle_id, context):
     course = context.get('course_id')
     if not course:
         raise PermissionError('Select an instructor course before posting')
-    MoodleScope(client, owner_moodle_id).require_teacher(course)
-    contents = CourseService(client).get_contents(course)
-    forums = [int(m['instance']) for section in contents for m in section.modules
-              if m.get('modname') == 'forum']
-    if key == 'forum.post':
-        if params['forum_id'] in forums:
+    course = MoodleScope(client,owner_moodle_id).require_teacher(course)
+    def live_forums():
+        contents = CourseService(client).get_contents(course)
+        return forum_ids(m for section in contents for m in section.modules)
+
+    forums = live_forums()
+    if key=='forum.post' and params['forum_id'] in forums:
+        return
+    if key=='forum.reply':
+        target = locate(client,course,forums,params,context)
+        thread(client,target,parent=params['post_id'])
+        if context.get('course_id')==course and target.forum in live_forums():
             return
-    elif key == 'forum.reply':
-        service = ForumService(client)
-        for forum in forums:
-            for discussion in service.get_discussions(forum):
-                # Discussion IDs and root post IDs are distinct in Moodle.
-                for post in service.get_posts(discussion.discussion or discussion.id):
-                    if post.id == params['post_id']:
-                        return
-    raise PermissionError('Moodle forum or post is outside the selected instructor course')
+    raise PermissionError(NO_TARGET)
 
 
 def write_forum(client, key, params):

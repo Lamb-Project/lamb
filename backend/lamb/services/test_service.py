@@ -9,13 +9,45 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from copy import deepcopy
 from datetime import datetime
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from lamb.auth_context import AuthContext
 
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
 
 logger = get_logger(__name__, component="TEST")
+
+
+class ScenarioFailure(ValueError):
+    """A safe, user-facing reason for a failed test. Never include a provider response."""
+
+    def __init__(self, status_code: int, code: str | None = None, processor: str = ""):
+        self.status_code = status_code
+        if status_code == 422 and code == "required_source_unavailable":
+            kind = {"single_file_rag": "file", "rubric_rag": "rubric"}.get(processor, "source")
+            message = f"The required {kind} is unavailable or empty. Check the assistant settings."
+        elif status_code == 429:
+            message = "The assistant reached a quota or rate limit."
+        elif status_code in (401, 403, 404):
+            message = "This assistant is unavailable to the current user."
+        else:
+            message = "The test completion failed."
+        super().__init__(message)
+
+
+def run_summary(row: dict) -> dict:
+    """Return the same fields for the original POST, its replay and the history list."""
+    result = dict(row)
+    result.pop("assistant_snapshot", None)
+    if "output" in result:
+        output = result.pop("output")
+        choices = output.get("choices") if isinstance(output, dict) else None
+        result["response"] = choices[0].get("message", {}).get("content", "") if choices else ""
+    return result
 
 
 class TestService:
@@ -151,7 +183,7 @@ class TestService:
         assistant_id: int,
         scenario_id: str | None,
         messages: list[dict],
-        user_email: str,
+        auth: AuthContext,
         debug_bypass: bool = False,
         request_id: str | None = None,
     ) -> dict:
@@ -160,83 +192,48 @@ class TestService:
         Calls the completion endpoint internally with stream=False.
         Returns the test run record with response and token usage.
         """
-        from lamb.services.assistant_service import AssistantService
+        from fastapi import HTTPException
+        from lamb import access_keys
+        from lamb.completions.conversation_state import PromptContext
+        from lamb.completions.main import run_lamb_assistant
 
-        svc = AssistantService()
-        assistant = svc.get_assistant_by_id(assistant_id)
-        if not assistant:
-            raise ValueError(f"Assistant {assistant_id} not found")
-
-        # Build completion request (same format as production)
-        request_body = {
+        # A saved fixture is a fresh evaluation even if it includes several
+        # turns. Keep the original inputs and never create a durable chat.
+        snapshot = {}
+        request = {
             "model": f"lamb_assistant.{assistant_id}",
-            "messages": messages,
+            "messages": deepcopy(messages),
             "stream": False,
         }
-
-        # Call the internal completion pipeline
-        from lamb.completions.main import (
-            get_assistant_details, parse_plugin_config, resolve_completion_config,
-            load_and_validate_plugins, get_rag_context,
-            process_completion_request,
-        )
-
+        if debug_bypass:
+            request["debug_bypass"] = True
         start_time = time.monotonic()
         try:
-            assistant_details = get_assistant_details(assistant_id)
-            plugin_config = parse_plugin_config(assistant_details)
-
-            # Debug bypass: override connector to show what the LLM would see
-            if debug_bypass:
-                plugin_config["connector"] = "bypass"
-                plugin_config["llm"] = "debug-bypass"
-
-            plugin_config = resolve_completion_config(assistant_details, plugin_config)
-            from lamb.completions.conversation_state import PromptContext, prepare_assistant
-            # A saved scenario is an explicit fresh evaluation, even when its
-            # fixture includes several turns. It never creates a durable chat.
-            assistant_details = prepare_assistant(assistant_details, plugin_config, request_body,
-                                                  prompt_context=PromptContext())
-            pps, connectors, rag_processors = load_and_validate_plugins(plugin_config)
-            rag_context = await get_rag_context(
-                request_body, rag_processors,
-                plugin_config["rag_processor"], assistant_details,
+            response = await run_lamb_assistant(
+                request, assistant_id, prompt_context=PromptContext(),
+                key=access_keys.for_creator(self.db, auth), scenario_snapshot=snapshot,
             )
-            processed_messages = process_completion_request(
-                request_body, assistant_details, plugin_config, rag_context, pps,
-            )
+            output = json.loads(response.body)
+        except HTTPException as exc:
+            raise ScenarioFailure(exc.status_code) from exc
+        except Exception as exc:
+            logger.error("Test run failed for assistant %s (%s)", assistant_id, type(exc).__name__)
+            raise ScenarioFailure(500) from exc
 
-            result = await connectors[plugin_config["connector"]](
-                processed_messages,
-                stream=False,
-                body=request_body,
-                llm=plugin_config["llm"],
-                assistant_owner=assistant_details.owner,
-            )
-            elapsed_ms = (time.monotonic() - start_time) * 1000
-        except Exception as e:
-            elapsed_ms = (time.monotonic() - start_time) * 1000
-            logger.error(f"Test run failed for assistant {assistant_id}: {e}")
-            raise ValueError(f"Completion failed: {e}")
-
-        # Extract response and usage
-        if isinstance(result, dict):
-            output = result
-            token_usage = result.get("usage", {})
-            model_used = result.get("model", plugin_config.get("llm", ""))
-        else:
-            output = {"raw": str(result)}
-            token_usage = {}
-            model_used = plugin_config.get("llm", "")
-
-        # Build assistant snapshot
-        snapshot = {
-            "system_prompt": assistant.system_prompt[:500] if assistant.system_prompt else "",
-            "llm": plugin_config.get("llm", ""),
-            "connector": plugin_config.get("connector", ""),
-            "rag_processor": plugin_config.get("rag_processor", ""),
-            "prompt_processor": plugin_config.get("prompt_processor", ""),
-        }
+        elapsed_ms = (time.monotonic() - start_time) * 1000
+        if not isinstance(output, dict):
+            raise ScenarioFailure(502)
+        if response.status_code >= 400 or "error" in output:
+            error = output.get("error")
+            code = error.get("code") if isinstance(error, dict) else None
+            raise ScenarioFailure(response.status_code if response.status_code >= 400 else 502,
+                                  code, snapshot.get("rag_processor", ""))
+        choices = output.get("choices")
+        if not (isinstance(choices, list) and choices and isinstance(choices[0], dict)
+                and isinstance(choices[0].get("message"), dict)):
+            raise ScenarioFailure(502)
+        token_usage = output.get("usage") or {}
+        model_used = output.get("model") or snapshot.get("llm", "")
 
         # Save test run
         run_id = request_id or str(uuid.uuid4())
@@ -260,26 +257,19 @@ class TestService:
         finally:
             conn.close()
 
-        # Extract assistant response text
-        response_text = ""
-        if isinstance(output, dict):
-            choices = output.get("choices", [])
-            if choices:
-                response_text = choices[0].get("message", {}).get("content", "")
-
-        return {
+        return run_summary({
             "id": run_id,
             "assistant_id": assistant_id,
             "scenario_id": scenario_id,
             "input_messages": messages,
-            "response": response_text,
+            "output": output,
             "token_usage": token_usage,
             "model_used": model_used,
             "elapsed_ms": round(elapsed_ms, 1),
             "created_at": now,
-        }
+        })
 
-    async def run_all_scenarios(self, assistant_id: int, user_email: str, debug_bypass: bool = False) -> list[dict]:
+    async def run_all_scenarios(self, assistant_id: int, auth: AuthContext, debug_bypass: bool = False) -> list[dict]:
         """Run all scenarios for an assistant."""
         scenarios = self.list_scenarios(assistant_id)
         results = []
@@ -289,7 +279,7 @@ class TestService:
                     assistant_id=assistant_id,
                     scenario_id=s["id"],
                     messages=s["messages"],
-                    user_email=user_email,
+                    auth=auth,
                     debug_bypass=debug_bypass,
                 )
                 results.append(result)
@@ -297,7 +287,7 @@ class TestService:
                 results.append({
                     "scenario_id": s["id"],
                     "title": s["title"],
-                    "error": str(e),
+                    "error": str(e) if isinstance(e, ScenarioFailure) else "The test run failed.",
                 })
         return results
 
@@ -322,12 +312,8 @@ class TestService:
                 d = dict(zip(columns, row))
                 d["input_messages"] = json.loads(d.get("input_messages", "[]"))
                 d["token_usage"] = json.loads(d.get("token_usage", "{}"))
-                # Extract response text for display
-                output = json.loads(d.get("output", "{}"))
-                choices = output.get("choices", [])
-                d["response"] = choices[0].get("message", {}).get("content", "") if choices else ""
-                del d["output"]  # Don't send raw output in list view
-                rows.append(d)
+                d["output"] = json.loads(d.get("output", "{}"))
+                rows.append(run_summary(d))
             return rows
         finally:
             conn.close()

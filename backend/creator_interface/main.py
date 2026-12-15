@@ -1,35 +1,44 @@
 from lamb.moodle.connection import public_user_config
 from .chats_router import router as chats_router
+from .personal_files_router import router as personal_files_router
+from .transcription_router import router as transcription_router
 from .library_router import router as library_router
 from .analytics_router import router as analytics_router
 from .prompt_templates_router import router as prompt_templates_router
+from .notepads_router import router as notepads_router
 from .evaluaitor_router import router as evaluaitor_router
 from lamb.aac.router import router as aac_router
 from lamb.services.test_router import router as test_router
 from .learning_assistant_proxy import router as learning_assistant_proxy_router
 from .organization_router import router as organization_router
+from .publication_quotas_router import router as publication_quotas_router
+from .teams_router import router as teams_router
+from .team_access import team_request
+from lamb.publication_quotas import profile as publication_profile
 from .lti_onboarding_router import router as lti_onboarding_router
 from fastapi import APIRouter, Query, Request, Form, HTTPException, File, UploadFile, Depends, BackgroundTasks
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from starlette.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pathlib import Path
 import gettext
 import os
 import httpx
 from dotenv import load_dotenv
-from typing import Optional, List
+from typing import Optional, List, Literal
+from creator_interface.list_page import ListPage
 from .user_creator import UserCreatorManager
 from lamb.database_manager import LambDatabaseManager
-from lamb.owi_bridge.owi_users import OwiUserManager
 from .assistant_router import router as assistant_router
 from .api_keys_router import router as api_keys_router
 from .takeover_router import router as takeover_router
 from .knowledges_router import router as knowledges_router
+from creator_interface.request_data import bulk_user_ids, positive_id, read_object
 from lamb.auth_context import AuthContext, get_auth_context
 import json
-import shutil
 from pydantic import BaseModel, EmailStr
+from pydantic import StrictInt
+from lamb.services.assistant_share_store import SharingConflict
 from lamb.logging_config import get_logger
 import time
 import asyncio
@@ -63,7 +72,7 @@ db_manager = LambDatabaseManager()
 # Import the setup_translations function
 
 # Set up the router
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(team_request)])
 
 # Background task state
 _news_refresh_task = None
@@ -112,6 +121,8 @@ async def stop_news_cache_refresh_loop():
 
 # Include the assistant router
 router.include_router(assistant_router, prefix="/assistant")
+router.include_router(personal_files_router, prefix="/files")
+router.include_router(transcription_router, prefix="/transcription")
 
 # Include the creator API keys router
 router.include_router(api_keys_router, prefix="/api-keys")
@@ -124,6 +135,8 @@ router.include_router(knowledges_router, prefix="/knowledgebases")
 
 # Include the organization management router
 router.include_router(organization_router, prefix="/admin")
+router.include_router(publication_quotas_router, prefix="/admin")
+router.include_router(teams_router)
 # Creator codes for instructors who arrive by LTI without an account (#562)
 router.include_router(lti_onboarding_router, prefix="/admin")
 
@@ -135,6 +148,7 @@ router.include_router(evaluaitor_router, prefix="/rubrics")
 
 # Include the prompt templates router
 router.include_router(prompt_templates_router, prefix="/prompt-templates")
+router.include_router(notepads_router, prefix="/notepads")
 
 # Include the analytics router
 router.include_router(analytics_router, prefix="/analytics")
@@ -327,6 +341,7 @@ class NewsResponse(BaseModel):
 class UpdateSharesRequest(BaseModel):
     """Request body for updating assistant shares"""
     user_emails: List[str]
+    expected_user_ids: Optional[List[StrictInt]] = None
 
 
 class ShareUserResponse(BaseModel):
@@ -499,19 +514,22 @@ Example Error Response:
         400: {"model": LoginErrorResponse, "description": "Login failed"},
     },
 )
-async def login(email: str = Form(...), password: str = Form(...)):
+async def login(response: Response, email: str = Form(...), password: str = Form(...)):
     """Handle login form submission"""
     user_creator = UserCreatorManager()
     result = await user_creator.verify_user(email, password)
 
     if result["success"]:
+        if result["data"].get("user_type") == "end_user":
+            from lamb.modules.chat.student import direct_login
+            result["data"]["launch_url"] = direct_login(response, result["data"])
         return {
             "success": True,
             "data": {
                 "token": result["data"]["token"],
                 "name": result["data"]["name"],
                 "email": result["data"]["email"],
-                "launch_url": result["data"]["launch_url"],
+                "launch_url": result["data"].get("launch_url"),
                 "user_id": result["data"]["user_id"],
                 "role": result["data"]["role"],
                 # Include user_type
@@ -521,6 +539,9 @@ async def login(email: str = Form(...), password: str = Form(...)):
             }
         }
     else:
+        if result.get("retry_after"):
+            response.status_code = 429
+            response.headers["Retry-After"] = str(result["retry_after"])
         return {
             "success": False,
             "error": result["error"]
@@ -541,8 +562,6 @@ async def get_current_user(auth: AuthContext = Depends(get_auth_context)):
     """Return the current user's profile based on their auth token."""
     email = auth.user.get("email", "")
     name = auth.user.get("name", "")
-    owi_manager = OwiUserManager()
-    launch_url = await run_in_threadpool(owi_manager.get_login_url, email, name)
 
     return {
         "success": True,
@@ -553,10 +572,10 @@ async def get_current_user(auth: AuthContext = Depends(get_auth_context)):
             "role": auth.user.get("role", "user"),
             "user_type": auth.user.get("user_type", "creator"),
             "organization_role": auth.organization_role,
-            "launch_url": launch_url,
             # Shown at the top right of LAMB Creator; the switcher appears with more than one (#562)
             "organization": {"id": auth.organization.get("id"), "name": auth.organization.get("name")},
             "lti_organizations": await run_in_threadpool(_lti_organizations, auth),
+            **await run_in_threadpool(publication_profile, db_manager, auth.user["id"]),
         }
     }
 
@@ -579,10 +598,8 @@ async def switch_lti_organization(request: Request, auth: AuthContext = Depends(
     back to the LMS. Only among their own LTI creator accounts, within four hours of the launch."""
     from lamb import lti_onboarding
     from lamb.lti_activity_manager import LtiActivityManager
-    try:
-        target = int((await request.json()).get("creator_user_id"))
-    except Exception:
-        raise HTTPException(status_code=400, detail="creator_user_id is required")
+    body = await read_object(request)
+    target = positive_id(body.get("creator_user_id"), "creator_user_id")
     claims = lti_onboarding.session_identity(auth.token_payload)
     session = await run_in_threadpool(lti_onboarding.creator_session, db_manager, LtiActivityManager(), claims, target) if claims else None
     if not session:
@@ -592,6 +609,39 @@ async def switch_lti_organization(request: Request, auth: AuthContext = Depends(
 
 # Initialize security for token authentication
 security = HTTPBearer()
+
+
+class AdminUserPage(ListPage[dict]):
+    unfiltered_total: int
+
+
+@router.get("/admin/users/list", response_model=AdminUserPage, tags=["User Management"])
+def paged_admin_users(
+    auth: AuthContext = Depends(get_auth_context),
+    limit: int = Query(10, ge=1, le=100),
+    offset: int = Query(0, ge=0, lt=2**63),
+    search: Optional[str] = Query(None, max_length=256),
+    role: Optional[Literal["admin", "user"]] = None,
+    user_type: Optional[Literal["creator", "end_user"]] = None,
+    enabled: Optional[bool] = None,
+    organization_id: Optional[int] = Query(None, ge=1, lt=2**63),
+    auth_provider: Optional[Literal["non_lti", "lti_creator"]] = None,
+    sort_by: Literal["name", "email", "created_at", "organization", "id"] = "id",
+    sort_order: Literal["asc", "desc"] = "asc",
+):
+    """Page the system user directory. Filters are combined before paging."""
+    from lamb.database_manager import LambDatabaseManager
+    from lamb.list_query import page_data
+    auth.require_system_admin()
+    filters = {"search": search, "role": role, "user_type": user_type, "enabled": enabled,
+               "organization_id": organization_id, "auth_provider": auth_provider}
+    users, total, overall = LambDatabaseManager().get_creator_users_filtered(
+        limit=limit, offset=offset, sort_by=sort_by, sort_order=sort_order, **filters
+    )
+    for user in users:
+        user["user_config"] = public_user_config(user["user_config"])
+    return {**page_data(users, total, limit, offset, filters, sort_by, sort_order),
+            "unfiltered_total": overall}
 
 
 @router.get(
@@ -763,6 +813,16 @@ async def signup(
 ):
     """Handle signup form submission with organization-specific support"""
     try:
+        # A key printed in LAMB's own example files opens nothing, whatever an organization or
+        # the environment still holds. Same answer as for any other wrong key.
+        from lamb.lti_security import PUBLIC_EXAMPLE_SECRETS
+        if (secret_key or "").strip().lower() in PUBLIC_EXAMPLE_SECRETS:
+            logger.warning("Sign-up refused: the key is an example value published with LAMB")
+            return {
+                "success": False,
+                "error": "Invalid signup key or signup is disabled. Please contact your organization administrator."
+            }
+
         # Step 1: Try to find organization with the provided signup key
         target_org = db_manager.get_organization_by_signup_key(secret_key)
 
@@ -813,7 +873,6 @@ async def signup(
         }
 
 # Add these constants after the other constants
-ALLOWED_EXTENSIONS = {'.txt', '.json', '.md'}
 STATIC_DIR = Path(__file__).parent.parent / 'static' / 'public'
 
 # Add these new routes after the existing routes
@@ -1183,8 +1242,7 @@ async def disable_users_bulk(
         )
 
     # Get user IDs from request body
-    body = await request.json()
-    user_ids = body.get('user_ids', [])
+    user_ids = await bulk_user_ids(request)
 
     if not user_ids:
         return JSONResponse(
@@ -1278,8 +1336,7 @@ async def enable_users_bulk(
         )
 
     # Get user IDs from request body
-    body = await request.json()
-    user_ids = body.get('user_ids', [])
+    user_ids = await bulk_user_ids(request)
 
     if not user_ids:
         return JSONResponse(
@@ -1343,31 +1400,10 @@ Example Success Response:
     },
 )
 async def list_user_files(request: Request, auth: AuthContext = Depends(get_auth_context)):
-    """List files in user's directory"""
-    try:
-        creator_user = auth.user
-
-        # Create user directory path
-        user_dir = STATIC_DIR / str(creator_user['id'])
-
-        # Create directory if it doesn't exist
-        user_dir.mkdir(parents=True, exist_ok=True)
-
-        # List files in user directory
-        files = []
-        for file_path in user_dir.glob('*'):
-            if file_path.suffix.lower() in ALLOWED_EXTENSIONS:
-                files.append({
-                    'name': file_path.name,
-                    'path': str(file_path.relative_to(STATIC_DIR))
-                })
-
-        return files
-
-    except HTTPException as he:
-        raise he
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Keep the original document-only selector separate from the image library."""
+    from lamb.creator_files import documents
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(documents, auth.user["id"])
 
 
 @router.post(
@@ -1401,46 +1437,10 @@ async def upload_file(
     file: UploadFile = File(...),
     auth: AuthContext = Depends(get_auth_context)
 ):
-    """Upload a file to user's directory"""
-    try:
-        creator_user = auth.user
-
-        filename = file.filename or ""
-        if not filename or Path(filename).name != filename or "\\" in filename or filename in {".", ".."}:
-            raise HTTPException(400, "Upload name must be a filename without path components")
-        # Validate file extension
-        file_extension = Path(file.filename).suffix.lower()
-        if file_extension not in ALLOWED_EXTENSIONS:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid file type. Allowed types: {', '.join(ALLOWED_EXTENSIONS)}"
-            )
-
-        # Create user directory path
-        user_dir = STATIC_DIR / str(creator_user['id'])
-        user_dir.mkdir(parents=True, exist_ok=True)
-
-        # Create file path and save file
-        file_path = user_dir / filename
-        if user_dir.is_symlink() or file_path.is_symlink():
-            raise HTTPException(400, "Invalid upload path")
-
-        # Save the uploaded file
-        with file_path.open("wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-
-        # Return the relative path for the file
-        relative_path = str(file_path.relative_to(STATIC_DIR))
-
-        return {
-            "path": relative_path,
-            "name": file.filename
-        }
-
-    except HTTPException as he:
-        raise he
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Upload a file to the authenticated user's directory."""
+    from lamb.creator_files import save_document
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(save_document, STATIC_DIR, auth.user['id'], file.filename, file.file)
 
 
 @router.delete(
@@ -1470,29 +1470,14 @@ Example Success Response:
     },
 )
 async def delete_file(request: Request, path: str, auth: AuthContext = Depends(get_auth_context)):
-    """Delete a file from the user's directory"""
-    try:
-        logger.debug(f"Received request to delete file: {path}")
-        creator_user = auth.user
-
-        from lamb.uploaded_files import owned_document
-        # Accept a legacy bare filename or the returned owner-prefixed reference.
-        reference = path if "/" in path else f"{creator_user['id']}/{path}"
-        try:
-            file_path = owned_document(reference, creator_user['id'])
-        except ValueError:
-            raise HTTPException(404, "File not found")
-
-        # Delete the file
-        file_path.unlink()
-
-        return {"success": True, "message": "File deleted successfully"}
-
-    except HTTPException as he:
-        raise he
-    except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Error deleting file: {str(e)}")
+    """Reject referenced files and stale confirmations from the file manager."""
+    from lamb.creator_files import delete_unused
+    from starlette.concurrency import run_in_threadpool
+    expected = getattr(request, "headers", {}).get("if-match")
+    if expected is not None:
+        expected = expected.strip('"')
+    await run_in_threadpool(delete_unused, path, auth.user["id"], expected)
+    return {"success": True, "message": "File deleted successfully"}
 
 
 # Update the QuestionRequest model
@@ -1570,13 +1555,6 @@ async def update_user_role_by_email(
                 detail=f"Failed to update user role in database. User may not exist."
             )
 
-        # OWI mirror (best-effort)
-        try:
-            from lamb.owi_bridge.owi_users import OwiUserManager
-            user_manager = OwiUserManager()
-            user_manager.update_user_role_by_email(role_update.email, new_role)
-        except Exception as owi_err:
-            logger.warning(f"OWI role mirror failed for {role_update.email}: {owi_err}")
 
         return {
             "success": True,
@@ -1644,7 +1622,7 @@ async def update_user_role_admin(
             )
 
         # Get the request body to extract the new role
-        data = await request.json()
+        data = await read_object(request)
         new_role = data.get('role')
 
         if not new_role:
@@ -1658,9 +1636,6 @@ async def update_user_role_admin(
                 status_code=400,
                 detail="Role must be either 'admin' or 'user'"
             )
-
-        # Call the OWI bridge API to update the user's role
-        user_manager = UserCreatorManager()
 
         # The role is updated in the database directly; this client is unused (#607).
         async with httpx.AsyncClient():
@@ -1754,13 +1729,6 @@ async def update_user_role_admin(
                         detail=f"Failed to update user role in database. User may not exist."
                     )
 
-                # OWI mirror (best-effort)
-                try:
-                    from lamb.owi_bridge.owi_users import OwiUserManager
-                    user_manager = OwiUserManager()
-                    user_manager.update_user_role_by_email(user_email, new_role)
-                except Exception as owi_err:
-                    logger.warning(f"OWI role mirror failed for {user_email}: {owi_err}")
 
                 return {
                     "success": True,
@@ -1832,7 +1800,7 @@ async def update_user_status_admin(
             )
 
         # Get the request body to extract the enabled status
-        data = await request.json()
+        data = await read_object(request)
         enabled = data.get('enabled')
 
         if enabled is None:
@@ -1866,8 +1834,8 @@ async def update_user_status_admin(
             )
 
         # Update user status in OWI auth system
-        owi_manager = OwiUserManager()
-        if not owi_manager.update_user_status(user.get('user_email'), enabled):
+        change_status = db_manager.enable_user if enabled else db_manager.disable_user
+        if db_manager.is_user_enabled(user_id) != enabled and not change_status(user_id):
             raise HTTPException(
                 status_code=500,
                 detail="Failed to update user status"
@@ -2363,6 +2331,12 @@ async def check_sharing_permission_endpoint(request: Request, auth: AuthContext 
         sharing_service = AssistantSharingService()
 
         can_share = sharing_service.check_sharing_permission(user_id)
+        if getattr(auth, "team", None):
+            from .team_access import require_share_permission
+            try:
+                require_share_permission(db_manager, auth)
+            except HTTPException:
+                can_share = False
 
         message = "User has sharing permission" if can_share else "Sharing is disabled for your organization or user"
         logger.info(f"User {user_email} sharing permission: {can_share}")
@@ -2438,11 +2412,8 @@ async def get_organization_users_endpoint(request: Request, auth: AuthContext = 
         logger.error(f"Error getting organization users: {str(e)}")
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        logger.error(f"Error getting organization users: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Internal server error: {str(e)}"
-        )
+        logger.exception("Could not read the sharing directory")
+        raise HTTPException(status_code=500, detail="Unable to load recipients") from e
 
 
 @router.get(
@@ -2493,7 +2464,8 @@ async def get_assistant_shares_endpoint(request: Request, assistant_id: int, aut
 
         # Check authorization: owner, system admin, or org admin
         is_owner = assistant.owner == user_email
-        if not is_owner and not auth.is_system_admin and not auth.is_org_admin:
+        if not is_owner and not auth.is_system_admin and not (
+                auth.is_org_admin and auth.organization.get("id") == assistant.organization_id):
             logger.warning(f"User {user_email} denied access to shares for assistant {assistant_id}")
             raise HTTPException(
                 status_code=403,
@@ -2514,11 +2486,8 @@ async def get_assistant_shares_endpoint(request: Request, assistant_id: int, aut
         logger.error(f"Error getting assistant shares: {str(e)}")
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        logger.error(f"Error getting assistant shares: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Internal server error: {str(e)}"
-        )
+        logger.exception("Could not read assistant shares")
+        raise HTTPException(status_code=500, detail="Unable to load sharing details") from e
 
 
 @router.put(
@@ -2526,10 +2495,10 @@ async def get_assistant_shares_endpoint(request: Request, assistant_id: int, aut
     tags=["Assistant Sharing"],
     summary="Update Assistant Shares",
     description="""Update the list of users an assistant is shared with.
-Accepts the desired final state of shared user emails. The backend calculates
-additions and removals, then syncs to OWI groups.
-
-Only the assistant owner or organization admin can update shares.
+Send the complete recipient list in user_emails. Include expected_user_ids with
+the IDs returned when opening the editor, including an empty list for the first
+grant. A changed list returns 409. Reload and review it before saving again.
+The owner or an authorized administrator can replace the list atomically.
 
 Example Request:
 ```bash
@@ -2562,6 +2531,7 @@ Example Response:
     responses={
         401: {"description": "Invalid authentication"},
         403: {"description": "Only owner or org admin can manage shares / Sharing not enabled"},
+        409: {"description": "Sharing changed while the editor was open"},
         404: {"description": "Assistant not found"},
         500: {"description": "Internal server error"}
     }
@@ -2586,7 +2556,8 @@ async def update_assistant_shares_endpoint(
 
         # Check authorization: owner, system admin, or org admin
         is_owner = assistant.owner == user_email
-        if not is_owner and not auth.is_system_admin and not auth.is_org_admin:
+        if not is_owner and not auth.is_system_admin and not (
+                auth.is_org_admin and auth.organization.get("id") == assistant.organization_id):
             logger.warning(f"User {user_email} denied update shares for assistant {assistant_id}")
             raise HTTPException(
                 status_code=403,
@@ -2607,6 +2578,7 @@ async def update_assistant_shares_endpoint(
         updated_shares = sharing_service.update_assistant_shares_by_email(
             assistant_id=assistant_id,
             user_emails=shares_request.user_emails,
+            expected_user_ids=shares_request.expected_user_ids,
             current_user_id=user_id
         )
 
@@ -2614,6 +2586,8 @@ async def update_assistant_shares_endpoint(
 
         return updated_shares
 
+    except SharingConflict as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except HTTPException as he:
         raise he
     except ValueError as e:
@@ -2623,11 +2597,8 @@ async def update_assistant_shares_endpoint(
         logger.error(f"Permission error updating assistant shares: {str(e)}")
         raise HTTPException(status_code=403, detail=str(e))
     except Exception as e:
-        logger.error(f"Error updating assistant shares: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Internal server error: {str(e)}"
-        )
+        logger.exception("Could not save assistant shares")
+        raise HTTPException(status_code=500, detail="Unable to save sharing changes") from e
 
 
 @router.put(

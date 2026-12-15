@@ -4,35 +4,48 @@
   Receives libraryId as a prop from the page.
 -->
 <script>
+    import { teamMember } from '$lib/session/team';
     import { onMount, onDestroy } from 'svelte';
     import {
         getLibrary, getItems, uploadFile, deleteItem,
         getItemStatus, exportLibrary, toggleSharing,
     } from '$lib/services/libraryService';
     import { _ } from '$lib/i18n';
+    import LibraryCleanup from './LibraryCleanup.svelte';
     import { user } from '$lib/stores/userStore';
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
+    import { focusAfterRefresh } from '$lib/components/modals/modalFocus.js';
     import ImportModal from '$lib/components/modals/ImportModal.svelte';
+    import LibraryItemDetails from './LibraryItemDetails.svelte';
 
     let { libraryId = '' } = $props();
+    let expandedItem = $state('');
 
     // Library data
+    /** @type {import('$lib/services/libraryService').Library | null} */
     let library = $state(null);
+    /** @type {import('$lib/services/libraryService').LibraryItem[]} */
     let items = $state([]);
     let totalItems = $state(0);
     let loading = $state(true);
     let error = $state('');
     let successMessage = $state('');
+    /** @type {Array<{name: string, receipt?: number}>} */
+    let cleanups = $state([]);
 
     // Upload state
     /** @type {File|null} */
+    /** @type {HTMLInputElement | undefined} */
+    let fileControl = $state();
+    /** @type {File | null} */
     let selectedFile = $state(null);
     let fileTitle = $state('');
     let uploading = $state(false);
 
     // Polling
-    let pendingItemIds = $state(new Set());
-    let pollInterval = $state(null);
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let pollTimer;
+    let refreshFailed = $state(false);
     let pollFailures = 0;
 
     // Delete item modal
@@ -41,7 +54,12 @@
     let deleteItemTarget = $state({ id: '', title: '' });
 
     // Import modal ref
+    /** @type {{ open: (libraryId: string, trigger?: HTMLElement) => Promise<void> }} */
     let importModal;
+    /** @type {HTMLButtonElement|undefined} */
+    let primaryButton = $state();
+    /** @type {HTMLElement|null} */
+    let deleteTrigger = $state(null);
 
     let isOwner = $derived(library?.is_owner ?? false);
 
@@ -55,24 +73,13 @@
     /** @type {ReturnType<typeof setTimeout>|null} */
     let successTimer = null;
 
-    onMount(() => {
-        return () => {
-            // Legacy return-from-onMount cleanup; full cleanup is in onDestroy.
-            if (pollInterval) clearInterval(pollInterval);
-        };
-    });
-
+    // The route keys this component by libraryId. A new library gets its
+    // own file selection, upload state and timer.
+    onMount(() => { void loadData(); });
     onDestroy(() => {
         isMounted = false;
-        if (pollInterval) clearInterval(pollInterval);
+        clearTimeout(pollTimer);
         if (successTimer) clearTimeout(successTimer);
-    });
-
-    $effect(() => {
-        // Re-load data whenever libraryId changes (including the initial value)
-        if (libraryId) {
-            loadData();
-        }
     });
 
     async function loadData() {
@@ -81,7 +88,8 @@
         // the current view (#352, M4).
         const myLoadId = ++currentLoadId;
 
-        if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+        clearTimeout(pollTimer);
+        refreshFailed = false;
         loading = true;
         error = '';
         try {
@@ -93,12 +101,13 @@
             library = lib;
             items = itemsData.items || [];
             totalItems = itemsData.total || items.length;
-            startPollingIfNeeded();
+            pollFailures = 0;
+            scheduleStatusCheck(myLoadId);
         } catch (/** @type {unknown} */ err) {
             if (!isMounted || myLoadId !== currentLoadId) return;
             // Session-expired errors are already redirecting elsewhere.
             if (err instanceof Error && err.message.startsWith('Session expired')) return;
-            console.error('Error loading library:', err);
+            refreshFailed = true;
             // Prefer the server's reason, e.g. 'Unable to connect to Library Manager' on a 503 (#350).
             const detail = /** @type {any} */ (err)?.response?.data?.detail;
             error = typeof detail === 'string' ? detail : err instanceof Error ? err.message : 'Failed to load library';
@@ -107,67 +116,47 @@
         }
     }
 
-    function startPollingIfNeeded() {
-        if (pollInterval) clearInterval(pollInterval);
-        pollFailures = 0;
-        const pending = items.filter(i => i.status === 'processing' || i.status === 'pending');
-        if (pending.length === 0) return;
-        pendingItemIds = new Set(pending.map(i => i.id));
-        pollInterval = setInterval(pollPendingItems, 3000);
+    // Schedule after each completed pass so slow requests cannot overlap.
+    /** @param {number} load */
+    function scheduleStatusCheck(load) {
+        if (!isMounted || currentLoadId !== load || !items.some(pending)) return;
+        pollTimer = setTimeout(() => { void pollPendingItems(load); }, 3000);
     }
 
-    async function pollPendingItems() {
-        if (!isMounted) return;
-        if (pendingItemIds.size === 0) {
-            clearInterval(pollInterval);
-            pollInterval = null;
-            return;
-        }
+    /** @param {import('$lib/services/libraryService').LibraryItem} item */
+    function pending(item) {
+        return item.status === 'processing' || item.status === 'pending';
+    }
+
+    /** @param {number} load */
+    async function pollPendingItems(load) {
+        if (!isMounted || load !== currentLoadId) return;
         let sawError = false;
-        for (const itemId of [...pendingItemIds]) {
+        for (const item of items.filter(pending)) {
             try {
-                const status = await getItemStatus(libraryId, itemId);
-                if (!isMounted) return;
-                if (status.status === 'ready' || status.status === 'failed') {
-                    pendingItemIds.delete(itemId);
-                    pendingItemIds = new Set(pendingItemIds);
-                    const idx = items.findIndex(i => i.id === itemId);
-                    if (idx !== -1) {
-                        items[idx] = { ...items[idx], status: status.status };
-                        items = [...items];
-                    }
+                const result = await getItemStatus(libraryId, item.id);
+                if (!isMounted || load !== currentLoadId) return;
+                if (result?.item_id && result.item_id !== item.id) throw new Error('Unexpected item');
+                if (!['pending', 'processing', 'ready', 'failed'].includes(result?.status)) {
+                    throw new Error('Unexpected status');
                 }
+                item.status = result.status;
             } catch (e) {
-                // Session-expired aborts the whole poll loop — stop polling so
-                // we don't keep hammering after the redirect kicks in.
-                if (e instanceof Error && e.message.startsWith('Session expired')) {
-                    clearInterval(pollInterval);
-                    pollInterval = null;
-                    return;
-                }
+                if (!isMounted || load !== currentLoadId) return;
+                if (e instanceof Error && e.message.startsWith('Session expired')) return;
                 sawError = true;
             }
         }
-        if (sawError) {
-            // After 5 consecutive cycles where every probe errored, stop and
-            // surface a banner. Previously errors were silently swallowed and
-            // items appeared "processing" forever (#352, M5).
-            pollFailures += 1;
-            if (pollFailures >= 5) {
-                clearInterval(pollInterval);
-                pollInterval = null;
-                error = 'Lost connection while checking item status. Reload to retry.';
-                return;
-            }
-        } else {
-            pollFailures = 0;
+        pollFailures = sawError ? pollFailures + 1 : 0;
+        if (pollFailures >= 5) {
+            error = $_('libraries.statusInterrupted');
+            refreshFailed = true;
+            return;
         }
-        if (pendingItemIds.size === 0 && pollInterval) {
-            clearInterval(pollInterval);
-            pollInterval = null;
-        }
+        scheduleStatusCheck(load);
     }
 
+    /** @param {string} msg */
     function showSuccess(msg) {
         successMessage = msg;
         // Clear any previous pending timer so rapid successes don't accumulate
@@ -181,41 +170,45 @@
 
     const SIMPLE_IMPORT_EXTENSIONS = new Set(['txt', 'md', 'html', 'htm']);
 
+    /** @param {File} file */
     function pluginForFile(file) {
         const ext = file.name.split('.').pop()?.toLowerCase() || '';
         return SIMPLE_IMPORT_EXTENSIONS.has(ext) ? 'simple_import' : 'markitdown_import';
     }
 
-    function handleFileSelect(event) {
-        const files = event.target?.files;
-        selectedFile = files?.[0] || null;
-        if (selectedFile && !fileTitle) {
-            fileTitle = selectedFile.name;
-        }
+    function handleFileSelect() {
+        const previous = selectedFile?.name;
+        selectedFile = fileControl?.files?.[0] || null;
+        if (!fileTitle || fileTitle === previous) fileTitle = selectedFile?.name || '';
+        error = '';
     }
 
     async function handleUpload() {
-        if (!selectedFile) return;
+        if (!selectedFile || uploading) return;
         const MAX_FILE_SIZE = 500 * 1024 * 1024;
         if (selectedFile.size > MAX_FILE_SIZE) {
             error = $_('libraries.fileTooLarge', { default: 'File exceeds 500 MB limit.' });
             return;
         }
         uploading = true;
+        successMessage = '';
         error = '';
         try {
-            const result = await uploadFile(libraryId, selectedFile, {
+            await uploadFile(libraryId, selectedFile, {
                 title: fileTitle.trim() || selectedFile.name,
                 pluginName: pluginForFile(selectedFile),
             });
+            if (!isMounted) return;
             selectedFile = null;
+            if (fileControl) fileControl.value = '';
             fileTitle = '';
             showSuccess($_('libraries.uploadSuccess', { default: 'File uploaded. Processing...' }));
             await loadData();
         } catch (/** @type {unknown} */ err) {
+            if (!isMounted) return;
             error = err instanceof Error ? err.message : 'Upload failed';
         } finally {
-            uploading = false;
+            if (isMounted) uploading = false;
         }
     }
 
@@ -223,10 +216,13 @@
     async function handleImported() {
         showSuccess($_('libraries.importSuccess', { default: 'Import started.' }));
         await loadData();
+        await focusAfterRefresh(() => primaryButton);
     }
 
     // Delete item
-    function requestDeleteItem(item) {
+    /** @param {any} item @param {HTMLElement} trigger */
+    function requestDeleteItem(item, trigger) {
+        deleteTrigger = trigger;
         deleteItemTarget = { id: item.id, title: item.title };
         showDeleteItemModal = true;
     }
@@ -234,14 +230,20 @@
     async function handleDeleteItemConfirm() {
         isDeletingItem = true;
         try {
-            await deleteItem(libraryId, deleteItemTarget.id);
+            const result = await deleteItem(libraryId, deleteItemTarget.id);
+            if (!isMounted) return;
             showDeleteItemModal = false;
-            showSuccess($_('libraries.itemDeleteSuccess', { default: 'Item deleted.' }));
+            if (result?.cleanup_status === 'pending') {
+                cleanups.push({ name: deleteItemTarget.title, receipt: result.cleanup_receipt });
+            } else {
+                showSuccess($_('libraries.itemDeleteSuccess', { default: 'Item deleted.' }));
+            }
             await loadData();
+            await focusAfterRefresh(() => primaryButton);
         } catch (/** @type {unknown} */ err) {
-            error = err instanceof Error ? err.message : 'Delete failed';
+            if (isMounted) error = err instanceof Error ? err.message : 'Delete failed';
         } finally {
-            isDeletingItem = false;
+            if (isMounted) isDeletingItem = false;
         }
     }
 
@@ -250,7 +252,7 @@
         try {
             await exportLibrary(libraryId, `${library?.name || 'library'}.zip`);
         } catch (/** @type {unknown} */ err) {
-            error = err instanceof Error ? err.message : 'Export failed';
+            if (isMounted) error = err instanceof Error ? err.message : 'Export failed';
         }
     }
 
@@ -259,13 +261,14 @@
         if (!library) return;
         try {
             await toggleSharing(libraryId, !library.is_shared);
+            if (!isMounted) return;
             library.is_shared = !library.is_shared;
             library = { ...library };
             showSuccess(library.is_shared
                 ? $_('libraries.shareSuccess', { default: 'Library shared.' })
                 : $_('libraries.unshareSuccess', { default: 'Library is now private.' }));
         } catch (/** @type {unknown} */ err) {
-            error = err instanceof Error ? err.message : 'Failed to toggle sharing';
+            if (isMounted) error = err instanceof Error ? err.message : 'Failed to toggle sharing';
         }
     }
 
@@ -299,15 +302,24 @@
 {:else if error && !library}
     <div class="p-6 text-center" role="alert">
         <p class="text-red-500">{error}</p>
+        <button type="button" class="underline" onclick={loadData}>{$_('knowledgeBases.list.retry')}</button>
     </div>
 {:else if library}
     <div class="space-y-6">
         <!-- Success banner -->
+        {#each cleanups as entry (entry)}
+            <LibraryCleanup {...entry} dismiss={() => { cleanups = cleanups.filter(row => row !== entry); }} />
+        {/each}
         {#if successMessage}
             <div class="p-3 bg-green-50 border border-green-200 rounded-md text-sm text-green-700" role="status">{successMessage}</div>
         {/if}
         {#if error}
-            <div class="p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-700" role="alert">{error}</div>
+            <div class="p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-700" role="alert">
+                {error}
+                {#if refreshFailed}
+                    <button type="button" class="ml-2 underline" onclick={loadData}>{$_('knowledgeBases.list.retry')}</button>
+                {/if}
+            </div>
         {/if}
 
         <!-- Metadata card -->
@@ -321,7 +333,7 @@
                 </div>
                 <div class="flex gap-2">
                     {#if isOwner}
-                        <button
+                        {#if !teamMember}<button
                             type="button"
                             onclick={handleToggleSharing}
                             class="text-xs px-3 py-1.5 rounded border {library.is_shared ? 'border-green-300 text-green-700 bg-green-50 hover:bg-green-100' : 'border-gray-300 text-gray-600 bg-gray-50 hover:bg-gray-100'}"
@@ -329,7 +341,7 @@
                             {library.is_shared
                                 ? $_('libraries.sharing.shared', { default: 'Shared' })
                                 : $_('libraries.sharing.private', { default: 'Private' })}
-                        </button>
+                        </button>{/if}
                     {/if}
                     <button
                         type="button"
@@ -372,6 +384,7 @@
                         </label>
                         <input
                             id="upload-file"
+                            bind:this={fileControl}
                             type="file"
                             onchange={handleFileSelect}
                             class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-[#2271b3] file:text-white hover:file:bg-[#195a91]"
@@ -403,7 +416,8 @@
                     </button>
                     <button
                         type="button"
-                        onclick={() => importModal.open(libraryId)}
+                        bind:this={primaryButton}
+                        onclick={(event) => importModal.open(libraryId, event.currentTarget)}
                         class="px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50"
                     >
                         {$_('libraries.importContent', { default: 'Import URL / YouTube' })}
@@ -443,7 +457,15 @@
                             {#each items as item (item.id)}
                                 <tr class="hover:bg-gray-50">
                                     <td class="px-4 py-3">
-                                        <div class="text-sm font-medium text-gray-900">{item.title}</div>
+                                        {#if item.status === 'ready'}
+                                            <button type="button" class="text-left text-sm font-medium text-brand underline"
+                                                aria-expanded={expandedItem === item.id}
+                                                onclick={() => expandedItem = expandedItem === item.id ? '' : item.id}>
+                                                {item.title || item.original_filename || $_('libraryDocument.title')}
+                                            </button>
+                                        {:else}
+                                            <div class="text-sm font-medium text-gray-900">{item.title}</div>
+                                        {/if}
                                         {#if item.original_filename}
                                             <div class="text-xs text-gray-400">{item.original_filename}</div>
                                         {/if}
@@ -460,7 +482,7 @@
                                         <td class="px-4 py-3 text-right">
                                             <button
                                                 type="button"
-                                                onclick={() => requestDeleteItem(item)}
+                                                onclick={(event) => requestDeleteItem(item, event.currentTarget)}
                                                 class="text-sm text-red-600 hover:text-red-900"
                                             >
                                                 {$_('libraries.delete', { default: 'Delete' })}
@@ -468,6 +490,13 @@
                                         </td>
                                     {/if}
                                 </tr>
+                                {#if item.status === 'ready' && expandedItem === item.id}
+                                    <tr>
+                                        <td colspan={isOwner ? 6 : 5}>
+                                            <LibraryItemDetails {libraryId} itemId={item.id} organizationId={library.organization_id} />
+                                        </td>
+                                    </tr>
+                                {/if}
                             {/each}
                         </tbody>
                     </table>
@@ -480,6 +509,7 @@
 <ImportModal bind:this={importModal} on:imported={handleImported} />
 
 <ConfirmationModal
+    returnFocus={deleteTrigger}
     bind:isOpen={showDeleteItemModal}
     bind:isLoading={isDeletingItem}
     title={$_('libraries.deleteItemModal.title', { default: 'Delete Item' })}

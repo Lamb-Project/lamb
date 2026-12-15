@@ -152,3 +152,35 @@ export async function checkUserDependencies(token, userId) {
 export async function deleteUser(token, userId) {
 	return jsonRequest(`/admin/users/${userId}`, token, { method: 'DELETE' });
 }
+
+/**
+ * The Creator option excludes both system administrators and LTI Creators.
+ * Send all three criteria together so the counts describe the entire directory.
+ * @param {string} token
+ * @param {{page: number, limit: number, sortBy: string, order: string, search: string,
+ *   type: string, enabled: string, organization: string}} options
+ * @param {AbortSignal} [signal]
+ */
+export function getUsers(token, options, signal) {
+	const { page, limit, sortBy, order, search, type, enabled, organization } = options;
+	const query = new URLSearchParams({
+		limit: String(limit),
+		offset: String((page - 1) * limit),
+		sort_by: sortBy === 'organization.name' ? 'organization' : sortBy,
+		sort_order: order
+	});
+	if (search.trim()) query.set('search', search.trim());
+	if (organization) query.set('organization_id', organization);
+	if (enabled !== '') query.set('enabled', enabled);
+	switch (type) {
+		case 'creator':
+			query.set('role', 'user');
+			query.set('user_type', 'creator');
+			query.set('auth_provider', 'non_lti');
+			break;
+		case 'lti_creator': query.set('auth_provider', type); break;
+		case 'admin': query.set('role', type); break;
+		case 'end_user': query.set('user_type', type); break;
+	}
+	return jsonRequest('/admin/users/list?' + query, token, { signal });
+}

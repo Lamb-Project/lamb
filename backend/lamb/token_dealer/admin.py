@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .settings import POLICIES, SettingsError, from_org_config
 
 POLICY_FIELDS = ('enabled', 'policy', 'teacher_allowance_tokens', 'teacher_allowances', 'models',
-                 'slot_minutes', 'timezone')
+                 'slot_minutes', 'timezone', 'notice_retention', 'notice_contact')
 INFRA_FIELDS = ('proxy_url', 'public_url', 'proxy_admin_key')
 
 
@@ -28,6 +28,8 @@ def settings_view(config, is_system_admin, env=os.environ):
         'models': list(s.models),
         'slot_minutes': s.slot_minutes,
         'timezone': s.timezone,
+        'notice_retention': s.notice_retention,
+        'notice_contact': s.notice_contact,
         'public_url': s.public_url,
         # Both roles see whether the students' address is this organization's own or the default.
         'public_url_from_environment': not raw.get('public_url') and bool(env.get('TOKEN_DEALER_PUBLIC_URL')),
@@ -91,6 +93,12 @@ def apply_update(config, body, is_system_admin, env=os.environ):
                 raise SettingsError(f'"{email}" is not an email address')
             allowances[email] = _tokens(f'the allowance of {email}', v, allow_none=False)
         new['teacher_allowances'] = allowances
+    for field, maximum in (('notice_retention', 600), ('notice_contact', 200)):
+        if field in body:
+            text = body[field]
+            if not isinstance(text, str) or len(text) > maximum or '\0' in text:
+                raise SettingsError(f'{field} must be plain text up to {maximum} characters')
+            new[field] = text.strip()
     if 'models' in body:
         models = body['models'] or []
         if not isinstance(models, list) or not all(isinstance(m, str) and m.strip() for m in models):
@@ -124,24 +132,20 @@ def apply_update(config, body, is_system_admin, env=os.environ):
     return out
 
 
+def preserve_slot_length(conn, prefix, organization_id, previous, updated):
+    """Pin older schedules in the organization settings transaction before a default changes."""
+    before = from_org_config(previous).slot_minutes
+    if before == from_org_config(updated).slot_minutes:
+        return
+    conn.execute(
+        f"UPDATE {prefix}token_dealer_activities SET "
+        "schedule_json = json_set(COALESCE(schedule_json, '{}'), '$.slot_minutes', ?) "
+        "WHERE organization_id=? AND json_extract(schedule_json, '$.slot_minutes') IS NULL",
+        (before, organization_id),
+    )
+
+
 def usage_overview(service, ledger, organization_id, settings):
-    """Per teacher: allowance, tokens committed to activities, tokens used; per activity below."""
-    teachers = {}
-    for a in service.store.list_activities(organization_id=organization_id):
-        email = (a.get('owner_email') or '').lower()
-        t = teachers.setdefault(email, {'email': email, 'name': a.get('owner_name') or email,
-                                        'allowance': settings.allowance_for(email),
-                                        'allocated': service.allocated(organization_id, email),
-                                        'used': 0, 'activities': []})
-        totals = ledger.totals(activity_id=a['id'])
-        keys = service.store.list_keys(activity_id=a['id'])
-        used = sum(v['tokens'] for v in totals.values())
-        t['used'] += used
-        t['activities'].append({
-            'id': a['id'], 'name': a.get('activity_name') or f"Activity {a['id']}",
-            'course': a.get('context_title') or '', 'override': a.get('override'),
-            'pool_tokens': a.get('pool_tokens'), 'slot_tokens': a.get('slot_tokens'),
-            'total_tokens': a.get('total_tokens'), 'students': len(keys), 'used': used,
-            'refused': sum(v['requests_refused'] for v in totals.values()),
-        })
-    return sorted(teachers.values(), key=lambda t: t['email'])
+    """Compatibility view of active teacher allocations."""
+    from .reporting import usage_report
+    return usage_report(service, ledger, organization_id, settings)['teachers']

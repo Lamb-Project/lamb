@@ -1,7 +1,7 @@
 const en = {
     platform: 'Your computer', prepare: 'Prepare local command', preparing: 'Preparing…',
     command: 'Local connection command', run: 'Run the command on your computer',
-    help: 'Copy the command, open a terminal on the computer and network where you generated the QR, paste it and press Enter. Run it immediately: the QR expires about three minutes after generation.',
+    help: 'Copy the command, open a terminal on the computer and network where you generated the QR, paste it and press Enter. Run it straight away. Your Moodle site sets the expiry time.',
     macHelp: 'macOS: use Terminal. Requires curl and Python 3.',
     linuxHelp: 'Linux: requires curl, Python 3 and wl-clipboard (Wayland) or xclip/xsel (X11). Use a desktop terminal.',
     windowsHelp: 'Windows: use PowerShell with curl.exe and Set-Clipboard available.',
@@ -13,7 +13,7 @@ const en = {
 const es = {
     platform: 'Tu ordenador', prepare: 'Preparar comando local', preparing: 'Preparando…',
     command: 'Comando de conexión local', run: 'Ejecuta el comando en tu ordenador',
-    help: 'Copia el comando, abre un terminal en el ordenador y la red donde generaste el QR, pégalo y pulsa Intro. Ejecútalo enseguida: el QR caduca unos tres minutos después de generarlo.',
+    help: 'Copia el comando, abre un terminal en el ordenador y la red donde generaste el QR, pégalo y pulsa Intro. Ejecútalo enseguida. Tu sitio Moodle determina cuándo caduca.',
     macHelp: 'macOS: usa Terminal. Necesitas curl y Python 3.',
     linuxHelp: 'Linux: necesitas curl, Python 3 y wl-clipboard (Wayland) o xclip/xsel (X11). Usa un terminal de escritorio.',
     windowsHelp: 'Windows: usa PowerShell con curl.exe y Set-Clipboard disponibles.',
@@ -25,7 +25,7 @@ const es = {
 const ca = {
     platform: 'El teu ordinador', prepare: 'Prepara l’ordre local', preparing: 'Preparant…',
     command: 'Ordre de connexió local', run: 'Executa l’ordre al teu ordinador',
-    help: 'Copia l’ordre, obre un terminal a l’ordinador i la xarxa on has generat el QR, enganxa-la i prem Retorn. Executa-la de seguida: el QR caduca uns tres minuts després de generar-lo.',
+    help: 'Copia l’ordre, obre un terminal a l’ordinador i la xarxa on has generat el QR, enganxa-la i prem Retorn. Executa-la de seguida. El teu lloc Moodle determina quan caduca.',
     macHelp: 'macOS: fes servir Terminal. Calen curl i Python 3.',
     linuxHelp: 'Linux: calen curl, Python 3 i wl-clipboard (Wayland) o xclip/xsel (X11). Fes servir un terminal d’escriptori.',
     windowsHelp: 'Windows: fes servir PowerShell amb curl.exe i Set-Clipboard disponibles.',
@@ -37,7 +37,7 @@ const ca = {
 const eu = {
     platform: 'Zure ordenagailua', prepare: 'Prestatu komando lokala', preparing: 'Prestatzen…',
     command: 'Konexio lokalaren komandoa', run: 'Exekutatu komandoa zure ordenagailuan',
-    help: 'Kopiatu komandoa eta itsatsi QR kodea sortu duzun ordenagailuko terminalean, sare berean. Sakatu Enter berehala: QR kodea sortu eta hiru minutu ingurura iraungitzen da.',
+    help: 'Kopiatu komandoa eta itsatsi QR kodea sortu duzun ordenagailuko terminalean, sare berean. Sakatu Enter berehala. Zure Moodle guneak ezartzen du noiz iraungiko den.',
     macHelp: 'macOS: erabili Terminal. curl eta Python 3 behar dira.',
     linuxHelp: 'Linux: curl, Python 3 eta wl-clipboard (Wayland) edo xclip/xsel (X11) behar dira. Erabili mahaigaineko terminala.',
     windowsHelp: 'Windows: erabili PowerShell, curl.exe eta Set-Clipboard erabilgarri dituela.',
@@ -46,4 +46,5 @@ const eu = {
     private: 'Komandoak erabilera bakarreko pasaportea dauka. Ez partekatu. Konektatu ondoren, ezabatu terminalaren historiatik eta ordeztu arbeleko tokena.',
     paste: 'Itsatsi tokena eta konektatu', tokenHelp: 'Terminalak tokena kopiatu dela baieztatzen duenean, itsatsi hemen. Zure kontuaren mugikorreko zerbitzuaren token bat ere erabil dezakezu.'
 };
-export const qrCommandText = locale => ({en, es, ca, eu}[locale] || en);
+/** @param {string|null|undefined} locale */
+export const qrCommandText = locale => locale === 'es' ? es : locale === 'ca' ? ca : locale === 'eu' ? eu : en;

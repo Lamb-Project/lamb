@@ -3,59 +3,145 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LAMB — Your LLM key</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }</style>
+    <title>LAMB · Your LLM key</title>
+    {% include "llm_access_style.html" %}
 </head>
-<body class="bg-gray-50 min-h-screen p-4">
-<div class="bg-white rounded-xl shadow-lg max-w-2xl mx-auto p-8 space-y-5">
-    <h1 class="text-xl font-bold text-gray-900">Your LLM access · {{ a.activity_name or a.context_title }}</h1>
-    <p><span class="px-3 py-1 rounded-full text-sm font-medium {{ 'bg-green-100 text-green-800' if state.open else 'bg-gray-200 text-gray-700' }}">
+<body>
+<main class="student">
+    <h1>Your LLM access · {{ a.activity_name or a.context_title }}</h1>
+    <p><span class="badge {{ 'open' if state.open else 'closed' }}">
         {{ 'Open now' if state.open else 'Closed now' }}{% if state.next_change %} · {{ 'closes' if state.open else 'opens' }} {{ state.next_change }} ({{ state.timezone }}){% endif %}</span></p>
-    {% if error %}<div class="p-3 rounded bg-red-50 text-red-700 text-sm">{{ error }}</div>{% endif %}
+    {% if error %}<div role="alert">{{ error }}</div>{% endif %}
 
+    {% if pending %}
+    <p role="status">Your instructor changed the models or limits.
+        Your key may be paused until the gateway confirms the update. Reopen this activity to check again.</p>
+    {% endif %}
     {% if secret %}
-    <div class="p-4 rounded-lg border-2 border-blue-600 space-y-2">
-        <p class="font-medium">Your key. Copy it now: it is shown only once.</p>
-        <code class="block bg-gray-100 p-2 rounded break-all select-all">{{ secret }}</code>
-    </div>
-    <div class="space-y-2 text-sm">
-        <p class="font-medium">OpenAI-compatible tools (VS Code with Continue or Cline, Aider, Zed, Cursor)</p>
-        <pre class="bg-gray-100 p-2 rounded overflow-x-auto">Base URL: {{ endpoint }}
-API key:  {{ secret }}
-Model:    {{ model }}</pre>
-        <p class="font-medium">Claude Code</p>
-        <pre class="bg-gray-100 p-2 rounded overflow-x-auto">export ANTHROPIC_BASE_URL={{ anthropic_base }}
-export ANTHROPIC_AUTH_TOKEN={{ secret }}
-export ANTHROPIC_MODEL={{ model }}</pre>
-        <p class="font-medium">Test from a terminal</p>
-        <pre class="bg-gray-100 p-2 rounded overflow-x-auto">curl {{ endpoint }}/chat/completions -H "Authorization: Bearer {{ secret }}" \
-  -H "Content-Type: application/json" -d '{"model": "{{ model }}", "messages": [{"role": "user", "content": "hello"}]}'</pre>
-    </div>
-    {% elif key %}
-    <dl class="grid grid-cols-2 gap-3 text-sm">
-        <div><dt class="text-gray-500">Your key</dt><dd><code>{{ key.key_prefix }}…</code> · {{ key.status }}</dd></div>
-        <div><dt class="text-gray-500">Endpoint</dt><dd><code class="break-all">{{ endpoint }}</code></dd></div>
-        <div><dt class="text-gray-500">Used in the last {{ slot_minutes }} minutes</dt><dd>{{ '{:,}'.format(usage.slot) }}{% if a.slot_tokens %} of {{ '{:,}'.format(a.slot_tokens) }}{% endif %} tokens</dd></div>
-        <div><dt class="text-gray-500">Used in total</dt><dd>{{ '{:,}'.format(usage.total) }}{% if a.total_tokens %} of {{ '{:,}'.format(a.total_tokens) }}{% endif %} tokens</dd></div>
+    <section class="key" aria-labelledby="issued-title">
+        <h2 id="issued-title">Copy your key now. You will see it only once.</h2>
+        <div class="piece">
+            <code id="personal-key">{{ secret }}</code>
+            <button type="button" data-copy="personal-key">Copy key</button>
+            <span class="copy-state" role="status"></span>
+        </div>
+        <p class="hint">Keep your key private. Save it in your tool's secret storage. Never paste it into a chat, a class submission or a shared file.</p>
+    </section>
+    {% endif %}
+    {% if key %}
+    <dl>
+        <div><dt class="hint">Your key</dt><dd><code>{{ key.key_prefix }}…</code> · {{ key.status }}</dd></div>
+        <div><dt class="hint">Last successful use of this key</dt><dd>{{ usage.last_use }}</dd></div>
+        <div><dt class="hint">Used in this {{ slot_minutes }}-minute slot</dt><dd>{{ '{:,}'.format(usage.slot) }}{% if a.slot_tokens %} of {{ '{:,}'.format(a.slot_tokens) }}{% endif %} tokens</dd></div>
+        <div><dt class="hint">Used in total</dt><dd>{{ '{:,}'.format(usage.total) }}{% if a.total_tokens %} of {{ '{:,}'.format(a.total_tokens) }}{% endif %} tokens</dd></div>
+        {% if usage.slot_left is defined %}<div><dt>Left this slot</dt><dd>{{ '{:,}'.format(usage.slot_left) }} tokens</dd></div>{% endif %}
+        {% if usage.total_left is defined %}<div><dt>Left for this activity</dt><dd>{{ '{:,}'.format(usage.total_left) }} tokens</dd></div>{% endif %}
+        {% if usage.pool_left is defined %}<div><dt>Left in the shared class pool</dt><dd>{{ '{:,}'.format(usage.pool_left) }} tokens</dd></div>{% endif %}
     </dl>
+    <p class="hint">These figures are estimates. New requests usually appear within {{ usage_delay }} seconds.
+        Each limit applies separately. The gateway checks your allowance when you send a request.</p>
     {% endif %}
 
-    {% if not secret %}
-    <form method="POST" action="issue" class="space-y-3 border-t pt-4">
-        <input type="hidden" name="token" value="{{ token }}">
-        {% if key %}<input type="hidden" name="rotate" value="1">{% endif %}
-        <div class="text-sm text-gray-700 bg-gray-50 p-3 rounded space-y-1">
-            <p class="font-medium">Before you take a key</p>
-            <p>Your requests go through your institution's LLM gateway to the model your instructor chose. For each request the gateway records the time, the model and the number of tokens, linked to you, so your instructor can see your usage. The gateway does not store the text of your prompts or of the answers.</p>
-            <p>If the model is run by an outside provider, that provider receives the text of your requests under your institution's account, without your name.</p>
-            <p>The key is personal. Do not share it; you can replace it here at any time.</p>
+    {% if key and key.status != 'blocked' %}
+    <section aria-labelledby="connect-heading">
+        <h2 id="connect-heading">Connect a tool</h2>
+        {% if endpoint and examples %}
+        <p>For OpenAI-compatible tools, use this base URL, your personal key and one of the model names below.</p>
+        <div class="piece">
+            <code id="endpoint">{{ endpoint }}</code>
+            <button type="button" data-copy="endpoint">Copy base URL</button>
+            <span class="copy-state" role="status"></span>
         </div>
-        <label class="text-sm flex gap-2"><input type="checkbox" name="accept" value="{{ notice_version }}" required> I have read this.</label>
-        <button class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg">{{ 'Replace my key' if key else 'Get my key' }}</button>
-        {% if key %}<p class="text-xs text-gray-500">Replacing stops your current key at once.</p>{% endif %}
+        {% for example in examples %}
+        <details {% if loop.first %}open{% endif %}>
+            <summary>Model {{ loop.index }} · {{ example.name }}</summary>
+            <div class="piece">
+                <code id="model-{{ loop.index }}">{{ example.name }}</code>
+                <button type="button" data-copy="model-{{ loop.index }}">Copy model name</button>
+                <span class="copy-state" role="status"></span>
+            </div>
+            {% if example.probe %}
+            <p class="hint">Use Bash on a trusted computer. Run the command, then paste your key at the hidden prompt. Running the test sends “hello” and uses your allowance.</p>
+            <details>
+                <summary>Test with curl</summary>
+                <div class="piece">
+                    <pre id="probe-{{ loop.index }}">{{ example.probe }}</pre>
+                    <button type="button" data-copy="probe-{{ loop.index }}">Copy curl command</button>
+                    <span class="copy-state" role="status"></span>
+                </div>
+            </details>
+            <details>
+                <summary>Start Claude Code</summary>
+                <p class="hint">Only use this if your teacher confirms this model supports the Messages API and your tool is approved for the course. Review the files your tool can send.</p>
+                <div class="piece">
+                    <pre id="claude-{{ loop.index }}">{{ example.claude }}</pre>
+                    <button type="button" data-copy="claude-{{ loop.index }}">Copy Claude Code command</button>
+                    <span class="copy-state" role="status"></span>
+                </div>
+            </details>
+            {% else %}
+            <p role="status">Ask your instructor for an HTTPS address before using a key on a network.</p>
+            {% endif %}
+        </details>
+        {% endfor %}
+        {% else %}
+        <p role="status">Ask your instructor for the public gateway address and model name.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="notice" aria-labelledby="notice-heading">
+        <h2 id="notice-heading">How your school uses this activity</h2>
+        <p>This is an educational activity. Your institution records usage as part of your course work.</p>
+        <p><strong>Individual support.</strong> LAMB links your course identity to your key status, acknowledgement, request times, models, success or failure and token counts. Instructors can see your usage to help with limits, support your learning and manage access.</p>
+        <p><strong>Class analysis.</strong> Instructors review class totals. Organization administrators see totals by course, activity, model and instructor. These reports omit student names. Authorized technical staff can access linked records to operate the service.</p>
+        <p><strong>What leaves your school.</strong> The gateway uses your institution's credentials with the model provider. LAMB does not add your LMS name, email or personal access key to the provider request. Your tool sends the request, which can include your text, files, code and other identifying information. Only share material approved for this course.</p>
+        <p><strong>Content.</strong> The LAMB usage ledger stores counts and metadata. The default gateway spend log excludes prompts and replies. The tool and provider may apply their own storage policies. Recording content for this course would require a separate notice and consent.</p>
+        <p><strong>Retention.</strong> {{ retention or 'LAMB keeps your usage records until your institution removes them. Replacing a key does not erase the records.' }}</p>
+        <p><strong>Questions about your data.</strong> {{ contact or 'Ask your instructor about the retention period and the providers approved for this course.' }}</p>
+        <p>This key is personal. Keep it private.</p>
+    </section>
+
+    {% if revoking %}
+    <p role="status">Your instructor requested removal of this key. The gateway has not yet confirmed removal. Reopen the activity to check.</p>
+    {% elif key and key.status == 'blocked' %}
+    <p role="status">Your instructor has blocked this key. Ask them to unblock it.</p>
+    {% elif not secret %}
+    <form method="POST" action="issue">
+        <input type="hidden" name="token" value="{{ token }}">
+        {% if key %}<input type="hidden" name="rotate" value="1">
+        <input type="hidden" name="current_key" value="{{ key.id }}">{% endif %}
+        <h2>{{ 'Before you replace your key' if key else 'Before you take a key' }}</h2>
+        <label><input type="checkbox" name="accept" value="{{ notice_version }}" required> I have read the data-use notice above.</label>
+        <button>{{ 'Replace my key' if key else 'Get my key' }}</button>
+        {% if key %}<p class="hint">A replacement stops your current key and keeps your usage so far.</p>{% endif %}
     </form>
     {% endif %}
-</div>
+</main>
+{% if key %}
+<script nonce="{{ nonce }}">
+    // Do not restore an issued secret if the browser retains this document in history.
+    window.addEventListener('pagehide', () => document.querySelector('.key')?.remove());
+    for (const button of document.querySelectorAll('button[data-copy]')) {
+        button.addEventListener('click', async () => {
+            const field = document.getElementById(button.dataset.copy);
+            const status = button.nextElementSibling;
+            status.textContent = '';
+            try {
+                await navigator.clipboard.writeText(field.textContent);
+                status.textContent = 'Copied.';
+            } catch {
+                const selection = window.getSelection();
+                if (selection) {
+                    selection.selectAllChildren(field);
+                    status.textContent = 'Automatic copy unavailable. Copy the selected text manually.';
+                } else {
+                    status.textContent = 'Automatic copy unavailable. Select and copy the text manually.';
+                }
+            }
+        });
+    }
+</script>
+{% endif %}
 </body>
 </html>

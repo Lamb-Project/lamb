@@ -18,7 +18,8 @@
     import { renderMarkdownWithMath } from '$lib/utils/renderMarkdown.js';
     import Pagination from '$lib/components/common/Pagination.svelte';
     import { 
-        getAssistantChats, 
+        getAssistantChats,
+        exportAssistantChats,
         getAssistantStats, 
         getAssistantTimeline,
         getChatDetail,
@@ -34,6 +35,9 @@
     let error = $state('');
     let stats = $state(null);
     let chats = $state([]);
+    let exporting = $state(false);
+    let exportError = $state(false);
+    let appliedFilters = $state({});
     let timeline = $state([]);
     
     // Pagination state
@@ -70,25 +74,33 @@
         }
     });
     
+    async function downloadChats() {
+        exporting = true;
+        exportError = false;
+        try {
+            await exportAssistantChats(assistantId, appliedFilters);
+        } catch {
+            exportError = true;
+        } finally {
+            exporting = false;
+        }
+    }
+
     async function loadData() {
         loading = true;
         error = '';
+        exportError = false;
         // Clear expanded chats when reloading data
         expandedChats = {};
         
         try {
+            const filters = { startDate, endDate, userId: selectedUserId, searchContent };
             // Load stats and chats in parallel
             const [statsResult, chatsResult] = await Promise.all([
                 getAssistantStats(assistantId),
-                getAssistantChats(assistantId, {
-                    page: currentPage,
-                    perPage: itemsPerPage,
-                    startDate: startDate || undefined,
-                    endDate: endDate || undefined,
-                    userId: selectedUserId || undefined,
-                    searchContent: searchContent || undefined
-                })
+                getAssistantChats(assistantId, { page: currentPage, perPage: itemsPerPage, ...filters })
             ]);
+            appliedFilters = filters;
             
             stats = statsResult.stats;
             chats = chatsResult.chats;
@@ -194,6 +206,22 @@
      */
     function isExpanded(chatId) {
         return !!expandedChats[chatId];
+    }
+
+    /**
+     * Render one transcript message as HTML.
+     * @param {string} content
+     * The renderer returns escaped text for a message it cannot render. This guard is for a
+     * failure outside it: one message must never take the whole transcript down.
+     */
+    function renderMessage(content) {
+        try {
+            return renderMarkdownWithMath(content);
+        } catch {
+            let text = '';
+            try { text = typeof content === 'string' ? content : JSON.stringify(content) ?? ''; } catch { /* Shown empty. */ }
+            return '<pre style="white-space:pre-wrap">' + text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`) + '</pre>';
+        }
     }
 </script>
 
@@ -429,9 +457,16 @@
         
         <!-- Chats Table -->
         <div class="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden">
-            <div class="px-4 py-3 border-b border-gray-200">
+            <div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-200">
                 <h3 class="text-sm font-medium text-gray-700">Chat History</h3>
+                <button type="button" onclick={downloadChats} disabled={loading || exporting || !totalItems}
+                    class="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+                    {exporting ? $_('analytics.exporting') : $_('analytics.exportCsv')}
+                </button>
             </div>
+            {#if exportError}
+                <p class="px-4 py-2 text-sm text-red-700" role="alert">{$_('analytics.exportFailed')}</p>
+            {/if}
             
             {#if chats.length === 0}
                 <div class="px-4 py-8 text-center text-gray-500">
@@ -573,8 +608,14 @@
                                                                         {/if}
                                                                     </div>
                                                                     <div class="text-sm whitespace-pre-wrap break-words leading-relaxed">
-                                                                        {@html renderMarkdownWithMath(message.content)}
+                                                                        {@html renderMessage(message.content)}
                                                                     </div>
+                                                                    {#if message.interrupted}
+                                                                        <p class="mt-1 text-xs font-semibold text-amber-800">{$_('analytics.incompleteReply')}</p>
+                                                                    {/if}
+                                                                    {#if message.attachment_count}
+                                                                        <p class="mt-1 text-xs text-gray-600">{$_('analytics.attachedFiles')} ({message.attachment_count})</p>
+                                                                    {/if}
                                                                 </div>
                                                             </div>
                                                         {/each}

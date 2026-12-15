@@ -7,8 +7,8 @@ This service is used by both the creator_interface API and internal operations.
 
 from typing import Any, Dict, List, Optional
 from lamb.database_manager import LambDatabaseManager
-from lamb.owi_bridge.owi_users import OwiUserManager
 from lamb.logging_config import get_logger
+from lamb.login_limit import TooManyAttempts
 
 logger = get_logger(__name__, component="SERVICE")
 
@@ -18,7 +18,6 @@ class CreatorUserService:
     
     def __init__(self):
         self.db_manager = LambDatabaseManager()
-        self.owi_user_manager = OwiUserManager()
     
     def create_user(
         self, 
@@ -88,70 +87,45 @@ class CreatorUserService:
         try:
             logger.info(f"Verifying creator user: {email}")
 
+            # A limit on failed sign-ins, counted before anything is said about the account.
+            from lamb import login_limit
+            login_limit.check(self.db_manager, email)
+
             # Get creator user from database
             user = self.db_manager.get_creator_user_by_email(email)
-
-            if not user:
-                logger.warning(f"Creator user not found: {email}")
-                return None
-
-            # Check if user account is enabled
-            if not user.get('enabled', True):
-                logger.warning(f"Disabled user {email} attempted login")
-                raise ValueError("Account has been disabled. Please contact your administrator.")
-
-            # Check if user is LTI creator (password login not allowed)
-            if user.get('auth_provider') == 'lti_creator':
-                logger.warning(f"LTI creator user {email} attempted password login")
-                raise ValueError("This account uses LTI authentication. Please log in through your LMS.")
 
             # --- LAMB-native password verification ---
             from lamb import auth as lamb_auth
 
-            password_hash = user.get('password_hash')
+            # An unknown address, an account that enters through its LMS and a wrong password get
+            # the same answer, so the route does not tell which addresses exist or how they enter.
+            password_hash = (user or {}).get('password_hash')
+            if (not user or user.get('auth_provider') == 'lti_creator' or not password_hash
+                    or not lamb_auth.verify_password(password, password_hash)):
+                logger.warning(f"Failed sign-in for {email}")
+                login_limit.record_failure(self.db_manager, email)
+                return None
+
+            # Only someone who holds the password learns that the account is disabled.
+            if not user.get('enabled', True):
+                logger.warning(f"Disabled user {email} attempted login")
+                raise ValueError("Account has been disabled. Please contact your administrator.")
+
+            # End users sign in only where the installation allows it (decision 32).
+            import config
+            if user.get('user_type') == 'end_user' and not config.LAMB_ALLOW_END_USER_PASSWORD_SIGNIN:
+                logger.warning(f"End user {email} attempted password sign-in, which this installation does not allow")
+                raise ValueError("Signing in with a password is not enabled on this LAMB. Open your course activity from your LMS.")
+
+            login_limit.clear(self.db_manager, email)
             user_role = user.get('role', 'user')
-
-            if password_hash:
-                # Primary path: verify against LAMB's own hash
-                if not lamb_auth.verify_password(password, password_hash):
-                    logger.warning(f"Invalid password for user: {email}")
-                    return None
-                logger.debug(f"Password verified via LAMB hash for {email}")
-            else:
-                # Fallback path: verify via OWI (pre-migration users)
-                logger.info(f"No LAMB hash for {email}, falling back to OWI verification")
-                owi_user = self.owi_user_manager.verify_user(
-                    email=email,
-                    password=password
-                )
-
-                if not owi_user:
-                    logger.warning(f"Invalid password for user: {email}")
-                    return None
-
-                # Backfill: write hash to LAMB DB so next login uses primary path
-                try:
-                    new_hash = lamb_auth.hash_password(password)
-                    self.db_manager.update_creator_user_password_hash(email, new_hash)
-                    logger.info(f"Backfilled password hash for {email}")
-                except Exception as backfill_err:
-                    logger.warning(f"Hash backfill failed for {email}: {backfill_err}")
-
-                # Also sync role from OWI if available
-                if owi_user and "role" in owi_user:
-                    owi_role = owi_user["role"]
-                    if owi_role == "admin":
-                        user_role = "admin"
-                        try:
-                            self.db_manager.update_creator_user_role(email, "admin")
-                        except Exception:
-                            pass
 
             # Generate LAMB JWT
             auth_token = lamb_auth.create_token({
                 "sub": str(user["id"]),
                 "email": user["email"],
-                "role": user_role
+                "role": user_role,
+                **({"scope": "direct_chat"} if user.get("user_type") == "end_user" else {})
             })
 
             logger.info(f"User {email} verified successfully with role: {user_role}")
@@ -167,6 +141,8 @@ class CreatorUserService:
                 "auth_provider": user.get("auth_provider", "password")
             }
 
+        except TooManyAttempts:
+            raise
         except ValueError:
             raise
         except Exception as e:

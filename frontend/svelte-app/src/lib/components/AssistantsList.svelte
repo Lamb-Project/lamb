@@ -11,6 +11,7 @@
   import { isKbBasedRag } from '$lib/utils/ragProcessorHelpers.js';
   
   // Import new components and utilities
+  import AssistantAvailability from './AssistantAvailability.svelte';
   import Pagination from './common/Pagination.svelte';
   import FilterBar from './common/FilterBar.svelte';
   import ConfirmationModal from './modals/ConfirmationModal.svelte';
@@ -64,7 +65,7 @@
   let localeLoaded = $state(!!get(locale));
   const dispatch = createEventDispatcher();
   
-  // All assistants (fetched once)
+  // Resources from the separate shared list
   /** @type {Array<any>} */
   let allAssistants = $state([]);
   
@@ -110,12 +111,13 @@
     if (browser) {
       userUnsubscribe = user.subscribe(userData => {
         if (userData.isLoggedIn) {
-          if (allAssistants.length === 0 && !loading) {
+          if (totalItems === 0 && !loading) {
              console.log('User logged in, loading assistants...');
              loadAllAssistants();
           }
         } else {
           console.log('User logged out, clearing assistants.');
+          cancelListRequest();
           allAssistants = [];
           displayAssistants = [];
           totalItems = 0;
@@ -134,48 +136,84 @@
     
     return () => {
       isMounted = false;
+      cancelListRequest();
       localeUnsubscribe();
       if (userUnsubscribe) userUnsubscribe();
     };
   });
 
-  // Load all assistants (with high limit for client-side processing)
-  // retryAttempt tracks whether we've already retried (to avoid infinite loops)
+  // Owned resources are filtered and sorted before the server selects a page.
+  // Shared resources use the separate sharing API and retain its local controls.
+  let requestNumber = 0;
+  let unfilteredCount = $state(0);
+  /** @type {AbortController | null} */
+  let activeRequest = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let pendingSearch;
+
+  function cancelListRequest() {
+    clearTimeout(pendingSearch);
+    activeRequest?.abort();
+    requestNumber++;
+  }
+
   async function loadAllAssistants(retryAttempt = false) {
     if (!isMounted) return;
+    cancelListRequest();
+    const sequence = requestNumber;
+    const controller = new AbortController();
+    activeRequest = controller;
     loading = true;
     error = null;
     try {
-      console.log(showShared ? 'Fetching shared assistants...' : 'Fetching all assistants...');
-      const response = showShared
-        ? await getSharedAssistants()
-        : await getAssistants(100, 0); // Backend max is 100 items
-      console.log('Received assistants:', response);
-
-      if (!isMounted) return;
-      allAssistants = response.assistants || [];
-      applyFiltersAndPagination();
-    } catch (err) {
-      console.error('Error loading assistants:', err);
-      if (!retryAttempt && isMounted) {
-        console.log('Will retry loading assistants in 1 second...');
-        loading = true;
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        if (!isMounted) return; // Don't recurse if unmounted while waiting
-        return loadAllAssistants(true);
+      if (showShared) {
+        const response = await getSharedAssistants();
+        if (!isMounted || sequence !== requestNumber) return;
+        allAssistants = response.assistants || [];
+        unfilteredCount = allAssistants.length;
+        applyFiltersAndPagination();
+        return;
       }
-      if (!isMounted) return;
+
+      const response = await getAssistants(itemsPerPage, (currentPage - 1) * itemsPerPage, {
+        search: searchTerm, status: filterStatus, sortBy, sortOrder, signal: controller.signal
+      });
+      if (!isMounted || sequence !== requestNumber) return;
+      totalItems = response.total_count;
+      if (!searchTerm && !filterStatus) unfilteredCount = totalItems;
+      totalPages = Math.max(1, Math.ceil(totalItems / itemsPerPage));
+      // A deletion on the last page may remove the page itself.
+      if (currentPage > totalPages) {
+        currentPage = totalPages;
+        await loadAllAssistants();
+        return;
+      }
+      displayAssistants = response.assistants;
+    } catch (err) {
+      if (sequence !== requestNumber || !isMounted) return;
+      if (!retryAttempt) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        if (sequence === requestNumber && isMounted) await loadAllAssistants(true);
+        return;
+      }
       error = err instanceof Error ? err.message : String(err);
       allAssistants = [];
       displayAssistants = [];
       totalItems = 0;
     } finally {
-      if (isMounted) loading = false;
+      if (isMounted && sequence === requestNumber) {
+        activeRequest = null;
+        loading = false;
+      }
     }
   }
-  
+
   // Apply filters, sorting, and pagination
   function applyFiltersAndPagination() {
+    if (!showShared) {
+      void loadAllAssistants();
+      return;
+    }
     const result = processListData(allAssistants, {
       search: searchTerm,
       searchFields: ['name', 'description', 'owner'],
@@ -207,8 +245,9 @@
   
   function handleSearchChange(event) {
     searchTerm = event.detail.value;
-    currentPage = 1; // Reset to first page
-    applyFiltersAndPagination();
+    currentPage = 1;
+    cancelListRequest();
+    pendingSearch = setTimeout(applyFiltersAndPagination, 300);
   }
   
   function handleFilterChange(event) {
@@ -223,6 +262,7 @@
   function handleSortChange(event) {
     sortBy = event.detail.sortBy;
     sortOrder = event.detail.sortOrder;
+    currentPage = 1;
     applyFiltersAndPagination();
   }
   
@@ -236,6 +276,7 @@
       sortBy = column;
       sortOrder = 'desc';
     }
+    currentPage = 1;
     applyFiltersAndPagination();
   }
   
@@ -254,6 +295,7 @@
       sortBy = 'updated_at';
       sortOrder = 'desc';
     }
+    currentPage = 1;
     applyFiltersAndPagination();
   }
   
@@ -316,14 +358,6 @@
 <!-- Container for the list -->
 <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
 
-    {#if loading}
-        <p class="text-center text-gray-500 py-4">{localeLoaded ? $_('assistants.loading', { default: 'Loading assistants...' }) : 'Loading assistants...'}</p>
-    {:else if error}
-        <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
-            <strong class="font-bold">{localeLoaded ? $_('assistants.errorTitle') : 'Error:'}</strong>
-            <span class="block sm:inline">{error}</span>
-        </div>
-    {:else}
         <!-- Filter Bar -->
         <FilterBar
             searchPlaceholder={localeLoaded ? $_('assistants.searchPlaceholder', { default: 'Search assistants by name, description...' }) : 'Search assistants by name, description...'}
@@ -356,7 +390,7 @@
         <div class="flex justify-between items-center mb-4 px-4">
             <div class="text-sm text-gray-600">
                 {#if searchTerm || filterStatus}
-                    {localeLoaded ? $_('assistants.showingFiltered', { default: 'Showing' }) : 'Showing'} <span class="font-medium">{totalItems}</span> {localeLoaded ? $_('assistants.of', { default: 'of' }) : 'of'} <span class="font-medium">{allAssistants.length}</span> {localeLoaded ? $_('assistants.items', { default: 'assistants' }) : 'assistants'}
+                    {localeLoaded ? $_('assistants.showingFiltered', { default: 'Showing' }) : 'Showing'} <span class="font-medium">{totalItems}</span> {localeLoaded ? $_('assistants.of', { default: 'of' }) : 'of'} <span class="font-medium">{unfilteredCount}</span> {localeLoaded ? $_('assistants.items', { default: 'assistants' }) : 'assistants'}
                 {:else}
                     <span class="font-medium">{totalItems}</span> {localeLoaded ? $_('assistants.totalItems', { default: 'assistants' }) : 'assistants'}
                 {/if}
@@ -375,8 +409,16 @@
             </button>
         </div>
 
+    {#if loading}
+        <p role="status" class="text-center text-gray-500 py-4">{localeLoaded ? $_('assistants.loading', { default: 'Loading assistants...' }) : 'Loading assistants...'}</p>
+    {:else if error}
+        <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
+            <strong class="font-bold">{localeLoaded ? $_('assistants.errorTitle') : 'Error:'}</strong>
+            <span class="block sm:inline">{error}</span>
+        </div>
+    {:else}
         {#if displayAssistants.length === 0}
-            {#if allAssistants.length === 0}
+            {#if !searchTerm && !filterStatus}
                 <!-- No assistants at all -->
                 <div class="text-center py-12 bg-white border border-gray-200 rounded-lg">
                     <p class="text-gray-500">{localeLoaded ? $_('assistants.noAssistants', { default: 'No assistants found.' }) : 'No assistants found.'}</p>
@@ -451,7 +493,7 @@
                 <tbody class="bg-white divide-y divide-gray-200">
                     {#each displayAssistants as assistant (assistant.id)}
                         <!-- Main row with name, description, actions -->
-                        <tr class="hover:bg-gray-50">
+                        <tr class="hover:bg-gray-50" class:opacity-70={assistant.enabled === false}>
                             <!-- Assistant Name -->
                             <td class="px-6 py-4 whitespace-normal align-top">
                                 <button onclick={() => handleView(assistant.id)} class="text-sm font-medium text-brand hover:underline break-words text-left">
@@ -459,6 +501,7 @@
                                 </button>
                                 <!-- Status badges -->
                                 <div class="mt-1 flex flex-wrap gap-1">
+                                    <AssistantAvailability {assistant} editable={!showShared} onsaved={() => loadAllAssistants()} />
                                     {#if assistant.published}
                                         <span class="inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800 px-2 py-0.5">{localeLoaded ? $_('assistants.status.published', { default: 'Published' }) : 'Published'}</span>
                                     {:else}

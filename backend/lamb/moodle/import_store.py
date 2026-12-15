@@ -59,6 +59,11 @@ class ImportStore:
             raise ValueError('Private Moodle import storage is full; inspect private-storage usage and clean expired reviews')
         atomic_json(path, data)
 
+    def receipt_ids(self):
+        for path in sorted(ensure_private(self.root / 'receipts').glob('*.json')):
+            if not path.is_symlink() and path.is_file():
+                yield path.stem
+
     def list(self, category):
         if category not in CATEGORIES:
             raise ValueError('Unknown import storage category')

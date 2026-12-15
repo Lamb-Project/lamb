@@ -1,9 +1,10 @@
-import { apiFetch, apiUpload } from './api.js';
+import { buildApiError, apiFetch, apiUpload } from './api.js';
 
 /**
  * @param {number|string} activityId
  * @param {File} file
  * @param {string} [studentNote]
+ * @returns {Promise<{submission: import('./assessment').LearnerSubmission}>}
  */
 export async function uploadFile(activityId, file, studentNote = '') {
 	const fd = new FormData();
@@ -17,7 +18,11 @@ export async function getMySubmission(activityId) {
 	return apiFetch(`/submissions/me?activity_id=${activityId}`);
 }
 
-/** @param {string} groupCode @param {number|string} activityId */
+/**
+ * @param {string} groupCode
+ * @param {number|string} activityId
+ * @returns {Promise<{submission: import('./assessment').LearnerSubmission}>}
+ */
 export async function joinGroup(groupCode, activityId) {
 	return apiFetch(`/submissions/join?activity_id=${activityId}`, {
 		method: 'POST',
@@ -26,7 +31,10 @@ export async function joinGroup(groupCode, activityId) {
 	});
 }
 
-/** @param {string} fileSubmissionId */
+/**
+ * @param {string} fileSubmissionId
+ * @returns {Promise<import('./assessment').Member[]>}
+ */
 export async function getGroupMembers(fileSubmissionId) {
 	return apiFetch(`/submissions/${fileSubmissionId}/members`);
 }
@@ -38,7 +46,7 @@ export async function downloadMyFile(activityId) {
 	const base = cfg.API_BASE_URL || '';
 	const url = `${base}/lamb/v1/modules/file_evaluation/submissions/my-file/download?activity_id=${activityId}&token=${token}`;
 	const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-	if (!res.ok) throw new Error(`HTTP ${res.status}`);
+	if (!res.ok) throw await buildApiError(res);
 	const blob = await res.blob();
 	const a = document.createElement('a');
 	a.href = URL.createObjectURL(blob);

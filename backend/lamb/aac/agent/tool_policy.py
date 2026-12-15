@@ -50,6 +50,8 @@ async def decide_policy(agent, command, action_key, parsed_args, parsed_kwargs, 
                 if not prepared_plan['needs_approval']:
                     agent.auto_work.approve(prepared_plan)
                     return {'success': True, 'data': agent.auto_work.public(), 'message': 'Read-only plan ready. Execute it now; no approval needed.'}
+            elif action_key == 'report.save':
+                agent.auto_work.report_spec()
             elif action_key == 'plan.allow-calls':
                 ceiling = int(parsed_args[0])
                 if not 1 <= ceiling <= MAX_CALLS:
@@ -82,6 +84,7 @@ async def decide_policy(agent, command, action_key, parsed_args, parsed_kwargs, 
 def skill_gate(agent, command, action_key, parsed_args, parsed_kwargs, help_requested, policy) -> dict | None:
     """skill.load runs here, and a command whose workflow recipe is required loads it first.
     Returns the dict that ends the call, or None to go on."""
+    agent.unguided = None
     if agent.skill_state is not None and not help_requested:
         if agent.pending_action and action_key == "skill.load":
             return {"success": False, "error": "Resolve the pending confirmation before switching workflows."}
@@ -95,7 +98,10 @@ def skill_gate(agent, command, action_key, parsed_args, parsed_kwargs, help_requ
                 text = agent.activate_skill(parsed_args[0], context)
                 agent._record_audit(command, action_key, True, 0, _loop().ShellResult(True, data={"skill_id": agent.skill_state["skill_id"]}))
                 return {"success": True, "data": text, "action_executed": False, "skill_loaded": agent.skill_state["skill_id"]}
-            if policy != "never" and not agent.pending_action and not (agent.auto_work and agent.auto_work.executing):
+            if policy != "never" and not agent.pending_action:
+                if agent.auto_work and agent.auto_work.executing:
+                    agent.observe_plan_step(action_key)
+                    return None
                 instructions = agent.required_skill(action_key, parsed_args, parsed_kwargs)
                 if instructions:
                     agent._record_audit(command, action_key, False, 0, _loop().ShellResult(False, error="Required workflow loaded; command not executed."))

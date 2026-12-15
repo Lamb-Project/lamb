@@ -127,24 +127,6 @@ class AssistantService:
         if not assistant:
             raise HTTPException(status_code=404, detail="Assistant not found")
         
-        # Get published info if exists
-        published_info = self.get_published_assistants()
-        published_record = next(
-            (p for p in published_info if p['assistant_id'] == assistant_id),
-            None
-        ) if published_info else None
-        
-        # If published, remove users from group
-        if published_record:
-            from lamb.owi_bridge.owi_group import OwiGroupManager
-            group_id = published_record['group_id']
-            group_manager = OwiGroupManager()
-            
-            group_users = group_manager.get_group_users(group_id)
-            if group_users:
-                for user in group_users:
-                    group_manager.remove_user_from_group(group_id, user['id'])
-        
         # Make name unique and change owner
         unique_suffix = f"_deleted_{int(time.time())}"
         deleted_name = f"{assistant.name}{unique_suffix}"

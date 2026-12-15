@@ -54,6 +54,40 @@ class AACSessionManager:
             "created_at": now,
         }
 
+    def create_continuation(self, source, identity, title, assistant_id, state, messages):
+        """Check the source again and insert an initialized session in one transaction.
+
+        The same confirmation after a lost response must never reset a new
+        conversation or bring an archived conversation back into use.
+        """
+        conn = self.db.get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute("BEGIN IMMEDIATE")
+            owner = (source["user_email"], source["organization_id"])
+            row = cursor.execute(
+                f"""SELECT updated_at FROM {self._table} WHERE id = ? AND user_email = ?
+                    AND organization_id = ? AND (status IS NULL OR status != 'archived')""",
+                (source["id"], *owner)).fetchone()
+            if not row or row[0] != source["updated_at"]:
+                return None
+            previous = cursor.execute(
+                f"SELECT user_email, organization_id, status FROM {self._table} WHERE id = ?",
+                (identity,)).fetchone()
+            if previous:
+                return "exists" if tuple(previous[:2]) == owner and previous[2] == "active" else None
+            now = datetime.utcnow().isoformat()
+            envelope = {"messages": messages, "pending_action": None, "skill_info": state, "tool_audit": []}
+            cursor.execute(
+                f"""INSERT INTO {self._table}
+                    (id, assistant_id, user_email, organization_id, status, conversation, title, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)""",
+                (identity, assistant_id, *owner, json.dumps(envelope), title, now, now))
+            conn.commit()
+            return "created"
+        finally:
+            conn.close()
+
     def get_session(self, session_id: str, user_email: str) -> Optional[dict]:
         """Get a session by ID (scoped to user)."""
         conn = self.db.get_connection()
