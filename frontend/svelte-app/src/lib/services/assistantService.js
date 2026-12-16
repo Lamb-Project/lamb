@@ -44,6 +44,9 @@ export async function validatePromptFilters(systemPrompt, metadata) {
  * @property {number} [published_at]
  */
 
+// Creator must distinguish a broken response from a teacher with no assistants.
+export class InvalidAssistantListError extends Error {}
+
 /**
  * Get assistants list for the logged-in user.
  * @param {number} [limit=10] - Number of assistants per page.
@@ -96,13 +99,18 @@ export async function getAssistants(limit = 10, offset = 0, options = {}) {
 
 	const data = await response.json();
 
-	// Return the expected structure { assistants: [], total_count: 0 }
-	// Ensure defaults if API response is malformed
+	// Validate the owned list contract before the store replaces its last good page.
+	// An empty page beyond the last result is valid after a deletion.
+	if (!Array.isArray(data?.assistants) || !Number.isSafeInteger(data.total_count)
+		|| data.total_count < data.assistants.length
+		|| (data.assistants.length === 0 && offset < data.total_count)
+		|| data.assistants.some((/** @type {any} */ row) =>
+			!Number.isSafeInteger(row?.id) || typeof row.name !== 'string')) {
+		throw new InvalidAssistantListError('Invalid assistant list');
+	}
 	return {
-		assistants: Array.isArray(data?.assistants)
-			? data.assistants.map(normalizeAssistantData)
-			: [],
-		total_count: typeof data?.total_count === 'number' ? data.total_count : 0
+		assistants: data.assistants.map(normalizeAssistantData),
+		total_count: data.total_count
 	};
 }
 
