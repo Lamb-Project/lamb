@@ -7,6 +7,7 @@
     import { createEventDispatcher, tick } from 'svelte';
     import { createLibrary } from '$lib/services/libraryService';
     import { _ } from '$lib/i18n';
+    import { captureFocus, restoreFocus, trapFocus } from '$lib/utils/modalA11y.js';
 
     const dispatch = createEventDispatcher();
 
@@ -16,20 +17,39 @@
     let nameError = $state('');
     let name = $state('');
     let description = $state('');
+    /** @type {HTMLElement|null} */
+    let previousFocus = null;
+    /** @type {{ destroy: () => void }|null} */
+    let focusTrapHandle = null;
+    /** @type {HTMLElement|undefined} */
+    let dialogPanel = $state();
 
     /** Open the modal and reset the form. */
     export async function open() {
+        previousFocus = captureFocus();
         isOpen = true;
         resetForm();
         await tick();
+        if (dialogPanel) {
+            focusTrapHandle?.destroy();
+            focusTrapHandle = trapFocus(dialogPanel);
+        }
         document.getElementById('lib-name')?.focus();
     }
 
     function close() {
         if (isSubmitting) return;
+        closeAndRestore();
+        dispatch('close');
+    }
+
+    function closeAndRestore() {
+        focusTrapHandle?.destroy();
+        focusTrapHandle = null;
         isOpen = false;
         resetForm();
-        dispatch('close');
+        restoreFocus(previousFocus);
+        previousFocus = null;
     }
 
     function resetForm() {
@@ -65,9 +85,9 @@
                 name: name.trim(),
                 description: description.trim() || '',
             });
-            isOpen = false;
-            dispatch('created', { id: result.id, name: result.name });
-            resetForm();
+            const created = { id: result.id, name: result.name };
+            closeAndRestore();
+            dispatch('created', created);
         } catch (/** @type {unknown} */ err) {
             error = err instanceof Error ? err.message : 'Failed to create library';
             isSubmitting = false;
@@ -90,6 +110,7 @@
 {#if isOpen}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
+        bind:this={dialogPanel}
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
         role="dialog"
         aria-modal="true"

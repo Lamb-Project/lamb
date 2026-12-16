@@ -8,6 +8,7 @@
     import { createEventDispatcher, tick } from 'svelte';
     import { importUrl, importYouTube, importLibrary } from '$lib/services/libraryService';
     import { _ } from '$lib/i18n';
+    import { captureFocus, restoreFocus, trapFocus } from '$lib/utils/modalA11y.js';
 
     const MAX_ZIP_SIZE = 500 * 1024 * 1024;
 
@@ -26,6 +27,12 @@
     let title = $state('');
     /** @type {File|null} */
     let zipFile = $state(null);
+    /** @type {HTMLElement|null} */
+    let previousFocus = null;
+    /** @type {{ destroy: () => void }|null} */
+    let focusTrapHandle = null;
+    /** @type {HTMLElement|undefined} */
+    let dialogPanel = $state();
 
     /**
      * Open the modal for a specific library.
@@ -33,9 +40,14 @@
      */
     export async function open(id) {
         libraryId = id;
+        previousFocus = captureFocus();
         isOpen = true;
         resetForm();
         await tick();
+        if (dialogPanel) {
+            focusTrapHandle?.destroy();
+            focusTrapHandle = trapFocus(dialogPanel);
+        }
         focusFirstInput();
     }
 
@@ -51,8 +63,16 @@
 
     function close() {
         if (isSubmitting) return;
+        closeAndRestore();
+    }
+
+    function closeAndRestore() {
+        focusTrapHandle?.destroy();
+        focusTrapHandle = null;
         isOpen = false;
         resetForm();
+        restoreFocus(previousFocus);
+        previousFocus = null;
     }
 
     function resetForm() {
@@ -88,7 +108,7 @@
                     return;
                 }
                 const result = await importUrl(libraryId, { url: url.trim(), title: title.trim() || undefined });
-                isOpen = false;
+                closeAndRestore();
                 dispatch('imported', { type: 'url', itemId: result.item_id });
             } else if (importType === 'youtube') {
                 if (!videoUrl.trim() || !isValidHttpUrl(videoUrl.trim())) {
@@ -97,7 +117,7 @@
                     return;
                 }
                 const result = await importYouTube(libraryId, { videoUrl: videoUrl.trim(), language, title: title.trim() || undefined });
-                isOpen = false;
+                closeAndRestore();
                 dispatch('imported', { type: 'youtube', itemId: result.item_id });
             } else if (importType === 'zip') {
                 if (!zipFile) {
@@ -111,10 +131,9 @@
                     return;
                 }
                 const result = await importLibrary(zipFile);
-                isOpen = false;
+                closeAndRestore();
                 dispatch('imported', { type: 'zip', libraryId: result.library_id, libraryName: result.library_name });
             }
-            resetForm();
         } catch (/** @type {unknown} */ err) {
             error = axios.isAxiosError(err) && err.response?.data?.detail
                 ? err.response.data.detail
@@ -139,6 +158,7 @@
 {#if isOpen}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
+        bind:this={dialogPanel}
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
         role="dialog"
         aria-modal="true"
