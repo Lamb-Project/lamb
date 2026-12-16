@@ -15,9 +15,10 @@ import { getAssistantMetadataObject } from '$lib/utils/assistantData';
 /**
  * Fetches accessible knowledge bases (owned + shared).
  * @param {Pick<AssistantForm, 'selectedRagProcessor' | 'loadingKnowledgeBases' | 'kbFetchAttempted' | 'knowledgeBaseError' | 'ownedKnowledgeBases' | 'sharedKnowledgeBases'>} form
+ * @param {AbortSignal} [signal] Lifetime of the editor that requested these lists.
  */
-export async function fetchKnowledgeBases(form) {
-	if (form.loadingKnowledgeBases || form.kbFetchAttempted) return;
+export async function fetchKnowledgeBases(form, signal) {
+	if (signal?.aborted || form.loadingKnowledgeBases || form.kbFetchAttempted) return;
 	if (!isKbBasedRag(form.selectedRagProcessor)) return;
 
 	form.loadingKnowledgeBases = true;
@@ -28,19 +29,22 @@ export async function fetchKnowledgeBases(form) {
 			getUserKnowledgeBases(),
 			getSharedKnowledgeBases()
 		]);
+		if (signal?.aborted) return;
 		owned.sort((a, b) => a.name.localeCompare(b.name));
 		shared.sort((a, b) => a.name.localeCompare(b.name));
 		form.ownedKnowledgeBases = owned;
 		form.sharedKnowledgeBases = shared;
 	} catch (err) {
-		if (err instanceof Error && err.message.startsWith('Session expired')) return;
+		if (signal?.aborted || (err instanceof Error && err.message.startsWith('Session expired'))) return;
 		console.error('Error fetching knowledge bases:', err);
 		form.knowledgeBaseError = err instanceof Error ? err.message : 'Failed to load knowledge bases';
 		form.ownedKnowledgeBases = [];
 		form.sharedKnowledgeBases = [];
 	} finally {
-		form.loadingKnowledgeBases = false;
-		form.kbFetchAttempted = true;
+		if (!signal?.aborted) {
+			form.loadingKnowledgeBases = false;
+			form.kbFetchAttempted = true;
+		}
 	}
 }
 
@@ -79,26 +83,30 @@ export async function fetchRubricsList(form, page = undefined) {
 /**
  * Fetches the user's files.
  * @param {Pick<AssistantForm, 'loadingFiles' | 'filesFetchAttempted' | 'fileError' | 'userFiles' | 'selectedFilePath'>} form
- * @param {{ force?: boolean, assistant?: any }} options
+ * @param {{ force?: boolean, assistant?: any, signal?: AbortSignal }} options
  */
-export async function fetchUserFiles(form, { force = false, assistant = null } = {}) {
-	if (form.loadingFiles || (!force && form.filesFetchAttempted)) return;
+export async function fetchUserFiles(form, { force = false, assistant = null, signal } = {}) {
+	if (signal?.aborted || form.loadingFiles || (!force && form.filesFetchAttempted)) return;
 	form.loadingFiles = true;
 	form.fileError = '';
 
 	try {
-		const data = await apiJson('/files/list');
+		const data = await apiJson('/files/list', { signal });
+		if (signal?.aborted) return;
 		form.userFiles = data;
 		const callbackData = getAssistantMetadataObject(assistant);
-		if (callbackData.file_path && form.userFiles.some(file => file.path === callbackData.file_path)) {
+		// A refresh after upload must not undo changes made in the open draft.
+		if (!force && callbackData.file_path && form.userFiles.some(file => file.path === callbackData.file_path)) {
 			form.selectedFilePath = callbackData.file_path;
 		}
 	} catch (err) {
-		if (err instanceof Error && err.message.startsWith('Session expired')) return;
+		if (signal?.aborted || (err instanceof Error && err.message.startsWith('Session expired'))) return;
 		form.fileError = err instanceof Error ? err.message : 'Failed to load files';
 		form.userFiles = [];
 	} finally {
-		form.loadingFiles = false;
-		form.filesFetchAttempted = true;
+		if (!signal?.aborted) {
+			form.loadingFiles = false;
+			form.filesFetchAttempted = true;
+		}
 	}
 }

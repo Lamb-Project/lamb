@@ -1,6 +1,7 @@
 <!-- src/lib/components/assistants/AssistantForm.svelte -->
 <script>
- import { clearWorkspaceDirty } from '$lib/services/frontendManage';
+	import { onDestroy } from 'svelte';
+	import { clearWorkspaceDirty } from '$lib/services/frontendManage';
 	import { _, locale } from '$lib/i18n';
 	import { promptStarter, followsPluginDefault } from './logic/promptStarters.js';
 	import { assistantConfigStore } from '$lib/stores/assistantConfigStore';
@@ -21,11 +22,13 @@
 	import ConfigurationPanel from './components/ConfigurationPanel.svelte';
 	import FormActions from './components/FormActions.svelte';
 
-	// Track mount status so async fetches that resolve after the user
-	// navigates away don't write state to a destroyed component. (#352, M13)
-	let isMounted = true;
-	$effect(() => {
-		return () => { isMounted = false; };
+	// Ignore results that arrive after leaving the assistant editor (#352).
+	const editor = new AbortController();
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let importMessageTimer;
+	onDestroy(() => {
+		editor.abort();
+		clearTimeout(importMessageTimer);
 	});
 
 	// --- Props ---
@@ -95,20 +98,18 @@
 		}
 	});
 
-	// --- Fetcher wrappers (bind state + isMounted guard) ---
+	// --- Fetcher wrappers ---
 	async function doFetchKnowledgeBases() {
-		if (!isMounted) return;
-		await fetchKnowledgeBases(form);
+		await fetchKnowledgeBases(form, editor.signal);
 	}
 
 	async function doFetchUserFiles(force = false) {
-		if (!isMounted) return;
-		await fetchUserFiles(form, { force, assistant });
+		await fetchUserFiles(form, { force, assistant, signal: editor.signal });
 	}
 
 	/** @param {Parameters<typeof fetchRubricsList>[1]} page */
 	async function doFetchRubricsList(page) {
-		if (!isMounted || page?.signal?.aborted) return;
+		if (editor.signal.aborted || page?.signal?.aborted) return;
 		return fetchRubricsList(form, page);
 	}
 
@@ -333,6 +334,7 @@
 			const reader = new FileReader();
 
 			reader.onload = async (e) => {
+				if (editor.signal.aborted) return;
 				const content = e.target?.result;
 				if (typeof content === 'string') {
 
@@ -348,6 +350,7 @@
 						try {
 							if (callbackData.prompt_filters != null) {
 								await validatePromptFilters(parsedData.system_prompt || '', callbackData);
+								if (editor.signal.aborted) return;
 							}
 							validationLog.push('ℹ️ Populating form fields...');
 
@@ -375,7 +378,8 @@
 							form.selectedFilePath = ''; // Clear file path if switching to simple RAG, context_aware_rag, or hierarchical_rag
 							// Fetch KBs BEFORE setting selections
 							if (!form.kbFetchAttempted) {
-								await doFetchKnowledgeBases(); // ✅ WAIT for KBs to load
+								await doFetchKnowledgeBases();
+								if (editor.signal.aborted) return;
 							}
 							// NOW set selections when KB list is ready
 							form.selectedKnowledgeBases = parsedData.RAG_collections?.split(',').filter(Boolean) || [];
@@ -383,7 +387,8 @@
 							form.selectedKnowledgeBases = []; // Clear KBs if switching to single file RAG
 							// Fetch files BEFORE setting selection
 							if (!form.filesFetchAttempted) {
-								await doFetchUserFiles(); // ✅ WAIT for files to load
+								await doFetchUserFiles();
+								if (editor.signal.aborted) return;
 							}
 							// NOW set selection when file list is ready
 							form.selectedFilePath = callbackData.file_path || '';
@@ -395,8 +400,10 @@
 							form.importError = ''; // Clear any previous error
 							// Show success message briefly
 							form.successMessage = $_('assistants.form.import.success', { default: 'Assistant data imported successfully! Please review and save.' });
-							setTimeout(() => { form.successMessage = ''; }, 5000); // Clear success after 5 seconds
+							clearTimeout(importMessageTimer);
+							importMessageTimer = setTimeout(() => { form.successMessage = ''; }, 5000);
 						} catch (populationError) {
+							if (editor.signal.aborted) return;
 							validationLog.push(`❌ Error populating form: ${populationError instanceof Error ? populationError.message : 'Unknown population error'}`);
 							form.importError = $_('assistants.form.import.populationError', { default: 'Error populating form from imported data. Check console.' });
 						}
@@ -411,6 +418,7 @@
 			};
 
 			reader.onerror = (e) => {
+				if (editor.signal.aborted) return;
 				console.error('Error reading file:', e);
 				form.importError = $_('assistants.form.import.fileReadError', { default: 'Error reading the selected file.' });
 				validationLog.push(`❌ ${form.importError}`);
