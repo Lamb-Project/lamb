@@ -64,7 +64,7 @@ BINDINGS = {
     'workshop.grades': ('activity_content','WorkshopService','grades_report','workshop_id'),
     'workshop.submissions': ('activity_content','WorkshopService','submissions','workshop_id'),
 }
-SPECIAL_READS = {'course.inventory','file.list','wiki.pages','content.types','enrol.my-courses','message.list','message.conversations','message.unread'}
+SPECIAL_READS = {'course.inventory','assign.statement','file.list','wiki.pages','content.types','enrol.my-courses','message.list','message.conversations','message.unread'}
 
 
 def service_class(module, name):
@@ -101,6 +101,8 @@ def discussion_result(item):
 def execute_read(client, key, params, *, owner_moodle_id):
     if client.readonly is not True:
         raise PermissionError('Moodle read commands require a read-only client')
+    if key == 'assign.statement':
+        raise PermissionError('Assignment statements require a verified instructor course')
     if key not in BINDINGS and key not in SPECIAL_READS:
         raise PermissionError('No reviewed Moodle read service for this command')
     params = dict(params)

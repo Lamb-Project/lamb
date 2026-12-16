@@ -34,8 +34,15 @@ RUN python -m pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir --no-index --find-links=/wheels -r requirements.txt \
     && rm -rf /wheels
 
+# Prepare and verify GPT-2 vocabulary once. No downloads during Moodle reviews or KB jobs.
+ENV TIKTOKEN_CACHE_DIR=/usr/local/share/tiktoken
+RUN python -c "import tiktoken; tiktoken.get_encoding('gpt2')"
+
 COPY backend/ ./
 RUN mkdir -p static data
+
+ARG LAMB_BUILD_REVISION=unknown
+LABEL org.opencontainers.image.revision=$LAMB_BUILD_REVISION
 
 EXPOSE 9090
 

@@ -3,10 +3,10 @@
 const browser = typeof window !== 'undefined';
 import { init, register, locale as svelteLocale, _, waitLocale } from 'svelte-i18n';
 
-let isInitialized = false;
+import { languageForLaunch, applyLanguage, supportedLocales, fallbackLocale } from './language.js';
+export { supportedLocales, fallbackLocale };
 
-export const supportedLocales = ['en', 'es', 'ca', 'eu'];
-export const fallbackLocale = 'en';
+let isInitialized = false;
 
 supportedLocales.forEach((lang) => {
 	register(lang, () => import(`./locales/${lang}.json`));
@@ -14,8 +14,8 @@ supportedLocales.forEach((lang) => {
 
 function getInitialLocale() {
 	if (!browser) return fallbackLocale;
-	const saved = localStorage.getItem('lang');
-	return saved && supportedLocales.includes(saved) ? saved : fallbackLocale;
+	return languageForLaunch(new URLSearchParams(window.location.search).get('lang'),
+		() => window.localStorage.getItem('lang'));
 }
 
 export function setupI18n() {
@@ -26,9 +26,9 @@ export function setupI18n() {
 
 /** @param {string} newLocale */
 export function setLocale(newLocale) {
-	if (!supportedLocales.includes(newLocale)) return;
-	if (browser) localStorage.setItem('lang', newLocale);
-	svelteLocale.set(newLocale);
+	applyLanguage(newLocale, code => svelteLocale.set(code), code => {
+		if (browser) window.localStorage.setItem('lang', code);
+	});
 }
 
 export { setupI18n as initI18n };

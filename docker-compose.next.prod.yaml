@@ -1,11 +1,27 @@
 services:
+  lamb:
+    ports: !reset []
+    environment:
+      LAMB_ENVIRONMENT: production
+      LAMB_JWT_SECRET: ${LAMB_JWT_SECRET:?Set a unique production LAMB_JWT_SECRET}
+      DEV_MODE: "false"
+      LAMB_KB_SERVER_TOKEN: ${LAMB_KB_SERVER_TOKEN:?Set the production KB token}
+
+  kb:
+    ports: !reset []
+    environment:
+      LAMB_API_KEY: ${LAMB_API_KEY:?Set to the same value as LAMB_KB_SERVER_TOKEN}
+      LAMB_ENVIRONMENT: production
+
+  ollama:
+    ports: !reset []
+
   caddy:
     image: caddy:2.8
     restart: unless-stopped
     environment:
       CADDY_EMAIL: ${CADDY_EMAIL:-admin@yourdomain.com}
       LAMB_PUBLIC_HOST: ${LAMB_PUBLIC_HOST:-lamb.yourdomain.com}
-      OWI_PUBLIC_HOST: ${OWI_PUBLIC_HOST:-owi.lamb.yourdomain.com}
     volumes:
       - ./Caddyfile.next:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -16,7 +32,6 @@ services:
     depends_on:
       - lamb
       - kb
-      - openwebui
 
 volumes:
   caddy-data:

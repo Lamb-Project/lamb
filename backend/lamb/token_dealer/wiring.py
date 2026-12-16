@@ -43,4 +43,6 @@ def ledger_path():
 
 
 def ledger():
-    return UsageLedger(ledger_path())
+    # The same ledger serves schools with different slot lengths. Every
+    # supported slot is an integer number of minutes dividing an hour.
+    return UsageLedger(ledger_path(), slot_seconds=60)

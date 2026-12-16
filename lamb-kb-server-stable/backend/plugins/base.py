@@ -316,6 +316,10 @@ class PluginRegistry:
             if isinstance(spec, dict) and not cls._param_has_non_null_default(spec)
         }
         allowed_params = required_params.union(no_default_params).union(cls._SIMPLIFIED_INGEST_ESSENTIAL_PARAMS)
+        # Background jobs pass these functions after parsing user parameters.
+        # They carry progress and warnings, even when advanced options are hidden.
+        allowed_params.update(key for key in ("stats_callback", "progress_callback")
+                              if callable(safe_params.get(key)))
 
         filtered = {k: v for k, v in safe_params.items() if k in allowed_params}
         removed = sorted(set(safe_params.keys()) - set(filtered.keys()))

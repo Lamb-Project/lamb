@@ -1,0 +1,182 @@
+"""Resume the approved subset without replaying completed work or prompting for terminal failures."""
+import asyncio
+import json
+import time
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+
+from lamb.aac.liteshell.shell import LiteShell, ShellResult
+from lamb.aac.liteshell.http_client import APIResponseError
+from lamb.moodle.imports import store_for_runtime
+from lamb.moodle.runtime import MoodleRuntime
+from tests.test_moodle_folders import folder, listed, reviewed
+from tests.test_moodle_folder_new_kb import prepare
+from tests.test_moodle_store import stores
+
+
+def run(shell, command, **kw):
+    response = asyncio.run(shell.execute(command, **kw))
+    assert response.success, response.error
+    return response.data
+
+
+def client(rt, post=None):
+    shell = LiteShell('', '', 'fixture', 1, user_id=7, moodle=rt)
+    sent = []
+    async def dispatch(path, **kw):
+        if path == '/creator/knowledgebases':
+            return {'kb_id':48}
+        sent.append(json.loads(kw['data']['moodle_provenance'])['source_path'])
+        if post:
+            return post(len(sent))
+        return {'status':'success','file_registry_id':len(sent)}
+    shell._http_client = SimpleNamespace(post=AsyncMock(side_effect=dispatch),
+                                         get=AsyncMock(return_value={'status':'completed'}))
+    return shell, sent
+
+
+def interrupt(rt, new=False):
+    shell, sent = client(rt)
+    cmd, approved = prepare(rt) if new else reviewed(rt, listed(rt))
+    # One successful transfer, then the delivery time budget elapses.
+    with patch('lamb.moodle.folders.time', SimpleNamespace(time=time.time, monotonic=Mock(side_effect=[0,0,61]))):
+        data = run(shell, cmd, confirmed=True, review=approved)
+    assert data['outcome']=='retryable' and data['counts']=={'completed':1,'not_started':2}
+    assert data['can_continue'] and len(sent)==1
+    return shell, sent, data
+
+
+def reconnect(rt, user=70):
+    snap = rt.store.snapshot()
+    token = rt._cipher.encrypt('rotated',organization_id=1,owner_id=7,base_url='https://moodle.test')
+    rt.store.save(dict(snap['record'],token_encrypted=token,moodle_user_id=user),
+                  expected_generation=snap['generation'],expected_policy=snap['policy'])
+    return MoodleRuntime(rt.store, cipher=rt._cipher, cache_root=rt.cache_root)
+
+
+@pytest.mark.parametrize('new', [True, False])
+def test_cross_session_resume_with_rotation_reads_only_pending_and_never_adopts_changes(folder, new):
+    rt, state, download = folder
+    shell, sent, initial = interrupt(rt,new)
+    before = len(download.calls)
+    state['files']['/same.md'] = b'changed after completion'
+    state['files']['/unit/deep/lesson.html'] = b'edited while paused'
+    state['files']['/added.md'] = b'unapproved'
+    shell.moodle = reconnect(rt)
+    info = run(shell,'moodle folder status '+initial['batch_id'])
+    assert info['outcome']=='retryable'
+    result = run(shell,info['next_command'],confirmed=True)
+    assert result['outcome']=='terminal_partial' and result['counts']=={'completed':2,'source_changed':1}
+    assert result['next_command'] is None and not result['can_continue']
+    assert len(download.calls)-before == 1
+    assert sent == ['/same.md','/unit/same.md']
+    assert shell._http_client.post.await_count == 2 + int(new)
+    assert run(shell,info['next_command']) == result
+
+
+def test_new_session_unchanged_files_complete_once_and_old_account_loses_access(folder):
+    rt, state, download = folder
+    shell, sent, initial = interrupt(rt)
+    before = len(download.calls)
+    shell.moodle = reconnect(rt,71)
+    wrong = asyncio.run(shell.execute(initial['next_command'],confirmed=True))
+    assert not wrong.success and len(sent)==1
+    shell.moodle = reconnect(rt)
+    with patch('lamb.moodle.runtime.MoodleScope.require_teacher', side_effect=PermissionError('role revoked')):
+        assert not asyncio.run(shell.execute(initial['next_command'],confirmed=True)).success
+    with patch.object(rt.store.db,'get_kb_registry_entry', return_value=None):
+        assert not asyncio.run(shell.execute(initial['next_command'],confirmed=True)).success
+    assert len(download.calls)==before
+    result = run(shell,initial['next_command'],confirmed=True)
+    assert result['outcome']=='completed' and len(set(sent))==len(sent)==3
+    assert len(download.calls)==before+2
+    assert run(shell,initial['next_command'])['next_command'] is None
+    assert len(download.calls)==before+2
+
+
+@pytest.mark.parametrize('all_failed', [True,False])
+def test_terminal_refusal_is_file_local_and_returns_no_continuation(folder,all_failed):
+    rt, _, download = folder
+    def answer(n):
+        if n==1 or all_failed:
+            raise APIResponseError(403,'not allowed')
+        return {'file_registry_id':n}
+    shell, sent = client(rt, answer)
+    cmd, approval = reviewed(rt,listed(rt))
+    data = run(shell,cmd,confirmed=True,review=approval)
+    assert data['outcome'] == ('failed' if all_failed else 'terminal_partial')
+    assert data['next_command'] is None and not data['can_continue']
+    assert data['files'][0]['status']=='failed' and data['files'][0]['action']
+    before = len(download.calls)
+    finish = 'moodle folder finish '+data['batch_id']
+    assert run(shell, finish)==data
+    assert len(download.calls)==before and len(sent)==3
+
+
+def test_bad_row_cannot_destroy_unrelated_rows_or_trigger_duplicate(folder):
+    rt, _, _ = folder
+    shell, sent, initial = interrupt(rt)
+    storage = store_for_runtime(rt)
+    ticket = storage.get('reviews',initial['batch_id'])
+    storage.put('reviews',ticket['children'][0],{'corrupt':True})
+    result = run(shell,initial['next_command'],confirmed=True)
+    assert result['counts']=={'completed':2,'unreadable':1}
+    assert len(set(sent))==len(sent)==3
+    assert result['outcome']=='reconciliation_needed' and result['next_command'] is None
+
+
+def test_polling_a_known_job_does_not_reread_the_document(folder):
+    rt, state, download = folder
+    cmd, approval = reviewed(rt,listed(rt))
+    shell, sent = client(rt)
+    shell._http_client.get.side_effect = [OSError('lost job reply'),{'status':'completed'},{'status':'completed'}]
+    result = run(shell,cmd,confirmed=True,review=approval)
+    assert result['outcome']=='running'
+    before = len(download.calls)
+    state['files'].clear()
+    shell._http_client.get.side_effect=None
+    resumed = run(shell,result['next_command'],confirmed=True)
+    assert resumed['outcome']=='completed' and len(sent)==3
+    assert len(download.calls)==before
+
+
+@pytest.mark.parametrize('outcome',['failed','terminal_partial','reconciliation_needed'])
+def test_terminal_batch_never_asks_aac_for_another_confirmation(outcome):
+    from tests.test_aac_legacy import agent,tool
+    a, _, shell = agent([])
+    shell.execute.return_value = ShellResult(True,data={'status':'partial','outcome':outcome,'can_continue':False})
+    result = asyncio.run(a._execute_tool(tool('moodle folder finish batch')))
+    assert not a.pending_action and result['action_executed'] is False
+
+
+def test_temporary_download_then_conversion_failure_and_quota_recovery(folder):
+    from lamb.moodle.documents import TemporaryDownloadError
+    import lamb.moodle.batch_resume as resume
+    rt, state, download = folder
+    shell, sent, data = interrupt(rt)
+    errors = [TemporaryDownloadError('read paused'), ValueError('private converter crash')]
+    def fail(*args):
+        raise errors.pop(0)
+    with patch.object(resume, 'prepared_source',side_effect=fail):
+        first = run(shell,data['next_command'],confirmed=True)
+    assert first['counts']=={'completed':1,'retryable':1,'conversion_failed':1}
+    assert 'private converter' not in json.dumps(first) and len(sent)==1
+    used = sum(p.stat().st_size for p in store_for_runtime(rt).root.rglob('*.json'))
+    with patch('lamb.moodle.import_store.MAX_OWNER_BYTES', used-1):
+        refused = asyncio.run(shell.execute(first['next_command'],confirmed=True))
+        assert not refused.success and 'full' in refused.error
+    final = run(shell,first['next_command'],confirmed=True)
+    assert final['counts']=={'completed':2,'conversion_failed':1} and len(sent)==2
+    assert final['outcome']=='terminal_partial' and not final['can_continue']
+
+
+def test_credential_rotation_does_not_transfer_an_unused_approval(folder):
+    rt, _, _ = folder
+    shell, sent = client(rt)
+    command, approved = reviewed(rt,listed(rt))
+    shell.moodle = reconnect(rt)
+    assert not asyncio.run(shell.execute(command,confirmed=True,review=approved)).success
+    assert not asyncio.run(shell.execute('moodle folder finish '+approved['review_id'],confirmed=True)).success
+    assert not sent

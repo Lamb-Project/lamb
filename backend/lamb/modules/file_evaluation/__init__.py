@@ -55,7 +55,7 @@ class FileEvalModule(ActivityModule):
     def _create_file_eval_jwt(self, activity: Dict[str, Any], user_email: str,
                                display_name: str, lms_user_id: str,
                                is_instructor: bool, lis_result_sourcedid: str = None,
-                               lms_instance: str = '') -> str:
+                               lms_instance: str = '', *, launch: Optional[LTIContext] = None) -> str:
         data = {
             "lti_type": "file_eval",
             "lti_resource_link_id": activity["resource_link_id"],
@@ -66,6 +66,11 @@ class FileEvalModule(ActivityModule):
             "lti_lms_instance": lms_instance,
             "is_instructor": is_instructor,
         }
+        if is_instructor and launch and launch.is_instructor and launch.launched_at:
+            # Carry the original LMS clock through return trips. Grading itself lasts longer.
+            data.update(lti_launched_at=launch.launched_at, lti_lms_email=launch.lms_email,
+                        lti_username=launch.username, lti_context_id=launch.context_id,
+                        lti_context_title=launch.context_title)
         if lis_result_sourcedid:
             data["lis_result_sourcedid"] = lis_result_sourcedid
         return lamb_auth.create_token(data, expires_delta=timedelta(days=7))
@@ -236,7 +241,7 @@ class FileEvalModule(ActivityModule):
         token = self._create_file_eval_jwt(
             activity, instructor_email, ctx.display_name,
             ctx.lms_user_id, is_instructor=True,
-            lms_instance=ctx.lms_instance,
+            lms_instance=ctx.lms_instance, launch=ctx,
         )
 
         public_base = module_public_base()

@@ -18,6 +18,7 @@ from openai import AsyncOpenAI
 import config
 from lamb.completions.connectors import openai as connector
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
+from tests.access_key_fixture import open_key
 
 
 DEFAULT_URL = "https://api.openai.com/v1"
@@ -244,19 +245,12 @@ async def test_missing_key_reaches_clients_as_failure(monkeypatch, provider_http
         RAG_Top_k=3, RAG_collections="")
     monkeypatch.setattr(runner, "get_assistant_details", lambda _: assistant)
     body = {"messages": copy.deepcopy(MESSAGES), "stream": stream}
-    if entrypoint == "create_completion" and not stream:
-        with pytest.raises(HTTPException) as error:
-            await runner.create_completion(body, assistant.id)
-        assert error.value.status_code == 500
-        assert "API Settings" in error.value.detail
-        assert provider_http == []
-        return
-    response = await getattr(runner, entrypoint)(body, assistant.id)
+    response = await getattr(runner, entrypoint)(body, assistant.id, key=open_key())
     service = Mock()
     service.add_user_message_and_create_if_needed.return_value = {"chat_id": "synthetic-chat"}
     monkeypatch.setattr(proxy, "chats_service", service)
     monkeypatch.setattr(proxy, "run_lamb_assistant", AsyncMock(return_value=response))
-    auth = SimpleNamespace(user={"id": 71, "email": resolver.assistant_owner},
+    auth = SimpleNamespace(user={"id": 71, "email": resolver.assistant_owner}, organization={"id": org["id"]},
                            can_access_assistant=Mock(return_value="owner"))
     forwarded = await proxy.proxy_assistant_chat(assistant.id,
         SimpleNamespace(json=AsyncMock(return_value=body)), auth)

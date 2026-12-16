@@ -57,7 +57,7 @@ else
     fi
     
     # Check for required variables
-    REQUIRED_VARS=("LAMB_WEB_HOST" "LAMB_BACKEND_HOST" "OWI_BASE_URL" "LAMB_DB_PATH")
+    REQUIRED_VARS=("LAMB_WEB_HOST" "LAMB_BACKEND_HOST" "LAMB_ADMIN_EMAIL" "LAMB_DB_PATH")
     for var in "${REQUIRED_VARS[@]}"; do
         if grep -q "^${var}=" "$BACKEND_ENV_FILE"; then
             echo "✅ Required variable present: $var"

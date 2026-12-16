@@ -9,6 +9,7 @@ import time
 from typing import Optional, Dict, Any
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
+from .replacement import require_current
 
 logger = get_logger(__name__, component="FILE_EVAL")
 
@@ -50,6 +51,8 @@ class GradeService:
             raise RuntimeError("No DB connection")
         try:
             conn.row_factory = _dict_factory
+            conn.execute("BEGIN IMMEDIATE")
+            require_current(conn, file_submission_id)
             existing = conn.execute(
                 "SELECT id FROM mod_file_eval_grades WHERE file_submission_id = ?",
                 (file_submission_id,),
@@ -63,8 +66,7 @@ class GradeService:
                      WHERE file_submission_id = ?""",
                     (score, comment, now, file_submission_id),
                 )
-                conn.commit()
-                return self.get_grade_by_submission(file_submission_id)  # type: ignore
+                return _commit_grade(conn, file_submission_id)
 
             grade_id = str(uuid.uuid4())
             conn.execute(
@@ -73,8 +75,7 @@ class GradeService:
                    VALUES (?, ?, ?, ?, ?, ?)""",
                 (grade_id, file_submission_id, score, comment, now, now),
             )
-            conn.commit()
-            return self.get_grade_by_submission(file_submission_id)  # type: ignore
+            return _commit_grade(conn, file_submission_id)
         finally:
             conn.close()
 
@@ -91,6 +92,8 @@ class GradeService:
             raise RuntimeError("No DB connection")
         try:
             conn.row_factory = _dict_factory
+            conn.execute("BEGIN IMMEDIATE")
+            require_current(conn, file_submission_id)
             existing = conn.execute(
                 "SELECT id FROM mod_file_eval_grades WHERE file_submission_id = ?",
                 (file_submission_id,),
@@ -112,8 +115,7 @@ class GradeService:
                        VALUES (?, ?, ?, ?, ?, ?, ?)""",
                     (grade_id, file_submission_id, ai_score, ai_comment, now, now, now),
                 )
-            conn.commit()
-            return self.get_grade_by_submission(file_submission_id)  # type: ignore
+            return _commit_grade(conn, file_submission_id)
         finally:
             conn.close()
 
@@ -138,6 +140,19 @@ class GradeService:
             return cur.rowcount
         finally:
             conn.close()
+
+
+def _commit_grade(conn, file_submission_id: str) -> Dict[str, Any]:
+    # Read the exact version we wrote before releasing the SQLite lock. A
+    # replacement may remove it as soon as the transaction has committed.
+    grade = conn.execute(
+        "SELECT * FROM mod_file_eval_grades WHERE file_submission_id = ?",
+        (file_submission_id,),
+    ).fetchone()
+    if grade is None:
+        raise RuntimeError("Grade write did not produce a row")
+    conn.commit()
+    return grade
 
 
 def _dict_factory(cursor, row):

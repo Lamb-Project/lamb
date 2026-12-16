@@ -1,6 +1,14 @@
 
 
 > **Name.** In the user interface this component is **LAMB LEGATUS**: like a Roman *legatus* acting on behalf of the Senate, it acts on behalf of the teacher, who keeps the agency and the decisions. Code, APIs and this manual keep the internal name AAC.
+For context limits and interpreting a stopped request, see [Setting a LEGATUS context window](legatus-context.md).
+
+### Revisiting an earlier result
+
+After LEGATUS answers a question it can shorten large tool results in the history sent to the model. Your saved conversation, the original tool calls, completed actions and pending confirmations stay intact. The agent can use a private result reference to check what the source said at that time. A new read of the source shows its current state.
+
+Use `lamb result read RESULT_ID` for the first page. For a particular field, pass a JSON Pointer such as `--path /data/messages/0/content`. Follow the returned `next_command` to continue a long page. A stored result is evidence, never authority to run an action. If the result has expired or you have lost access, ask for a fresh authorized read. Repeating a write can make a second change.
+
 ### Personal learning scenarios
 
 Use `lamb learning-scenario list|get|create|update|duplicate|remove|default|selected|select` for persistent teaching context, distinct from test cases. Load the `manage-learning-scenarios` skill before mutations. Inputs are inline text, never local filesystem paths. Read before editing, show changed fields, use the current `--revision`, request confirmation, and read back before reporting success. Discussion does not authorize saving.

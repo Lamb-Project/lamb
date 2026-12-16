@@ -1,44 +1,32 @@
 <script>
+  import { teamMember } from '$lib/session/team';
   import { onMount } from 'svelte';
+  import PromptSnippets from '$lib/components/promptTemplates/PromptSnippets.svelte';
   import { _, locale } from '$lib/i18n';
-  import { user } from '$lib/stores/userStore';
+  import { TemplatePager } from '$lib/stores/templatePager.svelte';
+  /** @typedef {import('$lib/stores/templatePager.svelte').PromptTemplate} PromptTemplate */
   import {
-    currentTab,
-    currentTemplates,
-    currentLoading,
-    currentTotal,
-    userTemplates,
-    sharedTemplates,
-    loadAllUserTemplates,
-    loadAllSharedTemplates,
-    switchTab,
-    createTemplate,
-    updateTemplate,
-    deleteTemplate,
-    duplicateTemplate,
-    toggleSharing,
-    selectedTemplateIds,
-    toggleTemplateSelection,
-    clearSelection,
-    exportSelected,
-    templateError
-  } from '$lib/stores/templateStore';
+    createTemplate, updateTemplate, deleteTemplate, duplicateTemplate,
+    toggleTemplateSharing, downloadTemplatesExport
+  } from '$lib/services/templateService';
   
   // Import filtering/pagination components
   import Pagination from '$lib/components/common/Pagination.svelte';
   import FilterBar from '$lib/components/common/FilterBar.svelte';
   import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
-  import { processListData } from '$lib/utils/listHelpers';
-  import { getAssistants } from '$lib/services/assistantService';
+  import AssistantPromptPicker from './AssistantPromptPicker.svelte';
   
+  let { standalone = false } = $props();
+
   // View state
   let view = $state('list'); // 'list' | 'create' | 'edit' | 'view'
+  /** @type {PromptTemplate | null} */
   let editingTemplate = $state(null);
   let showDeleteModal = $state(false);
+  /** @type {PromptTemplate | null} */
   let templateToDelete = $state(null);
   let isDeleting = $state(false);
   let showImportModal = $state(false);
-  let userAssistants = $state([]);
   
   // Form state
   let formData = $state({
@@ -49,107 +37,37 @@
     is_shared: false
   });
   
-  // Client-side filtering/sorting/pagination state
-  let displayTemplates = $state([]);
-  let searchTerm = $state('');
-  let sortBy = $state('updated_at');
-  let sortOrder = $state('desc');
-  let currentPage = $state(1);
-  let itemsPerPage = $state(10);
-  let totalPages = $state(1);
-  let totalItems = $state(0);
-  
-  // Load templates on mount
+  const pager = new TemplatePager();
+  /** @type {number[]} */
+  let selectedTemplateIds = $state([]);
+  let busy = $state(false);
+  let problem = $state('');
+  let mounted = false;
+
   onMount(() => {
-    loadAllUserTemplates();
+    mounted = true;
+    void pager.refresh();
+    return () => {
+      mounted = false;
+      pager.cancel();
+    };
   });
-  
-  // Apply client-side filtering/sorting/pagination
-  function applyFiltersAndPagination() {
-    const allTemplates = $currentTab === 'my' ? $userTemplates : $sharedTemplates;
-    
-    const result = processListData(allTemplates, {
-      search: searchTerm,
-      searchFields: ['name', 'description', 'system_prompt', 'prompt_template'],
-      filters: {},
-      sortBy,
-      sortOrder,
-      page: currentPage,
-      itemsPerPage
-    });
-    
-    displayTemplates = result.items;
-    totalItems = result.filteredCount;
-    totalPages = result.totalPages;
-    currentPage = result.currentPage;
+
+  function clearSelection() {
+    selectedTemplateIds = [];
   }
-  
-  // Watch for template store changes and reapply filters
-  $effect(() => {
-    // Trigger when templates or tab changes
-    $userTemplates;
-    $sharedTemplates;
-    $currentTab;
-    if (view === 'list') {
-      applyFiltersAndPagination();
-    }
-  });
-  
-  // Handle tab switch
-  async function handleTabSwitch(tab) {
-    currentTab.set(tab);
+
+  /** @param {'my' | 'shared'} tab */
+  function handleTabSwitch(tab) {
     clearSelection();
-    searchTerm = ''; // Reset search on tab switch
-    currentPage = 1;
-    
-    // Load all templates for the new tab
-    if (tab === 'my') {
-      await loadAllUserTemplates();
-    } else {
-      await loadAllSharedTemplates();
-    }
+    problem = '';
+    void pager.change({ tab, search: '' });
   }
-  
-  function handleMyTabClick() {
-    handleTabSwitch('my');
-  }
-  
-  function handleSharedTabClick() {
-    handleTabSwitch('shared');
-  }
-  
-  // Filter/Sort/Pagination event handlers
-  function handleSearchChange(event) {
-    searchTerm = event.detail.value;
-    currentPage = 1;
-    applyFiltersAndPagination();
-  }
-  
-  function handleSortChange(event) {
-    sortBy = event.detail.sortBy;
-    sortOrder = event.detail.sortOrder;
-    applyFiltersAndPagination();
-  }
-  
-  function handlePageChange(event) {
-    currentPage = event.detail.page;
-    applyFiltersAndPagination();
-  }
-  
-  function handleItemsPerPageChange(event) {
-    itemsPerPage = event.detail.itemsPerPage;
-    currentPage = 1;
-    applyFiltersAndPagination();
-  }
-  
+
   function handleClearFilters() {
-    searchTerm = '';
-    sortBy = 'updated_at';
-    sortOrder = 'desc';
-    currentPage = 1;
-    applyFiltersAndPagination();
+    void pager.change({ search: '', sortBy: 'updated_at', sortOrder: 'desc' });
   }
-  
+
   function handleCancelDeleteModal() {
     showDeleteModal = false;
     templateToDelete = null;
@@ -169,6 +87,7 @@
   }
   
   // Handle view template (clicking on template in list)
+  /** @param {PromptTemplate} template */
   function handleView(template) {
     editingTemplate = template;
     formData = {
@@ -182,6 +101,7 @@
   }
   
   // Handle edit template
+  /** @param {PromptTemplate} template */
   function handleEdit(template) {
     editingTemplate = template;
     formData = {
@@ -194,185 +114,173 @@
     view = 'edit';
   }
   
-  // Event handler that finds template by ID from event
-  function handleEditClick(event) {
-    const templateId = parseInt(event.currentTarget.dataset.templateId);
-    const template = $currentTemplates.find(t => t.id === templateId);
-    if (template) handleEdit(template);
+  /** @param {number} id */
+  function toggleTemplateSelection(id) {
+    selectedTemplateIds = selectedTemplateIds.includes(id)
+      ? selectedTemplateIds.filter(other => other !== id)
+      : [...selectedTemplateIds, id];
   }
-  
-  function handleToggleSharingClick(event) {
-    const templateId = parseInt(event.currentTarget.dataset.templateId);
-    const template = $currentTemplates.find(t => t.id === templateId);
-    if (template) handleToggleSharing(template);
-  }
-  
-  function handleDeleteRequestClick(event) {
-    const templateId = parseInt(event.currentTarget.dataset.templateId);
-    const template = $currentTemplates.find(t => t.id === templateId);
-    if (template) handleDeleteRequest(template);
-  }
-  
-  function handleDuplicateClick(event) {
-    const templateId = parseInt(event.currentTarget.dataset.templateId);
-    const template = $currentTemplates.find(t => t.id === templateId);
-    if (template) handleDuplicate(template);
-  }
-  
-  function handleSelectionChange(event) {
-    const templateId = parseInt(event.currentTarget.dataset.templateId);
-    toggleTemplateSelection(templateId);
-  }
-  
-  function handleViewClick(event) {
-    const templateId = parseInt(event.currentTarget.dataset.templateId);
-    const template = $currentTemplates.find(t => t.id === templateId);
-    if (template) handleView(template);
-  }
-  
-  // Import from assistant
-  async function handleImportFromAssistant() {
-    // Load user's assistants
-    try {
-      const response = await getAssistants(100, 0);
-      userAssistants = response.assistants || [];
-      showImportModal = true;
-    } catch (error) {
-      console.error('Error loading assistants:', error);
-    }
-  }
-  
+
+  /** @param {import('$lib/stores/templatePager.svelte').AssistantPrompt} assistant */
   function handleSelectAssistant(assistant) {
     formData.system_prompt = assistant.system_prompt || '';
     formData.prompt_template = assistant.prompt_template || '';
     if (!formData.name) {
-      formData.name = `Template from ${assistant.name}`;
+      formData.name = $_('templatePages.fromAssistant', { values: { name: assistant.name } });
     }
     showImportModal = false;
   }
   
-  // Handle save (create or update)
-  async function handleSave() {
+  /** @param {() => Promise<void>} action */
+  async function commitChange(action) {
+    if (busy) return;
+    busy = true;
+    problem = '';
     try {
-      if (editingTemplate) {
-        // Update
-        await updateTemplate(editingTemplate.id, formData);
-      } else {
-        // Create
-        await createTemplate(formData);
+      await action();
+      if (mounted) {
+        view = 'list';
+        editingTemplate = null;
+        await pager.refresh();
       }
-      view = 'list';
-      editingTemplate = null;
-    } catch (error) {
-      // Error is handled by store
+    } catch {
+      problem = 'action';
+    } finally {
+      busy = false;
     }
   }
-  
-  // Handle cancel
+
+  async function handleSave() {
+    await commitChange(async () => {
+      const expected = editingTemplate?.id;
+      const result = expected
+        ? await updateTemplate(expected, formData)
+        : await createTemplate(formData);
+      if (!Number.isSafeInteger(result?.id) || result.id <= 0 || (expected && result.id !== expected)) {
+        throw new Error('Missing template receipt');
+      }
+    });
+  }
+
   function handleCancel() {
+    if (busy) return;
     view = 'list';
     editingTemplate = null;
+    if (problem) void pager.refresh();
+    problem = '';
   }
-  
-  // Handle delete request
+
+  /** @param {PromptTemplate} template */
   function handleDeleteRequest(template) {
     templateToDelete = template;
     showDeleteModal = true;
   }
-  
-  // Handle delete confirm
+
   async function handleDeleteConfirm() {
-    if (templateToDelete) {
-      isDeleting = true;
-      try {
-        await deleteTemplate(templateToDelete.id);
-        showDeleteModal = false;
-        templateToDelete = null;
-      } catch (error) {
-        // Error is handled by store
-      } finally {
-        isDeleting = false;
-      }
+    if (!templateToDelete || busy) return;
+    const id = templateToDelete.id;
+    isDeleting = true;
+    try {
+      await commitChange(async () => {
+        await deleteTemplate(id);
+        selectedTemplateIds = selectedTemplateIds.filter(item => item !== id);
+      });
+    } finally {
+      isDeleting = false;
+      handleCancelDeleteModal();
     }
   }
-  
-  // Handle duplicate
+
+  /** @param {PromptTemplate} template */
   async function handleDuplicate(template) {
-    try {
-      await duplicateTemplate(template.id);
-    } catch (error) {
-      // Error is handled by store
-    }
+    await commitChange(async () => {
+      const copy = await duplicateTemplate(template.id);
+      if (!Number.isSafeInteger(copy?.id) || copy.id <= 0 || copy.id === template.id) {
+        throw new Error('Missing copy receipt');
+      }
+    });
   }
-  
-  // Handle share toggle
+
+  /** @param {PromptTemplate} template */
   async function handleToggleSharing(template) {
-    try {
-      await toggleSharing(template.id, !template.is_shared);
-    } catch (error) {
-      // Error is handled by store
-    }
+    await commitChange(async () => {
+      const saved = await toggleTemplateSharing(template.id, !template.is_shared);
+      if (saved?.id !== template.id || saved.is_shared !== !template.is_shared) {
+        throw new Error('Missing visibility receipt');
+      }
+    });
   }
-  
-  // Handle export
+
   async function handleExport() {
+    if (busy || !selectedTemplateIds.length) return;
+    busy = true;
+    problem = '';
     try {
-      await exportSelected();
-    } catch (error) {
-      // Error is handled by store
+      await downloadTemplatesExport([...selectedTemplateIds]);
+      clearSelection();
+    } catch {
+      problem = 'export';
+    } finally {
+      busy = false;
     }
   }
 </script>
 
-<!-- Content Only - No page wrapper or header navigation -->
-<div class="w-full">
-  
-  {#if view === 'list'}
-  
-  <!-- Error Message -->
-  {#if $templateError}
-    <div class="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded relative">
-      <span class="block sm:inline">{$templateError}</span>
-    </div>
+<div class="w-full" aria-busy={busy}>
+  {#if problem}
+    <p role="alert" class="mb-4 rounded bg-red-50 px-4 py-3 text-red-700">
+      {problem === 'export' ? $_('templatePages.export') : $_('templatePages.action')}
+    </p>
   {/if}
-  
-    <!-- List View -->
-    <div class="bg-white shadow rounded-lg">
+  {#if view === 'list'}
+    {#if standalone}
+      <header class="mb-8 px-6">
+        <h1 class="text-3xl font-bold text-gray-900">
+          {$locale ? $_('promptTemplates.title') : 'Prompt Templates'}
+        </h1>
+        <p class="mt-2 text-sm text-gray-600">
+          {$locale ? $_('promptTemplates.description') : 'Create and manage reusable prompt templates for your assistants'}
+        </p>
+      </header>
+    {/if}
+
+  <!-- List View -->
+    <div class="bg-white shadow rounded-lg" inert={busy}>
       <!-- Tabs and Actions -->
       <div class="border-b border-gray-200">
         <div class="flex justify-between items-center px-6 py-4">
           <div class="flex space-x-4">
             <button
-              onclick={handleMyTabClick}
-              class="px-4 py-2 text-sm font-medium rounded-md {$currentTab === 'my' ? 'bg-brand text-white' : 'text-gray-600 hover:text-gray-900'}"
+              onclick={() => handleTabSwitch('my')}
+              class="px-4 py-2 text-sm font-medium rounded-md {pager.tab === 'my' ? 'bg-brand text-white' : 'text-gray-600 hover:text-gray-900'}"
             >
               {$locale ? $_('promptTemplates.myTemplates', { default: 'My Templates' }) : 'My Templates'}
-              {#if $currentTab === 'my'}
+              {#if pager.tab === 'my' && !pager.loading && !pager.error}
                 <span class="ml-2 bg-white bg-opacity-30 text-white py-0.5 px-2 rounded-full text-xs">
-                  {$currentTotal}
+                  {pager.total}
                 </span>
               {/if}
             </button>
             <button
-              onclick={handleSharedTabClick}
-              class="px-4 py-2 text-sm font-medium rounded-md {$currentTab === 'shared' ? 'bg-brand text-white' : 'text-gray-600 hover:text-gray-900'}"
+              onclick={() => handleTabSwitch('shared')}
+              class="px-4 py-2 text-sm font-medium rounded-md {pager.tab === 'shared' ? 'bg-brand text-white' : 'text-gray-600 hover:text-gray-900'}"
             >
               {$locale ? $_('promptTemplates.sharedTemplates', { default: 'Shared Templates' }) : 'Shared Templates'}
-              {#if $currentTab === 'shared'}
+              {#if pager.tab === 'shared' && !pager.loading && !pager.error}
                 <span class="ml-2 bg-white bg-opacity-30 text-white py-0.5 px-2 rounded-full text-xs">
-                  {$currentTotal}
+                  {pager.total}
                 </span>
               {/if}
             </button>
           </div>
           
           <div class="flex space-x-2">
-            {#if $selectedTemplateIds.length > 0}
+            {#if selectedTemplateIds.length > 0}
               <button
                 onclick={handleExport}
                 class="px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 rounded-md"
               >
-                {$locale ? $_('promptTemplates.export', { default: 'Export' }) : 'Export'} ({$selectedTemplateIds.length})
+                {$locale ? $_('promptTemplates.export', { default: 'Export' }) : 'Export'} ({selectedTemplateIds.length})
               </button>
               <button
                 onclick={clearSelection}
@@ -381,7 +289,7 @@
                 {$locale ? $_('common.clearSelection', { default: 'Clear' }) : 'Clear'}
               </button>
             {/if}
-            {#if $currentTab === 'my'}
+            {#if pager.tab === 'my'}
               <button
                 onclick={handleCreate}
                 class="px-4 py-2 text-sm font-medium text-white bg-brand hover:bg-brand-hover rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand"
@@ -394,7 +302,7 @@
       </div>
 
       <!-- Info message for shared tab -->
-      {#if $currentTab === 'shared'}
+      {#if pager.tab === 'shared'}
         <div class="mx-6 mt-4 mb-4 p-3 bg-blue-50 border border-blue-200 rounded-md">
           <div class="flex">
             <div class="flex-shrink-0">
@@ -414,7 +322,7 @@
       <!-- Filter Bar -->
       <FilterBar
         searchPlaceholder={$locale ? $_('promptTemplates.searchPlaceholder', { default: 'Search templates...' }) : 'Search templates...'}
-        searchValue={searchTerm}
+        searchValue={pager.search}
         filters={[]}
         filterValues={{}}
         sortOptions={[
@@ -422,36 +330,43 @@
           { value: 'updated_at', label: $locale ? $_('common.sortByUpdated', { default: 'Last Modified' }) : 'Last Modified' },
           { value: 'created_at', label: $locale ? $_('common.sortByCreated', { default: 'Created Date' }) : 'Created Date' }
         ]}
-        {sortBy}
-        {sortOrder}
-        on:searchChange={handleSearchChange}
-        on:sortChange={handleSortChange}
+        sortBy={pager.sortBy}
+        sortOrder={pager.sortOrder}
+        on:searchChange={event => pager.change({ search: event.detail.value }, true)}
+        on:sortChange={event => pager.change({ sortBy: event.detail.sortBy || 'updated_at', sortOrder: event.detail.sortOrder })}
         on:clearFilters={handleClearFilters}
       />
       
       <!-- Results count -->
       <div class="flex justify-between items-center mb-4 px-6">
         <div class="text-sm text-gray-600">
-          {#if searchTerm}
-            Showing <span class="font-medium">{totalItems}</span> of <span class="font-medium">{$currentTab === 'my' ? $userTemplates.length : $sharedTemplates.length}</span> templates
-          {:else}
-            <span class="font-medium">{totalItems}</span> templates
+          {#if !pager.error && !pager.loading}
+            {pager.search.trim()
+              ? $_('templatePages.matches', { values: { count: pager.total } })
+              : $_('templateList.count', { values: { count: pager.total } })}
           {/if}
         </div>
       </div>
 
       <!-- Templates List -->
       <div class="divide-y divide-gray-200">
-        {#if $currentLoading}
+        {#if pager.error}
+          <div class="px-6 py-6 text-center" role="alert">
+            {pager.error === 'length' ? $_('templatePages.length') : $_('templatePages.read')}
+            {#if pager.error === 'read'}
+              <button type="button" class="ml-2 underline" onclick={() => pager.refresh()}>{$_('common.retry')}</button>
+            {/if}
+          </div>
+        {:else if pager.loading}
           <div class="px-6 py-12 text-center text-gray-500">
             {$locale ? $_('common.loading', { default: 'Loading...' }) : 'Loading...'}
           </div>
-        {:else if displayTemplates.length === 0}
-          {#if ($currentTab === 'my' ? $userTemplates.length : $sharedTemplates.length) === 0}
+        {:else if pager.items.length === 0}
+          {#if !pager.search.trim()}
             <!-- No templates at all -->
             <div class="px-6 py-12 text-center">
               <p class="text-gray-500">
-                {$currentTab === 'my' 
+                {pager.tab === 'my'
                   ? ($locale ? $_('promptTemplates.noTemplates', { default: 'No templates yet. Create your first template!' }) : 'No templates yet. Create your first template!')
                   : ($locale ? $_('promptTemplates.noShared', { default: 'No shared templates available' }) : 'No shared templates available')}
               </p>
@@ -459,29 +374,30 @@
           {:else}
             <!-- No results match filters -->
             <div class="px-6 py-12 text-center">
-              <p class="text-gray-500 mb-4">No templates match your search</p>
+              <p class="text-gray-500 mb-4">{$_('promptTemplates.noResults')}</p>
               <button 
                 onclick={handleClearFilters}
                 class="text-brand hover:text-brand-hover hover:underline focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand rounded-md px-3 py-1"
               >
-                Clear search
+                {$_('templateList.clear')}
               </button>
             </div>
           {/if}
         {:else}
-          {#each displayTemplates as template (template.id)}
+          {#each pager.items as template (template.id)}
             <div class="px-6 py-4 hover:bg-gray-50">
               <div class="flex items-start justify-between">
                 <div class="flex items-start space-x-3 flex-1">
                   <input
                     type="checkbox"
-                    checked={$selectedTemplateIds.includes(template.id)}
-                    onchange={handleSelectionChange}
+                    aria-label={$_('templateList.select', { values: { name: template.name } })}
+                    checked={selectedTemplateIds.includes(template.id)}
+                    onchange={() => toggleTemplateSelection(template.id)}
                     data-template-id={template.id}
                     class="mt-1 h-4 w-4 text-brand rounded"
                   />
                   <button
-                    onclick={handleViewClick}
+                    onclick={() => handleView(template)}
                     data-template-id={template.id}
                     class="flex-1 text-left hover:bg-gray-50 rounded p-2 -m-2"
                   >
@@ -491,14 +407,14 @@
                     {/if}
                     <div class="mt-2 flex items-center space-x-4 text-xs text-gray-500">
                       {#if template.owner_name}
-                        <span>By: {template.owner_name}</span>
+                        <span>{$_('templateList.owner', { values: { name: template.owner_name } })}</span>
                       {/if}
                       {#if template.is_shared}
                         <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">
-                          Shared
+                          {$_('templateList.shared')}
                         </span>
                       {/if}
-                      <span>Updated: {new Date(template.updated_at * 1000).toLocaleDateString()}</span>
+                      <span>{$_('templateList.updated', { values: { date: new Date(template.updated_at * 1000).toLocaleDateString($locale || 'en') } })}</span>
                     </div>
                   </button>
                 </div>
@@ -506,21 +422,21 @@
                 <div class="flex space-x-2 ml-4">
                   {#if template.is_owner}
                     <button
-                      onclick={handleEditClick}
+                      onclick={() => handleEdit(template)}
                       data-template-id={template.id}
                       class="px-3 py-1 text-sm text-brand hover:text-brand-hover"
                     >
                       {$locale ? $_('common.edit', { default: 'Edit' }) : 'Edit'}
                     </button>
-                    <button
-                      onclick={handleToggleSharingClick}
+                    {#if !teamMember}<button
+                      onclick={() => handleToggleSharing(template)}
                       data-template-id={template.id}
                       class="px-3 py-1 text-sm text-gray-600 hover:text-gray-700"
                     >
-                      {template.is_shared ? 'Unshare' : 'Share'}
-                    </button>
+                      {template.is_shared ? $_('templateList.unshare') : $_('templateList.share')}
+                    </button>{/if}
                     <button
-                      onclick={handleDeleteRequestClick}
+                      onclick={() => handleDeleteRequest(template)}
                       data-template-id={template.id}
                       class="px-3 py-1 text-sm text-red-600 hover:text-red-700"
                     >
@@ -528,7 +444,7 @@
                     </button>
                   {/if}
                   <button
-                    onclick={handleDuplicateClick}
+                    onclick={() => handleDuplicate(template)}
                     data-template-id={template.id}
                     class="px-3 py-1 text-sm text-gray-600 hover:text-gray-700"
                   >
@@ -542,15 +458,15 @@
       </div>
       
       <!-- Pagination -->
-      {#if totalPages > 1}
+      {#if !pager.loading && !pager.error && pager.total > 0}
         <Pagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          totalItems={totalItems}
-          itemsPerPage={itemsPerPage}
+          currentPage={pager.page}
+          totalPages={pager.pages}
+          totalItems={pager.total}
+          itemsPerPage={pager.limit}
           itemsPerPageOptions={[5, 10, 25, 50, 100]}
-          on:pageChange={handlePageChange}
-          on:itemsPerPageChange={handleItemsPerPageChange}
+          on:pageChange={event => pager.change({ page: event.detail.page })}
+          on:itemsPerPageChange={event => pager.change({ limit: event.detail.itemsPerPage })}
         />
       {/if}
     </div>
@@ -563,29 +479,31 @@
       <!-- Header -->
       <div class="mb-6 pb-4 border-b border-gray-200 flex justify-between items-center">
         <h2 class="text-2xl font-bold text-gray-900">
-          {view === 'view' ? 'View Template' : editingTemplate ? 'Edit Template' : 'Create Template'}
+          {view === 'view' ? $_('promptTemplates.viewTemplate') : editingTemplate ? $_('promptTemplates.editTemplate') : $_('promptTemplates.createTemplate')}
         </h2>
         {#if view === 'create'}
           <button
-            onclick={handleImportFromAssistant}
+            onclick={() => { problem = ''; showImportModal = true; }}
+            disabled={busy}
             class="px-4 py-2 border border-gray-300 text-sm rounded-md text-gray-700 bg-white hover:bg-gray-50"
           >
-            Import from Assistant
+            {$_('promptTemplates.importFromAssistant')}
           </button>
         {/if}
       </div>
       
       <!-- Form -->
-      <form onsubmit={(e) => { e.preventDefault(); handleSave(); }}>
+      <form inert={busy} onsubmit={(e) => { e.preventDefault(); handleSave(); }}>
         
         <!-- Name -->
         <div class="mb-6">
           <label for="name" class="block text-sm font-semibold text-gray-700 mb-2">
-            Name *
+            {$_('promptTemplates.name')} *
           </label>
           <input
             type="text"
             id="name"
+            maxlength="255"
             bind:value={formData.name}
             required
             disabled={view === 'view'}
@@ -596,22 +514,23 @@
         <!-- Description -->
         <div class="mb-6">
           <label for="description" class="block text-sm font-semibold text-gray-700 mb-2">
-            Description
+            {$_('assistants.fields.description')}
           </label>
           <textarea
             id="description"
+            maxlength="1000"
             bind:value={formData.description}
             rows="3"
             disabled={view === 'view'}
             class="w-full px-4 py-3 text-base rounded-md border border-gray-300 shadow-sm focus:border-brand focus:ring-brand sm:text-sm {view === 'view' ? 'bg-gray-50' : ''}"
-            placeholder="Brief description of this template's purpose"
+            placeholder={$_('templateList.describe')}
           ></textarea>
         </div>
 
         <!-- System Prompt -->
         <div class="mb-6">
           <label for="system_prompt" class="block text-sm font-semibold text-gray-700 mb-2">
-            System Prompt
+            {$_('promptTemplates.systemPrompt')}
           </label>
           <textarea
             id="system_prompt"
@@ -619,14 +538,17 @@
             rows="10"
             disabled={view === 'view'}
             class="w-full px-4 py-3 text-base rounded-md border border-gray-300 shadow-sm focus:border-brand focus:ring-brand font-mono sm:text-sm {view === 'view' ? 'bg-gray-50' : ''}"
-            placeholder="Define the assistant's role and personality..."
+            placeholder={$_('assistants.form.systemPrompt.placeholder')}
           ></textarea>
+          {#if view !== 'view'}
+            <PromptSnippets bind:value={formData.system_prompt} />
+          {/if}
         </div>
 
         <!-- Prompt Template -->
         <div class="mb-6">
           <label for="prompt_template" class="block text-sm font-semibold text-gray-700 mb-2">
-            Prompt Template
+            {$_('promptTemplates.promptTemplate')}
           </label>
           <textarea
             id="prompt_template"
@@ -634,15 +556,15 @@
             rows="10"
             disabled={view === 'view'}
             class="w-full px-4 py-3 text-base rounded-md border border-gray-300 shadow-sm focus:border-brand focus:ring-brand font-mono sm:text-sm {view === 'view' ? 'bg-gray-50' : ''}"
-            placeholder="e.g. Use the context to answer the question: user_input"
+            placeholder={$_('templateList.templateExample', { values: { context: '{context}', user_input: '{user_input}' } })}
           ></textarea>
           <p class="mt-2 text-xs text-gray-500">
-            Use &#123;context&#125; and &#123;user_input&#125; as placeholders
+            {$_('promptTemplates.templateHint', { values: { context: '{context}', user_input: '{user_input}' } })}
           </p>
         </div>
 
         <!-- Share Toggle -->
-        {#if !editingTemplate || editingTemplate.is_owner}
+        {#if !teamMember && (!editingTemplate || editingTemplate.is_owner)}
           <div class="mb-8 flex items-center">
             <input
               type="checkbox"
@@ -652,7 +574,7 @@
               class="h-4 w-4 text-brand border-gray-300 rounded focus:ring-brand"
             />
             <label for="is_shared" class="ml-3 text-sm text-gray-700">
-              Share with organization
+              {$_('promptTemplates.shareWithOrg')}
             </label>
           </div>
         {/if}
@@ -665,7 +587,7 @@
               onclick={handleCancel}
               class="px-6 py-2 text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand"
             >
-              Back
+              {$_('common.back')}
             </button>
             {#if editingTemplate && editingTemplate.is_owner}
               <button
@@ -673,7 +595,7 @@
                 onclick={() => { view = 'edit'; }}
                 class="px-6 py-2 text-sm font-medium text-white bg-brand hover:bg-brand-hover rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand"
               >
-                Edit
+                {$_('common.edit')}
               </button>
             {/if}
           {:else}
@@ -682,13 +604,14 @@
               onclick={handleCancel}
               class="px-6 py-2 text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand"
             >
-              Cancel
+              {$_('common.cancel')}
             </button>
             <button
               type="submit"
+              disabled={busy}
               class="px-6 py-2 text-sm font-medium text-white bg-brand hover:bg-brand-hover rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand"
             >
-              Save
+              {busy ? $_('common.saving') : $_('common.save')}
             </button>
           {/if}
         </div>
@@ -711,52 +634,6 @@
 
   <!-- Import from Assistant Modal -->
   {#if showImportModal}
-    <div class="fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50">
-      <div class="bg-white rounded-lg p-6 max-w-2xl w-full max-h-[80vh] flex flex-col">
-        <div class="flex justify-between items-center mb-4">
-          <h3 class="text-lg font-medium text-gray-900">
-            {$locale ? $_('promptTemplates.selectAssistant', { default: 'Select Assistant to Import' }) : 'Select Assistant to Import'}
-          </h3>
-          <button
-            onclick={() => showImportModal = false}
-            class="text-gray-400 hover:text-gray-500"
-            aria-label="Close modal"
-          >
-            <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-            </svg>
-          </button>
-        </div>
-        <div class="flex-1 overflow-y-auto">
-          {#if userAssistants.length === 0}
-            <p class="text-center text-gray-500 py-8">No assistants found</p>
-          {:else}
-            <div class="space-y-2">
-              {#each userAssistants as assistant (assistant.id)}
-                <button
-                  onclick={() => handleSelectAssistant(assistant)}
-                  class="w-full text-left px-4 py-3 border border-gray-200 rounded-lg hover:border-brand hover:bg-gray-50"
-                >
-                  <h4 class="font-medium text-gray-900">{assistant.name}</h4>
-                  {#if assistant.description}
-                    <p class="text-sm text-gray-600 mt-1">{assistant.description}</p>
-                  {/if}
-                </button>
-              {/each}
-            </div>
-          {/if}
-        </div>
-        <div class="mt-4 flex justify-end">
-          <button
-            onclick={() => showImportModal = false}
-            class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-200 hover:bg-gray-300 rounded-md"
-          >
-            {$locale ? $_('common.cancel', { default: 'Cancel' }) : 'Cancel'}
-          </button>
-        </div>
-      </div>
-    </div>
+    <AssistantPromptPicker onpick={handleSelectAssistant} oncancel={() => showImportModal = false} />
   {/if}
-
 </div>
-

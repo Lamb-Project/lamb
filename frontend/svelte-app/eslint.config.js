@@ -1,3 +1,4 @@
+import { resilience } from './scripts/resilience.js';
 import prettier from 'eslint-config-prettier';
 import js from '@eslint/js';
 import { includeIgnoreFile } from '@eslint/compat';
@@ -13,6 +14,11 @@ export default [
 	js.configs.recommended,
 	...svelte.configs.recommended,
 	prettier,
+	{
+		files: ['src/**/*.svelte'],
+		plugins: { lamb: { rules: { resilience } } },
+		rules: { 'lamb/resilience': 'error' }
+	},
 	...svelte.configs.prettier,
 	{
 		languageOptions: {

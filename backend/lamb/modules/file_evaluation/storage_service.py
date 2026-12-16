@@ -10,8 +10,8 @@ Rows written before this layout hold an absolute path under
 ``.../uploads/file-eval/``; ``resolve_path`` maps those onto the current root.
 """
 import os
+import uuid
 import re
-import shutil
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -56,17 +56,24 @@ class FileStorageService:
         """Persist a file and return its path relative to the uploads root (stored in DB)."""
         activity_dir = cls.ensure_activity_directory(activity_id)
 
-        if previous_file_path:
-            cls.delete_path(previous_file_path)
-
+        # A same-name resubmission can occur in the same second. Always use
+        # a distinct path, and never unlink an earlier working copy on failure.
         sanitized = cls._sanitize_filename(file_name)
         ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        dest_name = f"{submission_id}_{ts}_{sanitized}"
-
-        with open(os.path.join(activity_dir, dest_name), "wb") as fh:
-            fh.write(file_bytes)
-
-        return f"{activity_id}/{dest_name}"
+        dest_name = f"{submission_id}_{ts}_{uuid.uuid4().hex}_{sanitized}"
+        stored = f"{activity_id}/{dest_name}"
+        handle = open(os.path.join(activity_dir, dest_name), "xb")
+        try:
+            with handle:
+                handle.write(file_bytes)
+                handle.flush()
+                os.fsync(handle.fileno())
+        except BaseException:
+            cls.delete_path(stored)
+            raise
+        if previous_file_path:
+            cls.delete_path(previous_file_path)
+        return stored
 
     @classmethod
     def resolve_path(cls, stored_path: Optional[str]) -> Optional[str]:
@@ -95,9 +102,8 @@ class FileStorageService:
         abs_path = cls.resolve_path(stored_path)
         if not abs_path:
             return
-        if os.path.isdir(abs_path):
-            shutil.rmtree(abs_path, ignore_errors=True)
-        elif os.path.isfile(abs_path):
+        # A submission cleanup may unlink one file, never an activity folder.
+        if os.path.isfile(abs_path):
             try:
                 os.remove(abs_path)
             except OSError:
@@ -107,4 +113,5 @@ class FileStorageService:
     def _sanitize_filename(file_name: str) -> str:
         base = os.path.basename(file_name or "")
         cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", base).strip("._")
-        return cleaned or "submission"
+        stem, ext = os.path.splitext(cleaned)
+        return (stem[:128] + ext[:16]) or "submission"

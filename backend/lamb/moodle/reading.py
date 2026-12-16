@@ -159,13 +159,15 @@ def helper_call(target, system, user, *, json_mode=False, max_tokens=3000):
             **request_options(target['model'])}
     if json_mode:
         body['response_format'] = {'type': 'json_object'}
+    from lamb.aac.context_budget import guard_utility, complete_message
+    guard_utility(body, target)
     try:
         with OpenAI(api_key=target['api_key'], base_url=target['base_url'], timeout=HELPER_TIMEOUT, max_retries=1) as client:
-            message = client.chat.completions.create(**body).choices[0].message
+            response = client.chat.completions.create(**body)
     except Exception as exc:
         # Provider errors may carry endpoints; report the class only.
         raise ValueError(f'The helper model ({target["provider"]}/{target["model"]}) did not answer: {type(exc).__name__}') from None
-    text = (message.content or '').strip()
+    text = (complete_message(response).content or '').strip()
     if not text:
         raise ValueError('The helper model returned an empty answer')
     return text

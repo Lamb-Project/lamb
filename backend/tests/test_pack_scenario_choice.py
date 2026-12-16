@@ -11,3 +11,19 @@ def test_only_a_selected_scenario_is_used_without_asking():
     assert 'If a scenario is already relevant, use it without a redundant interview' not in text
     assert 'If the scenario selected for this session is relevant, use it without a redundant interview' in text
     assert 'only in the list is not selected' in text
+
+
+def test_zero_and_source_failures_have_different_next_actions():
+    text = SKILL.read_text()
+    assert 'Empty activity produces an honest no-activity report' not in text
+    assert 'every applicable source was read' in text and 'total_conversations' in text
+    assert 'source_status' in text and 'overall total is unknown' in text
+    assert 'If analysis-context fails' in text and 'do not prepare a report' in text
+
+
+def test_an_interruption_or_a_new_test_request_does_not_repeat_the_analysis():
+    text = SKILL.read_text()
+    assert 'read the saved report first' in text and 'same receipt' in text
+    assert 'separate request to run all saved tests' in text
+    assert 'lamb test run ASSISTANT_ID' in text and 'batch approval' in text
+    assert 'Never perform proposed teaching changes automatically' in text

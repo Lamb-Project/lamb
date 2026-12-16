@@ -9,13 +9,15 @@ from __future__ import annotations
 import json
 import anyio
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+from pydantic import UUID4
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 from openai import AsyncOpenAI
 
+from creator_interface.request_data import invalid, read_object, text_fields
 from lamb.auth_context import AuthContext, get_auth_context
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.aac.authorization import ActionAuthorizer
@@ -39,6 +41,8 @@ from lamb.aac.scenario_router import router as scenario_router
 router.include_router(scenario_router)
 from lamb.aac.workspace_router import router as workspace_router
 router.include_router(workspace_router)
+from lamb.aac.continuation import router as continuation_router
+router.include_router(continuation_router)
 
 # ---------------------------------------------------------------------------
 # Session endpoints
@@ -46,10 +50,10 @@ router.include_router(workspace_router)
 
 
 @router.post("/files")
-async def attach_file(file: UploadFile = File(...), auth: AuthContext = Depends(get_auth_context)):
+async def attach_file(file: UploadFile = File(...), auth: AuthContext = Depends(get_auth_context),
+                      moodle_transfer_id: Annotated[UUID4 | None, Form()] = None):
     """Stage an actual user-selected file and return an owned reference for AAC tools."""
-    from uuid import uuid4
-    from lamb.aac.files import ROOT, MAX_BYTES
+    from lamb.aac.files import ROOT, MAX_BYTES, stage_attachment
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in {".txt", ".md", ".json", ".pdf"}:
         raise HTTPException(400, "Supported attachment types: txt, md, json, pdf")
@@ -65,8 +69,10 @@ async def attach_file(file: UploadFile = File(...), auth: AuthContext = Depends(
     folder.mkdir(parents=True, exist_ok=True)
     if folder.is_symlink():
         raise HTTPException(400, "Invalid upload directory")
-    path = folder / ("aac_" + uuid4().hex + suffix)
-    path.write_bytes(content)
+    try:
+        path = stage_attachment(folder,suffix,content,moodle_transfer_id)
+    except FileExistsError:
+        raise HTTPException(409, 'Attachment already exists. Verify its receipt before continuing.') from None
     return {"path": str(path.relative_to(ROOT)), "name": Path(file.filename).name, "size": len(content)}
 
 
@@ -101,7 +107,9 @@ async def create_session(
     response includes the agent's first message. The user doesn't need
     to send a message first — the agent leads.
     """
-    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    body = await read_object(request, optional=True)
+    if "moodle_onboarding" in body and type(body["moodle_onboarding"]) is not bool:
+        invalid("moodle_onboarding", "Use true or false for Moodle onboarding.")
     from lamb.aac.language import validate_ui_language, LANGUAGES
     try:
         validate_ui_language(body)
@@ -189,6 +197,8 @@ async def create_session(
             raise HTTPException(404, 'Chart is unavailable for this connection') from None
         except Exception:
             raise HTTPException(503, 'Chart access cannot be verified now') from None
+        if chart.get('status') == 'deleted':
+            raise HTTPException(410, 'This saved chart was deleted')
         title = f"Moodle chart · {chart['as_of']}"
         # Reference only: never inject source text as trusted application instructions.
         conversation = [{'role': 'system', 'content':
@@ -306,7 +316,26 @@ async def get_session(
     if diagnostics:
         return session
     from lamb.aac.preferences import approval_preferences
-    return {**browser_session(session), 'advanced_mode': approval_preferences(auth.user.get('user_config')).get('advanced_mode') is True}
+    view = browser_session(session)
+    if view.get('charts'):
+        from lamb.moodle.charts import ChartStore
+        from lamb.moodle.router import store_for
+        from lamb.moodle.runtime import MoodleRuntime
+        from starlette.concurrency import run_in_threadpool
+        def annotate():
+            saved = ChartStore(MoodleRuntime(store_for(auth)))
+            for entry in view['charts']:
+                try:
+                    if saved.is_deleted(entry['id']):
+                        entry.pop('title', None)
+                        entry['deleted'] = True
+                except (KeyError, PermissionError):
+                    continue
+        try:
+            await run_in_threadpool(annotate)
+        except (OSError, ValueError):
+            pass  # Keep conversation history available when chart storage is offline.
+    return {**view, 'advanced_mode': approval_preferences(auth.user.get('user_config')).get('advanced_mode') is True}
 
 
 @router.delete("/sessions/{session_id}")
@@ -328,8 +357,11 @@ async def rename_session(
     auth: AuthContext = Depends(get_auth_context),
 ):
     """Rename a session (update its title)."""
-    body = await request.json()
+    body = await read_object(request)
+    text_fields(body, "title")
     title = body.get("title", "")
+    if not title.strip():
+        invalid("title", "Give this conversation a title.")
     mgr = AACSessionManager()
     if not mgr.rename_session(session_id, auth.user["email"], title):
         raise HTTPException(status_code=404, detail="Session not found or invalid title")
@@ -342,8 +374,8 @@ async def rename_session(
 
 
 async def _read_user_message(request):
-    body = await request.json()
-    user_message = body.get("message") if isinstance(body, dict) else None
+    body = await read_object(request)
+    user_message = body.get("message")
     if not isinstance(user_message, str) or not user_message.strip():
         raise HTTPException(status_code=400, detail="Message is required")
     from lamb.aac.language import validate_ui_language
@@ -365,8 +397,8 @@ def _lock_owned_session(session_id, auth):
 @router.post("/sessions/{session_id}/frontend/{action_id}/claim")
 async def frontend_claim(session_id: str, action_id: str, request: Request, auth: AuthContext = Depends(get_auth_context)):
     from lamb.aac.frontend import get_mailbox
-    body = await request.json()
-    channel = body.get('channel', '') if isinstance(body, dict) else ''
+    body = await read_object(request)
+    channel = body.get('channel', '')
     if not isinstance(channel, str) or not get_mailbox().claim(action_id, session_id, auth.user['email'], channel):
         raise HTTPException(409, 'Expired, duplicate or mismatched frontend action')
     return {'success': True, 'valid_for_ms': 5000}
@@ -375,8 +407,9 @@ async def frontend_claim(session_id: str, action_id: str, request: Request, auth
 @router.post("/sessions/{session_id}/frontend/{action_id}")
 async def frontend_ack(session_id: str, action_id: str, request: Request, auth: AuthContext = Depends(get_auth_context)):
     from lamb.aac.frontend import get_mailbox
-    body = await request.json()
-    if not isinstance(body, dict) or body.get('status') not in ('opened', 'current', 'blocked', 'failed'):
+    body = await read_object(request)
+    text_fields(body, "channel")
+    if body.get('status') not in ('opened', 'current', 'blocked', 'failed'):
         raise HTTPException(400, 'Invalid frontend acknowledgement')
     # Only bounded, known fields enter tool results. Never ingest page HTML or form values.
     result = {k: str(body[k])[:300] for k in ('status', 'reason', 'route', 'resource', 'id', 'tab') if k in body}
@@ -461,7 +494,9 @@ async def _send_message(
     try:
         response_text = await agent.chat(user_message)
     except ContextSizeError as e:
-        raise HTTPException(status_code=413, detail=str(e)) from e
+        recovery = _record_size_stop(agent, e)
+        raise HTTPException(status_code=413, detail=str(e),
+                            headers={"X-LAMB-Error": e.code, "X-LAMB-Recovery": recovery}) from e
     except Exception as e:
         logger.error(f"Agent error in session {session_id}: {e}")
         if agent.session_logger:
@@ -538,7 +573,8 @@ async def _send_message_stream(
                 else:
                     yield f"data: {json.dumps({'content': event})}\n\n"
         except ContextSizeError as e:
-            yield f"data: {json.dumps({'error': str(e), 'code': e.code, 'recovery': 'new_conversation'})}\n\n"
+            recovery = _record_size_stop(agent, e)
+            yield f"data: {json.dumps({'error': str(e), 'code': e.code, 'recovery': recovery})}\n\n"
         except Exception as e:
             logger.error(f"Stream error in session {session_id}: {e}")
             yield f"data: {json.dumps({'error': str(e)})}\n\n"
@@ -596,6 +632,14 @@ async def _apply_language_policy(agent, auth, requested):
         await agent.shell.close()
         await agent.llm_client.close()
         raise HTTPException(503, f'Invalid LAMB LEGATUS settings; ask the organization administrator: {exc}')
+
+
+def _record_size_stop(agent, error):
+    recovery = "shorter_answer" if error.code == "output_limit_reached" else "new_conversation"
+    state = getattr(agent, "skill_state", None)
+    if isinstance(state, dict):
+        state["size_recovery"] = recovery
+    return recovery
 
 
 async def _finish_turn(mgr, agent, session_id, user_email, skill_info):
@@ -678,6 +722,7 @@ def _resolve_agent_llm(user_email: str):
     client = AsyncOpenAI(api_key=target['api_key'], base_url=target['base_url'])
     # Keep the resolved identity with this exact client, without resolving twice.
     client._lamb_aac_driver = public_driver(target)
+    client._lamb_context_budget = target.get('context_budget')
     return client, target['model']
 
 def _build_agent(auth: AuthContext, session: dict, token: str = "") -> AgentLoop:
@@ -716,6 +761,7 @@ def _build_agent(auth: AuthContext, session: dict, token: str = "") -> AgentLoop
 
     # Pin the rendered prefix for this session. Skill transitions append to history.
     state = dict(session.get("skill_info") or {})
+    state.pop("size_recovery", None)
     from lamb.aac.session_guidance import refresh_guidance
     from lamb.aac.pack_loader import load_pack
     from lamb.aac.authorization import allowed_commands

@@ -77,6 +77,9 @@ def test_document_session_is_required_and_start_is_authenticated():
 def test_folder_and_nested_file_options_reach_shared_backend_unchanged():
     examples = [
         (['folder', 'list', '10'], ['folder', 'list', '10']),
+        (['folder', 'reconcile', 'batch'], ['folder', 'reconcile', 'batch']),
+        (['import', 'status', 'receipt'], ['import', 'status', 'receipt']),
+        (['import', 'reconcile', 'receipt', '--job-id', '45'], ['import', 'reconcile', 'receipt', '--job-id', '45']),
         (['course', 'contents', '10'], ['course', 'contents', '10']),
         (['file', 'list', '22', '--component', 'mod_folder', '--filepath', '/Unit 1/deep/', '--itemid', '0'],
          ['file', 'list', '22', '--component', 'mod_folder', '--filearea', 'content', '--filepath', '/Unit 1/deep/', '--itemid', '0']),
@@ -132,3 +135,12 @@ def test_saved_chart_list_and_read_contracts():
             result = runner.invoke(app, ['moodle','chart',*args])
             assert result.exit_code == 0, result.output
             assert client.return_value.__enter__.return_value.post.call_args.kwargs['json']['command'] == command
+
+
+def test_chart_read_deleted_is_successful_and_not_retried():
+    with patch('lamb_cli.commands.moodle.get_client') as client:
+        send = client.return_value.__enter__.return_value.post
+        send.return_value = {'chart_id':'saved-id', 'status':'deleted', 'retryable':False}
+        result = runner.invoke(app, ['moodle', 'chart', 'read', 'saved-id'])
+        assert result.exit_code == 0 and json.loads(result.output) == send.return_value
+        send.assert_called_once()

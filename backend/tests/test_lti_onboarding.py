@@ -34,8 +34,13 @@ class FakeDb:
                 (ORG_B, 'beta', 'Beta College', 0, json.dumps({'features': {'signup_enabled': True, 'signup_key': 'beta-signup-key'}}))])
             c.execute('''CREATE TABLE T_Creator_users (id INTEGER PRIMARY KEY AUTOINCREMENT, organization_id INTEGER,
                 user_email TEXT UNIQUE, user_name TEXT, user_type TEXT, lti_user_id TEXT, auth_provider TEXT,
-                enabled INTEGER, role TEXT)''')
-            c.execute('CREATE TABLE T_lti_identity_links (id INTEGER PRIMARY KEY AUTOINCREMENT, lms_user_id TEXT, lms_email TEXT, creator_user_id INTEGER)')
+                enabled INTEGER, role TEXT, user_config TEXT, password_hash TEXT,
+                created_at INTEGER, updated_at INTEGER)''')
+            c.execute('''CREATE TABLE T_organization_roles (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                organization_id INTEGER, user_id INTEGER, role TEXT, created_at INTEGER, updated_at INTEGER,
+                UNIQUE(organization_id,user_id))''')
+            c.execute('''CREATE TABLE T_lti_identity_links (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lms_user_id TEXT, lms_email TEXT, creator_user_id INTEGER, linked_at INTEGER)''')
             migrate_lti13(c.cursor(), 'T_')
             onboarding.migrate(c.cursor(), 'T_')
             onboarding.migrate(c.cursor(), 'T_')  # idempotent
@@ -310,7 +315,7 @@ def test_the_page_text_is_the_organizations_then_the_deployments_then_the_defaul
 @pytest.fixture
 def client(db, manager, monkeypatch):
     monkeypatch.setattr(lti_router, 'db_manager', db)
-    monkeypatch.setattr(lti_router.manager, 'get_lti_credentials', lambda: ('key', 'secret'))
+    monkeypatch.setattr(lti_router.manager, 'get_lti_credentials', lambda: ('key', 'fixture-lti-secret-0123456789'))
     monkeypatch.setattr(lti_router.manager, 'validate_oauth_signature', lambda data, *a, **k: data.get('oauth_signature') == 'good')
     monkeypatch.setattr(lti_router.manager, 'identify_instructor', manager.identify_instructor)
     monkeypatch.setattr(lti_router.manager, 'link_identity', manager.link_identity)
@@ -739,3 +744,10 @@ def test_the_owner_of_an_activity_is_recognised_by_the_launch_and_not_by_the_ema
     password_account(db, ORG_A, 'teacher@school.example')
     assert is_owner({'resource_link_id': 'rl-2', 'organization_id': ORG_A, 'owner_email': 'teacher@school.example'}) is False
     assert is_owner({'resource_link_id': 'rl-3', 'organization_id': ORG_A, 'owner_email': ''}) is False
+
+
+@pytest.fixture(autouse=True)
+def launches_without_a_signing_time(monkeypatch):
+    """The launch forms of this file carry no signing time or number. The rule that a launch is
+    usable once and for ten minutes has its own tests (test_lti_replay); zero turns it off here."""
+    monkeypatch.setenv("LTI_MAX_LAUNCH_AGE_SECONDS", "0")

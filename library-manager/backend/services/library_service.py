@@ -2,12 +2,12 @@
 
 import json
 import logging
-import shutil
 
-from config import CONTENT_DIR
 from database.models import ContentItem, Library, Organization
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+
+from services import file_cleanup
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +65,8 @@ def create_library(
         import_config=json.dumps(import_config) if import_config else None,
     )
     db.add(lib)
+    db.flush()
+    file_cleanup.check_available(db, library_id)
     db.commit()
     db.refresh(lib)
     logger.info("Created library %s (%s) in org %s", library_id, name, organization_id)
@@ -155,33 +157,9 @@ def list_libraries(
     return result, total
 
 
-def delete_library(db: Session, library_id: str) -> bool:
-    """Delete a library and all its content from disk and database.
-
-    Args:
-        db: Database session.
-        library_id: Library UUID.
-
-    Returns:
-        ``True`` if deleted, ``False`` if not found.
-    """
-    lib = get_library(db, library_id)
-    if lib is None:
-        return False
-
-    org_id = lib.organization_id
-
-    # DB first, then disk — if crash occurs between, we lose files but DB is clean.
-    # Cascade delete handles items and images in the database.
-    db.delete(lib)
-    db.commit()
-
-    content_dir = CONTENT_DIR / org_id / library_id
-    if content_dir.exists():
-        shutil.rmtree(content_dir, ignore_errors=True)
-
-    logger.info("Deleted library %s", library_id)
-    return True
+def delete_library(db: Session, library_id: str) -> file_cleanup.Receipt | None:
+    """Remove access and queue all library files for deletion."""
+    return file_cleanup.remove(db, library_id)
 
 
 def update_import_config(

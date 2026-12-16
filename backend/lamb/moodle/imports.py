@@ -4,6 +4,7 @@ from .document_sources import digest, public_source, resolve_source, materialize
 from .documents import Download, session_scope
 from .html_document import LOSS_NOTICE
 from .import_store import ImportStore
+from .workload import measure, require_destination
 
 # A warning threshold, not a claim about a provider's context window. This name
 # anticipates the reference-document setting; 0.7 never truncates a document.
@@ -50,9 +51,39 @@ def same_import_account(binding, current):
 
 def load_receipt(runtime, import_id):
     receipt = store_for_runtime(runtime).get('receipts', import_id)
+    if not isinstance(receipt,dict) or receipt.get('import_id') != import_id:
+        raise PermissionError('Moodle receipt identity could not be verified')
     if not same_import_account(receipt['binding'], runtime.result_binding()):
         raise PermissionError('Import belongs to a different Moodle site or account')
     return receipt
+
+
+def visible_receipts(runtime, scope):
+    """Check current teaching rights once per course. One damaged record cannot hide others."""
+    permitted = {}
+    rows = []
+    binding = runtime.result_binding()
+    storage = store_for_runtime(runtime)
+    for key in storage.receipt_ids():
+        try:
+            receipt = storage.get('receipts',key)
+            if receipt['import_id'] != key or not same_import_account(receipt['binding'],binding):
+                continue
+            course = int(receipt['source']['course_id'])
+            row = public_receipt(receipt)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            continue
+        if course not in permitted:
+            try:
+                scope.require_teacher(course)
+                permitted[course] = True
+            except PermissionError:
+                permitted[course] = False
+        if permitted[course]:
+            rows.append(row)
+    if runtime.result_binding() != binding:
+        raise PermissionError('Moodle connection changed while listing imports')
+    return rows
 
 
 def resolve(runtime, client, record, kind, params):
@@ -60,12 +91,14 @@ def resolve(runtime, client, record, kind, params):
         receipt = load_receipt(runtime, params['import_id'])
         if receipt['status'] != 'completed':
             raise ValueError('The previous import is not complete. Check its recorded destination/job before starting a replacement.')
+        require_destination(runtime, receipt['destination'])
         current, raw = resolve_source(client, record['base_url'], record['moodle_user_id'], runtime.context,
                                       receipt['source']['kind'], saved=receipt['source'])
         return current, raw, receipt['destination'], receipt
+    destination = {'single_file': params['single_file'], 'kb_id': params['kb_id']}
+    require_destination(runtime, destination)
     current, raw = resolve_source(client, record['base_url'], record['moodle_user_id'], runtime.context,
                                  kind, ref=params['source_ref'])
-    destination = {'single_file': params['single_file'], 'kb_id': params['kb_id']}
     return current, raw, destination, None
 
 
@@ -93,6 +126,7 @@ def prepared_source(runtime, record, token, key, params, source, raw, destinatio
     if ingestion is not None:
         from pathlib import PurePosixPath
         from .documents import CONVERT_TYPES
+        review['workload'] = dict(measure(download, ingestion), jobs=1, source_bytes=sum(map(len, originals.values())))
         review['ingestion'] = dict(ingestion, plugin_name='markitdown_ingest'
             if PurePosixPath(download.filename).suffix.lower() in CONVERT_TYPES else 'simple_ingest')
     if text is not None:
@@ -135,6 +169,8 @@ def confirm(runtime, client, record, token, key, params, review):
         raise PermissionError('Import command changed after review')
     fresh = prepared(runtime, client, record, token, key, params)
     expected = {k: v for k, v in review.items() if k not in {'review_id', 'expires_at'}}
+    if 'workload' not in expected and 'workload' in fresh['review']:
+        raise PermissionError('This review predates workload checks. Request a fresh review before importing.')
     if 'ingestion' not in expected:
         # Pre-option pending approvals used the fixed 1000/100 defaults.
         fresh['review'].pop('ingestion', None)
@@ -183,6 +219,23 @@ def check(runtime, client, record, token, params):
 
 def public_receipt(receipt):
     result = {k: receipt.get(k) for k in ('import_id', 'status', 'imported_at', 'revision', 'review', 'destination', 'result')}
+    result['course_id'] = receipt.get('source',{}).get('course_id')
+    state = receipt.get('status')
+    unknown = state == 'outcome_unknown' or bool(receipt.get('needs_evidence'))
+    result['outcome'] = ('reconciliation_needed' if unknown else
+                         'running' if state in {'processing','replacement_ready'} else state)
+    result['can_continue'] = result['outcome'] == 'running'
+    if result['can_continue']:
+        result['next_command'] = 'moodle import finish ' + receipt['import_id']
+    if unknown:
+        if receipt.get('destination', {}).get('kb_id'):
+            result['reconcile_command'] = 'moodle import reconcile ' + receipt['import_id']
+            result['note'] = ('Check the destination job against this receipt. For a large KB use --job-id ID from the KB job list. '
+                              'If a unique match cannot be verified, keep both files and inspect the KB before a new review.')
+        else:
+            if receipt.get('transfer_id'):
+                result['reconcile_command'] = 'moodle import reconcile ' + receipt['import_id']
+            result['note'] = 'Verify the reviewed file using its original reference and digest. Never repeat an uncertain upload automatically.'
     if receipt.get('status') == 'completed' and receipt.get('destination', {}).get('kb_id'):
         # The original upload response said processing/zero documents. It is
         # historical transport data, not the current completed ingestion state.

@@ -1,11 +1,13 @@
 <script>
+    import Usage from '$lib/components/admin/usage/Usage.svelte';
     import { onMount } from 'svelte';
     import { _ } from '$lib/i18n';
     import { base } from '$app/paths';
 
-    /** @type {{ profile?: any, isLoading?: boolean, error?: string | null, onRetry?: () => void }} */
+    /** @type {{ profile?: any, oversight?: boolean, isLoading?: boolean, error?: string | null, onRetry?: () => void }} */
     let {
         profile = null,
+        oversight = false,
         isLoading = false,
         error = null,
         onRetry = () => {}
@@ -83,7 +85,7 @@
         <!-- Welcome header + org info -->
         <div class="mb-8">
             <h1 class="text-2xl font-semibold text-gray-800 mb-1">
-                {$_('home.dashboard.welcome', { default: `Welcome back, ${profile.user.name}!`, values: { name: profile.user.name || profile.user.email } })}
+                {oversight ? $_('assistantUsage.profile', { values: { name: profile.user.name || profile.user.email } }) : $_('home.dashboard.welcome', { default: `Welcome back, ${profile.user.name}!`, values: { name: profile.user.name || profile.user.email } })}
             </h1>
             {#if profile.organization}
                 <p class="text-gray-500 text-sm flex items-center gap-3 flex-wrap">
@@ -109,7 +111,7 @@
             <!-- ============================================ -->
             <div class="space-y-4">
                 <h2 class="text-sm font-medium text-gray-500 uppercase tracking-wide">
-                    {$_('home.dashboard.owned', { default: 'My Resources' })}
+                    {oversight ? $_('assistantUsage.owned') : $_('home.dashboard.owned', { default: 'My Resources' })}
                 </h2>
 
                 <!-- My Assistants -->
@@ -138,41 +140,45 @@
                     </button>
                     {#if expandedOwned.assistants}
                         <div class="px-5 pb-5 border-t border-blue-100">
-                            {#if profile.owned.assistants.items.length > 0}
-                                <ul class="divide-y divide-blue-100">
-                                    {#each profile.owned.assistants.items as assistant}
-                                        <li class="py-2 flex items-center justify-between gap-3">
-                                            <div class="min-w-0 flex-1">
-                                                <a href="{base}/assistants?view=detail&id={assistant.id}"
-                                                   class="text-sm font-medium text-gray-900 hover:text-blue-700 hover:underline truncate block">
-                                                    {assistant.name}
-                                                </a>
-                                                {#if assistant.description}
-                                                    <p class="text-xs text-gray-500 truncate">{assistant.description}</p>
-                                                {/if}
-                                            </div>
-                                            <div class="flex items-center gap-2 flex-shrink-0">
-                                                {#if assistant.published}
-                                                    <span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-700">
-                                                        {$_('common.published', { default: 'Published' })}
-                                                    </span>
-                                                {:else}
-                                                    <span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-gray-100 text-gray-500">
-                                                        Draft
-                                                    </span>
-                                                {/if}
-                                            </div>
-                                        </li>
-                                    {/each}
-                                </ul>
+                            {#if oversight}
+                                <Usage items={profile.owned.assistants.items} profile profileOwner={profile.user.email} />
                             {:else}
-                                <p class="text-sm text-gray-400 italic py-2">{$_('home.dashboard.noResources', { default: 'No resources yet' })}</p>
+                                {#if profile.owned.assistants.items.length > 0}
+                                    <ul class="divide-y divide-blue-100">
+                                        {#each profile.owned.assistants.items as assistant}
+                                            <li class="py-2 flex items-center justify-between gap-3">
+                                                <div class="min-w-0 flex-1">
+                                                    <a href="{base}/assistants?view=detail&id={assistant.id}"
+                                                       class="text-sm font-medium text-gray-900 hover:text-blue-700 hover:underline truncate block">
+                                                        {assistant.name}
+                                                    </a>
+                                                    {#if assistant.description}
+                                                        <p class="text-xs text-gray-500 truncate">{assistant.description}</p>
+                                                    {/if}
+                                                </div>
+                                                <div class="flex items-center gap-2 flex-shrink-0">
+                                                    {#if assistant.published}
+                                                        <span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-700">
+                                                            {$_('common.published', { default: 'Published' })}
+                                                        </span>
+                                                    {:else}
+                                                        <span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-gray-100 text-gray-500">
+                                                            Draft
+                                                        </span>
+                                                    {/if}
+                                                </div>
+                                            </li>
+                                        {/each}
+                                    </ul>
+                                {:else}
+                                    <p class="text-sm text-gray-400 italic py-2">{$_('home.dashboard.noResources', { default: 'No resources yet' })}</p>
+                                {/if}
+                                <div class="mt-3 pt-2 border-t border-blue-100">
+                                    <a href="{base}/assistants" class="text-xs text-blue-600 hover:text-blue-800 hover:underline">
+                                        {$_('home.dashboard.manageAssistants', { default: 'Manage Assistants' })} →
+                                    </a>
+                                </div>
                             {/if}
-                            <div class="mt-3 pt-2 border-t border-blue-100">
-                                <a href="{base}/assistants" class="text-xs text-blue-600 hover:text-blue-800 hover:underline">
-                                    {$_('home.dashboard.manageAssistants', { default: 'Manage Assistants' })} →
-                                </a>
-                            </div>
                         </div>
                     {/if}
                 </div>
@@ -207,10 +213,14 @@
                                     {#each profile.owned.knowledge_bases.items as kb}
                                         <li class="py-2 flex items-center justify-between gap-3">
                                             <div class="min-w-0 flex-1">
+                                                {#if oversight}
+                                                    <span>{kb.kb_name}</span>
+                                                {:else}
                                                 <a href="{base}/knowledgebases?view=detail&id={kb.kb_id}"
                                                    class="text-sm font-medium text-gray-900 hover:text-amber-700 hover:underline truncate block">
                                                     {kb.kb_name}
                                                 </a>
+                                                {/if}
                                             </div>
                                             <div class="flex items-center gap-2 flex-shrink-0">
                                                 {#if kb.is_shared}
@@ -230,9 +240,11 @@
                                 <p class="text-sm text-gray-400 italic py-2">{$_('home.dashboard.noResources', { default: 'No resources yet' })}</p>
                             {/if}
                             <div class="mt-3 pt-2 border-t border-amber-100">
+                                {#if !oversight}
                                 <a href="{base}/knowledgebases" class="text-xs text-amber-600 hover:text-amber-800 hover:underline">
                                     {$_('home.dashboard.createKnowledgeBase', { default: 'Create Knowledge Base' })} →
                                 </a>
+                                {/if}
                             </div>
                         </div>
                     {/if}
@@ -293,9 +305,11 @@
                                 <p class="text-sm text-gray-400 italic py-2">{$_('home.dashboard.noResources', { default: 'No resources yet' })}</p>
                             {/if}
                             <div class="mt-3 pt-2 border-t border-rose-100">
+                                {#if !oversight}
                                 <a href="{base}/rubrics" class="text-xs text-rose-600 hover:text-rose-800 hover:underline">
                                     {$_('home.dashboard.createRubric', { default: 'Create Rubric' })} →
                                 </a>
+                                {/if}
                             </div>
                         </div>
                     {/if}
@@ -356,9 +370,11 @@
                                 <p class="text-sm text-gray-400 italic py-2">{$_('home.dashboard.noResources', { default: 'No resources yet' })}</p>
                             {/if}
                             <div class="mt-3 pt-2 border-t border-slate-200">
+                                {#if !oversight}
                                 <a href="{base}/prompt-templates" class="text-xs text-slate-600 hover:text-slate-800 hover:underline">
                                     {$_('home.dashboard.createTemplate', { default: 'Create Template' })} →
                                 </a>
+                                {/if}
                             </div>
                         </div>
                     {/if}
@@ -370,7 +386,7 @@
             <!-- ============================================ -->
             <div class="space-y-4">
                 <h2 class="text-sm font-medium text-gray-500 uppercase tracking-wide">
-                    {$_('home.dashboard.sharedWithMe', { default: 'Shared with Me' })}
+                    {oversight ? $_('assistantUsage.shared') : $_('home.dashboard.sharedWithMe', { default: 'Shared with Me' })}
                 </h2>
 
                 {#if profile.shared_with_me.assistants.total === 0 && profile.shared_with_me.knowledge_bases.total === 0 && profile.shared_with_me.rubrics.total === 0 && profile.shared_with_me.templates.total === 0}
@@ -410,10 +426,14 @@
                                     <ul class="divide-y divide-gray-100">
                                         {#each profile.shared_with_me.assistants.items as assistant}
                                             <li class="py-2">
+                                                {#if oversight}
+                                                    <span>{assistant.name}</span>
+                                                {:else}
                                                 <a href="{base}/assistants?view=detail&id={assistant.id}"
                                                    class="text-sm font-medium text-gray-900 hover:text-blue-700 hover:underline block truncate">
                                                     {assistant.name}
                                                 </a>
+                                                {/if}
                                                 <p class="text-xs text-gray-400">
                                                     {$_('home.dashboard.sharedBy', { default: 'Shared by' })} {assistant.owner_name || assistant.owner_email}
                                                     {#if assistant.shared_at}
@@ -454,10 +474,14 @@
                                     <ul class="divide-y divide-gray-100">
                                         {#each profile.shared_with_me.knowledge_bases.items as kb}
                                             <li class="py-2">
+                                                {#if oversight}
+                                                    <span>{kb.kb_name}</span>
+                                                {:else}
                                                 <a href="{base}/knowledgebases?view=detail&id={kb.kb_id}"
                                                    class="text-sm font-medium text-gray-900 hover:text-amber-700 hover:underline block truncate">
                                                     {kb.kb_name}
                                                 </a>
+                                                {/if}
                                                 <p class="text-xs text-gray-400">
                                                     {$_('home.dashboard.ownedBy', { default: 'by' })} {kb.owner_name || kb.owner_email}
                                                 </p>

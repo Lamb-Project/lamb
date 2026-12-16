@@ -142,7 +142,8 @@ def test_partial_batch_persists_unknown_outcome_and_does_not_reupload(folder):
         status = await shell.execute('moodle folder status ' + result.data['batch_id'])
         assert status.success, status.error
         before = count
-        retry = await shell.execute(result.data['next_command'], confirmed=True)
+        assert result.data['outcome'] == 'reconciliation_needed' and result.data['next_command'] is None
+        retry = await shell.execute('moodle folder finish ' + result.data['batch_id'], confirmed=True)
         assert retry.success, retry.error
         assert count == before and retry.data['status'] == 'partial'
     asyncio.run(run())

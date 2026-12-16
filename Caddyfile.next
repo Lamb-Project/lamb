@@ -26,19 +26,9 @@
         reverse_proxy kb:9090
     }
 
-    @oldowi path /openwebui/*
-    handle @oldowi {
-        redir https://{$OWI_PUBLIC_HOST}{uri} 301
-    }
-
     handle {
         reverse_proxy lamb:9099
     }
-}
-
-{$OWI_PUBLIC_HOST} {
-    encode gzip
-    reverse_proxy openwebui:8080
 }
 
 # Optional sites (LLM access adds token-dealer/Caddyfile.llm here); no file, no site.

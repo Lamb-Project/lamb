@@ -1,3 +1,4 @@
+import { activeToken } from '$lib/session/team';
 /**
  * Template Service
  * 
@@ -7,8 +8,6 @@
 
 // Shared axios instance with global 401 handling (#352, M1/M2/M3).
 import { apiAxios as axios } from '$lib/services/apiClient';
-import { isAxiosError } from 'axios';
-axios.isAxiosError = isAxiosError;
 import { getApiUrl } from '../config';
 
 const TEMPLATES_BASE = getApiUrl('/prompt-templates');
@@ -17,7 +16,7 @@ const TEMPLATES_BASE = getApiUrl('/prompt-templates');
  * Get authorization headers with JWT token
  */
 function getAuthHeaders() {
-    const token = localStorage.getItem('userToken');
+    const token = activeToken();
     if (!token) {
         throw new Error('No authentication token found');
     }
@@ -28,61 +27,6 @@ function getAuthHeaders() {
 }
 
 /**
- * List user's own templates
- * @param {number} limit - Number of templates per page
- * @param {number} offset - Offset for pagination
- * @returns {Promise<{templates: Array, total: number, page: number, limit: number}>}
- */
-export async function listUserTemplates(limit = 50, offset = 0) {
-    try {
-        const response = await axios.get(`${TEMPLATES_BASE}/list`, {
-            headers: getAuthHeaders(),
-            params: { limit, offset }
-        });
-        return response.data;
-    } catch (error) {
-        console.error('Error listing user templates:', error);
-        throw error;
-    }
-}
-
-/**
- * List shared templates in organization
- * @param {number} limit - Number of templates per page
- * @param {number} offset - Offset for pagination
- * @returns {Promise<{templates: Array, total: number, page: number, limit: number}>}
- */
-export async function listSharedTemplates(limit = 50, offset = 0) {
-    try {
-        const response = await axios.get(`${TEMPLATES_BASE}/shared`, {
-            headers: getAuthHeaders(),
-            params: { limit, offset }
-        });
-        return response.data;
-    } catch (error) {
-        console.error('Error listing shared templates:', error);
-        throw error;
-    }
-}
-
-/**
- * Get template by ID
- * @param {number} templateId - Template ID
- * @returns {Promise<Object>} Template object
- */
-export async function getTemplate(templateId) {
-    try {
-        const response = await axios.get(`${TEMPLATES_BASE}/${templateId}`, {
-            headers: getAuthHeaders()
-        });
-        return response.data;
-    } catch (error) {
-        console.error('Error getting template:', error);
-        throw error;
-    }
-}
-
-/**
  * Create a new template
  * @param {Object} templateData - Template data
  * @param {string} templateData.name - Template name (required)
@@ -90,7 +34,7 @@ export async function getTemplate(templateId) {
  * @param {string} templateData.system_prompt - System prompt (optional)
  * @param {string} templateData.prompt_template - Prompt template (optional)
  * @param {boolean} templateData.is_shared - Share with organization (default: false)
- * @returns {Promise<Object>} Created template
+ * @returns {Promise<import('$lib/stores/templatePager.svelte').PromptTemplate>} Created template
  */
 export async function createTemplate(templateData) {
     try {
@@ -108,7 +52,7 @@ export async function createTemplate(templateData) {
  * Update an existing template
  * @param {number} templateId - Template ID
  * @param {Object} updates - Fields to update
- * @returns {Promise<Object>} Updated template
+ * @returns {Promise<import('$lib/stores/templatePager.svelte').PromptTemplate>} Updated template
  */
 export async function updateTemplate(templateId, updates) {
     try {
@@ -142,7 +86,7 @@ export async function deleteTemplate(templateId) {
  * Duplicate a template
  * @param {number} templateId - Template ID to duplicate
  * @param {string} newName - Optional new name (will use "Copy of..." if not provided)
- * @returns {Promise<Object>} New template
+ * @returns {Promise<import('$lib/stores/templatePager.svelte').PromptTemplate>} New template
  */
 export async function duplicateTemplate(templateId, newName = null) {
     try {
@@ -162,7 +106,7 @@ export async function duplicateTemplate(templateId, newName = null) {
  * Toggle sharing status of a template
  * @param {number} templateId - Template ID
  * @param {boolean} isShared - New sharing status
- * @returns {Promise<Object>} Updated template
+ * @returns {Promise<import('$lib/stores/templatePager.svelte').PromptTemplate>} Updated template
  */
 export async function toggleTemplateSharing(templateId, isShared) {
     try {

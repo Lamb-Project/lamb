@@ -3,88 +3,149 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LAMB — LLM access</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }</style>
+    <title>LAMB · LLM access</title>
+    {% include "llm_access_style.html" %}
 </head>
-<body class="bg-gray-50 min-h-screen p-4">
-<div class="bg-white rounded-xl shadow-lg max-w-4xl mx-auto p-8 space-y-6">
+<body>
+<main>
     <div>
-        <h1 class="text-xl font-bold text-gray-900">LLM access · {{ a.activity_name or a.resource_link_id }}</h1>
-        <p class="text-sm text-gray-600">{{ activity_context.org_name }} / {{ activity_context.lms_origin or 'LMS not yet recorded' }} / {{ activity_context.context_title or activity_context.context_id or 'Course not yet recorded' }}</p>
-        <a href="/activities" class="text-sm text-blue-700">Activities</a>
-        <p class="text-gray-600">Models: {{ a.models | join(', ') }} · endpoint <code class="bg-gray-100 px-1 rounded">{{ endpoint }}</code></p>
+        <h1>LLM access · {{ a.activity_name or a.resource_link_id }}</h1>
+        <p class="hint">{{ activity_context.org_name }} / {{ activity_context.lms_origin or 'LMS not yet recorded' }} / {{ activity_context.context_title or activity_context.context_id or 'Course not yet recorded' }}</p>
+        <a href="/activities">Activities</a>
+        <p class="hint">Models: {{ a.models | join(', ') }} · endpoint <code>{{ endpoint }}</code></p>
     </div>
-    {% if error %}<div class="p-3 rounded bg-red-50 text-red-700 text-sm">{{ error }}</div>{% endif %}
-    {% for w in warnings %}<div class="p-3 rounded bg-amber-50 text-amber-800 text-sm">{{ w }}</div>{% endfor %}
-    <div class="flex flex-wrap items-center gap-4">
-        <span class="px-3 py-1 rounded-full text-sm font-medium {{ 'bg-green-100 text-green-800' if state.open else 'bg-gray-200 text-gray-700' }}">
+    {% if error %}<div role="alert">{{ error }}</div>{% endif %}
+    {% for w in warnings %}<div role="status" class="warning">{{ w }}</div>{% endfor %}
+    <div>
+        <span class="badge {{ 'open' if state.open else 'closed' }}">
             {{ 'Open' if state.open else 'Closed' }}{% if state.next_change %} · {{ 'closes' if state.open else 'opens' }} {{ state.next_change }} ({{ state.timezone }}){% endif %}
         </span>
-        {% if activity_context.is_owner %}<form method="POST" action="override" class="flex gap-2 text-sm">
+        {% if activity_context.is_owner %}<form method="POST" action="override">
             <input type="hidden" name="token" value="{{ token }}">
             {% for v, label in [('auto', 'Follow timetable'), ('open', 'Open now'), ('closed', 'Close now')] %}
-            <button name="override" value="{{ v }}" class="px-3 py-1 rounded border {{ 'bg-blue-600 text-white border-blue-600' if a.override == v else 'hover:bg-gray-50' }}">{{ label }}</button>
+            <button name="override" value="{{ v }}" class="{{ 'chosen' if a.override == v else '' }}" aria-pressed="{{ 'true' if a.override == v else 'false' }}">{{ label }}</button>
             {% endfor %}
         </form>{% endif %}
     </div>
-    <dl class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
-        <div><dt class="text-gray-500">Pool</dt><dd class="font-medium">{{ '{:,}'.format(a.pool_tokens) if a.pool_tokens else '—' }}</dd></div>
-        <div><dt class="text-gray-500">Per student, {{ slot_minutes }} min</dt><dd class="font-medium">{{ '{:,}'.format(a.slot_tokens) if a.slot_tokens else '—' }}</dd></div>
-        <div><dt class="text-gray-500">Per student, total</dt><dd class="font-medium">{{ '{:,}'.format(a.total_tokens) if a.total_tokens else '—' }}</dd></div>
-        <div><dt class="text-gray-500">Used so far</dt><dd class="font-medium">{{ '{:,}'.format(used) }}</dd></div>
+    <dl>
+        <div><dt class="hint">Pool</dt><dd>{{ '{:,}'.format(a.pool_tokens) if a.pool_tokens else '—' }}</dd></div>
+        <div><dt class="hint">Per student, {{ slot_minutes }} min</dt><dd>{{ '{:,}'.format(a.slot_tokens) if a.slot_tokens else '—' }}</dd></div>
+        <div><dt class="hint">Per student, total</dt><dd>{{ '{:,}'.format(a.total_tokens) if a.total_tokens else '—' }}</dd></div>
+        <div><dt class="hint">Used so far</dt><dd>{{ '{:,}'.format(used) }}</dd></div>
     </dl>
-    {% set w = (a.schedule.weekly or [{}])[0] %}
-    {% if activity_context.is_owner %}<details class="border rounded-lg p-4">
-        <summary class="cursor-pointer font-medium">Change limits and timetable</summary>
-        <form method="POST" action="configure" class="space-y-4 mt-4 text-sm">
+    <section aria-labelledby="usage-heading">
+        <h2 id="usage-heading">Class usage for this activity</h2>
+        <p>{{ student_count }} current keys. {{ near_limit }} at or above 90% of a student limit.
+            {% if a.pool_tokens and used * 10 >= a.pool_tokens * 9 %}
+                <strong>{{ 'Pool limit reached' if used >= a.pool_tokens else 'At least 90% of the pool used' }}.</strong>
+            {% endif %}
+        </p>
+        {% if pending_count %}<p role="status">Awaiting gateway update for {{ pending_count }} key(s).</p>{% endif %}
+        <table>
+            <thead><tr><th>Tokens this {{ slot_minutes }}-minute slot</th><th>Total tokens</th></tr></thead>
+            <tbody><tr><td>{{ '{:,}'.format(in_slot) }}</td><td>{{ '{:,}'.format(used) }}</td></tr></tbody>
+        </table>
+        {% if pending_usage %}<p role="status">{{ '{:,}'.format(pending_usage) }} tokens from retired keys are included in totals but still lack a date in the gateway log.</p>{% endif %}
+        <div class="scroll">
+            <table>
+                <caption>Latest 14 days with logged requests (UTC)</caption>
+                <thead><tr><th>Date</th><th>Successful</th><th>Failed</th><th>Input</th><th>Output</th><th>Total tokens</th></tr></thead>
+                <tbody>
+                    {% for day in recent_days %}<tr>
+                        <td>{{ day.day }}</td><td>{{ day.ok }}</td><td>{{ day.failed }}</td>
+                        <td>{{ day.input }}</td><td>{{ day.output }}</td><td>{{ '{:,}'.format(day.input + day.output) }}</td>
+                    </tr>{% else %}<tr><td colspan="6">No requests logged yet.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <form method="POST" action="usage.csv">
             <input type="hidden" name="token" value="{{ token }}">
-            <div>Models: {% for m in models %}<label class="ml-3"><input type="checkbox" name="models" value="{{ m }}" {% if m in a.models %}checked{% endif %}> {{ m }}</label>{% endfor %}</div>
-            <label class="block"><input type="radio" name="mode" value="always" {% if a.schedule.mode != 'weekly' %}checked{% endif %}> Open all the time</label>
-            <label class="block"><input type="radio" name="mode" value="weekly" {% if a.schedule.mode == 'weekly' %}checked{% endif %}> Open on these days, from
-                <input type="time" name="start" step="600" value="{{ w.start or '15:00' }}" class="border rounded px-1"> to
-                <input type="time" name="end" step="600" value="{{ w.end or '17:00' }}" class="border rounded px-1"></label>
-            <div class="flex flex-wrap gap-3">{% for i, d in days %}<label><input type="checkbox" name="days" value="{{ i }}" {% if i in (w.days or []) %}checked{% endif %}> {{ d }}</label>{% endfor %}</div>
-            <div class="flex flex-wrap gap-4">
-                <label>From <input type="date" name="from" value="{{ a.schedule.get('from', '') }}" class="border rounded px-1"></label>
-                <label>Until <input type="date" name="until" value="{{ a.schedule.get('until', '') }}" class="border rounded px-1"></label>
-                <label>Time zone <input type="text" name="timezone" value="{{ a.schedule.timezone }}" class="border rounded px-1 w-40"></label>
+            <button>Download all daily totals (CSV)</button>
+        </form>
+        <p class="hint">Failed includes provider and model errors. Counts usually arrive within {{ usage_delay }} seconds and can take longer during an outage.</p>
+    </section>
+    {% if activity_context.is_owner %}<details>
+        <summary>Change limits and timetable</summary>
+        {% if next_minutes != slot_minutes %}
+        <p role="status">This activity still uses {{ slot_minutes }}-minute slots.
+            Saving will switch it to the organization's current {{ next_minutes }}-minute slots. Check your timetable first.</p>
+        {% endif %}
+        <form method="POST" action="configure">
+            <input type="hidden" name="token" value="{{ token }}">
+            <div>Models: {% for m in models %}<label><input type="checkbox" name="models" value="{{ m }}" {% if m in a.models %}checked{% endif %}> {{ m }}</label>{% endfor %}</div>
+            <label><input type="radio" name="mode" value="always" {% if a.schedule.mode != 'weekly' %}checked{% endif %}> Open all the time</label>
+            <label><input type="radio" name="mode" value="weekly" {% if a.schedule.mode == 'weekly' %}checked{% endif %}> Open during weekly windows</label>
+            <p>Choose the days for each window and enter times in {{ next_minutes }}-minute steps. Use the course time zone below.</p>
+            {% set existing = a.schedule.weekly or [] %}
+            {% for w in (existing or [{}]) + [{}] %}
+            {% set suffix = '_' ~ loop.index0 if loop.index0 else '' %}
+            {% set extra = loop.last %}
+            {% if extra %}<details><summary>Add another weekly window</summary>{% endif %}
+            <fieldset>
+                <legend>Window {{ loop.index }}</legend>
+                <div>
+                    <label>Start <input type="time" name="start{{ suffix }}" min="00:00" step="{{ next_minutes * 60 }}" value="{{ w.start or ('' if extra else '15:00') }}"></label>
+                    <label>End <input type="time" name="end{{ suffix }}" min="00:00" step="{{ next_minutes * 60 }}" value="{{ w.end or ('' if extra else '17:00') }}"></label>
+                </div>
+                <div>{% for i, d in days %}<label><input type="checkbox" name="days{{ suffix }}" value="{{ i }}" {% if i in (w.days or []) %}checked{% endif %}> {{ d }}</label>{% endfor %}</div>
+                {% if not extra and existing|length > 1 %}
+                <label><input type="checkbox" name="remove{{ suffix }}" value="1"> Remove this window when saving</label>
+                {% endif %}
+            </fieldset>
+            {% if extra %}</details>{% endif %}
+            {% endfor %}
+            <div>
+                <label>From <input type="date" name="from" value="{{ a.schedule.get('from', '') }}"></label>
+                <label>Until <input type="date" name="until" value="{{ a.schedule.get('until', '') }}"></label>
+                <label>Time zone <input type="text" name="timezone" value="{{ a.schedule.timezone }}"></label>
             </div>
-            <div class="flex flex-wrap gap-4">
-                <label>Pool <input type="number" name="pool_tokens" min="1" value="{{ a.pool_tokens or '' }}" class="border rounded px-1 w-32"></label>
-                <label>Per student, {{ slot_minutes }} min <input type="number" name="slot_tokens" min="1" value="{{ a.slot_tokens or '' }}" class="border rounded px-1 w-32"></label>
-                <label>Per student, total <input type="number" name="total_tokens" min="1" value="{{ a.total_tokens or '' }}" class="border rounded px-1 w-32"></label>
+            <div>
+                <label>Pool <input type="number" name="pool_tokens" min="1" value="{{ a.pool_tokens or '' }}"></label>
+                <label>Per student, {{ next_minutes }} min <input type="number" name="slot_tokens" min="1" value="{{ a.slot_tokens or '' }}"></label>
+                <label>Per student, total <input type="number" name="total_tokens" min="1" value="{{ a.total_tokens or '' }}"></label>
             </div>
-            <p class="text-xs text-gray-500">Changes reach every student's key at once. Policy of this organization: {{ policy }}.</p>
-            <button class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-1.5 px-4 rounded-lg">Save</button>
+            <p class="hint">Changes apply when the gateway confirms them. Policy of this organization: {{ policy }}.</p>
+            <button>Save</button>
         </form>
     </details>{% endif %}
-    <table class="w-full text-sm">
-        <thead><tr class="text-left text-gray-500 border-b"><th class="py-2">Student</th><th>Key</th><th>Status</th><th class="text-right">This slot</th><th class="text-right">Total</th><th class="text-right">Refused</th><th></th></tr></thead>
+    {% if not details %}
+    <form method="POST" action="students">
+        <input type="hidden" name="token" value="{{ token }}">
+        <button>Show individual usage to help students and manage access</button>
+    </form>
+    {% else %}
+    <h2>Individual usage for support and access management</h2>
+    <div class="scroll">
+    <table>
+        <thead><tr class="hint"><th>Student</th><th>Key</th><th>Status</th><th>This slot</th><th>Total</th><th>Failed</th><th></th></tr></thead>
         <tbody>
         {% for r in rows %}
-        <tr class="border-b">
-            <td class="py-2">{{ r.user_name or r.user_email or r.lms_user_id }}</td>
-            <td><code>{{ r.key_prefix }}…</code></td>
-            <td>{{ r.status }}{% if r.status_reason %} ({{ r.status_reason }}){% endif %}</td>
-            <td class="text-right tabular-nums">{{ '{:,}'.format(r.slot.get('tokens', 0)) }}</td>
-            <td class="text-right tabular-nums">{{ '{:,}'.format(r.total.get('tokens', 0)) }}</td>
-            <td class="text-right tabular-nums">{{ r.total.get('requests_refused', 0) }}</td>
-            <td class="text-right">
-                <form method="POST" action="student-action" class="inline">
+        <tr>
+            <td>{{ r.user_name or r.user_email or r.lms_user_id }}</td>
+            <td><code>{{ r.key_prefix }}…</code><br>Last use<br>{{ r.last_use }}</td>
+            <td>{% for flag in r.flags %}<strong class="warning">{{ flag }}</strong>{% endfor %}
+                {% if r.revoking %}Revocation pending
+                {% else %}{{ r.status }}{% if r.status_reason %} ({{ r.status_reason }}){% endif %}{% endif %}
+                {% if r.pending %}<span class="warning">Awaiting gateway update</span>{% endif %}</td>
+            <td>{{ '{:,}'.format(r.slot.get('tokens', 0)) }}</td>
+            <td>{{ '{:,}'.format(r.total.get('tokens', 0)) }}</td>
+            <td>{{ r.total.get('requests_refused', 0) }}</td>
+            <td>
+                {% if not r.revoking %}<form method="POST" action="student-action">
                     <input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="key_id" value="{{ r.id }}">
-                    {% if r.status == 'active' %}<button name="action" value="block" class="text-amber-700 hover:underline">Block</button>
-                    {% else %}<button name="action" value="unblock" class="text-green-700 hover:underline">Unblock</button>{% endif %}
-                    <button name="action" value="revoke" class="ml-2 text-red-700 hover:underline">Revoke</button>
-                </form>
+                    {% if r.status == 'active' %}<button name="action" value="block">Block</button>
+                    {% else %}<button name="action" value="unblock">Unblock</button>{% endif %}
+                    <button name="action" value="revoke">Revoke</button>
+                </form>{% endif %}
             </td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="py-4 text-gray-500">No student has taken a key yet.</td></tr>
+        <tr><td colspan="7" class="hint">No student has taken a key yet.</td></tr>
         {% endfor %}
         </tbody>
     </table>
-    <p class="text-xs text-gray-500">Usage reaches this page up to {{ usage_delay }} seconds after the request. Blocking, unblocking, closing and opening take effect at once.</p>
-</div>
+    </div>
+    {% endif %}
+</main>
 </body>
 </html>

@@ -37,7 +37,7 @@ def browser_session(session):
             (m.get('role') == 'assistant' and not m.get('tool_calls')) or
             (m.get('role') == 'user' and not m['content'].startswith(('[System:', '[Application workflow instructions]', '[Application learning scenario context]'))))]
     state = session.get('skill_info') or {}
-    result['skill_info'] = {k: state[k] for k in ('learning_scenario_id', 'skill_id', 'context', 'ui_language', 'language_pinned', 'started', 'policy_version', 'brief', 'pack_version', 'response_language_policy') if k in state}
+    result['skill_info'] = {k: state[k] for k in ('learning_scenario_id', 'skill_id', 'context', 'ui_language', 'language_pinned', 'started', 'policy_version', 'brief', 'pack_version', 'response_language_policy', 'size_recovery', 'continuation') if k in state}
     result['skill_info']['snapshots_count'] = len(state.get('snapshots', {}))
     result['tool_audit_count'] = len(session.get('tool_audit') or [])
     result['charts'] = [dict(a) for event in session.get('tool_audit', []) if event.get('success')

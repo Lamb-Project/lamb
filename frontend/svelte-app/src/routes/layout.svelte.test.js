@@ -5,9 +5,15 @@ import { addMessages, init } from 'svelte-i18n';
 import en from '$lib/locales/en.json';
 vi.mock('$app/environment', () => ({ browser: true, dev: true, building: false, version: 'test' }));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
+const mockPage = vi.hoisted(() => ({
+	/** @param {URL} url @returns {void} */
+	setUrl(url) { throw new Error('Page store is unavailable'); }
+}));
 vi.mock('$app/stores', async () => {
 	const { writable } = await import('svelte/store');
-	return { page: writable({ url: new URL('http://localhost/') }) };
+	const page = writable({ url: new URL('http://localhost/') });
+	mockPage.setUrl = url => page.set({ url });
+	return { page };
 });
 // The parts of the page this test is not about.
 vi.mock('$lib/components/Nav.svelte', () => ({ default: () => {} }));
@@ -16,7 +22,6 @@ vi.mock('$lib/components/aac/AacSidebar.svelte', () => ({ default: () => {} }));
 vi.mock('$lib/components/TakeoverBar.svelte', () => ({ default: () => {} }));
 vi.mock('$lib/components/TakeoverNotices.svelte', () => ({ default: () => {} }));
 vi.mock('$lib/services/authService', () => ({ fetchUserProfile: vi.fn() }));
-import { page } from '$app/stores';
 import { fetchUserProfile } from '$lib/services/authService';
 import { user } from '$lib/stores/userStore';
 import { STORAGE_KEY } from '$lib/session/activityReturn';
@@ -34,7 +39,7 @@ const profile = { success: true, data: { name: 'Ada Teacher', email: 'ada@exampl
 /** Open LAMB Creator at an address, the way the browser does. @param {string} address */
 function arrive(address) {
 	window.history.replaceState({}, '', address);
-	page.set({ url: new URL(window.location.href) });
+	mockPage.setUrl(new URL(window.location.href));
 	return render(Layout, { children: createRawSnippet(() => ({ render: () => '<p>The page</p>' })) });
 }
 const here = () => window.location.pathname + window.location.search;

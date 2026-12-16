@@ -1,5 +1,5 @@
 <script>
-    import { onMount } from 'svelte';
+    import { onDestroy, onMount } from 'svelte';
     import { _ } from '$lib/i18n';
     import { apiFetch } from '$lib/services/apiClient';
 
@@ -43,10 +43,15 @@
         else { instances = data.locked_instances || []; mine = data.my_instance || ''; canType = Boolean(data.can_type); }
     }
 
+    let isMounted = true;
+    onDestroy(() => { isMounted = false; });
     onMount(async () => {
-        try { apply(await request('GET')); }
-        catch (e) { error = e instanceof Error ? e.message : $_('ltiAccess.loadError'); }
-        finally { loading = false; }
+        try {
+            const data = await request('GET');
+            if (isMounted) apply(data);
+        }
+        catch (e) { if (isMounted) error = e instanceof Error ? e.message : $_('ltiAccess.loadError'); }
+        finally { if (isMounted) loading = false; }
     });
 
     /** @param {any} body */

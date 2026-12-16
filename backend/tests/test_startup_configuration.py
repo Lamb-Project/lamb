@@ -1,4 +1,4 @@
-"""Startup policy acceptance with real isolated LAMB and OWI SQLite stores."""
+"""Startup policy acceptance with an isolated native LAMB database."""
 import copy
 import os
 import sqlite3
@@ -119,25 +119,18 @@ def test_lti_credentials_preserve_seed_override_and_require_pair():
 def installation(tmp_path, monkeypatch):
     import config
     from lamb.database_manager import LambDatabaseManager
+    monkeypatch.setattr("lamb.database_manager.load_dotenv", lambda: False)
     for name in list(os.environ):
-        if name.startswith("LAMB_STARTUP_") or name.startswith("LAMB_ASSISTANT_DEFAULT_"):
+        if name.startswith(("LAMB_STARTUP_", "LAMB_ASSISTANT_DEFAULT_", "OLLAMA_", "GEMINI_",
+                            "GOOGLE_", "VERTEX_", "LLM_")):
             monkeypatch.delenv(name)
     for name in ("GLOBAL_DEFAULT_MODEL_PROVIDER", "GLOBAL_DEFAULT_MODEL_NAME",
                  "SMALL_FAST_MODEL_PROVIDER", "SMALL_FAST_MODEL_NAME"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(config, "LAMB_DB_PATH", str(tmp_path / "lamb"))
-    monkeypatch.setattr(config, "OWI_ADMIN_EMAIL", "startup-admin@example.test")
-    monkeypatch.setattr(config, "OWI_ADMIN_NAME", "Initial Administrator")
-    monkeypatch.setattr(config, "OWI_ADMIN_PASSWORD", "initial-test-password")
-    monkeypatch.setenv("OWI_PATH", str(tmp_path))
-    with sqlite3.connect(tmp_path / "webui.db") as connection:
-        connection.executescript('''
-            CREATE TABLE user (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
-                role TEXT NOT NULL, profile_image_url TEXT NOT NULL, api_key TEXT,
-                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_active_at INTEGER NOT NULL,
-                settings TEXT, info TEXT, oauth_sub TEXT);
-            CREATE TABLE auth (id TEXT PRIMARY KEY, email TEXT NOT NULL, password TEXT NOT NULL, active INTEGER NOT NULL);
-        ''')
+    monkeypatch.setattr(config, "LAMB_ADMIN_EMAIL", "startup-admin@example.test")
+    monkeypatch.setattr(config, "LAMB_ADMIN_NAME", "Initial Administrator")
+    monkeypatch.setattr(config, "LAMB_ADMIN_PASSWORD", "initial-test-password")
     def restart():
         LambDatabaseManager._system_org_initialized = False
         LambDatabaseManager._ready_databases.clear()
@@ -174,41 +167,25 @@ def test_real_restart_preserves_orgs_and_reapplies_only_enabled_group(installati
     assert db.get_organization_by_id(other_id)["config"] == other
 
 
-@pytest.mark.parametrize("missing", [None, "lamb", "owi", "auth"])
-def test_admin_recovery_real_password_verification_in_both_stores(installation, monkeypatch, missing):
+@pytest.mark.parametrize("missing", [False, True])
+def test_admin_recovery_with_only_lamb_storage(installation, monkeypatch, missing):
     import config
-    from lamb.auth import verify_password
-    from lamb.owi_bridge.owi_users import OwiUserManager
     from lamb.services.creator_user_service import CreatorUserService
-    restart, owi_path = installation
+    restart, old_path = installation
     db = restart()
-    admin = db.get_creator_user_by_email(config.OWI_ADMIN_EMAIL)
+    admin = db.get_creator_user_by_email(config.LAMB_ADMIN_EMAIL)
     with db.get_connection() as c:
-        c.execute(f"UPDATE {db.table_prefix}Creator_users SET enabled=0, role='user', user_name='Saved Name' WHERE id=?", (admin['id'],))
-        if missing == "lamb":
+        c.execute(f"UPDATE {db.table_prefix}Creator_users SET enabled=0,role='user',user_name='Saved Name' WHERE id=?", (admin['id'],))
+        if missing:
             c.execute(f"DELETE FROM {db.table_prefix}Creator_users WHERE id=?", (admin['id'],))
-    with sqlite3.connect(owi_path) as c:
-        c.execute("UPDATE auth SET active=0")
-        c.execute("UPDATE user SET role='user'")
-        if missing in ("owi", "auth"):
-            c.execute("DELETE FROM auth")
-        if missing == "owi":
-            c.execute("DELETE FROM user")
-    monkeypatch.setattr(config, "OWI_ADMIN_PASSWORD", "recovered-test-password")
-    monkeypatch.setenv("LAMB_STARTUP_OVERRIDE_ADMIN", "true")
-    db = restart()
-    recovered = db.get_creator_user_by_email(config.OWI_ADMIN_EMAIL)
-    assert recovered['enabled'] and recovered['role'] == 'admin'
-    assert verify_password("recovered-test-password", recovered['password_hash'])
-    assert not verify_password("initial-test-password", recovered['password_hash'])
-    if missing != "lamb":
-        assert recovered['name'] == 'Saved Name'
-    native = CreatorUserService()
-    assert native.verify_user(config.OWI_ADMIN_EMAIL, "recovered-test-password")['role'] == 'admin'
-    assert native.verify_user(config.OWI_ADMIN_EMAIL, "initial-test-password") is None
-    mirror = OwiUserManager()
-    assert mirror.verify_user(config.OWI_ADMIN_EMAIL, "recovered-test-password")['role'] == 'admin'
-    assert mirror.verify_user(config.OWI_ADMIN_EMAIL, "initial-test-password") is None
+    monkeypatch.setattr(config,"LAMB_ADMIN_PASSWORD","recovered-test-password")
+    monkeypatch.setenv("LAMB_STARTUP_OVERRIDE_ADMIN","true")
+    recovered=restart().get_creator_user_by_email(config.LAMB_ADMIN_EMAIL)
+    assert recovered["enabled"] and recovered["name"]==("Initial Administrator" if missing else "Saved Name")
+    native=CreatorUserService()
+    assert native.verify_user(config.LAMB_ADMIN_EMAIL,"recovered-test-password")["role"]=="admin"
+    assert native.verify_user(config.LAMB_ADMIN_EMAIL,"initial-test-password") is None
+    assert not old_path.exists()
 
 
 def test_default_restart_preserves_existing_admin_and_new_target_keeps_old(installation, monkeypatch):
@@ -216,36 +193,33 @@ def test_default_restart_preserves_existing_admin_and_new_target_keeps_old(insta
     from lamb.auth import verify_password
     restart, _ = installation
     db = restart()
-    old = db.get_creator_user_by_email(config.OWI_ADMIN_EMAIL)
+    old = db.get_creator_user_by_email(config.LAMB_ADMIN_EMAIL)
     with db.get_connection() as c:
         c.execute(f"UPDATE {db.table_prefix}Creator_users SET enabled=0, role='user' WHERE id=?", (old['id'],))
-    monkeypatch.setattr(config, "OWI_ADMIN_PASSWORD", "changed-password")
+    monkeypatch.setattr(config, "LAMB_ADMIN_PASSWORD", "changed-password")
     db = restart()
     after = db.get_creator_user_by_email(old['email'])
     assert not after['enabled'] and after['role'] == 'user'
     assert verify_password('initial-test-password', after['password_hash'])
-    monkeypatch.setattr(config, "OWI_ADMIN_EMAIL", "new-recovery@example.test")
+    monkeypatch.setattr(config, "LAMB_ADMIN_EMAIL", "new-recovery@example.test")
     monkeypatch.setenv("LAMB_STARTUP_OVERRIDE_ADMIN", "true")
     db = restart()
-    assert db.get_creator_user_by_email(config.OWI_ADMIN_EMAIL)['role'] == 'admin'
+    assert db.get_creator_user_by_email(config.LAMB_ADMIN_EMAIL)['role'] == 'admin'
     assert db.get_creator_user_by_email(old['email']) == after
 
 
-def test_failed_recovery_rolls_back_both_passwords(installation, monkeypatch):
+def test_failed_recovery_preserves_native_password(installation,monkeypatch):
     import config
-    restart, owi_path = installation
-    db = restart()
-    before = db.get_creator_user_by_email(config.OWI_ADMIN_EMAIL)
-    with sqlite3.connect(owi_path) as c:
-        old_hash = c.execute("SELECT password FROM auth").fetchone()[0]
-        c.execute("CREATE TRIGGER refuse_recovery BEFORE UPDATE ON auth BEGIN SELECT RAISE(ABORT, 'test'); END")
-    monkeypatch.setattr(config, "OWI_ADMIN_PASSWORD", "changed-password")
-    monkeypatch.setenv("LAMB_STARTUP_OVERRIDE_ADMIN", "true")
-    with pytest.raises(RuntimeError, match="rolled back"):
+    restart,_=installation
+    db=restart()
+    before=db.get_creator_user_by_email(config.LAMB_ADMIN_EMAIL)
+    with db.get_connection() as c:
+        c.execute(f"CREATE TRIGGER refuse_recovery BEFORE UPDATE OF password_hash ON {db.table_prefix}Creator_users BEGIN SELECT RAISE(ABORT,'test'); END")
+    monkeypatch.setattr(config,"LAMB_ADMIN_PASSWORD","changed-password")
+    monkeypatch.setenv("LAMB_STARTUP_OVERRIDE_ADMIN","true")
+    with pytest.raises(RuntimeError,match="rolled back"):
         restart()
-    assert db.get_creator_user_by_email(config.OWI_ADMIN_EMAIL)['password_hash'] == before['password_hash']
-    with sqlite3.connect(owi_path) as c:
-        assert c.execute("SELECT password FROM auth").fetchone()[0] == old_hash
+    assert db.get_creator_user_by_email(config.LAMB_ADMIN_EMAIL)["password_hash"]==before["password_hash"]
 
 
 def test_resolver_prefers_current_kb_and_explicit_empty_values(monkeypatch):
@@ -305,12 +279,12 @@ def test_recovery_preserves_existing_membership_and_name(installation, monkeypat
     restart, _ = installation
     db = restart()
     organization_id = db.create_organization("teaching", "Teaching")
-    admin = db.get_creator_user_by_email(config.OWI_ADMIN_EMAIL)
+    admin = db.get_creator_user_by_email(config.LAMB_ADMIN_EMAIL)
     db.update_user_organization(admin['id'], organization_id)
-    monkeypatch.setattr(config, 'OWI_ADMIN_NAME', 'Must not replace saved name')
+    monkeypatch.setattr(config, 'LAMB_ADMIN_NAME', 'Must not replace saved name')
     monkeypatch.setenv('LAMB_STARTUP_OVERRIDE_ADMIN', 'true')
     db = restart()
-    recovered = db.get_creator_user_by_email(config.OWI_ADMIN_EMAIL)
+    recovered = db.get_creator_user_by_email(config.LAMB_ADMIN_EMAIL)
     assert recovered['organization_id'] == organization_id
     assert recovered['name'] == 'Initial Administrator'
     assert db.get_user_organization_role(recovered['id'], organization_id) == 'admin'

@@ -2,6 +2,8 @@
 
 Command-line interface for the [LAMB](https://github.com/Lamb-Project/lamb) platform — manage assistants, knowledge bases, and more from the terminal.
 
+See [Notepad pages in conversation prompts](../Documentation/notepads.md) for a complete exercise, including preview and revision checks.
+
 ## Installation
 
 ```bash
@@ -311,6 +313,36 @@ Permissions are enforced by the backend. The CLI stores role info locally so fut
 | 7     | Shell completions, config profiles     | Planned |
 
 See [Documentation/prd.md](Documentation/prd.md) for the full specification.
+
+### Assistant model selection
+
+```sh
+lamb assistant create "Tutor" --model-role default
+lamb assistant update 42 --model-role fast
+lamb assistant update 42 --connector openai --llm gpt-4o
+lamb assistant config
+```
+
+With a role, the assistant follows the organization's settings at every call.
+Fast uses Default when no fast model is enabled. Choose a specific model in
+the wizard or supply the two named options together. Returning to a role
+clears that name. Changing temperature or a prompt filter keeps the current
+model choice.
+
+### Assistant temperature
+
+The Creator form offers the same three presets in Advanced Mode. Use `--temperature`
+on `assistant create` or `assistant update`, including in the LEGATUS shell.
+
+```sh
+lamb assistant update 42 --temperature lowest
+lamb assistant update 42 --temperature standard
+```
+
+`lowest` requests 0 and `high` requests 1.2. Either takes precedence over a chat setting.
+`standard` keeps the supplied chat value or the model default. The preset stays with
+the assistant when you switch models. Models marked `accepts_temperature: false`
+receive no temperature. Existing assistants start with `standard`.
 
 ### Assistant and chat compatibility notes (September 2026)
 

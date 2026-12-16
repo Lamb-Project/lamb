@@ -52,7 +52,7 @@
 								<span class="text-sm text-gray-700">
 									{kb.name}
 									<span class="ml-2 text-xs text-gray-500">
-										({$_('assistants.form.knowledgeBases.shared', { values: { owner: kb.shared_by || 'Unknown' }, default: `Shared by ${kb.shared_by || 'Unknown'}` })})
+										({$_('assistants.form.knowledgeBases.shared', { values: { shared_by: kb.shared_by || $_('common.unknown') }, default: `Shared by ${kb.shared_by || 'Unknown'}` })})
 									</span>
 								</span>
 							</label>

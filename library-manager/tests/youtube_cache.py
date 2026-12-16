@@ -15,6 +15,19 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from plugins.base import PluginRegistry
+from plugins.youtube_transcript_import import YouTubeTranscriptImportPlugin
+
+
+@PluginRegistry.register
+class CachedYouTubeImport(YouTubeTranscriptImportPlugin):
+    """Install the existing subtitle cache inside the plugin process."""
+
+    def import_content(self, source_path, *, api_keys=None, **kwargs):
+        install_youtube_cache()
+        return super().import_content(source_path, api_keys=api_keys, **kwargs)
+
+
 logger = logging.getLogger(__name__)
 
 _CACHE_DIR = Path(__file__).parent / ".yt_cache"

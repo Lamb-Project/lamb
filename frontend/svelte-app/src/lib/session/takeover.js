@@ -23,14 +23,15 @@ export function takeoverReturn() {
  * @param {number | string} userId
  */
 export async function beginTakeover(userId) {
-	const started = await startTakeover(userId);
 	const own = get(user);
+	const started = await startTakeover(userId);
+	if (!own.token || get(user).token !== own.token || localStorage.getItem('userToken') !== own.token) return;
 	const userData = JSON.parse(localStorage.getItem('userData') || 'null') || { name: own.name, email: own.email };
 	localStorage.setItem(RETURN_KEY, JSON.stringify({
 		token: own.token, userData, returnPath: window.location.pathname + window.location.search
 	}));
 	try {
-		await replaceSessionWithToken(started.token);
+		if (!await replaceSessionWithToken(started.token)) return;
 	} catch (error) {
 		await returnFromTakeover(false);
 		throw error;

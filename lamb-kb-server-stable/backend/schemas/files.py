@@ -8,7 +8,8 @@ This module provides comprehensive models for:
 - Error reporting
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from typing import Literal
 from typing import Dict, Any, Optional, List
 from datetime import datetime
 from enum import Enum
@@ -154,6 +155,17 @@ class OutputFiles(BaseModel):
     original_file_url: Optional[str] = Field(None, description="URL to original uploaded file")
 
 
+class CaptionWarning(BaseModel):
+    """First actionable warning for a single video or a list of videos."""
+
+    reason: str
+    requested: str
+    source: str
+    video: str
+    skipped: int = Field(ge=1)
+    total: int = Field(ge=1)
+
+
 class ProcessingStats(BaseModel):
     """
     Comprehensive statistics collected during ingestion processing.
@@ -202,6 +214,8 @@ class ProcessingStats(BaseModel):
     llm_calls: List[LLMCallDetail] = Field(default_factory=list, description="Individual LLM call details")
     total_llm_duration_ms: int = Field(0, ge=0, description="Total LLM processing time (ms)")
     
+    caption_warning: Optional[CaptionWarning] = None
+
     # Chunking
     chunking_strategy: Optional[str] = Field(None, description="Chunking strategy used")
     chunk_stats: Optional[ChunkStats] = Field(None, description="Chunk statistics")
@@ -244,6 +258,20 @@ class ProcessingStats(BaseModel):
 # FILE REGISTRY RESPONSE (Basic)
 # ═══════════════════════════════════════════════════════════════════════════════
 
+class RebuildFile(BaseModel):
+    model_config = {"extra": "forbid", "strict": True}
+    expected_revision: str = Field(min_length=1, max_length=80)
+    chunk_size: int = Field(ge=64, le=65536)
+    chunk_overlap: int = Field(ge=0, lt=65536)
+    splitter_type: Literal["RecursiveCharacterTextSplitter", "CharacterTextSplitter", "TokenTextSplitter"]
+
+    @model_validator(mode="after")
+    def check_overlap(self):
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("Overlap must be smaller than the chunk size")
+        return self
+
+
 class FileRegistryResponse(BaseModel):
     """
     Basic file registry entry response.
@@ -280,6 +308,7 @@ class FileRegistryResponse(BaseModel):
     document_count: int = Field(0, ge=0, description="Number of chunks/documents created")
     created_at: str = Field(..., description="Creation timestamp (ISO 8601)")
     updated_at: str = Field(..., description="Last update timestamp (ISO 8601)")
+    rebuild: Optional[Dict[str, Any]] = Field(None, description="Allowed chunk settings and original revision")
     owner: str = Field(..., description="Owner identifier")
     
     class Config:

@@ -18,7 +18,8 @@ evaluate → improve.
 2. **Check prompt_template for simple_augment:**
    - Empty with no_rag passes the original question through and is valid.
    - A non-empty template without `{user_input}` omits the question; flag it.
-   - RAG without `{context}`, including an empty template, discards retrieved context; flag it and confirm with debug.
+   - KB or single-file retrieval without `{context}`, including an empty template, discards retrieved context. Check this with debug.
+   - New rubric_rag evaluators use exactly `{user_input}`. Look for the rubric and score instruction at the end of the system prompt. A legacy binding can place the rubric in the user message. Preserve it.
    - Propose a correction before testing when needed; preserve fields outside the approved change.
    - Inspect custom prompt processors before assuming these semantics.
 3. Check if test cases already exist for this assistant
@@ -65,7 +66,7 @@ When running them is already requested, include their verified IDs in the plan a
 For RAG assistants running a full test suite, suggest debug mode first:
 1. Run `lamb test run {assistant_id} --debug` to check the pipeline (`--bypass` is the earlier name of the option)
 2. Read each saved debug run with `lamb test run-detail RUN_ID --assistant {assistant_id}` and analyze it:
-   - Is `{context}` populated with actual content? If empty, report that observation; investigate retrieval, filtering and prompt assembly before attributing a cause
+   - For a KB or file, is `{context}` populated with actual content? If empty, report that observation; investigate retrieval, filtering and prompt assembly before attributing a cause
    - Are the retrieved chunks relevant text or just formatting/metadata?
    - Is the prompt template correctly structured?
 3. If pipeline issues found → report them, suggest fixes
@@ -93,7 +94,7 @@ Analyze the evaluation patterns and suggest improvements:
    - Needed passage not retrieved? → raise top-k (for example from 3 to 5) or fix the source or its chunking, as improve-assistant describes; context-aware retrieval helps only follow-up questions
    - Weak system prompt? → propose specific rewording
    - Model limitations? → suggest upgrading
-   - Prompt template issues? → check `{context}` and `{user_input}` placeholders
+   - Check the input and the actual location of retrieved content for this processor.
 3. Propose concrete changes. Apply only changes already covered by the user-approved plan; otherwise prepare one extension.
 4. Run the affected cases when rerunning is part of the request or approved branch. Compare actual outputs without another menu.
 
@@ -159,6 +160,8 @@ At completion, expose the verified destination through lamb plan finish --resour
 
 
 ## System prompt filters
+
+For a Notepad page, follow manage-notepads. A preview is an example. Check the actual conversation for its assignment. A new conversation draws again, even for the same student.
 
 Random filters resolve {{RANDOM:minimum-maximum}} in the system prompt once at conversation start. Values remain fixed across turns, reloads and forks. Preview with `lamb assistant preview-filters ASSISTANT_ID`: this is a sample only, with no model call or saved realization. Use `lamb assistant chat ASSISTANT_ID --message "Hello" --persist` for a saved interview; reuse its --chat-id and --persist for follow-ups. Stateless debug and saved tests initialize temporary context and support enabled filters without saved chat IDs. Use create-assistant or improve-assistant to configure filters through normal application approval, or Advanced Mode > Prompt filters in the UI. Configuration edits affect new conversations. Privacy sanitization is not implemented.
 

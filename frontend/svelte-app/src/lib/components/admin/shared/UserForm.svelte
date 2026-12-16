@@ -184,7 +184,7 @@
                                 disabled={isSuperAdmin && newUser.role === 'admin'}
                             >
                                 <option value="creator">{localeLoaded ? $_('admin.users.create.typeCreator', { default: 'Creator (Can create assistants)' }) : 'Creator (Can create assistants)'}</option>
-                                <option value="end_user">{localeLoaded ? $_('admin.users.create.typeEndUser', { default: 'End User (Redirects to Open WebUI)' }) : 'End User (Redirects to Open WebUI)'}</option>
+                                <option value="end_user">{localeLoaded ? $_('admin.users.create.typeEndUser', { default: 'End user' }) : 'End user'}</option>
                             </select>
                             {#if isSuperAdmin && newUser.role === 'admin'}
                                 <p class="text-xs text-gray-500 mt-1">{localeLoaded ? $_('admin.users.create.adminAutoCreator', { default: 'Admin users are automatically creators' }) : 'Admin users are automatically creators'}</p>

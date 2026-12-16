@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { groupActivities } from './activities';
+import { activitiesText, groupActivities } from './activities';
+
+it('explains who can manage the Team code in each language', () => {
+  const labels = ['en', 'ca', 'eu', 'es'].map(activitiesText);
+  expect(new Set(labels.map(item => item.teams)).size).toBe(4);
+  expect(new Set(labels.map(item => item.teamOwnerOnly)).size).toBe(4);
+});
 
 describe('activity course grouping', () => {
   it('separates identical course identifiers across LMS installations and LTI deployments', () => {

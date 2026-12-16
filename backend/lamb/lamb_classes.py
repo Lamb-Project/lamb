@@ -37,6 +37,7 @@ class OrganizationRole(BaseModel):
 
 class Assistant(BaseModel):
     id: int = Field(default=0)
+    enabled: bool = True
     organization_id: Optional[int] = None  # Organization the assistant belongs to
     name: str
     description: str

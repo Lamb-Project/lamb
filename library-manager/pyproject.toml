@@ -11,6 +11,7 @@ dependencies = [
 
     # Database
     "sqlalchemy>=2.0.30",
+    "alembic>=1.14,<2",
 
     # Markdown processing
     "markdown2>=2.4.0",
@@ -56,6 +57,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["backend"]
+
+[tool.setuptools.package-data]
+"database.migrations" = ["script.py.mako"]
 
 [tool.ruff]
 target-version = "py311"

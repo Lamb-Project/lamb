@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 import shutil
+import logging
 from pathlib import Path
 from lamb.aac.pack_loader import (packs_root, docs_root, load_pack, read_pack, installed_lines, parse_version, about,
                                   ABOUT, WORKSPACE, SUMMARY_LIMIT)
@@ -277,9 +278,7 @@ def bump(root=None):
     return lines
 
 
-def promote(target, root=None):
-    """beta -> rc copies the workspace into a frozen release; rc -> stable retires the oldest legacy."""
-    root = Path(root or packs_root()).resolve()
+def _stage_lines(target, root):
     lines = installed_lines(root)
     releases = root / 'releases' / 'lamb-default'
     if target == 'rc':
@@ -311,6 +310,93 @@ def promote(target, root=None):
     return lines
 
 
+class _RollbackFailed(RuntimeError):
+    """Leave the staging directory intact if even the restoring rename failed."""
+
+
+def _publish(root, stage, target, previous, following):
+    # All moves are within one filesystem. Both sets of releases exist while
+    # lines.yaml changes atomically. Retire old versions only after that switch.
+    live = root / 'releases' / WORKSPACE
+    prepared = stage / 'releases' / WORKSPACE
+    backup = stage / 'previous'
+    backup.mkdir()
+    new = following[target]
+    if (live / new).exists():
+        raise ValueError(f'Pack {new} already exists')
+    retired = sorted(set(previous.values()) - set(following.values()) - {None, previous['beta']})
+    manifest = root / 'lines.yaml'
+    old_manifest = stage / 'original.yaml'
+    if manifest.read_bytes() != old_manifest.read_bytes():
+        raise ValueError('The installed lines changed during validation. Retry the promotion.')
+    installed = switched = False
+    moved = []
+    try:
+        (prepared / new).replace(live / new)
+        installed = True
+        (stage / 'lines.yaml').replace(manifest)
+        switched = True
+        for version in retired:
+            (live / version).replace(backup / version)
+            moved.append(version)
+    except BaseException:
+        try:
+            for version in reversed(moved):
+                (backup / version).replace(live / version)
+            if switched:
+                old_manifest.replace(manifest)
+            if installed:
+                (live / new).replace(prepared / new)
+        except BaseException as error:
+            raise _RollbackFailed(f'Promotion interrupted. Recovery files kept at {stage}') from error
+        raise
+
+
+def _promote_and_report(target, root=None):
+    """Stage an entire installation. Run checks on the final, stamped candidate."""
+    if target not in ('rc', 'stable'):
+        raise ValueError('Promote to rc or to stable')
+    root = Path(root or packs_root()).resolve()
+    stage = root / '.pack-promotion'
+    # An exclusive directory also protects against two simultaneous promotions.
+    # An interrupted publication must be inspected before anyone reuses it.
+    stage.mkdir()
+    cleanup = True
+    try:
+        shutil.copy2(root / 'lines.yaml', stage / 'original.yaml')
+        shutil.copy2(stage / 'original.yaml', stage / 'lines.yaml')
+        for part in (WORKSPACE, 'releases', 'qa-1.1'):
+            shutil.copytree(root / part, stage / part, symlinks=True)
+        if any(path.is_symlink() for path in stage.rglob('*')):
+            raise ValueError('Cannot promote a pack containing symbolic links')
+        previous = check_installed(stage)['lines']
+        following = _stage_lines(target, stage)
+        # build verifies the workspace, supporting resources and complete line
+        # manifest. The frozen candidate may differ from today's workspace.
+        report = build(root=stage)
+        candidate = load_pack(version=following[target], root=stage)
+        _validate_content(candidate)
+        report['promoted'] = candidate.version
+        _publish(root, stage, target, previous, following)
+        return report
+    except _RollbackFailed:
+        cleanup = False
+        raise
+    finally:
+        if cleanup:
+            # Cleanup comes after the commit point. Do not report a failed
+            # promotion if the new lines are already installed and usable.
+            try:
+                shutil.rmtree(stage)
+            except OSError:
+                logging.exception('Inspect the promotion staging directory before retrying: %s', stage)
+
+
+def promote(target, root=None):
+    """Publish a validated release and return the new line assignments."""
+    return _promote_and_report(target, root)['lines']
+
+
 def content_hashes(path):
     return {str(p.relative_to(path)):hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(path.rglob('*')) if p.is_file() and str(p.relative_to(path)) not in ('manifest.yaml', ABOUT)}
@@ -326,19 +412,7 @@ def rehash(root=None):
     return read_pack(path)
 
 
-def build(write=False):
-    path=packs_root()/WORKSPACE
-    if write:
-        generate_ui_glossaries(path, packs_root().parent.parent/'frontend/svelte-app/src/lib/locales')
-        (path/'capability-catalog.json').write_text(json.dumps(source_catalog(), ensure_ascii=False, indent=2)+'\n')
-        rehash()
-        doc_manifest_path = docs_root()/'manifest.json'
-        doc_manifest = json.loads(doc_manifest_path.read_text())
-        doc_manifest.update(content_metadata(docs_root(), doc_manifest))
-        doc_manifest_path.write_text(json.dumps(doc_manifest, ensure_ascii=False, indent=2)+'\n')
-    hashes=content_hashes(path)
-    pack=read_pack(path)
-    installed=check_installed()
+def _validate_content(pack):
     validate_skill_contracts(pack)
     validate_routing(pack)
     check_references(pack)
@@ -346,8 +420,25 @@ def build(write=False):
     for category, entries in processor_catalog().items():
         if stored_catalog.get(category) != entries:
             raise ValueError(f'Capability catalogue differs from module metadata: {category}')
-    references = validate_capability_prose(pack, docs_root())
-    qa_cells = validate_question_bank(packs_root()/'qa-1.1/bank.json')
+    return validate_capability_prose(pack, docs_root())
+
+
+def build(write=False, root=None):
+    root = Path(root or packs_root()).resolve()
+    path=root/WORKSPACE
+    if write:
+        generate_ui_glossaries(path, packs_root().parent.parent/'frontend/svelte-app/src/lib/locales')
+        (path/'capability-catalog.json').write_text(json.dumps(source_catalog(), ensure_ascii=False, indent=2)+'\n')
+        rehash(root)
+        doc_manifest_path = docs_root()/'manifest.json'
+        doc_manifest = json.loads(doc_manifest_path.read_text())
+        doc_manifest.update(content_metadata(docs_root(), doc_manifest))
+        doc_manifest_path.write_text(json.dumps(doc_manifest, ensure_ascii=False, indent=2)+'\n')
+    hashes=content_hashes(path)
+    pack=read_pack(path)
+    installed=check_installed(root)
+    references = _validate_content(pack)
+    qa_cells = validate_question_bank(root/'qa-1.1/bank.json')
     return {'version':pack.version,'hash':pack.fingerprint,'files':len(hashes),'qa_cells':qa_cells,'capability_references':references,
             'docs_coverage':json.loads((docs_root()/'manifest.json').read_text())['coverage'], **installed}
 
@@ -359,7 +450,12 @@ if __name__=='__main__':
     parser.add_argument('--bump',action='store_true')
     parser.add_argument('--promote',choices=['rc','stable'])
     options=parser.parse_args()
-    if options.start: start(options.start)
-    if options.bump: bump()
-    if options.promote: promote(options.promote)
-    print(json.dumps(build(options.write),indent=2))
+    if options.promote:
+        if options.start or options.bump or options.write:
+            parser.error('Run workspace edits and promotion in separate commands')
+        report = _promote_and_report(options.promote)
+    else:
+        if options.start: start(options.start)
+        if options.bump: bump()
+        report = build(options.write)
+    print(json.dumps(report, indent=2))

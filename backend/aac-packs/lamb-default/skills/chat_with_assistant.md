@@ -28,4 +28,6 @@ At completion, expose the verified destination through lamb plan finish --resour
 
 ## System prompt filters
 
+For a Notepad page, follow manage-notepads. A preview is an example. Check the actual conversation for its assignment. A new conversation draws again, even for the same student.
+
 Random filters resolve {{RANDOM:minimum-maximum}} in the system prompt once at conversation start. Values remain fixed across turns, reloads and forks. Preview with `lamb assistant preview-filters ASSISTANT_ID`: this is a sample only, with no model call or saved realization. For a saved interview, use `lamb assistant chat ASSISTANT_ID --message "Hello" --persist` and reuse its --chat-id with --persist for follow-ups. Stateless debug and saved tests initialize temporary context and support enabled filters without saved chat IDs. Use create-assistant or improve-assistant to configure filters through normal application approval, or Advanced Mode > Prompt filters in the UI. Configuration edits affect new conversations. Privacy sanitization is not implemented.

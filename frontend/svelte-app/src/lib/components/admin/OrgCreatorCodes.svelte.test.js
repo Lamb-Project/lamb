@@ -6,15 +6,17 @@ import es from '$lib/locales/es.json';
 import ca from '$lib/locales/ca.json';
 import eu from '$lib/locales/eu.json';
 vi.mock('$lib/services/apiClient', () => ({ apiFetch: vi.fn() }));
-import { apiFetch } from '$lib/services/apiClient';
+import { apiFetch as fetchClient } from '$lib/services/apiClient';
 import OrgCreatorCodes from './OrgCreatorCodes.svelte';
 
 for (const [code, messages] of Object.entries({ en, es, ca, eu })) addMessages(code, messages);
 init({ fallbackLocale: 'en', initialLocale: 'en' });
 
+const apiFetch = vi.mocked(fetchClient);
 const PATH = '/admin/org-admin/settings/creator-codes';
 const DEFAULT_TEXT = 'Your institution lets teachers create their own LAMB Creator account with a creator code.';
-const reply = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
+/** @param {unknown} data */
+const reply = (data, status = 200) => Response.json(data, { status });
 const code = (overrides = {}) => ({
     id: 1, label: 'Autumn term', hint: '7KQ2', enabled: true, expires_at: null, max_uses: null,
     use_count: 3, created_at: 1760000000, status: 'active', ...overrides
@@ -23,6 +25,7 @@ const listing = (overrides = {}) => ({
     codes: [code()], codes_available: true, page_text: '', effective_page_text: DEFAULT_TEXT,
     default_page_text: DEFAULT_TEXT, page_text_limit: 4000, ...overrides
 });
+/** @param {string} method @param {unknown} body */
 const sent = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 describe('organization creator codes', () => {
@@ -183,7 +186,100 @@ describe('organization creator codes', () => {
         expect(screen.queryByLabelText('Text of this organization')).toBeNull();
     });
 
+
+    it('explains reuse, sends no limits by default and submits only once while waiting', async () => {
+        apiFetch.mockResolvedValueOnce(reply(listing()));
+        render(OrgCreatorCodes);
+        expect(await screen.findByText(/same active code/)).toHaveTextContent('Each gets a separate Creator account');
+        expect(await screen.findByText(/Returning instructors/)).toHaveTextContent('no additional use');
+        const submit = screen.getByRole('button', { name: 'Create code' });
+        const form = submit.closest('form');
+        if (!form) throw new Error('Missing form');
+        /** @type {PromiseWithResolvers<Response>} */
+        const done = Promise.withResolvers();
+        apiFetch.mockImplementationOnce(() => done.promise);
+        await fireEvent.submit(form);
+        await fireEvent.submit(form);
+        expect(apiFetch).toHaveBeenCalledTimes(2);
+        expect(apiFetch).toHaveBeenLastCalledWith(PATH, sent('POST', { label: '', expires_at: null, max_uses: null }));
+        expect(screen.getByRole('button', { name: 'Disable' })).toBeDisabled();
+        done.resolve(reply({ ...code({ id: 2, hint: 'JKLM', label: '', use_count: 0 }), code: 'ABCD-EFGH-JKLM' }));
+        expect(await screen.findByText('ABCD-EFGH-JKLM')).toBeInTheDocument();
+    });
+
+    it.each(['offline', 'missing', 'wrong', 'server'])('checks the list without repeating a POST after a %s response', async (failure) => {
+        apiFetch.mockResolvedValueOnce(reply(listing()));
+        render(OrgCreatorCodes, { org: 'other' });
+        const label = await screen.findByLabelText('Label (optional)');
+        const text = screen.getByLabelText('Text of this organization');
+        await fireEvent.input(label, { target: { value: 'July' } });
+        await fireEvent.input(text, { target: { value: 'Keep my draft' } });
+        const saved = code({ label: 'July', hint: 'JKLM', id: 2, use_count: 0 });
+        if (failure === 'offline') apiFetch.mockRejectedValueOnce(new TypeError('offline'));
+        if (failure === 'server') apiFetch.mockResolvedValueOnce(reply({ detail: 'internal stack' }, 502));
+        if (failure === 'missing') apiFetch.mockResolvedValueOnce(reply(saved));
+        if (failure === 'wrong') apiFetch.mockResolvedValueOnce(reply({ ...saved, code: 'ABCD-EFGH-ZZZZ' }));
+        const create = screen.getByRole('button', { name: 'Create code' });
+        await fireEvent.click(create);
+        expect(await screen.findByRole('alert')).toHaveTextContent('may have been created');
+        expect(screen.queryByText('ABCD-EFGH-ZZZZ')).toBeNull();
+        expect(screen.queryByText('internal stack')).toBeNull();
+        expect(create).toBeDisabled();
+        expect(screen.queryByText('July')).toBeNull();
+        apiFetch.mockResolvedValueOnce(reply({}));
+        const reload = screen.getByRole('button', { name: 'Check saved codes' });
+        await fireEvent.click(reload);
+        expect(create).toBeDisabled();
+        expect(await screen.findByText(/could not be refreshed/)).toBeInTheDocument();
+        apiFetch.mockResolvedValueOnce(reply(listing({ codes: [saved, code()] })));
+        await fireEvent.click(reload);
+        expect(await screen.findByText('…JKLM')).toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Disable any new code you could not copy');
+        expect(apiFetch).toHaveBeenCalledTimes(4);
+        expect(apiFetch).toHaveBeenNthCalledWith(3, PATH + '?org=other', { method: 'GET' });
+        expect(apiFetch).toHaveBeenNthCalledWith(4, PATH + '?org=other', { method: 'GET' });
+        expect(label).toHaveValue('July');
+        expect(text).toHaveValue('Keep my draft');
+        expect(create).toBeEnabled();
+    });
+
+    it('keeps the active row until a reload confirms an uncertain change and rejects a different code', async () => {
+        apiFetch.mockResolvedValueOnce(reply(listing()));
+        render(OrgCreatorCodes);
+        const disable = await screen.findByRole('button', { name: 'Disable' });
+        apiFetch.mockResolvedValueOnce(reply(code({ id: 2, enabled: false, status: 'disabled' })));
+        await fireEvent.click(disable);
+        expect(await screen.findByRole('alert')).toHaveTextContent('could not confirm the change');
+        expect(disable).toBeDisabled();
+        expect(screen.queryByRole('status')).toBeNull();
+        apiFetch.mockResolvedValueOnce(reply(listing({ codes: [code({ enabled: false, status: 'disabled' })] })));
+        await fireEvent.click(screen.getByRole('button', { name: 'Check saved codes' }));
+        expect(await screen.findByRole('button', { name: 'Enable' })).toBeEnabled();
+        expect(apiFetch).toHaveBeenLastCalledWith(PATH, { method: 'GET' });
+    });
+
+    it('retries a broken list, preserves the message draft and treats a definite refusal separately', async () => {
+        apiFetch.mockResolvedValueOnce(reply(listing({ codes: [code(), code()] })));
+        render(OrgCreatorCodes);
+        apiFetch.mockResolvedValueOnce(reply(listing()));
+        await fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+        const textarea = await screen.findByLabelText('Text of this organization');
+        await fireEvent.input(textarea, { target: { value: 'Ask a colleague' } });
+        apiFetch.mockResolvedValueOnce(reply({}));
+        await fireEvent.click(screen.getByRole('button', { name: 'Save text' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('could not confirm the text');
+        expect(textarea).toHaveValue('Ask a colleague');
+        expect(screen.queryByText('Default text restored.')).toBeNull();
+        const create = screen.getByRole('button', { name: 'Create code' });
+        apiFetch.mockResolvedValueOnce(reply({ detail: 'Invalid date' }, 400));
+        await fireEvent.click(create);
+        expect(await screen.findByText('Invalid date')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Check saved codes' })).toBeNull();
+        expect(create).toBeEnabled();
+    });
+
     it('has every string in the four languages, without em-dashes', async () => {
+        /** @param {object} node @param {string} [prefix] @returns {string[]} */
         const keys = (node, prefix = '') => Object.entries(node).flatMap(([key, value]) =>
             typeof value === 'string' ? [prefix + key] : keys(value, `${prefix}${key}.`));
         for (const messages of [es, ca, eu]) {

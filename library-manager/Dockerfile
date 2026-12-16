@@ -31,6 +31,9 @@ RUN useradd -r -s /bin/false appuser && \
 
 USER appuser
 
+ARG LAMB_BUILD_REVISION=unknown
+LABEL org.opencontainers.image.revision=$LAMB_BUILD_REVISION
+
 EXPOSE 9091
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \

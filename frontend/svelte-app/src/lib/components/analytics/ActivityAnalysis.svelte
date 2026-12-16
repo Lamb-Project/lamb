@@ -12,6 +12,9 @@
     const labels = $derived(analysisText($locale));
     /** @type {any[]} */ let reports = $state([]);
     /** @type {any} */ let selected = $state(null);
+    // Older reports carry source_status without the explicit coverage flags.
+    const partialSources = $derived(Object.values(selected?.coverage?.source_status || {}).includes('unavailable')
+        || !!selected?.coverage?.unavailable_sources?.length);
     /** @type {any} */ let evidence = $state(null);
     let loading = $state(false);
     let error = $state('');
@@ -84,8 +87,9 @@
                     {#if selected.scenario}<p class="scenario">{selected.scenario.content}</p><small>Revision {selected.scenario.revision}</small>{/if}
                 </details>
                 <div class="coverage"><h4>{labels.coverage}</h4>
-                    <p>{labels.total}: {selected.coverage.total_conversations} · {labels.provided}: {selected.coverage.provided_conversations} · {labels.reviewed}: {selected.reviewed_chat_ids.length}</p>
-                    <p>{selected.coverage.exhaustive ? labels.exhaustive : labels.sample}</p>
+                    {#if partialSources}<p class="warning" role="status">{labels.sourceWarning}</p>{/if}
+                    <p>{partialSources ? labels.knownTotal : labels.total}: {selected.coverage.total_conversations} · {labels.provided}: {selected.coverage.provided_conversations} · {labels.reviewed}: {selected.reviewed_chat_ids.length}</p>
+                    <p>{!partialSources && selected.coverage.exhaustive ? labels.exhaustive : labels.sample}</p>
                     {#if selected.coverage.failed_chat_ids?.length}<p>{labels.missingChats}: {selected.coverage.failed_chat_ids.length}</p>{/if}
                     {#if selected.coverage.truncated_chat_ids?.length}<p>{labels.truncatedChats}: {selected.coverage.truncated_chat_ids.length}</p>{/if}
                     <p>{Object.entries(selected.coverage.source_status || {}).map(([source, status]) => `${labels[source] || source}: ${labels[String(status)] || status}`).join(' · ')}</p>
@@ -112,6 +116,7 @@
     header, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
     header { justify-content: space-between; } h2 { font-size: 1.25rem; font-weight: 650; } h3 { font-size: 1.2rem; font-weight: 650; } h4 { font-weight: 650; margin: .8rem 0; }
     .nudge, .coverage { padding: .8rem; background: #f1f5f9; border-radius: .5rem; margin: 1rem 0; }
+    .warning { padding: .6rem; color: #854d0e; background: #fefce8; border-left: .25rem solid #ca8a04; }
     .layout { display: grid; grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr); gap: 1.25rem; }
     nav { border-right: 1px solid #cbd5e1; padding-right: .8rem; max-height: 65vh; overflow: auto; }
     nav button { display: flex; flex-direction: column; text-align: left; width: 100%; margin-bottom: .5rem; overflow-wrap: anywhere; }

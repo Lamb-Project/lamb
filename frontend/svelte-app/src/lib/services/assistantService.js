@@ -1,9 +1,9 @@
+import { activeToken, activeEmail } from '$lib/session/team';
 import { getApiUrl } from '$lib/config';
 import { browser } from '$app/environment';
 // Shared axios instance with global 401 handling (#352, M1/M2/M3).
-import { apiAxios as axios } from '$lib/services/apiClient';
+import { apiAxios as axios, apiJson } from '$lib/services/apiClient';
 import { isAxiosError } from 'axios';
-axios.isAxiosError = isAxiosError;
 import { normalizeAssistantData } from '$lib/utils/assistantData';
 
 /** Validate an imported filter definition without sampling or starting a conversation.
@@ -13,7 +13,7 @@ import { normalizeAssistantData } from '$lib/utils/assistantData';
 export async function validatePromptFilters(systemPrompt, metadata) {
 	const response = await axios.post(getApiUrl('/assistant/prompt-filters/preview'), {
 		system_prompt: systemPrompt, metadata, validate_only: true
-	}, { headers: { Authorization: `Bearer ${localStorage.getItem('userToken')}` } });
+	}, { headers: { Authorization: `Bearer ${activeToken()}` } });
 	return response.data;
 }
 
@@ -30,6 +30,7 @@ export async function validatePromptFilters(systemPrompt, metadata) {
  * @property {string} name
  * @property {string} [description]
  * @property {string} [owner]
+ * @property {boolean} [enabled]
  * @property {boolean} [published] - Note: API uses 'published', frontend store uses 'is_published'
  * @property {string} [system_prompt]
  * @property {string} [prompt_template]
@@ -47,15 +48,16 @@ export async function validatePromptFilters(systemPrompt, metadata) {
  * Get assistants list for the logged-in user.
  * @param {number} [limit=10] - Number of assistants per page.
  * @param {number} [offset=0] - Offset for pagination.
+ * @param {{search?: string, status?: string, sortBy?: string, sortOrder?: string, signal?: AbortSignal}} [options]
  * @returns {Promise<{assistants: import('../stores/assistantStore').Assistant[], total_count: number}>} Object with assistants list and total count.
  * @throws {Error} If not authenticated or fetch fails
  */
-export async function getAssistants(limit = 10, offset = 0) {
+export async function getAssistants(limit = 10, offset = 0, options = {}) {
 	if (!browser) {
 		console.warn('getAssistants called outside browser context');
 		return { assistants: [], total_count: 0 }; // Return empty paginated structure
 	}
-	const token = localStorage.getItem('userToken');
+	const token = activeToken();
 	if (!token) {
 		throw new Error('Not authenticated');
 	}
@@ -64,9 +66,16 @@ export async function getAssistants(limit = 10, offset = 0) {
 		limit: limit.toString(),
 		offset: offset.toString()
 	});
+	for (const [field, value] of Object.entries({
+		search: options.search?.trim(), status: options.status,
+		sort_by: options.sortBy, sort_order: options.sortOrder
+	})) {
+		if (value) urlParams.set(field, value);
+	}
 	const apiUrl = getApiUrl(`/assistant/get_assistants?${urlParams}`);
 
 	const response = await fetch(apiUrl, {
+		signal: options.signal,
 		headers: {
 			Authorization: `Bearer ${token}`,
 			'Content-Type': 'application/json'
@@ -107,7 +116,7 @@ export async function getAssistantById(assistantId) {
 	if (!browser) {
 		throw new Error('getAssistantById called outside browser context');
 	}
-	const token = localStorage.getItem('userToken');
+	const token = activeToken();
 	if (!token) {
 		throw new Error('Not authenticated');
 	}
@@ -148,7 +157,7 @@ export async function getAssistantById(assistantId) {
  * @returns {Promise<any>}
  */
 export async function publishAssistant(assistantId, assistantName, groupName, oauthConsumerName) {
-	const token = localStorage.getItem('userToken');
+	const token = activeToken();
 	if (!token) {
 		throw new Error('Not authenticated');
 	}
@@ -195,7 +204,7 @@ export async function publishAssistant(assistantId, assistantName, groupName, oa
  */
 export async function unpublishAssistant(assistantId, groupId, userEmail) {
 	// Use the correct publish status endpoint and method
-	const token = localStorage.getItem('userToken');
+	const token = activeToken();
 	if (!token) {
 		throw new Error('Not authenticated');
 	}
@@ -229,11 +238,11 @@ export async function unpublishAssistant(assistantId, groupId, userEmail) {
  */
 export async function deleteAssistant(id) {
 	try {
-		const token = localStorage.getItem('userToken');
+		const token = activeToken();
 		if (!token) {
 			throw new Error('Not authenticated');
 		}
-		const userEmail = localStorage.getItem('userEmail');
+		const userEmail = activeEmail();
 		if (!userEmail) {
 			throw new Error('User email not found in localStorage');
 		}
@@ -293,7 +302,7 @@ export async function deleteAssistant(id) {
  * @returns {Promise<SystemCapabilities>} System capabilities
  */
 export async function getSystemCapabilities() {
-	const token = localStorage.getItem('userToken'); // Simplified auth check for now
+	const token = activeToken(); // Simplified auth check for now
 	if (!token) {
 		throw new Error('Not authenticated');
 	}
@@ -326,7 +335,7 @@ export async function createAssistant(assistantData) {
 	if (!browser) {
 		throw new Error('Cannot create assistant in server environment');
 	}
-	const token = localStorage.getItem('userToken');
+	const token = activeToken();
 	if (!token) {
 		throw new Error('Not authenticated');
 	}
@@ -345,7 +354,7 @@ export async function createAssistant(assistantData) {
 	} catch (error) {
 		let errorMessage = 'Failed to create assistant.';
 
-		if (axios.isAxiosError(error) && error.response) {
+		if (isAxiosError(error) && error.response) {
 			const errorData = error.response.data;
 
 			// Check for specific name conflict error detail
@@ -377,7 +386,7 @@ export async function createAssistant(assistantData) {
  * @throws {Error}
  */
 export async function downloadAssistant(assistantId) {
-	const token = localStorage.getItem('userToken');
+	const token = activeToken();
 	if (!token) {
 		throw new Error('Not authenticated');
 	}
@@ -441,13 +450,14 @@ export async function updateAssistant(assistantId, assistantData) {
 	if (!browser) {
 		throw new Error('Cannot update assistant in server environment');
 	}
-	const token = localStorage.getItem('userToken');
+	const token = activeToken();
 	if (!token) {
 		throw new Error('Not authenticated');
 	}
 
 	// Ensure assistantData only contains allowed fields for update
 	const allowedFields = [
+		'enabled',
 		'name',
 		'description',
 		'system_prompt',
@@ -518,7 +528,7 @@ export async function setAssistantPublishStatus(assistantId, publishStatus) {
 	if (!browser) {
 		throw new Error('Cannot change publish status in server environment');
 	}
-	const token = localStorage.getItem('userToken');
+	const token = activeToken();
 	if (!token) {
 		throw new Error('Not authenticated');
 	}
@@ -569,7 +579,7 @@ export async function getSharedAssistants() {
 		return { assistants: [], count: 0 };
 	}
 
-	const token = localStorage.getItem('userToken');
+	const token = activeToken();
 	if (!token) {
 		throw new Error('Not authenticated');
 	}
@@ -598,5 +608,18 @@ export async function getSharedAssistants() {
 		};
 	} catch (error) {
 		throw error;
+	}
+}
+
+/** @param {number | string} assistantId @param {boolean} enabled */
+export async function setAssistantEnabled(assistantId, enabled) {
+	// The detail page uses route IDs (strings). List rows and the API use numbers.
+	const id = Number(assistantId);
+	if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid assistant ID');
+	const result = await apiJson(`/assistant/${id}/enabled`, {
+		method: 'PATCH', body: JSON.stringify({ enabled })
+	});
+	if (result?.assistant_id !== id || result.enabled !== enabled) {
+		throw new Error('Assistant availability was not confirmed');
 	}
 }

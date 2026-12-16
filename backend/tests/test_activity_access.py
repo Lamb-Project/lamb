@@ -113,7 +113,9 @@ def test_verified_instructor_can_read_but_not_change_settings(env):
     assert info.json()['lms_origin'] == 'moodle.school.example'
     assert env.client.get('/lti/setup/info', params={'token': token}).status_code == 403
     assert env.client.post('/lti/reconfigure', data={'token': token, 'assistant_ids': 11}).status_code == 403
-    assert env.client.get('/lti/dashboard/chats', params={'token': token, 'resource_link_id': 'resource-1'}).status_code == 403
+    # Reading the conversations is no longer refused for a switch: the teachers of a chat activity
+    # always read them (access design of 13 December 2026, decision 11; tests/test_teacher_access.py).
+    assert env.client.get('/lti/dashboard/chats', params={'token': token, 'resource_link_id': 'resource-1'}).status_code != 403
 
 
 def test_file_evaluation_instructor_keeps_view_but_only_activity_owner_can_edit(env):
@@ -170,23 +172,15 @@ def test_assistant_analytics_cannot_reveal_other_owners_activity_chats(env, tmp_
     import sqlite3
     from lamb.services.chat_analytics_service import ChatAnalyticsService
     with env.db.get_connection() as c:
-        c.execute('CREATE TABLE T_lti_activity_users (activity_id INTEGER, owi_user_id TEXT)')
-        c.execute("INSERT INTO T_lti_activity_users VALUES (1,'student')")
-        c.execute('UPDATE T_lti_activities SET chat_visibility_enabled=1 WHERE id=1')
-    path = tmp_path / 'owi.db'
-    with sqlite3.connect(path) as c:
-        c.executescript('CREATE TABLE chat(id TEXT,user_id TEXT,title TEXT,created_at INTEGER,updated_at INTEGER,chat TEXT); CREATE TABLE user(id TEXT,name TEXT,email TEXT);')
-        c.execute('INSERT INTO chat VALUES (?,?,?,?,?,?)', ('private', 'student', 'Private', 1, 1,
-            json.dumps({'models': ['lamb_assistant.11'], 'history': {'messages': {'q': {'role': 'user', 'content': 'private work'}}}})))
+        from tests.native_chat_analytics_fixture import create_reports
+        create_reports(c,"T_")
+        c.execute("UPDATE T_lti_activities SET chat_visibility_enabled=1 WHERE id=1")
+        c.execute("INSERT INTO T_activity_chat_reports VALUES (?,?,?,?,?,?,?,?,?)",("private",7,"Private",1,1,
+                  json.dumps({"history":{"messages":{"q":{"role":"user","content":"private work"}}}}),11,1,None))
     service = ChatAnalyticsService.__new__(ChatAnalyticsService)
     service.lamb_db = env.db
-    service._get_lamb_internal_chats = lambda *a, **kw: []
-    service._get_lamb_chat_detail = lambda *a, **kw: None
-    def query(sql, params=(), fetch_one=False):
-        with sqlite3.connect(path) as c:
-            cursor = c.execute(sql, params)
-            return cursor.fetchone() if fetch_one else cursor.fetchall()
-    service._execute_query = query
+    service._get_lamb_internal_chats = lambda *a, **k: []
+    service._get_lamb_chat_detail = lambda *a, **k: None
     def scoped(index):
         return service.for_auth(AuthContext(user=env.db.get_creator_user_by_id(env.users[index]),
             token_payload={}, organization={'id': ORG_A}))
@@ -196,9 +190,11 @@ def test_assistant_analytics_cannot_reveal_other_owners_activity_chats(env, tmp_
     assert scoped(1).get_chat_detail('private', 11) is not None
     grant(env)
     assert scoped(2).get_chat_detail('private', 11) is not None
+    # The old per-activity switch no longer hides an activity's conversations from its teachers
+    # (access design of 13 December 2026, decisions 11 and 14).
     with env.db.get_connection() as c:
         c.execute('UPDATE T_lti_activities SET chat_visibility_enabled=0 WHERE id=1')
-    assert scoped(1).get_chat_detail('private', 11) is None
+    assert scoped(1).get_chat_detail('private', 11) is not None
 
 
 def test_an_lti13_launch_records_the_installation_as_the_lms_names_itself(env):
@@ -266,3 +262,99 @@ def test_llm_access_instructor_can_manage_students_but_only_owner_changes_timeta
     owner = bridge(env, activity=3)
     assert 'Change limits and timetable' in env.client.get('/td/manage', params={'token': owner}).text
     assert env.client.post('/td/override', data={'token': owner, 'override': 'closed'}, follow_redirects=False).status_code == 303
+
+
+@pytest.fixture
+def grading_launch(env, monkeypatch):
+    import time
+    from lamb.modules.base import LTIContext
+    from lamb.modules.file_evaluation import module
+
+    monkeypatch.setattr(module, 'db_manager', env.db)
+    monkeypatch.setattr('lamb.lti_activity_manager.LambDatabaseManager', lambda: env.db)
+    manager = lti_router.manager
+    manager.get_public_base_url = lambda request: 'http://testserver'
+    manager.link_identity = lambda **kwargs: LtiActivityManager.link_identity(manager, **kwargs)
+
+    def launch(user='teacher-2', age=25):
+        ctx = LTIContext(resource_link_id='resource-2', lms_user_id=user, lms_email=f'{user}@school.example',
+                         username=user, display_name='Teacher', roles='Instructor', is_instructor=True,
+                         context_id='course-1', context_title='Databases', lms_instance=INSTANCE,
+                         launched_at=int(time.time()) - age)
+        page = module.on_instructor_launch(ctx)
+        return parse_qs(urlparse(page.headers['location']).query)['token'][0]
+
+    return launch
+
+
+def test_grading_offers_only_the_instructors_own_accounts_and_keeps_return_clock(env, grading_launch):
+    from lamb import auth, lti_onboarding
+    grant(env, activity=2)
+    token = grading_launch()
+    params = {'token': token}
+    view = env.client.get('/fe/activities/2/view', params=params)
+    assert view.status_code == 200
+    info = view.json()['activity_info']
+    assert info['is_owner'] is False
+    assert [a['creator_user_id'] for a in info['creator_access']] == [env.users[2]]
+    for account in (None, '', env.users[1], env.users[4]):
+        form = dict(params, creator_user_id=account) if account is not None else params
+        assert env.client.post('/lti/grading/creator', data=form, follow_redirects=False).status_code == 403
+    form = dict(params, creator_user_id=env.users[2])
+    enter = env.client.post('/lti/grading/creator', data=form, follow_redirects=False)
+    assert enter.status_code == 303
+    dest = urlparse(enter.headers['location'])
+    assert dest.path == '/assistants'
+    query = parse_qs(dest.query)
+    assert auth.decode_token(query['token'][0])['sub'] == str(env.users[2])
+    back = lti_onboarding.read_return(query['activity'][0])
+    assert back['lti_resource_link_id'] == 'resource-2'
+    assert back['lti_launched_at'] == auth.decode_token(token)['lti_launched_at']
+    assert env.client.put('/fe/activities/2/setup-config', params=params, json={'description': 'x'}).status_code == 403
+    with env.db.get_connection() as c:
+        c.execute('UPDATE T_Creator_users SET enabled=0 WHERE id=?', (env.users[2],))
+    assert env.client.post('/lti/grading/creator', data=form, follow_redirects=False).status_code == 403
+
+
+def test_first_grading_launch_can_redeem_a_creator_code_without_taking_ownership(env, grading_launch):
+    from lamb import auth, lti_onboarding
+    from tests.test_lti_onboarding import ticket_in
+    token = grading_launch('new-teacher')
+    info = env.client.get('/fe/activities/2/view', params={'token': token}).json()['activity_info']
+    assert info['creator_access'] == []
+    page = env.client.post('/lti/grading/creator', data={'token': token})
+    assert page.status_code == 200 and 'Creator code' in page.text
+    ticket = ticket_in(page)
+    assert lti_onboarding.read_ticket(ticket)['lti_lms_user_id'] == 'new-teacher'
+    code = lti_onboarding.create_code(env.db, ORG_B)['code']
+    enter = env.client.post('/lti/onboarding', data={'code': code, 'ticket': ticket}, follow_redirects=False)
+    assert enter.status_code == 303
+    url = urlparse(enter.headers['location'])
+    assert url.path == '/assistants'
+    query = parse_qs(url.query)
+    user = env.db.get_creator_user_by_id(int(auth.decode_token(query['token'][0])['sub']))
+    assert user['organization_id'] == ORG_B
+    back = lti_onboarding.read_return(query['activity'][0])
+    assert back['lti_resource_link_id'] == 'resource-2'
+    assert back['lti_launched_at'] == auth.decode_token(token)['lti_launched_at']
+    assert access.activity_by_id(env.db, 2)['owner_email'] == 'Activity owner@example.test'
+
+
+def test_grading_entry_requires_the_original_active_instructor_launch(env, grading_launch):
+    from lamb import auth, lti_onboarding
+    expired = grading_launch(age=lti_onboarding.ACTIVITY_SESSION_SECONDS + 1)
+    for token in (expired, bridge(env, activity=2)):
+        view = env.client.get('/fe/activities/2/view', params={'token': token})
+        assert view.status_code == 200 and 'creator_access' not in view.json()['activity_info']
+        assert env.client.post('/lti/grading/creator', data={'token': token}).status_code == 403
+    claims = auth.decode_token(grading_launch())
+    for delta in ({'is_instructor': False}, {'lti_launched_at': None}, {'lti_activity_id': 1},
+                  {'lti_resource_link_id': 'resource-1'}, {'lti_type': 'setup'}, {'lti_lms_user_id': ''}):
+        invalid = auth.create_token(dict(claims, **delta))
+        assert env.client.post('/lti/grading/creator', data={'token': invalid}).status_code == 403
+    dashboard = auth.create_token(dict(claims, lti_type='dashboard'))
+    form = {'token': dashboard, 'creator_user_id': env.users[2]}
+    assert env.client.post('/lti/grading/creator', data=form, follow_redirects=False).status_code == 303
+    with env.db.get_connection() as c:
+        c.execute("UPDATE T_lti_activities SET status='inactive' WHERE id=2")
+    assert env.client.post('/lti/grading/creator', data=form, follow_redirects=False).status_code == 403

@@ -39,7 +39,7 @@ def env(tmp_path, monkeypatch):
     settings = {'s': SETTINGS}
     monkeypatch.setattr(wiring, 'store', lambda: store)
     monkeypatch.setattr(wiring, 'settings_for', lambda org: settings['s'])
-    monkeypatch.setattr(wiring, 'service', lambda: TokenDealerService(store, lambda o: settings['s'], lambda o: proxy))
+    monkeypatch.setattr(wiring, 'service', lambda: TokenDealerService(store, lambda o: settings['s'], lambda o: proxy, wiring.ledger()))
     monkeypatch.setattr(wiring, 'ledger', lambda: UsageLedger(tmp_path / 'usage.db'))
     from lamb.modules import llm_access
     mod = llm_access.LlmAccessModule.__new__(llm_access.LlmAccessModule)
@@ -129,3 +129,30 @@ def test_allowance_follows_the_lms_email_not_the_synthetic_creator_address(env):
     assert a['owner_email'] == 'ana.teacher@x.edu'
     b = configure(env, pool_tokens='50000', slot_tokens='2000', lms_email='')
     assert b['owner_email'] == 't@x.edu'
+
+
+def test_student_and_teacher_pages_keep_activity_usage_and_respect_blocks(env):
+    a = configure(env, pool_tokens='50000', total_tokens='5000', lms_email='',
+                  configured_by_email='lti_creator_123@lamb-lti.local')
+    st = lti.make_token({'type': 'student', 'activity_id': a['id'], 'lms_user_id': 'stu-1'})
+    mt = lti.make_token({'type': 'manage', 'activity_id': a['id'], 'lms_user_id': 'teacher-1'})
+    issue = {'token': st, 'accept': lti.NOTICE_VERSION}
+    env.client.post(PREFIX + '/issue', data=issue)
+    key = env.store.get_current_key(a['id'], 'stu-1')
+    env.proxy.spend_by_key[key['proxy_token']] = 0.0015
+    response = env.client.post(PREFIX + '/issue', data={**issue, 'rotate': '1', 'current_key': key['id']})
+    assert 'sk-secret-2' in response.text
+    assert '1,500 of 5,000' in env.client.get(PREFIX + '/student', params={'token': st}).text
+    teacher = env.client.get(PREFIX + '/manage', params={'token': mt}).text
+    assert '1,500' in teacher and 'Failed' in teacher and 'Refused' not in teacher
+    assert 'LMS did not supply a teacher email' in teacher
+    old = {'token': mt, 'key_id': key['id'], 'action': 'unblock'}
+    assert env.client.post(PREFIX + '/student-action', data=old).status_code == 404
+    current = env.store.get_current_key(a['id'], 'stu-1')
+    env.client.post(PREFIX + '/student-action', data={'token': mt, 'key_id': current['id'], 'action': 'block'})
+    blocked = env.client.get(PREFIX + '/student', params={'token': st}).text
+    assert 'instructor has blocked' in blocked and 'Replace my key' not in blocked
+    for rotate in ('0', '1'):
+        response = env.client.post(PREFIX + '/issue', data={**issue, 'rotate': rotate})
+        assert 'instructor has blocked' in response.text and 'sk-secret-' not in response.text
+    assert env.proxy.n == 2

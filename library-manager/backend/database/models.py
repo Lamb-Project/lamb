@@ -168,6 +168,24 @@ class ImportJob(Base):
     completed_at = Column(DateTime, nullable=True)
 
 
+class FileCleanup(Base):
+    """Pending deletions survive restart. Completed receipts drop all target fields."""
+    __tablename__ = "file_cleanup"
+    __table_args__ = (
+        Index("idx_cleanup_due", "completed_at", "next_attempt"),
+        Index("idx_cleanup_target", "library_id", "item_id"),
+    )
+    id = Column(String, primary_key=True)
+    organization_id = Column(String, nullable=True)
+    library_id = Column(String, nullable=True)
+    item_id = Column(String, nullable=True)
+    uploads = Column(Text, nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    requested_at = Column(DateTime, nullable=False, default=_utcnow)
+    next_attempt = Column(DateTime, nullable=False, default=_utcnow)
+    completed_at = Column(DateTime, nullable=True)
+
+
 # Indexes for common query patterns
 Index("idx_content_items_library", ContentItem.library_id)
 Index("idx_content_items_org", ContentItem.organization_id)

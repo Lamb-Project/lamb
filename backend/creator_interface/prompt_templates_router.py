@@ -11,7 +11,9 @@ This module handles CRUD operations for prompt templates, including:
 
 from fastapi import APIRouter, Request, HTTPException, Depends
 from fastapi.security import HTTPBearer
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal, Union
+from creator_interface.list_page import ListPage
+from lamb.list_query import page_data
 import time
 from pydantic import BaseModel, Field
 from lamb.database_manager import LambDatabaseManager
@@ -97,103 +99,48 @@ def get_user_organization(creator_user: Dict[str, Any]) -> Dict[str, Any]:
 
 # ========== Endpoints ==========
 
-@router.get("/list", response_model=PromptTemplateListResponse)
-async def list_user_templates(
-    request: Request,
-    limit: int = 50,
-    offset: int = 0,
-    auth: AuthContext = Depends(get_auth_context)
-):
-    """
-    List prompt templates owned by the current user.
-    
-    Args:
-        limit: Number of templates to return (default 50)
-        offset: Offset for pagination (default 0)
-    
-    Returns:
-        List of user's templates with pagination info
-    """
-    try:
-        creator_user = auth.user
-        
-        # Get user's organization
-        organization = auth.organization if auth.organization else get_user_organization(creator_user)
-        if not organization:
-            raise HTTPException(status_code=404, detail="Organization not found")
-        
-        # Get templates from database
-        db_manager = LambDatabaseManager()
-        templates, total = db_manager.get_user_prompt_templates(
-            owner_email=creator_user['email'],
-            organization_id=organization['id'],
-            limit=limit,
-            offset=offset
-        )
-        
-        page = (offset // limit) + 1 if limit > 0 else 1
-        
-        return PromptTemplateListResponse(
-            templates=[PromptTemplateResponse(**t) for t in templates],
-            total=total,
-            page=page,
-            limit=limit
-        )
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error listing user templates: {e}")
-        raise HTTPException(status_code=500, detail=f"Error listing templates: {str(e)}")
+class TemplateListQuery(BaseModel):
+    # Existing pickers ask for up to 1000 templates.
+    limit: int = Field(50, ge=1, le=1000)
+    offset: int = Field(0, ge=0, lt=2**63)
+    search: Optional[str] = Field(None, max_length=256)
+    is_shared: Optional[bool] = None
+    sort_by: Literal["name", "created_at", "updated_at"] = "updated_at"
+    sort_order: Literal["asc", "desc"] = "desc"
+    page_info: bool = False
 
-@router.get("/shared", response_model=PromptTemplateListResponse)
-async def list_shared_templates(
-    request: Request,
-    limit: int = 50,
-    offset: int = 0,
-    auth: AuthContext = Depends(get_auth_context)
-):
-    """
-    List shared prompt templates in the user's organization (excluding user's own).
-    
-    Args:
-        limit: Number of templates to return (default 50)
-        offset: Offset for pagination (default 0)
-    
-    Returns:
-        List of shared templates with pagination info
-    """
-    try:
-        creator_user = auth.user
-        
-        # Get user's organization
-        organization = auth.organization if auth.organization else get_user_organization(creator_user)
-        if not organization:
-            raise HTTPException(status_code=404, detail="Organization not found")
-        
-        # Get shared templates from database
-        db_manager = LambDatabaseManager()
-        templates, total = db_manager.get_organization_shared_templates(
-            organization_id=organization['id'],
-            requester_email=creator_user['email'],
-            limit=limit,
-            offset=offset
-        )
-        
-        page = (offset // limit) + 1 if limit > 0 else 1
-        
-        return PromptTemplateListResponse(
-            templates=[PromptTemplateResponse(**t) for t in templates],
-            total=total,
-            page=page,
-            limit=limit
-        )
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error listing shared templates: {e}")
-        raise HTTPException(status_code=500, detail=f"Error listing shared templates: {str(e)}")
+
+TemplateList = Union[PromptTemplateListResponse, ListPage[PromptTemplateResponse]]
+
+
+def _list_templates(auth: AuthContext, query: TemplateListQuery, *, shared_view: bool):
+    organization = auth.organization or get_user_organization(auth.user)
+    if not organization:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    db = LambDatabaseManager()
+    options = query.model_dump(exclude={"page_info"})
+    if shared_view:
+        templates, total = db.get_organization_shared_templates(organization["id"], auth.user["email"], **options)
+    else:
+        templates, total = db.get_user_prompt_templates(auth.user["email"], organization["id"], **options)
+    if query.page_info:
+        return page_data(templates, total, query.limit, query.offset,
+                         {"search": query.search, "is_shared": query.is_shared}, query.sort_by, query.sort_order)
+    return PromptTemplateListResponse(templates=templates, total=total,
+                                      page=query.offset // query.limit + 1, limit=query.limit)
+
+
+@router.get("/list", response_model=TemplateList)
+def list_user_templates(query: TemplateListQuery = Depends(), auth: AuthContext = Depends(get_auth_context)):
+    """Search my templates in this organization by name, description, system prompt or template text."""
+    return _list_templates(auth, query, shared_view=False)
+
+
+@router.get("/shared", response_model=TemplateList)
+def list_shared_templates(query: TemplateListQuery = Depends(), auth: AuthContext = Depends(get_auth_context)):
+    """Search other Creators' shared templates in this organization. Filters can only narrow that set."""
+    return _list_templates(auth, query, shared_view=True)
+
 
 @router.get("/{template_id}", response_model=PromptTemplateResponse)
 async def get_template(
@@ -261,6 +208,10 @@ async def create_template(
         if not organization:
             raise HTTPException(status_code=404, detail="Organization not found")
         
+        if getattr(auth, "team", None) and template_data.is_shared:
+            from .team_access import require_share_permission
+            require_share_permission(LambDatabaseManager(), auth)
+
         # Create template
         db_manager = LambDatabaseManager()
         template_dict = template_data.model_dump()
@@ -272,6 +223,8 @@ async def create_template(
         if not template_id:
             raise HTTPException(status_code=400, detail="Failed to create template. Name may already exist.")
         
+        from lamb.teams.workspace import created
+        created(auth, template_id)
         # Get created template
         template = db_manager.get_prompt_template_by_id(
             template_id=template_id,
@@ -322,6 +275,10 @@ async def update_template(
         # Update template
         updates = {k: v for k, v in template_data.model_dump(exclude_unset=True).items() if v is not None}
         
+        if (getattr(auth, "team", None) and "is_shared" in updates
+                and bool(existing["is_shared"]) != updates["is_shared"]):
+            from .team_access import require_share_permission
+            require_share_permission(db_manager, auth)
         if not updates:
             raise HTTPException(status_code=400, detail="No fields to update")
         
@@ -435,6 +392,8 @@ async def duplicate_template(
         if not new_id:
             raise HTTPException(status_code=400, detail="Failed to duplicate template")
         
+        from lamb.teams.workspace import created
+        created(auth, new_id)
         # Get new template
         template = db_manager.get_prompt_template_by_id(
             template_id=new_id,

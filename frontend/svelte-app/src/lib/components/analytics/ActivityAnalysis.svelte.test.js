@@ -31,6 +31,21 @@ it('opens the requested report, and does not mask revoked access with an old rep
     expect(apiJson).toHaveBeenCalledWith('/analytics/assistant/7/analysis-reports/requested');
     expect(screen.queryByText('Observed misconception')).toBeNull();
 });
+it.each([
+    ['en', 'The overall total is unknown.', 'Conversations in available sources'],
+    ['es', 'Se desconoce el total.', 'Conversaciones en las fuentes disponibles'],
+    ['ca', 'Es desconeix el total.', 'Converses de les fonts disponibles'],
+    ['eu', 'Ez dakigu zenbat elkarrizketa', 'Iturri erabilgarrietako elkarrizketak']
+])('distinguishes known zero from a source outage in %s, including earlier reports', async (language, warning, total) => {
+    await locale.set(language);
+    const item = {...report, coverage:{...report.coverage, total_conversations:0, provided_conversations:0,
+        source_status:{activity:'unavailable', lamb_internal:'available'}, provided_by_source:{}},
+        reviewed_chat_ids:[], evidence:[]};
+    vi.mocked(apiJson).mockImplementation(async p=>p.endsWith('/analysis-reports')?[item]:item);
+    render(View,{assistantId:7});
+    expect(await screen.findByText(warning,{exact:false})).toBeTruthy();
+    expect(screen.getByText(total + ': 0',{exact:false})).toBeTruthy();
+});
 it('starts the full-audit recipe with the chosen scope and assistant', async()=>{
     vi.mocked(createSession).mockResolvedValue(/** @type {any} */ ({id:'new-session',title:'Audit'}));
     render(View,{assistantId:7});

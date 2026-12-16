@@ -6,6 +6,14 @@ A dedicated knowledge base server designed to provide robust vector database fun
 
 > **Note:** The Model Context Protocol (MCP) functionality is currently a work in progress.
 
+## Importing YouTube captions
+
+In Creator, select **youtube_transcript_ingest** and enter a language code such as `es`, `ca`, `eu` or `en`. An empty language means English. The plugin prefers uploader subtitles in the requested language, then original automatic captions. It does not silently substitute another language.
+
+If only a machine translation is available, or if an automatic track cannot be confirmed as original, LAMB reads the video metadata and stops before requesting that track. [YouTube may rate-limit translated subtitles](https://github.com/yt-dlp/yt-dlp/issues/13831). Choose the indicated source language, upload an SRT file or explicitly enable translation for this import. The API accepts the JSON boolean `"allow_auto_translation": true`. On an HTTP 429 wait before trying again. An uploaded `.srt` file needs no YouTube connection. Its optional video URL supplies timestamp links.
+
+For a text file listing several videos, the job retains successful tracks. `processing_stats.caption_warning` gives the number skipped and a video to check. The flag is absent or null after a successful retry. Update the KB server before relying on these controls in Creator.
+
 ## Setup and Installation
 
 ### Prerequisites
@@ -119,18 +127,31 @@ Plugins for different query strategies:
   - `top_k`: Number of results to return
   - `threshold`: Minimum similarity threshold
 
+### Concurrent URL imports
+
+The `url_ingest` plugin uses the pinned [Firecrawl Python SDK 4.8.0](https://pypi.org/project/firecrawl-py/4.8.0/) and its v2 jobs. Use `FIRECRAWL_MAX_CONCURRENT_CRAWLS` to set the number of admitted jobs per KB process. The default is two. Values are bounded to 1 through 64. If multiple workers or sites share the same service, budget for all of them and check the provider's [rate and concurrency limits](https://docs.firecrawl.dev/rate-limits). The KB's overall worker count and job timeout apply separately.
+
+The crawl timeout defaults to 300 seconds. It covers waiting for capacity, submissions, polling and retries across one import. Individual HTTP calls use a timeout of at most 30 seconds. A rate-limit refusal can delay a submission. A temporary status failure retries the existing job. Each request has at most five attempts. A lost submission reply or server error can leave the outcome unknown. Check the crawler's job list before submitting again. A timeout does not cancel a remote crawl.
+
+The plugin accepts a single `url`, a text file with one URL per line, or the `urls` list supplied by the collection endpoint. Check job progress for partial imports. When some sources failed, chunks also carry `failed_url_count`. Collection setup validates the embedding configuration. File ingestion sends the content itself for embedding without an additional test sentence.
+
+Run `python -m unittest discover -s tests -p 'test_url_ingest_concurrency.py'` from the KB backend. The test service only listens on loopback and never visits a target site.
+
 ### Embeddings Configuration
 
 The system supports multiple embedding providers:
 
-1. **Local Embeddings** (default)
-   - Uses sentence-transformers models locally
-   - Example configuration in `.env`:
-     ```
-     EMBEDDINGS_MODEL=sentence-transformers/all-MiniLM-L6-v2
-     EMBEDDINGS_VENDOR=local
-     EMBEDDINGS_APIKEY=
-     ```
+1. **Ollama embeddings** (default)
+
+   The KB server sends requests to the configured Ollama endpoint. The older vendor name `local` uses that same client. Install the selected embedding model on the Ollama server. In Compose, use its service name. For a separate installation, use an address reachable from the KB process.
+
+   ```dotenv
+   EMBEDDINGS_MODEL=nomic-embed-text
+   EMBEDDINGS_VENDOR=ollama
+   EMBEDDINGS_ENDPOINT=http://ollama:11434
+   ```
+
+   Existing collections keep their model. Changing a model requires re-embedding the collection.
 
 2. **OpenAI Embeddings**
    - Uses OpenAI's embedding API
@@ -236,6 +257,37 @@ curl -X PATCH 'http://localhost:9090/files/1' \
   -H 'Content-Type: application/json' \
   -d '{"status": "completed"}'
 ```
+
+### Editing a retained file
+
+Upgrade this service before enabling the Creator controls. Keep the SQLite
+database, the Chroma directory and the original files together when backing up
+or moving an installation. Start the service normally so it creates the
+`file_replacements` table. No existing files need to be reindexed.
+
+The authenticated `PATCH /collections/{collection_id}/files/{file_id}/metadata`
+operation takes `citation` and an optional `expected_citation`. An empty citation
+clears the field. The operation retains the text and vectors.
+
+For completed local files, look for a non-null `rebuild` object in the file
+list. Send that object to `POST /collections/{collection_id}/files/{file_id}/rebuild`
+with the desired `chunk_size` (64 to 65536), `chunk_overlap` (zero or more,
+smaller than the size) and `splitter_type`. Keep `expected_revision` unchanged.
+The supported strategies are `RecursiveCharacterTextSplitter`,
+`CharacterTextSplitter` and `TokenTextSplitter`. Token splitting needs the
+tokenizer data to be available on the host. This operation incurs fresh
+embedding requests. It supports up to 10,000 replacement passages per file.
+
+Only advanced-mode simple text and standard MarkItDown uploads with the
+original available and image descriptions disabled are eligible. URL imports,
+hierarchical or page-based chunking and ambiguous historical sources require
+their own ingestion workflow. If a concurrent edit wins, reload the list.
+After a timeout, check the current revision before retrying.
+
+New passages are embedded before the live index changes. The next reader
+or editor of a collection completes interrupted cleanup from the journal of
+vector IDs. Retain the journal and lock files in the data directory. Use
+one host for embedded Chroma and SQLite. On Windows run one worker.
 
 # KNOWN ISSUES
 [Bug](https://github.com/chroma-core/chroma/issues/2731): Chroma 0.5.5 not working on intel CPU macbook #2731

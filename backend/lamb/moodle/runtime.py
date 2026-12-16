@@ -109,12 +109,17 @@ class MoodleRuntime:
     def task(self, key, params, *, cancel=None, progress=None, full=False):
         if key in {'chart.list', 'chart.read'}:
             from .charts import ChartStore
-            binding = self.result_binding()
             charts = ChartStore(self)
+            if key == 'chart.read' and charts.is_deleted(params['chart_id']):
+                return charts.read(params['chart_id'])
+            binding = self.result_binding()
             if key == 'chart.list':
                 data = charts.listing(params.get('offset', 0))
             else:
-                data = dict(charts.read(params['chart_id']), evidence_kind='saved_snapshot', refreshed=False)
+                data = charts.read(params['chart_id'])
+                if data.get('status') == 'deleted':
+                    return data
+                data = dict(data, evidence_kind='saved_snapshot', refreshed=False)
             if self.result_binding() != binding:
                 raise PermissionError('Moodle connection changed; snapshot withheld')
             return data
@@ -136,11 +141,20 @@ class MoodleRuntime:
             if key == 'chart.submissions':
                 from .charts import chart_task
                 return chart_task(self, client, record['moodle_user_id'], params, progress=progress)
+            def record_targets(rows):
+                from .forum_targets import remember_evidence
+                if self.context.get('generation') != snap['generation']:
+                    self.context.clear()
+                    self.context['generation']=snap['generation']
+                remember_evidence(self.context,rows)
+
             if key in {'news', 'continue'}:
-                return RunStore(results).execute(client, record['moodle_user_id'],
+                result = RunStore(results).execute(client, record['moodle_user_id'],
                     params=params if key == 'news' else None,
                     result_id=params.get('result_id') if key == 'continue' else None,
                     progress=progress)
+                record_targets(result.get('post_preview',[]))
+                return result
             if key == 'runs':
                 client.checkpoint()
                 return RunStore(results).listing()
@@ -151,10 +165,8 @@ class MoodleRuntime:
                     raise ValueError('That is a document read; use moodle read summary, ask or verbatim')
                 # Fresh instructor verification before releasing previously stored
                 # content, including after roles change without reconnecting.
-                scope = MoodleScope(client, record['moodle_user_id'])
-                for course in snapshot['courses']:
-                    if course['forums']:
-                        scope.require_teacher(course['id'])
+                from .forum_traversal import require_retained_access
+                require_retained_access(MoodleScope(client, record['moodle_user_id']),snapshot)
                 client.checkpoint()
                 if full:
                     from .forum_activity import preview
@@ -165,7 +177,9 @@ class MoodleRuntime:
                         'message_text': preview(p['source'].get('message', ''), 2 * 1024 * 1024)[0]}
                         for p in snapshot['posts']]
                     return {'result_id': identity, 'snapshot': snapshot, 'base_url': record['base_url']}
-                return evidence_page(identity, snapshot, params.get('offset', 0))
+                result = evidence_page(identity, snapshot, params.get('offset', 0))
+                record_targets(result['items'])
+                return result
         raise ValueError('Unknown Moodle task')
 
     def prepare_grade(self, params):
@@ -213,7 +227,8 @@ class MoodleRuntime:
         if key in document_specs():
             with MoodleHTTPClient(record['base_url'], token, functions=record.get('functions'), readonly=True) as client:
                 if key.startswith('folder.'):
-                    from .folders import listing, inventory, load_batch, status, confirm_folder
+                    from .folders import listing, inventory
+                    from .batch_status import load_batch, status
                     if key == 'folder.list':
                         result = listing(client, record, self.context, params['course_id'])
                     elif key == 'folder.inspect':
@@ -222,14 +237,16 @@ class MoodleRuntime:
                         ticket = load_batch(self, params['batch_id'])
                         MoodleScope(client, record['moodle_user_id']).require_teacher(ticket['review']['source']['course_id'])
                         current_status = status(self, ticket)
-                        if key == 'folder.status' or current_status['status'] == 'completed': result = current_status
+                        if key == 'folder.reconcile':
+                            from .reconciliation import Reconcile
+                            result = Reconcile(self.result_binding(), params['batch_id'])
+                        elif key == 'folder.status' or not current_status['can_continue']:
+                            result = current_status
                         else:
-                            if confirmed is not True: raise PermissionError('Continuing a folder batch requires approval')
-                            if ticket['key'] == 'import.course':
-                                from .course_batch import confirm_course
-                                result = confirm_course(self, client, record, token, ticket['params'], ticket['review'], resume=True)
-                            else:
-                                result = confirm_folder(self, client, record, token, ticket['params'], ticket['review'], resume=True)
+                            if confirmed is not True:
+                                raise PermissionError('Continuing a folder batch requires approval')
+                            from .batch_resume import prepare_remaining
+                            result = prepare_remaining(self, client, record, token, ticket)
                 elif key in {'page.list', 'book.list'}:
                     from .document_sources import list_activities
                     result = list_activities(client, key.split('.')[0], params['course_id'],
@@ -247,18 +264,25 @@ class MoodleRuntime:
                         result = followup(self, client, record, key, params, results, self.owner_email, cancel=cancel)
                     check_cancelled(cancel)
                 elif key == 'import.list':
-                    from .imports import store_for_runtime, public_receipt, same_import_account
-                    result = [public_receipt(r) for r in store_for_runtime(self).list('receipts')
-                              if same_import_account(r['binding'], self.result_binding())]
+                    from .imports import visible_receipts
+                    result = visible_receipts(self, MoodleScope(client,record['moodle_user_id']))
                 elif key == 'import.check':
                     from .imports import check
                     result = check(self, client, record, token, params)
-                elif key == 'import.finish':
-                    from .imports import ResumeImport, load_receipt, store_for_runtime
-                    if confirmed is not True: raise PermissionError('Finishing a replacement requires approval')
+                elif key in {'import.finish','import.reconcile','import.status'}:
+                    from .imports import ResumeImport, load_receipt, public_receipt, store_for_runtime
+                    from .reconciliation import Reconcile
+                    from .workload import require_destination
                     receipt = load_receipt(self, params['import_id'])
                     MoodleScope(client, record['moodle_user_id']).require_teacher(receipt['source']['course_id'])
-                    result = ResumeImport(receipt, store_for_runtime(self))
+                    result = public_receipt(receipt)
+                    if key == 'import.reconcile' and result['outcome'] == 'reconciliation_needed':
+                        result = Reconcile(self.result_binding(), import_id=params['import_id'], job_id=params.get('job_id'))
+                    elif key == 'import.finish' and result['can_continue']:
+                        if confirmed is not True:
+                            raise PermissionError('Finishing a replacement requires approval')
+                        require_destination(self,receipt['destination'])
+                        result = ResumeImport(receipt, store_for_runtime(self))
                 else:
                     from .imports import confirm
                     if confirmed is not True: raise PermissionError('Importing a Moodle document requires explicit confirmation')
@@ -277,12 +301,24 @@ class MoodleRuntime:
                 raise PermissionError('Submission or proposal changed; review the updated proposal before saving')
             with MoodleHTTPClient(record['base_url'],token,functions=record.get('functions'), readonly=False) as client:
                 return save_grade(client,params)
+        def target_client(raw):
+            from .forum_activity import GuardedClient
+            from .forum_targets import MAX_REQUESTS,TARGET_SECONDS
+            def still_current():
+                current=self.snapshot()
+                if current['generation'] != snap['generation'] or current['policy'] != snap['policy']:
+                    raise PermissionError('Moodle connection changed during forum verification')
+            return GuardedClient(raw,revalidate=still_current,cancel=cancel,
+                                 max_calls=MAX_REQUESTS,max_seconds=TARGET_SECONDS)
+
         if key in FORUM_WRITES:
             snap['policy'].require_write('forum')
             if confirmed is not True:
                 raise PermissionError('Moodle forum writes require explicit user confirmation')
-            with MoodleHTTPClient(record['base_url'],token,functions=record.get('functions'), readonly=True) as client:
+            with MoodleHTTPClient(record['base_url'],token,functions=record.get('functions'), readonly=True,timeout=15) as raw:
+                client = target_client(raw)
                 verify_forum_target(client,key,params,owner_moodle_id=record['moodle_user_id'],context=self.context)
+                client.checkpoint()
             current=self.snapshot()
             if current['generation']!=snap['generation'] or current['policy']!=snap['policy']:
                 raise PermissionError('Moodle connection changed before write; nothing posted')
@@ -297,7 +333,8 @@ class MoodleRuntime:
                 MoodleScope(client,record['moodle_user_id']).require_teacher(params['course_id'])
                 result=cache.show(params['course_id'],params['section'])
             elif key in SCOPED_READS:
-                result=execute_scoped_read(client,key,params,owner_moodle_id=record['moodle_user_id'],context=self.context)
+                reader = target_client(client) if key=='forum.posts' else client
+                result=execute_scoped_read(reader,key,params,owner_moodle_id=record['moodle_user_id'],context=self.context)
             elif key in {'course.list','course.search'}:
                 from .reads import plain
                 result=plain(list(MoodleScope(client,record['moodle_user_id']).own_courses().values()))

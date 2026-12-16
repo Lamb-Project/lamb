@@ -16,11 +16,12 @@ import hmac
 import secrets
 import sqlite3
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
-from lamb import auth as lamb_auth, lti_access
+from lamb import auth as lamb_auth, lti_access, lti_accounts
 from lamb.logging_config import get_logger
 from lamb.lti13 import is_scoped
 
@@ -345,19 +346,6 @@ def _email(claims: Dict[str, Any]) -> str:
     return str(claims.get("lti_lms_email") or "").strip().lower()
 
 
-def _record(db, ticket: Dict[str, Any], outcome: str) -> None:
-    _write(db, "INSERT INTO {p}lti_onboarding_attempts (identity_hash, launch_id, outcome, attempted_at) VALUES (?,?,?,?)",
-           (_identity_hash(ticket), ticket["lti_launch_id"], outcome, int(time.time())))
-
-
-def _refuse(db, ticket, reason: str, organization=None, code_id=None) -> Redemption:
-    _record(db, ticket, reason)
-    # The code itself is never logged: its id when it matched, nothing when it did not.
-    logger.warning(f"Creator code refused ({reason}) for launch identity {_identity_hash(ticket)[:12]}"
-                   + (f", code {code_id}" if code_id else ""))
-    return Redemption(False, reason, organization=organization)
-
-
 def _generated_email(organization: Dict[str, Any], lms_user_id: str) -> str:
     # Same address the LMS-to-Creator entry gives the same person in the same organization.
     from lamb.lti_creator_router import sanitize_lti_user_id
@@ -365,108 +353,110 @@ def _generated_email(organization: Dict[str, Any], lms_user_id: str) -> str:
 
 
 def redeem(db, manager, ticket: Dict[str, Any], code: str) -> Redemption:
-    """Turn a valid code into a creator account for the instructor of this ticket.
+    """An instructor spends a use only when the member, identity and receipt all commit."""
+    try:
+        connection = db.get_connection()
+        if connection is None:
+            return Redemption(False, "failed")
+        with closing(connection), connection:
+            connection.row_factory = sqlite3.Row
+            # Reserve the write before reading membership. This also serializes two
+            # different launches of one person, even with an unlimited code.
+            connection.execute("BEGIN IMMEDIATE")
+            result = _redeem_locked(db, manager, ticket, code, connection)
+        if result.ok:
+            logger.info("Creator code redeemed for account %s", result.creator_user["id"])
+        return result
+    except sqlite3.Error:
+        # Neither the code nor a database message belongs in a log or in the reply.
+        logger.error("Could not save an instructor's Creator account")
+        return Redemption(False, "failed")
 
-    `ticket` comes from read_ticket(). Nothing is written before every check has passed,
-    except the record of the attempt.
-    """
+
+def _redeem_locked(db, manager, ticket, code, connection) -> Redemption:
+    p = db.table_prefix
     now = int(time.time())
     identity = _identity_hash(ticket)
-    failed = _rows(db, '''SELECT COUNT(*) AS n FROM {p}lti_onboarding_attempts
-        WHERE identity_hash=? AND attempted_at>? AND outcome NOT IN ('ok','claimed') ''', (identity, now - ATTEMPT_WINDOW_SECONDS))[0]["n"]
+    launch = ticket["lti_launch_id"]
+
+    def record(outcome):
+        lti_accounts.insert(connection, f"""INSERT INTO {p}lti_onboarding_attempts
+            (identity_hash, launch_id, outcome, attempted_at) VALUES (?,?,?,?)""",
+            (identity, launch, outcome, now))
+
+    def refuse(reason, org=None):
+        record(reason)
+        logger.warning("Creator code refused (%s) for launch identity %s", reason, identity[:12])
+        return Redemption(False, reason, organization=org)
+
+    failed, = connection.execute(f"""SELECT COUNT(*) FROM {p}lti_onboarding_attempts
+        WHERE identity_hash=? AND attempted_at>? AND outcome NOT IN ('ok','claimed')""",
+        (identity, now - ATTEMPT_WINDOW_SECONDS)).fetchone()
     if failed >= MAX_FAILED_ATTEMPTS:
-        logger.warning(f"Creator code attempts limited for launch identity {identity[:12]}")
+        logger.warning("Creator code attempts limited for launch identity %s", identity[:12])
         return Redemption(False, "rate_limited")
     if not normalize(code):
-        return _refuse(db, ticket, "invalid")
-
-    rows = _rows(db, "SELECT * FROM {p}lti_creator_codes WHERE code_hash=?", (_hash(code),))
-    if not rows:
-        return _refuse(db, ticket, "invalid")
-    row = rows[0]
-    organization = db.get_organization_by_id(row["organization_id"])
+        return refuse("invalid")
+    row = connection.execute(f"SELECT * FROM {p}lti_creator_codes WHERE code_hash=?", (_hash(code),)).fetchone()
+    if not row:
+        return refuse("invalid")
+    org_id = row["organization_id"]
+    organization = db.get_organization_by_id(org_id)
     if not organization:
-        return _refuse(db, ticket, "invalid", code_id=row["id"])
+        return refuse("invalid")
     status = _status(row, now)
     if status != "active":
-        return _refuse(db, ticket, status, organization, row["id"])
-    try:
-        # LTI 1.1: the optional whitelist and organization lock. LTI 1.3: the organizations
-        # of the registration.
-        lti_access.require_organization(db, organization, _instance(ticket))
-        from lamb.lti13.store import installation_of
-        installation = installation_of(_instance(ticket), db)
-    except ValueError:
-        return _refuse(db, ticket, "not_allowed", organization, row["id"])
+        return refuse(status, organization)
 
     lms_user_id = ticket["lti_lms_user_id"]
-    existing = db.get_creator_user_by_lti(organization["id"], lms_user_id)
-    if existing and not existing.get("enabled", True):
-        return _refuse(db, ticket, "account_disabled", organization, row["id"])
-    # The LTI creator accounts this launch already is, in any organization. Never two in one
-    # organization. The email decides nothing here: a password account with the same address
-    # is another matter, and does not stand in the way.
     try:
+        # Policy reads finish before the first write. LTI 1.3 also checks the
+        # organizations of the registration and the instance of the launch.
+        from lamb.lti13.store import installation_of
+        lti_access.require_organization(db, organization, _instance(ticket))
+        installation = installation_of(_instance(ticket), db)
         known = manager.identify_instructor(lms_user_id=lms_user_id, lms_instance=_instance(ticket))
     except ValueError:
-        known = []
-    if any(account["organization_id"] == organization["id"] for account in known):
-        return _refuse(db, ticket, "already_member", organization, row["id"])
+        return refuse("not_allowed", organization)
+
+    existing = connection.execute(f"""SELECT id, enabled, auth_provider FROM {p}Creator_users
+        WHERE organization_id=? AND lti_user_id=?""", (org_id, lms_user_id)).fetchone()
+    if existing and existing["auth_provider"] != "lti_creator":
+        return refuse("not_allowed", organization)
+    if existing and not existing["enabled"]:
+        return refuse("account_disabled", organization)
+    if any(account["organization_id"] == org_id for account in known):
+        return refuse("already_member", organization)
     if existing and instances_of(db, lms_user_id).get(existing["id"]):
-        # The account of this user id in this organization was obtained from another LMS
-        # instance: the same number there is another person. A code does not hand it over.
-        return _refuse(db, ticket, "other_lms", organization, row["id"])
-    # `existing` without being known and without a record of an instance: an account made by
-    # the organization's LTI Creator tool, or one whose link went missing. The code links it
-    # and takes no use; from now on it belongs to this instance.
+        return refuse("other_lms", organization)
 
-    # One atomic database statement claims the launch before any provisioning.
-    # Other workers see the claim even while the OWI account call is in progress.
-    claimed = _write(db, '''INSERT INTO {p}lti_onboarding_attempts
-        (identity_hash, launch_id, outcome, attempted_at)
-        SELECT ?, ?, 'claimed', ?
-        WHERE NOT EXISTS (SELECT 1 FROM {p}lti_onboarding_attempts WHERE launch_id=? AND outcome='claimed')
-          AND NOT EXISTS (SELECT 1 FROM {p}lti_creator_code_redemptions WHERE launch_id=?)''',
-        (identity, ticket["lti_launch_id"], now, ticket["lti_launch_id"], ticket["lti_launch_id"]))
-    if claimed.rowcount != 1:
-        return _refuse(db, ticket, "replayed")
-    creator_id = existing["id"] if existing else None
-    if not existing:
-        # Take one use only if the code is still active at this instant; two instructors
-        # racing for the last use cannot both get it.
-        taken = _write(db, '''UPDATE {p}lti_creator_codes SET use_count=use_count+1, updated_at=?
+    # Respect earlier claims as well as recorded redemptions. No claim outlives
+    # a failed transaction, so retrying the signed form is safe.
+    if connection.execute(f"""SELECT 1 FROM {p}lti_onboarding_attempts WHERE launch_id=? AND outcome='claimed'
+          UNION ALL SELECT 1 FROM {p}lti_creator_code_redemptions WHERE launch_id=? LIMIT 1""",
+          (launch, launch)).fetchone():
+        return refuse("replayed")
+    record("claimed")
+    if existing:
+        # Older LTI Creator users need only the link. They cost no new use.
+        creator_id = existing["id"]
+    else:
+        taken = connection.execute(f"""UPDATE {p}lti_creator_codes SET use_count=use_count+1, updated_at=?
             WHERE id=? AND enabled=1 AND (expires_at IS NULL OR expires_at>?)
-              AND (max_uses IS NULL OR use_count<max_uses)''', (now, row["id"], now))
+              AND (max_uses IS NULL OR use_count<max_uses)""", (now, row["id"], now))
         if taken.rowcount != 1:
-            fresh = _rows(db, "SELECT * FROM {p}lti_creator_codes WHERE id=?", (row["id"],))[0]
-            return _refuse(db, ticket, _status(fresh, now) if _status(fresh, now) != "active" else "used_up",
-                           organization, row["id"])
-        creator_id = db.create_lti_creator_user(
-            organization_id=organization["id"], lti_user_id=lms_user_id,
-            user_email=_generated_email(organization, lms_user_id),
-            user_name=ticket.get("lti_display_name") or "LTI User", allow_system=True)
-        if not creator_id:
-            _write(db, "UPDATE {p}lti_creator_codes SET use_count=use_count-1 WHERE id=? AND use_count>0", (row["id"],))
-            return _refuse(db, ticket, "failed", organization, row["id"])
-    try:
-        manager.link_identity(lms_user_id=lms_user_id, creator_user_id=creator_id,
-                              lms_email=ticket.get("lti_lms_email") or None)
-    except ValueError:
-        return _refuse(db, ticket, "not_allowed", organization, row["id"])
-
-    _write(db, '''INSERT INTO {p}lti_creator_code_redemptions
+            raise sqlite3.IntegrityError("Creator code was not updated")
+        creator_id = lti_accounts.create_member(connection, p, org_id, lms_user_id,
+            _generated_email(organization, lms_user_id), ticket.get("lti_display_name") or "LTI User", now)
+    lti_accounts.link(connection, p, lms_user_id, creator_id, ticket.get("lti_lms_email") or None, now)
+    lti_accounts.insert(connection, f"""INSERT INTO {p}lti_creator_code_redemptions
         (code_id, creator_user_id, identity_hash, launch_id, protocol, redeemed_at, lms_instance, lms_email)
-        VALUES (?,?,?,?,?,?,?,?)''',
-        (row["id"], creator_id, identity, ticket["lti_launch_id"], ticket["lti_protocol"], now,
-         installation, _email(ticket)))
-    _record(db, ticket, "ok")
-    creator = db.get_creator_user_by_id(creator_id)
-    logger.info(f"Creator code {row['id']} redeemed: creator user {creator_id} in organization {organization['id']}")
-    return Redemption(True, "ok", creator_user={
-        "id": creator_id, "organization_id": organization["id"],
-        "user_email": creator.get("user_email") or creator.get("email"),
-        "user_name": creator.get("user_name") or creator.get("name"),
-    }, organization=organization, first_account=not known)
+        VALUES (?,?,?,?,?,?,?,?)""",
+        (row["id"], creator_id, identity, launch, ticket["lti_protocol"], now, installation, _email(ticket)))
+    record("ok")
+    creator = connection.execute(f"SELECT id, organization_id, user_email, user_name FROM {p}Creator_users WHERE id=?",
+                                 (creator_id,)).fetchone()
+    return Redemption(True, "ok", creator_user=dict(creator), organization=organization, first_account=not known)
 
 
 # ---------------------------------------------------------------------------
@@ -482,6 +472,23 @@ def launched_at(claims: Dict[str, Any]) -> Optional[int]:
 def within_session(claims: Dict[str, Any]) -> bool:
     start = launched_at(claims)
     return start is not None and 0 <= time.time() - start <= ACTIVITY_SESSION_SECONDS
+
+
+def grading_creator_access(activity, claims):
+    """Only a recent instructor launch into this assessment can open Creator from grading.
+
+    A seven-day grading token, a learner's upload token, or an activity entered from
+    the Creator catalogue does not by itself establish an LMS Creator session.
+    """
+    return bool(activity and activity.get("activity_type") == "file_evaluation"
+                and activity.get("status") == "active"
+                and activity["id"] == claims.get("lti_activity_id")
+                and activity["resource_link_id"] == claims.get("lti_resource_link_id")
+                and "activity_creator_id" not in claims
+                and claims.get("lti_lms_user_id") and claims.get("lti_launched_at")
+                and (claims.get("lti_type") == "dashboard"
+                     or (claims.get("lti_type") == "file_eval" and claims.get("is_instructor") is True))
+                and within_session(claims))
 
 
 def creator_access(db, manager, claims: Dict[str, Any]) -> List[Dict[str, Any]]:

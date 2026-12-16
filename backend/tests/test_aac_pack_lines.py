@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from lamb.aac import pack_build
 from lamb.aac.pack_loader import (load_pack, packs_root, installed_lines, selected_line, development_mode, parse_version,
                                   about, LINES, SUMMARY_LIMIT)
-from lamb.aac.preferences import validate_settings
+from lamb.aac.preferences import agent_settings, validate_settings
 
 
 
@@ -72,9 +72,24 @@ def test_an_organization_follows_a_line_and_needs_development_mode_for_rc_and_be
     assert load_pack({'pack_line': 'rc', 'pack_dev_mode': True}).version == (lines['rc'] or stable)
     for line in ('legacy-1', 'legacy-2'):
         assert load_pack({'pack_line': line, 'pack_dev_mode': True}).version == (lines[line] or stable)
-        # Outside development mode only stable is followed (Marc, 3 December 2026; JAP GDE07).
         assert load_pack({'pack_line': line}).version == stable
         assert load_pack({'pack_line': line, 'pack_dev_mode': False}).version == stable
+
+
+@pytest.mark.parametrize("line", ["legacy-1", "legacy-2"])
+@pytest.mark.parametrize("mode", [False, None])
+def test_previously_saved_choice_follows_stable_without_changing_the_record(line, mode):
+    stored = {"pack_line": line, "language_fallbacks": {"ca": "es"}}
+    if mode is not None:
+        stored["pack_dev_mode"] = mode
+    settings = agent_settings({"setups": {"default": {"aac": stored}}})
+    assert settings["pack_line"] == "stable"
+    assert validate_settings(settings, {})["language_fallbacks"] == {"ca": "es"}
+    assert stored["pack_line"] == line
+    assert selected_line({"pack_channel": line}) == "stable"
+    assert not development_mode({"pack_channel": line})
+    with pytest.raises(ValueError, match="development mode"):
+        validate_settings(stored, {})
 
 
 def test_settings_saved_before_the_lines_existed_are_read_as_a_line():
@@ -91,9 +106,11 @@ def test_settings_saved_before_the_lines_existed_are_read_as_a_line():
 
 def test_what_an_administrator_may_save():
     assert validate_settings({'pack_line': 'beta', 'pack_dev_mode': True}, {})['pack_line'] == 'beta'
-    assert validate_settings({'pack_line': 'legacy-1', 'pack_dev_mode': True}, {})['pack_line'] == 'legacy-1'
+    for line in ('legacy-1', 'legacy-2'):
+        assert validate_settings({'pack_line': line, 'pack_dev_mode': True}, {})['pack_line'] == line
+        with pytest.raises(ValueError, match='development mode'):
+            validate_settings({'pack_line': line}, {})
     for refused in [{'pack_line': 'beta'}, {'pack_line': 'rc', 'pack_dev_mode': False}, {'pack_line': '1.13.6'},
-                    {'pack_line': 'legacy-1'}, {'pack_line': 'legacy-2', 'pack_dev_mode': False},
                     {'pack_line': 'stable', 'pack_dev_mode': 1}]:
         with pytest.raises(ValueError):
             validate_settings(refused, {})
@@ -180,6 +197,7 @@ def test_the_settings_screen_gets_each_line_with_its_summary_document_and_the_to
         data = asyncio.run(r.get_agent_settings(request))
         rows = {row['line']: row for row in data['pack_lines']}
         assert list(rows) == list(LINES)
+        assert all(rows[line]['development'] for line in ('legacy-1', 'legacy-2'))
         assert rows['stable']['version'] == installed_lines()['stable'] and rows['stable']['summary'] and '## What changed' in rows['stable']['about']
         assert rows['beta']['version'] == f'{V1}-beta.1' and rows['beta']['development'] and not rows['stable']['development']
         assert rows['rc']['version'] is None and rows['legacy-1']['version'] == installed_lines()['legacy-1']
@@ -198,3 +216,61 @@ def test_the_settings_screen_gets_each_line_with_its_summary_document_and_the_to
         assert stored['pack_line'] == 'beta' and 'pack_version' not in stored and 'pack_channel' not in stored
         auth.organization['config'] = db.update_organization_config.call_args.args[1]
         assert asyncio.run(r.get_agent_settings(request))['pack_notice'] is None
+
+
+@pytest.mark.parametrize("line", ["rc", "beta", "legacy-1", "legacy-2"])
+def test_empty_line_follows_stable_then_returns_without_rewriting_the_setting(packs, line):
+    import asyncio
+    from creator_interface import organization_router as r
+    from tests.aac_knowledge_fixtures import CONFIG
+
+    # First build enough releases to exercise a later return of every line.
+    for version in (V1, V2):
+        pack_build.start(version, packs)
+        pack_build.promote("rc", packs)
+        pack_build.promote("stable", packs)
+    pack_build.start(V3, packs)
+    full = pack_build.promote("rc", packs)
+    empty = dict(full)
+    empty[line] = None
+    if line == "legacy-1":
+        empty["legacy-2"] = None
+    pack_build.write_lines(packs, empty)
+
+    config = copy.deepcopy(CONFIG)
+    choice = {"pack_line": line, "pack_dev_mode": True}
+    config["setups"]["default"]["aac"] = choice
+    auth = N(user={"id": 1, "email": "admin@school.example", "name": "Admin"}, is_system_admin=False, is_org_admin=True,
+             organization={"id": 7, "slug": "own", "config": config}, organization_role="admin")
+    request = N(headers={"Authorization": "Bearer token"})
+    with patch.object(r, "_build_auth_context", return_value=auth), patch.object(r, "db_manager") as db:
+        data = asyncio.run(r.get_agent_settings(request))
+        assert data["settings"]["pack_line"] == line
+        assert data["pack_resolution"] == {
+            "requested_line": line, "effective_line": "stable", "effective_version": full["stable"],
+            "fallback_reason": "empty_line"}
+        assert load_pack(choice, root=packs).version == full["stable"]
+        saved = asyncio.run(r.update_agent_settings(request, choice))
+        assert saved["pack_resolution"] == data["pack_resolution"]
+        stored = db.update_organization_config.call_args.args[1]["setups"]["default"]["aac"]
+        assert stored["pack_line"] == line and "pack_resolution" not in stored
+
+        pack_build.write_lines(packs, full)
+        restored = asyncio.run(r.get_agent_settings(request))["pack_resolution"]
+        assert restored == {"requested_line": line, "effective_line": line,
+                            "effective_version": full[line], "fallback_reason": None}
+        assert load_pack(stored, root=packs).version == full[line]
+
+
+def test_an_invalid_installed_pack_is_not_an_empty_line(packs):
+    from lamb.aac.pack_loader import settings_packs
+    pack_build.start(V1, packs)
+    with (packs / "lamb-default" / "compass.md").open("a") as out:
+        out.write("changed")
+    result = settings_packs({"pack_line": "beta", "pack_dev_mode": True}, root=packs)
+    assert result["pack_resolution"]["fallback_reason"] == "verification_failed"
+    assert result["pack_resolution"]["effective_version"] is None
+    assert result["warnings"]
+    normal = settings_packs({"pack_line": "beta", "pack_dev_mode": False}, root=packs)
+    assert normal["pack_resolution"]["requested_line"] == "stable"
+    assert normal["pack_resolution"]["fallback_reason"] is None

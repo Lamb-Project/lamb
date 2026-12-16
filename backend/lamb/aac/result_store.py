@@ -156,26 +156,36 @@ class ResultStore:
         data = encode(envelope)
         if len(data) > min(MAX_FILE_BYTES, MAX_OWNER_BYTES): raise ValueError('Result exceeds the private snapshot storage limit')
         with self.lock():
-            # Nanoseconds, and each write stamped after the newest file (below): two saves in the
-            # same clock tick must still evict the older one, not either.
-            files = sorted(self.folder.glob('*.json'), key=lambda p:p.lstat().st_mtime_ns)
-            if any(p.is_symlink() for p in files): raise ValueError('Unsafe result storage path')
+            files = sorted(self.folder.glob('*.json'), key=lambda p: p.lstat().st_mtime_ns)
+            if any(p.is_symlink() or not p.is_file() for p in files):
+                raise ValueError('Unsafe result storage path')
+            dest = self.folder / (identity + '.json')
+            if dest in files or MAX_RESULTS < 1:
+                raise ValueError('Cannot allocate a new result snapshot')
             total = sum(p.stat().st_size for p in files)
-            remaining = len(files)
+            evict = []
             for path in files:
                 stat = path.stat()
-                if stat.st_mtime > now-TTL_SECONDS and remaining < MAX_RESULTS and total+len(data) <= MAX_OWNER_BYTES:
-                    continue
-                path.unlink()  # Derived expiring snapshots, never authored documents or transcript.
-                total -= stat.st_size; remaining -= 1
-            # Readers share the lock: they cannot see an incomplete write.
-            dest = self.folder/(identity+'.json')
-            # Use the exact compact encoding used for quota and checksum tests.
-            atomic_json(dest, json.loads(data))
-            kept = [p for p in files if p.exists()]
-            newest = max((p.lstat().st_mtime_ns for p in kept), default=0)
-            stamp_ns = max(dest.lstat().st_mtime_ns, newest + 1)
-            os.utime(dest, ns=(stamp_ns, stamp_ns), follow_symlinks=False)
+                if (stat.st_mtime > now - TTL_SECONDS and len(files) - len(evict) < MAX_RESULTS
+                        and total + len(data) <= MAX_OWNER_BYTES):
+                    break
+                evict.append(path)
+                total -= stat.st_size
+
+            # Quota is evaluated under the owner lock. Do not spend earlier
+            # evidence until the new snapshot is durable and ordered. If a
+            # crash leaves an extra file the next save counts it too.
+            newest = files[-1].lstat().st_mtime_ns if files else 0
+            try:
+                atomic_json(dest, json.loads(data))
+                stamp_ns = max(dest.lstat().st_mtime_ns, newest + 1)
+                os.utime(dest, ns=(stamp_ns, stamp_ns), follow_symlinks=False)
+            except OSError:
+                # The rename can succeed before a directory fsync fails.
+                dest.unlink(missing_ok=True)
+                raise
+            for path in evict:
+                path.unlink()
         return {'result_id':identity, 'sha256':digest, 'expires_at':now+TTL_SECONDS,
                 'read_command':command(identity), 'stored':True}
 
@@ -283,12 +293,14 @@ def compact(payload, *, store, origin, trusted_workflow=False, reserve=0):
     return result
 
 
-def provider_messages(messages):
+def provider_messages(messages, replacements=None):
     """Use fixed projections without changing saved content or earlier request prefixes."""
     result=[]
-    for message in messages:
+    for index, message in enumerate(messages):
         copied={k:v for k,v in message.items() if k not in {'_aac_model_content', '_aac_result_command', '_aac_result_kind'}}
-        if '_aac_model_content' in message: copied['content']=message['_aac_model_content']
+        if replacements and index in replacements:
+            copied['content'] = replacements[index]
+        elif '_aac_model_content' in message: copied['content']=message['_aac_model_content']
         elif message.get('role')=='assistant' and not message.get('tool_calls'):
             # Budget notices saved before the model note: same neutral note for the model.
             from lamb.aac.language import is_budget_notice, budget_model_note

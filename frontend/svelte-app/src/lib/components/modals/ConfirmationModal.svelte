@@ -1,9 +1,11 @@
 <script>
     import { _, locale } from '$lib/i18n';
+    import { modalFocus } from './modalFocus.js';
 
     // --- Props ---
     let {
         isOpen = $bindable(false),
+        returnFocus = /** @type {HTMLElement|null} */ (null),
         isLoading = $bindable(false),
         title = '',
         message = '',
@@ -91,12 +93,15 @@
     ></div>
 
     <!-- Modal Panel -->
-    <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4" class:pointer-events-none={!!returnFocus}>
         <div 
             class="relative bg-white rounded-lg shadow-xl overflow-hidden max-w-md w-full border border-gray-300 mx-2" 
             role="dialog" 
             aria-modal="true" 
             aria-labelledby="modal-title-confirm"
+            class:pointer-events-auto={!!returnFocus}
+            tabindex="-1"
+            use:modalFocus={returnFocus ? { opener: returnFocus, first: '[data-cancel]' } : undefined}
         >
             <!-- Modal Header -->
             <div class="px-4 py-3 sm:px-6 border-b flex items-center {styles.headerBg} {styles.headerBorder}">
@@ -154,6 +159,7 @@
                 <button 
                     type="button" 
                     class="w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm disabled:opacity-50"
+                    data-cancel
                     onclick={handleCancel}
                     disabled={isLoading}
                     style="min-width:100px"

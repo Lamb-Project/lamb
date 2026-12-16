@@ -93,7 +93,7 @@ describe('fetchRubricsList', () => {
 	beforeEach(() => { vi.clearAllMocks(); });
 
 	test('fetches rubrics', async () => {
-		fetchAccessibleRubrics.mockResolvedValue({ rubrics: [{ rubric_id: 'r1', title: 'R1' }] });
+		vi.mocked(fetchAccessibleRubrics).mockResolvedValue({ rubrics: [{ rubric_id: 'r1', title: 'R1' }] });
 		const form = createMockForm({ selectedRagProcessor: 'rubric_rag' });
 
 		await fetchRubricsList(form);
@@ -101,6 +101,36 @@ describe('fetchRubricsList', () => {
 		expect(form.accessibleRubrics).toEqual([{ rubric_id: 'r1', title: 'R1' }]);
 		expect(form.loadingRubrics).toBe(false);
 		expect(form.rubricsFetchAttempted).toBe(true);
+	});
+
+	test('discards late results for the earlier search even if the transport ignores abort', async () => {
+		const form = createMockForm({ selectedRagProcessor: 'rubric_rag' });
+		const old = new AbortController();
+		let finish = (/** @type {any} */ _value) => {};
+		vi.mocked(fetchAccessibleRubrics).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+			.mockResolvedValueOnce({ data: [{rubric_id:'new'}], pagination:{ total:1 } });
+		const pending = fetchRubricsList(form, { search:'old', offset:0, signal:old.signal });
+		old.abort();
+		await fetchRubricsList(form, { search:'new', offset:0, selectedId:'saved' });
+		finish({ data: [{rubric_id:'old'}], pagination:{ total:1 } });
+		await pending;
+		expect(form.accessibleRubrics).toEqual([{rubric_id:'new'}]);
+		expect(form.loadingRubrics).toBe(false);
+		expect(form.rubricError).toBe('');
+	});
+
+	test('treats a failed read as retryable and retains the choice outside this page', async () => {
+		const form = createMockForm({ selectedRagProcessor: 'rubric_rag' });
+		const query = { search:'literature', offset:20, selectedId:'saved' };
+		vi.mocked(fetchAccessibleRubrics).mockRejectedValueOnce(new Error('Interrupted'))
+			.mockResolvedValueOnce({ data:[], pagination:{ total:0 }, selected:{ rubric_id:'saved' } });
+		await fetchRubricsList(form, query);
+		expect(form.rubricError).toBe('Interrupted');
+		expect(form.loadingRubrics).toBe(false);
+		const result = await fetchRubricsList(form, query);
+		expect(result.selected.rubric_id).toBe('saved');
+		expect(form.rubricError).toBe('');
+		expect(form.accessibleRubrics).toEqual([]);
 	});
 });
 

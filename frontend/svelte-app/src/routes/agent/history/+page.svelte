@@ -1,5 +1,5 @@
 <script>
-    import { onMount } from 'svelte';
+    import { onDestroy, onMount } from 'svelte';
     import { _ } from '$lib/i18n';
     import { getSessions, deleteSession } from '$lib/services/aacService';
     import { openTab } from '$lib/stores/aacStore.svelte';
@@ -18,18 +18,24 @@
     /** @type {any | null} */
     let sessionToDelete = $state(null);
 
-    onMount(async () => {
-        await loadSessions();
-    });
+    let isMounted = true;
+    let loadError = $state(false);
+    let loadId = 0;
+    onDestroy(() => { isMounted = false; });
+    onMount(() => { void loadSessions(); });
 
     async function loadSessions() {
+        const run = ++loadId;
         loading = true;
+        loadError = false;
         try {
-            sessions = await getSessions();
-        } catch (e) {
-            sessions = [];
+            const rows = await getSessions();
+            if (isMounted && run === loadId) sessions = rows;
+        } catch {
+            if (isMounted && run === loadId) loadError = true;
+        } finally {
+            if (isMounted && run === loadId) loading = false;
         }
-        loading = false;
     }
 
     function filteredSessions() {
@@ -148,6 +154,13 @@
     <!-- Sessions table -->
     {#if loading}
         <div class="text-center py-12 text-gray-400">Loading sessions...</div>
+    {:else if loadError}
+        <div role="alert" class="py-6">
+            {$_('aacSettings.historyLoadError')}
+            <button type="button" class="ml-3 text-blue-700 underline" onclick={loadSessions}>
+                {$_('aacSettings.retryHistory')}
+            </button>
+        </div>
     {:else}
         {@const filtered = filteredSessions()}
         <div class="text-sm text-gray-500 mb-2">{filtered.length} sessions</div>
@@ -203,7 +216,10 @@
 <ConfirmationModal
     bind:isOpen={showDeleteModal}
     title={$_('agent.history.deleteSessionTitle', { default: 'Delete Session' })}
-    message={sessionToDelete ? `${$_('agent.history.confirmDeleteSession', { default: 'Are you sure you want to delete the session' })} "${sessionToDelete.title || sessionToDelete.id?.slice(0, 8)}"?` : ''}
+    message={sessionToDelete ? $_('agent.history.confirmDeleteSession', {
+        values: { name: sessionToDelete.title || sessionToDelete.id?.slice(0, 8) || '' },
+        default: 'Delete the session “{name}”?'
+    }) : ''}
     confirmText={$_('common.delete', { default: 'Delete' })}
     variant="danger"
     onconfirm={confirmDeleteSession}

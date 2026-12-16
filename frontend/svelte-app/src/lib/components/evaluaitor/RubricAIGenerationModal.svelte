@@ -1,6 +1,6 @@
 <script>
   import { _, locale } from '$lib/i18n';
-  import { aiGenerateRubric, createRubric } from '$lib/services/rubricService';
+  import { aiGenerateRubric, createRubric, savedRubricId } from '$lib/services/rubricService';
   import RubricPreview from './RubricPreview.svelte';
 
   // Props
@@ -103,7 +103,7 @@
         handleClose();
         onrubricCreated({
           detail: {
-            rubricId: result.rubric?.rubricId || result.rubricId
+            rubricId: savedRubricId(result)
           }
         });
       } else {

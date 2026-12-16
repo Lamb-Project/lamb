@@ -140,27 +140,25 @@ def test_route_roundtrip_and_revoked_access(fixture):
 
 def test_inventory_counts_beyond_100_and_reports_unavailable_source(tmp_path):
     from lamb.services.chat_analytics_service import ChatAnalyticsService
-    paths = [tmp_path / 'owi.db', tmp_path / 'lamb.db']
-    with sqlite3.connect(paths[0]) as c:
-        c.execute('CREATE TABLE chat(id TEXT, created_at INTEGER, chat TEXT)')
-        c.execute('INSERT INTO chat VALUES (?,?,?)', ('owi', 9, json.dumps({'models': ['lamb_assistant.7']})))
-        c.execute('INSERT INTO chat VALUES (?,?,?)', ('foreign', 10, json.dumps({'models': ['lamb_assistant.70']})))
-    with sqlite3.connect(paths[1]) as c:
+    from tests.native_chat_analytics_fixture import create_reports,create_reviewer
+    path=tmp_path/"lamb.db"
+    with sqlite3.connect(path) as c:
+        create_reports(c,"QA_")
+        reviewer=create_reviewer(c,"QA_")
+        c.execute("INSERT INTO QA_activity_chat_reports(id,created_at,assistant_id,activity_id) VALUES ('activity',9,7,1),('foreign',10,70,1)")
         c.execute('CREATE TABLE QA_lamb_chats(id TEXT, created_at INTEGER, assistant_id INTEGER)')
         c.executemany('INSERT INTO QA_lamb_chats VALUES (?,?,7)', [(f'c{i}', i) for i in range(130)])
     service = ChatAnalyticsService.__new__(ChatAnalyticsService)
-    service.owi_db = SimpleNamespace(get_connection=lambda: sqlite3.connect(paths[0]))
-    service.lamb_db = SimpleNamespace(get_connection=lambda: sqlite3.connect(paths[1]), table_prefix='QA_')
-    result = service.analysis_inventory(7, limit=20)
-    assert result['total'] == 131
-    assert result['total_by_source'] == {'owi': 1, 'lamb_internal': 130}
-    assert result['sources_complete']
-    assert result['chats'][0]['id'] == 'c129'
-    service.owi_db.get_connection = lambda: None
-    partial = service.analysis_inventory(7)
-    assert partial['total'] == 130
-    assert not partial['sources_complete']
-    assert partial['source_status']['owi'] == 'unavailable'
+    service.lamb_db = SimpleNamespace(get_connection=lambda: sqlite3.connect(path), table_prefix="QA_")
+    service.reviewer=reviewer
+    result=service.analysis_inventory(7,limit=20)
+    assert result["total_by_source"]=={"activity":1,"lamb_internal":130} and result["total"]==131
+    assert result["sources_complete"] and result["chats"][0]["id"]=="c129"
+    with sqlite3.connect(path) as c:
+        c.execute("DROP TABLE QA_activity_chat_reports")
+    partial=service.analysis_inventory(7)
+    assert partial["total"]==130 and not partial["sources_complete"]
+    assert partial["source_status"]["activity"]=="unavailable"
 
 
 def test_system_admin_reports_belong_to_assistant_org(fixture):
@@ -173,3 +171,118 @@ def test_system_admin_reports_belong_to_assistant_org(fixture):
     assert store.list(admin, 7)[0]['title'] == 'Admin analysis'
     foreign = SimpleNamespace(user={'id': 11}, organization={'id': 99}, is_system_admin=False)
     assert store.list(foreign, 7) == []
+
+
+def test_native_report_outage_in_one_real_database_distinguishes_empty_from_unknown(fixture):
+    """JAP ANA-14. Deny only the broken source in a disposable SQLite database."""
+    from lamb.services.chat_analytics_service import ChatAnalyticsService
+    from tests.native_chat_analytics_fixture import create_reports, create_reviewer
+    store, auth, _ = fixture
+    service = ChatAnalyticsService.__new__(ChatAnalyticsService)
+    blocked = set()
+    def connect():
+        c = store.db.get_connection()
+        c.set_authorizer(lambda event, table, *args: sqlite3.SQLITE_DENY
+                         if event == sqlite3.SQLITE_READ and table in blocked else sqlite3.SQLITE_OK)
+        return c
+    service.lamb_db = SimpleNamespace(table_prefix='QA_', get_connection=connect)
+    with store.db.get_connection() as c:
+        create_reports(c, 'QA_')
+        service.reviewer = create_reviewer(c, 'QA_')
+        c.execute('CREATE TABLE QA_lamb_chats(id TEXT, created_at INTEGER, assistant_id INTEGER)')
+    complete = store.prepare(auth, 7, service)['coverage']
+    assert complete['sources_complete'] and complete['total_conversations'] == 0 and complete['exhaustive']
+    with store.db.get_connection() as c:
+        c.execute("INSERT INTO QA_activity_chat_reports(id,created_at,assistant_id,activity_id) VALUES ('only',7,7,1)")
+    blocked.add('QA_activity_chat_reports')
+    receipt = store.prepare(auth, 7, service)
+    coverage = receipt['coverage']
+    assert not coverage['sources_complete'] and not coverage['exhaustive']
+    assert coverage['unavailable_sources'] == ['activity'] and coverage['available_by_source'] == {'lamb_internal': 0}
+    assert coverage['source_status'] == {'lamb_internal': 'available', 'activity': 'unavailable'}
+    assert coverage['total_conversations'] == 0 and 'overall total is unknown' in receipt['limitations'][0]
+    saved = store.save_report(auth, 7, receipt['id'], 'Partial', 'No conclusion about class activity.', [])
+    blocked.add('QA_lamb_chats')
+    with pytest.raises(HTTPException) as exc:
+        store.prepare(auth, 7, service)
+    assert exc.value.status_code == 503
+    assert len(store.list(auth, 7)) == 1
+    blocked.clear()
+    assert service.analysis_inventory(7)['total'] == 1
+    assert store.get(auth, 7, saved['id'])['coverage'] == coverage
+
+
+@pytest.mark.parametrize('same', [True, False])
+def test_report_saves_racing_on_one_draft_are_idempotent_only_for_matching_content(fixture, same):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    store, auth, service = fixture
+    draft = store.prepare(auth, 7, service)
+    both_read = Barrier(2, timeout=5)
+    def submit(content):
+        other = AnalysisStore(store.db)
+        original = other.get
+        def read(*args, **kwargs):
+            result = original(*args, **kwargs)
+            both_read.wait()
+            return result
+        other.get = read
+        try:
+            return other.save_report(auth, 7, draft['id'], 'Report', content, ['chat-a'])
+        except HTTPException as error:
+            return error.status_code
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(submit, ['Same', 'Same' if same else 'Changed']))
+    assert len(store.list(auth, 7)) == 1
+    final = store.get(auth, 7, draft['id'])
+    assert results.count(final) == (2 if same else 1)
+    assert results.count(409) == (0 if same else 1)
+
+
+@pytest.mark.asyncio
+async def test_resume_after_commit_and_lost_response_reads_report_without_another_write(fixture):
+    """JAP ANA-21. Keep the durable state before the reply, then build a fresh agent."""
+    import copy
+    from tests.test_aac_auto_work import agent, proposal
+    from lamb.aac.auto_work import AutoWork
+    store, auth, service = fixture
+    draft = store.prepare(auth, 7, service)
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[get_auth_context] = lambda: auth
+    client = TestClient(app)
+    a, http, history = agent()
+    old_get, writes = http.get, []
+    async def read(path, **kwargs):
+        if '/analysis-reports/' not in path:
+            return await old_get(path, **kwargs)
+        response = client.get(path.removeprefix('/creator/analytics'), params=kwargs.get('params'))
+        response.raise_for_status()
+        return response.json()
+    async def write(path, json=None, **kwargs):
+        response = client.post(path.removeprefix('/creator/analytics'), json=json)
+        assert response.status_code == 200
+        writes.append(response.json())
+        raise ConnectionError('Lost response after commit')
+    http.get, http.post = read, write
+    with patch('lamb.services.activity_analysis.AnalysisStore', return_value=store), patch.object(routes, 'analytics_service', service):
+        plan = await a.auto_work.prepare(proposal(steps=[{'id': 'read', 'command': 'lamb assistant get 7'}],
+            evaluate=False, report={'title': 'Findings', 'assistant_id': '7', 'analysis_id': draft['id']}))
+        a.auto_work.approve(plan)
+        await a.auto_work.execute_plan()
+        data = {'json': json.dumps({'content': 'One observation', 'reviewed_labels': ['Conversation 2', 'Conversation 1']})}
+        with pytest.raises(ConnectionError):
+            await a.auto_work.handle('report.save', [], data)
+        assert len(writes) == 1 and len(store.list(auth, 7)) == 1
+        later, _, checkpoints = agent()
+        later.skill_state = copy.deepcopy(history[-1])
+        later.shell._http_client = http
+        later.auto_work = AutoWork(later)
+        later.shell.knowledge['auto_work'] = later.auto_work
+        with pytest.raises(ValueError, match='already saved'):
+            await later.auto_work.handle('report.save', [], {'content': 'Changed'})
+        assert not later.auto_work.state['reports']
+        report = await later.auto_work.handle('report.save', [], data)
+        assert report['id'] == draft['id'] and report['created_at'] == writes[0]['created_at']
+        assert len(writes) == 1 and len(checkpoints[-1]['execution']['reports']) == 1
+        assert (await later.auto_work.handle('plan.finish', [], {}))['status'] == 'completed'

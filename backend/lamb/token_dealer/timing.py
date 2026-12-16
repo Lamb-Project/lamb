@@ -7,6 +7,7 @@ The defaults are production values; development rigs set shorter ones.
                                             since a spend log carries its request's start time
 """
 import logging
+import math
 import os
 
 log = logging.getLogger('lamb.token_dealer.timing')
@@ -18,6 +19,8 @@ def _seconds(name, default, minimum):
         return float(default)
     try:
         value = float(raw)
+        if not math.isfinite(value):
+            raise ValueError
     except ValueError:
         log.warning('%s=%r is not a number of seconds; using %s', name, raw, default)
         return float(default)

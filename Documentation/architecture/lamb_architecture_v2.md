@@ -1,10 +1,22 @@
 # LAMB Architecture Documentation v2
 
-**Version:** 2.6
-**Last Updated:** November 15, 2026
-**Reading Time:** ~40 minutes
+## Activity architecture in LAMB 0.9
 
-> This is the canonical architecture guide. A longer, more detailed architecture document lives in the private enterprise repository.
+Updated 15 December 2026. Start with [the LTI launch map](lti_landscape.md) for course configuration and [the activity module guide](activity_modules.md) for an executable example.
+
+In 0.9, LAMB serves the student chat directly. The shared LTI router verifies a launch and resolves the activity key. The stored `activity_type` selects the installed module. The module handles teacher and learner launches and can supply its own API routes, storage and setup fields. Existing deployments should follow the [native chat upgrade procedure](../native-student-chat-upgrade.md).
+
+| Layer | Responsibility |
+| --- | --- |
+| [Outer application](../../backend/main.py) | Startup, storage, Creator frontend and module browser builds |
+| [LAMB application](../../backend/lamb/main.py) | Mounted at `/lamb`, including the common LTI router and module-specific APIs |
+| [Activity registry](../../backend/lamb/modules/__init__.py) | Stable module names, one instance per module in each process |
+| [Activity setup](../../frontend/module-chat/src/routes/setup/+page.svelte) | Teacher's organization, eligible kinds, assistant selection and declared fields |
+| [Shared Markdown](../../frontend/chat-markdown/package.json) | Local package for rendering chat in the Creator and native applications |
+
+### Earlier architecture reference
+
+The sections below preserve the version 2.6 reference of 15 November 2026. Its Open WebUI topology, sign-in flow, group permissions and deployment instructions describe earlier releases. Use the linked 0.9 guides above for native deployments.
 
 ---
 
@@ -183,9 +195,10 @@ LAMB uses a **dual API architecture** where the Creator Interface acts as an enh
 | `simple_lti_router` | `/simple_lti` | Student LTI launch handling (stub) |
 | `lti_creator_router` | `/v1/lti_creator` | LTI Creator launch (educators) |
 | `completions_router` | `/v1/completions` | Completion generation |
-| `mcp_router` | `/v1/mcp` | MCP endpoints |
 
 ### 3.4 Creator Interface Routers
+
+See [Creator list queries](creator-list-queries.md) for authorization, filters, ordering and paginated responses.
 
 | Router | Prefix | Purpose |
 |--------|--------|---------|
@@ -826,6 +839,8 @@ Frontend → Creator Interface → KB Server → ChromaDB
 
 ### 8.2 LTI Integration
 
+> For 0.9 see [LTI routing by role and version](lti_landscape.md). The following diagrams include the earlier chat backend.
+
 LAMB supports three types of LTI integration:
 1. **Unified LTI** — Multi-assistant activities configured by instructors (recommended, new in v2.2)
 2. **Legacy Student LTI** — Students access a single published assistant via LTI
@@ -1155,11 +1170,16 @@ The admin user management panel identifies users by type with color-coded badges
 | Liteshell | `lamb/aac/liteshell/` | CLI-shaped tool interface. Parses command strings (e.g., `lamb assistant get 4`) and calls Creator Interface HTTP endpoints via `LambClient` (from `lamb-cli`). Same code path as the frontend and CLI — validation, sanitization, and auth all enforced. Local-only commands (`docs.index`, `docs.read`, `help`) read files directly. |
 | Agent Docs | `lamb/aac/docs/` | Agent-readable LAMB documentation. 10 topic files with YAML front matter (semantic tags for question routing). Accessed via `docs.index` and `docs.read` liteshell commands. |
 | Agent Loop | `lamb/aac/agent/loop.py` | Async LLM tool-calling loop with authorization. |
+| Completed tool results | [Turn projection v1](../../backend/lamb/aac/turn_projection.py) | Freeze the model view once per user turn. Preserve the audit, stored messages, call IDs, approval payloads and active workflow. |
 | Authorization | `lamb/aac/authorization.py` | JSON policy (auto/ask/never) per action. Write commands require user confirmation via Python-level classifier, not LLM prompting. |
 | Session Manager | `lamb/aac/session_manager.py` | Session CRUD. Table: `aac_sessions` (Migration 14). |
 | Session Logger | `lamb/aac/session_logger.py` | JSONL file logging per session for research. Config: `AAC_SESSION_LOGGING`, `AAC_LOG_PATH`. |
 | Skills | `lamb/aac/skills/*.md` | Declarative skill files loaded into the agent's system prompt. |
 | Router | `lamb/aac/router.py` | FastAPI endpoints at `/creator/aac/`. |
+
+**Model history.** Before the first provider call of a turn, the agent selects paired tool results followed by an answer. Version 1 replaces eligible previews and result pages of at least 2 KiB with a receipt of at most 1 KiB. Smaller views, complete results within the original shell allowance, workflow instructions and approval controls remain in place. Interrupted replies cannot authorize compaction. A prior unbounded result without a verifiable reference gets a limitation notice. The agent never recreates an expired snapshot from a transcript. The paired call still contains the original command. A historical read checks current permission every time.
+
+Run `python -m lamb.aac.context_report PATH` from `backend` on a private log directory. `completed_result_projection` measures the byte savings in changed result content once per projected turn. `message_prefix_changes` separates a change at the first observed request of a turn from one during that turn. Equality of messages alone cannot establish that the provider reused its cache. The [regression suite](../../backend/tests/test_aac_turn_projection.py) reopens a SQLite session and compares the entire serialized request with and without the replacements.
 
 **Key Endpoints:**
 
@@ -1212,7 +1232,110 @@ Tables created via Migration 15.
 
 ---
 
+### 8.9 EvaluAItor (rubric-based assessment)
+
+An assistant holds a reference to a rubric. A completion reads the current saved
+version. To grade against a stable copy while editing a new version, duplicate
+the rubric and keep the original attached to the assessment.
+
+#### Storage and access
+
+The [schema](../../backend/lamb/migrations.py) creates the prefixed `rubrics`
+table. The integer `id` is internal. Use the row's unique `rubric_id` in URLs and
+assistant metadata, even if a document contains an older `rubricId`. The row
+also records `organization_id`, `owner_email`, title, description, creation and
+update times, visibility (`is_public`), gallery status (`is_showcase`), an optional
+`parent_rubric_id` and the `rubric_data` JSON document.
+
+The [document validator](../../backend/lamb/evaluaitor/rubric_validator.py)
+expects a title, description, metadata with `createdAt` and `modifiedAt`, a
+positive `maxScore` and a `scoringType` of `points`, `percentage`, `holistic`,
+`single-point` or `checklist`. Each criterion has an ID, name, description,
+nonnegative weight and at least two levels. A level has an ID, label,
+description and numeric score.
+
+The [evaluation formatter](../../backend/lamb/evaluaitor/rubric_service.py)
+asks the model to weight each level score by `weight / 100`, sum the results and
+scale by `maxScore` divided by the highest level score of the first criterion.
+Use weights totalling 100 and a common positive maximum across criteria.
+Structural validation alone does not ensure these assumptions hold.
+
+[Lookup](../../backend/lamb/evaluaitor/rubric_database.py) allows the owner or
+a member of the same organization for a public rubric. The public gallery can
+also list system templates. Use the accessible picker for attachment. A listing
+in the gallery alone does not grant read or write access to an arbitrary ID.
+Duplicating a readable rubric creates an independent private copy.
+
+#### Creator API
+
+All [routes](../../backend/creator_interface/evaluaitor_router.py) below are
+relative to `/creator/rubrics`. Substitute the row's `rubric_id` for `{id}`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | base | List owned rubrics. |
+| GET | `/public` | Browse public organization and system templates. |
+| GET | `/accessible` | Search the owner's and accessible organization rubrics for the assistant picker. |
+| POST | base | Create from form fields, with `criteria` encoded as JSON. |
+| GET | `/{id}` | Read a permitted rubric. |
+| PUT | `/{id}` | Save edits to an owned rubric with the form used for creation. |
+| DELETE | `/{id}` | Delete an owned rubric. |
+| PUT | `/{id}/visibility` | Set `is_public` for organization sharing. |
+| PUT | `/{id}/showcase` | Set `is_showcase` as an administrator. Enabling it makes the rubric public. |
+| POST | `/{id}/duplicate` | Create a private copy. |
+| POST | `/import` | Upload a UTF-8 `.json` file as multipart field `file`. |
+| GET | `/{id}/export/json` | Download the editable document for reimport. |
+| GET | `/{id}/export/markdown` | Download a human-readable rendering. Markdown is export-only. |
+| POST | `/ai-generate` | Propose a new rubric from a JSON request. |
+| POST | `/{id}/ai-modify` | Propose a revision from form field `prompt` (10 to 1,000 characters). |
+
+[AI generation](../../backend/lamb/evaluaitor/ai_generator.py) accepts a natural
+language `prompt`, an optional `language` (default `en`) and an optional `model`.
+It uses the requester's organization configuration and a localized prompt,
+extracts JSON from the model reply and checks the rubric structure. Check
+`success` before using the proposed `rubric`.
+
+The [revision preview](../../backend/lamb/evaluaitor/rubric_revision.py) sends
+the saved rubric content and requested change to the configured model. It
+keeps the original metadata and row identifier, checks the draft and reports
+the changed fields. Review the proposal before issuing the ordinary create or
+update request. Neither AI route saves a proposal automatically.
+
+#### Completion pipeline
+
+Select `rubric_rag` as `rag_processor` and `simple_augment` as
+`prompt_processor`. The [rubric processor](../../backend/lamb/completions/rag/rubric_rag.py)
+reads `rubric_id` and `rubric_format` from assistant metadata, with a fallback
+to `api_callback`. It checks access using the assistant owner's email. If the
+ID, owner or permitted row is missing, the processor returns no rubric content.
+A successful lookup renders the evaluation instructions as Markdown by
+default, or as JSON for `rubric_format: "json"`. The result includes a source
+entry with the rubric identifier, title, description and format.
+
+The [prompt processor](../../backend/lamb/completions/pps/simple_augment.py)
+supports two layouts.
+
+- **System instructions.** Omit `{context}` from the prompt template. The
+  processor appends `system_context` to the assistant's system prompt and
+  passes the student's message through without applying the template. The
+  rubric instructions request a final line of `FINAL SCORE: N` in English.
+  For example, 17 out of 20 becomes `FINAL SCORE: 8.5`. Supervised Assessment
+  reads this line on the 0 to 10 scale. The teacher reviews the result.
+- **Template placement.** A literal `{context}` selects the older layout.
+  For example, `Use this rubric: {context} Assess this work: {user_input}`
+  places the rubric and submission together in the user message. This path
+  does not add the system layout's final score instruction.
+
+Regression tests cover [both layouts](../../backend/tests/test_rubric_in_system_prompt.py),
+[selection and visibility](../../backend/tests/test_rubric_pages.py),
+[export](../../backend/tests/test_rubric_export.py) and
+[revision previews](../../backend/tests/test_rubric_revision.py).
+
+---
+
 ## 9. Frontend Architecture
+
+> For 0.9 see [the three application builds and shared package](activity_modules.md#5-build-only-the-frontend-you-need).
 
 The project uses Svelte 5 , with Javascript and JSDOC ( NOT Typescript !!! repeat NOT Typescript!!! )
 ### 9.1 Structure
@@ -1346,6 +1469,8 @@ window.LAMB_CONFIG = {
 ### 9.6 Frontend Resilience Patterns (Required)
 
 These patterns are mandatory for any new frontend code. They exist because we keep finding the same class of "frontend goes unresponsive, reload fixes it" bugs (issue #352 catalogues 38 instances). Each pattern below has a corresponding ESLint-style smell to scan for in code review.
+
+Run `npm run check:resilience` in `frontend/svelte-app` before submitting a change. The native chat workflow runs this check on pull requests. The same Svelte syntax tree powers the `lamb/resilience` ESLint rule and the check, which also handles scripts in TypeScript. It flags a direct loading assignment or store update to true when the following await has no matching reset in `finally`. It also flags writes to component state after an await in inline `onMount` and `$effect` callbacks, including immediately invoked functions. Use a guard such as `if (!isMounted) return` after the await and invalidate it on teardown. During review, follow calls into helpers, verify that cleanup runs, and check overlapping requests. The rule cannot prove these properties across functions.
 
 #### 9.6.1 Loading flags must use `try/finally`
 

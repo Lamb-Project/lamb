@@ -13,6 +13,8 @@ import { apiFetch, apiJson } from '$lib/services/apiClient';
  * @property {string} created_at
  * @property {string} updated_at
  * @property {Array} conversation
+ * @property {string} [display_title]
+ * @property {{ui_language?:string, response_language_policy?:{effective_language:string,requested_language:string,fallback_applied:boolean}, size_recovery?:string, continuation?:{source_id:string,references:SavedReference[]}}} [skill_info]
  * @property {string} [first_message]
  */
 
@@ -39,6 +41,38 @@ export async function getSessions() {
  */
 export async function getSession(sessionId) {
 	return apiJson(`/aac/sessions/${sessionId}`);
+}
+
+/** @typedef {{result_id:string, read_command:string, expires_at:number}} SavedReference */
+/**
+ * @typedef {Object} ContinuationReview
+ * @property {string} revision
+ * @property {string} source_id
+ * @property {string} ui_language
+ * @property {string} effective_language
+ * @property {string} mode
+ * @property {number|null} assistant_id
+ * @property {string|null} learning_scenario_id
+ * @property {number|null} scenario_revision
+ * @property {string|null} chart_id
+ * @property {boolean} pending_in_original
+ * @property {boolean} had_workflow
+ * @property {string[]} unavailable_selections
+ * @property {number} unavailable_references
+ * @property {SavedReference[]} references
+ */
+
+/** @param {string} id @param {AbortSignal} signal @returns {Promise<ContinuationReview>} */
+export function previewContinuation(id, signal) {
+	return apiJson(`/aac/sessions/${encodeURIComponent(id)}/continuation`, {signal, cache:'no-store'});
+}
+
+/** @param {string} id @param {string} revision @param {AbortSignal} signal
+ * @returns {Promise<{id:string, source_id:string, created:boolean}>} */
+export function confirmContinuation(id, revision, signal) {
+	return apiJson(`/aac/sessions/${encodeURIComponent(id)}/continuation`, {
+		method: 'POST', signal, body: JSON.stringify({revision})
+	});
 }
 
 /**
@@ -146,7 +180,13 @@ export async function sendMessageStream(sessionId, message, onChunk, onDone, onE
         }
 		if (data.content) onChunk(data.content);
 		if (data.status) onStatus?.(data);
-		if (data.error) { failed = true; onError?.(data.error); }
+		if (data.error) {
+			failed = true;
+			if (data.recovery === 'new_conversation' || data.recovery === 'shorter_answer') {
+				onStatus?.({status:'size_recovery', recovery:data.recovery});
+			}
+			onError?.(data.error);
+		}
 		if (data.done) { completed = true; onDone?.(data.stats || {}); }
 	}
 	try {

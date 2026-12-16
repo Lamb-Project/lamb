@@ -64,7 +64,15 @@ def review(rt, command):
 def test_import_review_scope_revalidation_upload_and_no_duplicate(source, monkeypatch, tmp_path):
     rt, state, fetched = source
     monkeypatch.setattr('lamb.moodle.import_delivery.private_root', lambda: tmp_path)
-    http = SimpleNamespace(post=AsyncMock(return_value={'path': '7/owned.txt'}))
+    from fastapi import UploadFile
+    from lamb.aac.router import attach_file
+    from lamb.aac.files import attachment_name
+    monkeypatch.setattr('lamb.aac.files.ROOT',tmp_path/'uploads')
+    async def upload(endpoint,files,data):
+        assert endpoint=='/creator/aac/files' and files=={'file':('lesson.txt',b'Evidence','text/plain')}
+        return await attach_file(UploadFile(io.BytesIO(files['file'][1]),filename='lesson.txt'),
+                                 SimpleNamespace(user={'id':7}),data['moodle_transfer_id'])
+    http = SimpleNamespace(post=AsyncMock(side_effect=upload))
     shell = LiteShell('', '', 'fixture', 1, user_id=7, moodle=rt); shell._http_client = http
     async def run():
         await shell.execute('moodle course get 10')
@@ -79,8 +87,11 @@ def test_import_review_scope_revalidation_upload_and_no_duplicate(source, monkey
         rt.context['document_scope'] = rt.context['document_scope'].removesuffix('-other')
         result = await shell.execute(command, confirmed=True, review=approval)
         assert result.success, result.error
-        assert result.data['result']['path'] == '7/owned.txt'
-        http.post.assert_awaited_once_with('/creator/aac/files', files={'file': ('lesson.txt', b'Evidence', 'text/plain')})
+        http.post.assert_awaited_once()
+        transfer = http.post.await_args.kwargs['data']['moodle_transfer_id']
+        assert result.data['result']['path']=='7/'+attachment_name('.txt',transfer)
+        saved = store_for_runtime(rt).get('receipts',result.data['import_id'])
+        assert 'originals' not in saved and 'content' not in saved
         repeated = await shell.execute(command, confirmed=True, review=approval)
         assert repeated.success and repeated.data['import_id'] == result.data['import_id']
         assert http.post.await_count == 1
@@ -176,18 +187,24 @@ def test_replacement_waits_for_new_job_and_retries_do_not_upload(tmp_path):
     import uuid
     key = str(uuid.uuid4())
     receipt = {'import_id': key, 'status': 'processing', 'binding': {'generation': 1},
-               'destination': {'kb_id': 12}, 'result': {'file_registry_id': 44}, 'replaced_file_id': 43}
+               'destination': {'kb_id': 12}, 'result': {'file_registry_id': 44}, 'replaced_file_id': 43,
+               'review': {'source_hash': 'new'}, 'imported_at': '2026-03-05T00:00:00+00:00'}
     previous_id = str(uuid.uuid4())
-    store.put('versions', previous_id, {'review': {'source_hash': 'old'}})
+    store.put('versions', previous_id, {'import_id':key, 'destination':{'kb_id':12},
+                                        'result':{'file_registry_id':43},'review': {'source_hash': 'old'}})
     runtime = SimpleNamespace(result_binding=lambda: {'generation': 1})
-    http = SimpleNamespace(get=AsyncMock(return_value={'status': 'failed'}), delete=AsyncMock(), post=AsyncMock())
+    new = {'id':44,'collection_id':12,'status':'failed','plugin_params':{'moodle_provenance':{
+        'import_id':key,'source_hash':'new','imported_at':receipt['imported_at']}}}
+    http = SimpleNamespace(get=AsyncMock(return_value=new), delete=AsyncMock(), post=AsyncMock())
     async def run():
         failed = await finish(receipt, store, http, runtime)
         assert failed['status'] == 'failed'
         http.delete.assert_not_awaited()
         receipt['status'] = 'processing'
         receipt['previous_version'] = previous_id
-        http.get.return_value = {'status': 'completed', 'plugin_params': {'moodle_provenance': {'import_id': key, 'source_hash': 'old'}}}
+        http.get.side_effect = lambda path: (dict(new,status='completed') if path.endswith('/44') else
+            {'id':43,'collection_id':12,'status':'completed',
+             'plugin_params':{'moodle_provenance':{'import_id':key,'source_hash':'old'}}})
         done = await finish(receipt, store, http, runtime)
         assert done['status'] == 'completed'
         http.delete.assert_awaited_once_with('/creator/knowledgebases/kb/12/files/43')

@@ -26,13 +26,17 @@ def agent_settings(config):
         return {}
     if not isinstance(settings, dict):
         raise ValueError('Invalid organization agent settings; ask the administrator to correct them')
+    # A previous release could save an older pack in normal mode. Resolve it
+    # on read without mutating storage. New writes still need development mode.
+    if settings.get('pack_line') in ('legacy-1', 'legacy-2') and settings.get('pack_dev_mode') is not True:
+        return {**settings, 'pack_line': 'stable'}
     return settings
 
 
 def validate_settings(settings, providers):
     # pack_channel and pack_version are what was saved before the lines existed: read, never written back.
     allowed = {'provider', 'model', 'language_fallbacks', 'pack_line', 'pack_dev_mode', 'pack_channel', 'pack_version',
-               'utility_provider', 'utility_model'}
+               'utility_provider', 'utility_model', 'context_budget'}
     if not isinstance(settings, dict) or set(settings) - allowed:
         raise ValueError('Unknown LAMB LEGATUS setting')
     result = {}
@@ -53,6 +57,16 @@ def validate_settings(settings, providers):
             if models and model not in models and model != config.get('default_model'):
                 raise ValueError('Choose a model configured for this organization')
         result[prefix+'provider'], result[prefix+'model'] = provider, model
+    if settings.get("context_budget") is not None:
+        from lamb.aac.context_budget import validate
+        budget = settings["context_budget"]
+        if not isinstance(budget, dict) or not isinstance(budget.get("model"), str):
+            raise ValueError("Invalid LEGATUS context settings")
+        provider = result["provider"] or budget.get("provider")
+        if provider not in ("openai", "ollama"):
+            raise ValueError("Select an enabled LEGATUS provider for the context window")
+        model = result["model"] or budget["model"]
+        result["context_budget"] = validate(budget, provider, model, providers.get(provider, {}).get("base_url"))
     fallbacks = settings.get('language_fallbacks', {})
     if not isinstance(fallbacks, dict):
         raise ValueError('Language fallbacks must be a mapping')
@@ -66,9 +80,9 @@ def validate_settings(settings, providers):
     line = settings.get('pack_line', settings.get('pack_channel', 'stable'))
     if line not in LINES or not isinstance(settings.get('pack_version', ''), str) or (
             'pack_dev_mode' in settings and not isinstance(settings['pack_dev_mode'], bool)):
-        raise ValueError('Choose the stable knowledge pack, or in development mode a previous version, rc or beta')
+        raise ValueError('Choose stable, or enable development mode for previous versions, rc and beta')
     if 'pack_line' in settings and line in DEV_LINES and not development_mode(settings):
-        raise ValueError('Turn on development mode to follow a previous version, the rc or the beta knowledge pack')
+        raise ValueError('Turn on development mode to follow a previous version, the release candidate or the beta')
     # The pack loader validates availability and installed-engine compatibility.
     result.update(pack_line=selected_line(settings), pack_dev_mode=development_mode(settings))
     return result

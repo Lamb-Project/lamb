@@ -7,7 +7,7 @@ describe('apiKeysText (#519)', () => {
 		for (const code of ['es', 'ca', 'eu']) {
 			const t = apiKeysText(code);
 			expect(Object.keys(t).sort()).toEqual(en);
-			for (const key of en) expect(t[key].trim().length).toBeGreaterThan(0);
+			for (const value of Object.values(t)) expect(value.trim().length).toBeGreaterThan(0);
 		}
 	});
 	it('falls back to English and accepts regional codes', () => {

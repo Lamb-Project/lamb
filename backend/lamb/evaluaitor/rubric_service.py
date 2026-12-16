@@ -244,133 +244,67 @@ def get_rubric_logic(rubric_id: str, user_email: str) -> Dict[str, Any]:
         raise
 
 
-def list_rubrics_logic(
-    user_email: str,
-    limit: int = 10,
-    offset: int = 0,
-    subject: Optional[str] = None,
-    grade_level: Optional[str] = None,
-    search: Optional[str] = None
-) -> Dict[str, Any]:
-    """
-    List user's rubrics with optional filtering
-    
-    Args:
-        user_email: Owner's email
-        limit: Maximum number of results
-        offset: Pagination offset
-        subject: Filter by subject
-        grade_level: Filter by grade level
-        search: Search term
-        
-    Returns:
-        Dictionary with rubrics list, total, limit, offset
-    """
-    try:
-        db_manager = RubricDatabaseManager()
-        
-        # Build filters
-        filters = {}
-        if subject:
-            filters['subject'] = subject
-        if grade_level:
-            filters['grade_level'] = grade_level
+def _rubric_page(scope, limit, offset, subject, grade_level, search, is_shared, sort_by, sort_order, page_info):
+    from lamb.list_query import page_data
 
-        # Get rubrics
-        rubrics = db_manager.get_rubrics_by_owner(
-            owner_email=user_email,
-            limit=limit,
-            offset=offset,
-            filters=filters
+    filters = {"subject": subject, "grade_level": grade_level, "search": search}
+    rubrics, total = RubricDatabaseManager().rubric_page(
+        **scope, limit=limit, offset=offset, filters={**filters, "is_public": is_shared},
+        sort_by=sort_by, sort_order=sort_order
+    )
+    if page_info:
+        filters["is_shared"] = is_shared
+        field = sort_by or ("showcase_then_updated_at" if "organization_id" in scope else "updated_at")
+        return page_data(rubrics, total, limit, offset, filters, field, sort_order)
+    return {"rubrics": rubrics, "total": total, "limit": limit, "offset": offset}
+
+
+def accessible_rubrics(user_email: str, organization_id: int, *, limit: int, search: Optional[str],
+                       offset=0, sort_by="updated_at", sort_order="desc", page_info=False, selected_id=None):
+    """Assistant picker, with a compact combined page for new clients."""
+    from lamb.list_query import page_data
+
+    db = RubricDatabaseManager()
+    if page_info:
+        rows, total, selected = db.picker_page(
+            user_email, organization_id, limit=limit, offset=offset, search=search, selected_id=selected_id,
+            sort_by=sort_by, sort_order=sort_order
         )
-        
-        logger.info(f"Found {len(rubrics)} rubrics for {user_email}")
+        result = page_data(rows, total, limit, offset, {"search": search}, sort_by, sort_order)
+        return {**result, "selected": selected}
 
-        # Apply search filter if provided
-        if search:
-            search_lower = search.lower()
-            rubrics = [
-                r for r in rubrics
-                if search_lower in r['title'].lower() or search_lower in r['description'].lower()
-            ]
+    # Older clients expect full records, up to limit per source and owned first.
+    owned, _ = db.rubric_page(owner_email=user_email, limit=limit, filters={"search": search})
+    shared, _ = db.rubric_page(organization_id=organization_id, include_system_org=False,
+                               limit=limit, filters={"search": search})
+    seen, rubrics = set(), []
+    for row in owned + shared:
+        if row["rubric_id"] not in seen:
+            seen.add(row["rubric_id"])
+            rubrics.append({**row, "is_mine": row["owner_email"] == user_email})
+    return {"rubrics": rubrics, "total": len(rubrics)}
 
-        # Get total count
-        total = db_manager.count_rubrics(user_email, filters)
 
-        return {
-            "rubrics": rubrics,
-            "total": total,
-            "limit": limit,
-            "offset": offset
-        }
-
-    except Exception as e:
-        logger.error(f"Error listing rubrics: {e}")
-        raise
+def list_rubrics_logic(
+    user_email: str, limit: int = 10, offset: int = 0, subject: Optional[str] = None,
+    grade_level: Optional[str] = None, search: Optional[str] = None, *,
+    is_shared: Optional[bool] = None, sort_by: Optional[str] = None, sort_order: str = "desc",
+    page_info: bool = False
+) -> Dict[str, Any]:
+    """List my rubrics, including private ones."""
+    return _rubric_page({"owner_email": user_email}, limit, offset, subject, grade_level, search,
+                        is_shared, sort_by, sort_order, page_info)
 
 
 def list_public_rubrics_logic(
-    organization_id: int,
-    limit: int = 10,
-    offset: int = 0,
-    subject: Optional[str] = None,
-    grade_level: Optional[str] = None,
-    search: Optional[str] = None
+    organization_id: int, limit: int = 10, offset: int = 0, subject: Optional[str] = None,
+    grade_level: Optional[str] = None, search: Optional[str] = None, *,
+    is_shared: Optional[bool] = None, sort_by: Optional[str] = None, sort_order: str = "desc",
+    page_info: bool = False
 ) -> Dict[str, Any]:
-    """
-    List public rubrics in user's organization
-    
-    Args:
-        organization_id: User's organization ID
-        limit: Maximum number of results
-        offset: Pagination offset
-        subject: Filter by subject
-        grade_level: Filter by grade level
-        search: Search term
-        
-    Returns:
-        Dictionary with rubrics list, total, limit, offset
-    """
-    try:
-        db_manager = RubricDatabaseManager()
-        
-        # Build filters
-        filters = {}
-        if subject:
-            filters['subject'] = subject
-        if grade_level:
-            filters['grade_level'] = grade_level
-
-        # Get public rubrics (includes user's org + system org)
-        rubrics = db_manager.get_public_rubrics(
-            organization_id=organization_id,
-            limit=limit,
-            offset=offset,
-            filters=filters,
-            include_system_org=True
-        )
-
-        # Apply search filter if provided
-        if search:
-            search_lower = search.lower()
-            rubrics = [
-                r for r in rubrics
-                if search_lower in r['title'].lower() or search_lower in r['description'].lower()
-            ]
-
-        # Get total count
-        total = len(rubrics)  # Since we're filtering after, count actual results
-
-        return {
-            "rubrics": rubrics,
-            "total": total,
-            "limit": limit,
-            "offset": offset
-        }
-
-    except Exception as e:
-        logger.error(f"Error listing public rubrics: {e}")
-        raise
+    """List public templates from the organization and system gallery."""
+    return _rubric_page({"organization_id": organization_id}, limit, offset, subject, grade_level, search,
+                        is_shared, sort_by, sort_order, page_info)
 
 
 def delete_rubric_logic(rubric_id: str, user_email: str) -> bool:

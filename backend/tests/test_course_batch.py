@@ -24,9 +24,9 @@ COURSE = [mod(1, 'Lecture 1 notes', 'resource', [('l1.pdf', 1000)]),
 
 def sources(ids):
     with patch.object(cb, 'MoodleScope') as scope, patch.object(cb, 'modules', lambda client, course: COURSE), \
-            patch.object(cb, 'folder_files', lambda *a: (None, [{'kind': 'folder_file', 'source_path': '/r/a.docx',
+            patch.object(cb, 'folder_files', lambda *a, **kw: (None, [{'kind': 'folder_file', 'source_path': '/r/a.docx',
                                                                   'size_bytes': 5, 'file': {'filename': 'a.docx'}}])), \
-            patch.object(cb, 'activity_sources', lambda client, kind, course, owner, base, selected: [({'kind': kind, 'item_id': selected}, None)]):
+            patch.object(cb, 'activity_sources', lambda client, kind, course, owner, base, selected, **kw: [({'kind': kind, 'item_id': selected}, None)]):
         scope.return_value.require_teacher.return_value = 50
         return cb.course_sources(None, 'https://m.example', 9, 50, ids)
 

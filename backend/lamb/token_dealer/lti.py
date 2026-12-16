@@ -6,6 +6,7 @@ over a short-lived signed token; these pages never trust form fields for identit
 """
 import os
 import time
+from urllib.parse import urlencode
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Request, HTTPException
@@ -18,10 +19,13 @@ from lamb.logging_config import get_logger
 
 from . import schedule as sched
 from . import timing
+from .interval import usage_totals
 from . import wiring
 from .proxy_client import ProxyError
-from .service import AllocationError, KeyExists
-from .settings import SettingsError
+from .service import AllocationError, KeyExists, is_revoking
+from .examples import public_endpoint, setup_examples
+from .settings import NOTICE_VERSION as NOTICE_VERSION, SettingsError
+from .store import KeyChanged
 
 logger = get_logger(__name__, component="TOKEN_DEALER")
 router = APIRouter()
@@ -29,8 +33,19 @@ templates = Jinja2Templates(directory=[os.path.abspath("lamb/templates")])
 
 SCOPE = 'llm_access'
 PREFIX = '/lamb/v1/modules/llm_access'
-NOTICE_VERSION = '2026-10-11'
 DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+
+def _page(template, context):
+    import secrets
+    nonce = secrets.token_urlsafe(24)
+    return templates.TemplateResponse(template, {**context, 'nonce': nonce}, headers={
+        'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': (
+            f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+            "form-action 'self'; base-uri 'none'"),
+    })
 
 
 def make_token(data, ttl=1800):
@@ -48,12 +63,20 @@ def read_token(token, kind):
     return data
 
 
+def _linked_activity(db, activity):
+    if not activity or activity['status'] != 'active':
+        raise HTTPException(404, 'Activity not found')
+    unified = db.get_lti_activity_by_resource_link(activity['resource_link_id'])
+    if (not unified or unified.get('activity_type') != 'llm_access'
+            or unified.get('organization_id') != activity['organization_id']):
+        raise HTTPException(404, 'Activity not found')
+    return unified
+
+
 def management_context(data, activity, *, owner_required=False):
     from lamb import activity_access
     db = wiring.store().db
-    unified = db.get_lti_activity_by_resource_link(activity['resource_link_id'])
-    if not unified:
-        raise HTTPException(404, 'Activity not found')
+    unified = _linked_activity(db, activity)
     payload = {**data, 'lti_lms_user_id': data.get('lti_lms_user_id') or data.get('lms_user_id', ''),
                'lti_lms_instance': data.get('lti_lms_instance') or data.get('lms_instance', '')}
     if owner_required:
@@ -77,26 +100,61 @@ def launch_redirect(public_base, activity, roles_is_instructor, lms_user_id, ema
     return RedirectResponse(f'{public_base}{PREFIX}/student?token={t}', status_code=303)
 
 
-def _state(a, now=None):
+def _state(a, now=None, slot_minutes=10):
     now = now or datetime.now(timezone.utc)
     is_open = sched.is_open(a['schedule'], a['override'], now)
-    change = sched.next_change(a['schedule'], a['override'], now)
+    change = sched.next_change(a['schedule'], a['override'], now, a.get('slot_minutes') or slot_minutes)
     tz = a['schedule'].get('timezone') or 'UTC'
     from zoneinfo import ZoneInfo
-    when = change.astimezone(ZoneInfo(tz)).strftime('%a %d %b %H:%M') if change else None
+    when = change.astimezone(ZoneInfo(tz)).strftime('%a %d %b %Y %Z %H:%M') if change else None
     return {'open': is_open, 'next_change': when, 'timezone': tz}
 
 
-def _usage(activity_id, slot_minutes):
+def _usage(store, activity_id, slot_minutes):
     led = wiring.ledger()
     slot_start = int(time.time()) // (slot_minutes * 60) * (slot_minutes * 60)
-    return led.totals(activity_id=activity_id), led.totals(activity_id=activity_id, since=slot_start)
+    # Keep the student row continuous across changes of secret. Never combine activities.
+    keys = store.list_keys(activity_id=activity_id, statuses=('active', 'blocked', 'revoked'))
+    totals, recent = usage_totals(led, activity_id, keys, slot_start, slot_start + slot_minutes * 60)
+
+    def by_student(usage):
+        result = {}
+        for key in keys:
+            bucket = result.setdefault(key['lms_user_id'], {})
+            for field, value in usage.get(key['id'], {}).items():
+                bucket[field] = bucket.get(field, 0) + value
+        return result
+
+    return by_student(totals), by_student(recent)
 
 
 # ── instructor: limits and timetable (from the management page) ──
 def _int(form, name):
     v = (form.get(name) or '').strip()
     return int(v) if v else None
+
+
+def _weekly_windows(form, activity):
+    """Preserve later windows when an earlier, single-window editor posts."""
+    previous = activity['schedule'].get('weekly') or []
+    windows = []
+    for index in range(max(1, len(previous)) + 1):
+        suffix = '_' + str(index) if index else ''
+        if form.get('remove' + suffix):
+            continue
+        if index and 'start' + suffix not in form and index < len(previous):
+            windows.append(previous[index])
+            continue
+        days = form.getlist('days' + suffix)
+        start, end = form.get('start' + suffix), form.get('end' + suffix)
+        if index and index >= len(previous) and not days and not start and not end:
+            continue
+        if not days or any(day not in '0123456' or len(day) != 1 for day in days):
+            raise sched.ScheduleError('Choose at least one weekday for every opening window.')
+        if not start or not end:
+            raise sched.ScheduleError('Enter the start and end time for every opening window.')
+        windows.append({'days': [int(day) for day in days], 'start': start, 'end': end})
+    return windows
 
 
 @router.post('/configure')
@@ -112,40 +170,113 @@ async def configure(request: Request):
     mode = form.get('mode', 'always')
     schedule = {'timezone': form.get('timezone') or 'UTC', 'mode': mode,
                 'from': form.get('from') or None, 'until': form.get('until') or None}
-    if mode == 'weekly':
-        schedule['weekly'] = [{'days': [int(d) for d in form.getlist('days')], 'start': form.get('start'), 'end': form.get('end')}]
     try:
-        svc.configure_activity(a['organization_id'], a['resource_link_id'], a['owner_email'], form.getlist('models'), schedule,
+        if mode == 'weekly':
+            schedule['weekly'] = _weekly_windows(form, a)
+        await run_in_threadpool(svc.configure_activity, a['organization_id'], a['resource_link_id'], a['owner_email'], form.getlist('models'), schedule,
                                pool_tokens=_int(form, 'pool_tokens'), slot_tokens=_int(form, 'slot_tokens'),
                                total_tokens=_int(form, 'total_tokens'), owner_name=a['owner_name'],
                                context_id=a['context_id'], context_title=a['context_title'], activity_name=a['activity_name'])
     except (SettingsError, AllocationError, sched.ScheduleError, ValueError) as e:
-        return RedirectResponse(f"manage?token={token}&error={e}", status_code=303)
+        return RedirectResponse('manage?' + urlencode({'token': token, 'error': str(e)}), status_code=303)
     except ProxyError as e:
         logger.error(f'proxy refused activity configuration: {e}')
-        return HTMLResponse('<h2>The LLM gateway is not reachable</h2><p>Nothing was changed. Try again later.</p>', status_code=503)
+        return HTMLResponse('<h2>The LLM gateway is not reachable</h2><p>Check the current limits and try again later.</p>', status_code=503)
     return RedirectResponse(f'manage?token={token}', status_code=303)
 
 
 # ── instructor: manage ─────────────────────────────────────────────────
+def _last_use_label(record):
+    if not record:
+        return 'No successful request logged'
+    timestamp, approximate = record
+    try:
+        shown = datetime.fromtimestamp(timestamp, timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+    except (OSError, OverflowError, ValueError):
+        return 'Time unavailable'
+    return ('Window starting ' if approximate else '') + shown
+
+
+def _limit_flags(key, activity, slot, total):
+    flags = []
+    for label, amount, limit in (
+        ('Slot', slot.get('tokens', 0), activity.get('slot_tokens')),
+        ('Total', total.get('tokens', 0), activity.get('total_tokens')),
+    ):
+        if limit and amount * 10 >= limit * 9:
+            flags.append(label + (' limit reached' if amount >= limit else ' at least 90% used'))
+    return {**key, 'slot': slot, 'total': total, 'flags': flags}
+
+
 @router.get('/manage')
-async def manage_page(request: Request, token: str = ''):
+def manage_page(request: Request, token: str = ''):
+    return _manage(request, token)
+
+
+@router.post('/students')
+async def student_details(request: Request):
+    form = await request.form()
+    return await run_in_threadpool(_manage, request, form.get('token', ''), True)
+
+
+def _manage(request, token, details=False):
     data = read_token(token, 'manage')
     if not data:
         return expired()
     svc = wiring.service()
     a = svc.store.get_activity(data['activity_id'])
+    context = management_context(data, a)
     s = wiring.settings_for(a['organization_id'])
-    totals, this_slot = _usage(a['id'], s.slot_minutes)
+    minutes = a.get('slot_minutes') or s.slot_minutes
+    totals, this_slot = _usage(svc.store, a['id'], minutes)
     keys = svc.store.list_keys(activity_id=a['id'], statuses=('active', 'blocked'))
-    rows = [{**k, 'total': totals.get(k['id'], {}), 'slot': this_slot.get(k['id'], {})} for k in keys]
-    return templates.TemplateResponse('llm_access_manage.html', {
-        'activity_context': management_context(data, a),
-        'request': request, 'token': token, 'a': a, 'state': _state(a), 'rows': rows, 'policy': s.policy,
-        'warnings': svc.warnings(a['id']), 'endpoint': s.public_url, 'days': list(enumerate(DAYS)),
-        'used': sum(v.get('tokens', 0) for v in totals.values()), 'models': s.models,
-        'slot_minutes': s.slot_minutes, 'usage_delay': timing.usage_delay_seconds(),
+    pending = svc.store.pending_policies(a['id'])
+    rows = [_limit_flags({**k, 'pending': k['id'] in pending}, a, this_slot.get(k['lms_user_id'], {}),
+                         totals.get(k['lms_user_id'], {})) for k in keys]
+    if details:
+        last_used = wiring.ledger().last_use(a['organization_id'], a['id'])
+        for row in rows:
+            row['last_use'] = _last_use_label(last_used.get(row['id']))
+            row['revoking'] = is_revoking(row)
+    used = sum(v.get('tokens', 0) for v in totals.values())
+    logged = sum(v.get('prompt_tokens', 0) + v.get('completion_tokens', 0) for v in totals.values())
+    return _page('llm_access_manage.html', {
+        'activity_context': context, 'details': details, 'student_count': len(rows),
+        'near_limit': sum(bool(r['flags']) for r in rows), 'pending_count': len(pending),
+        'rows': sorted(rows, key=lambda r: not r['flags']) if details else [],
+        'in_slot': sum(v.get('tokens', 0) for v in this_slot.values()),
+        'recent_days': wiring.ledger().days(a['organization_id'], a['id'], limit=14),
+        'pending_usage': max(0, used - logged),
+        'request': request, 'token': token, 'a': a, 'state': _state(a, slot_minutes=minutes), 'policy': s.policy,
+        'warnings': svc.warnings(a['id']), 'endpoint': public_endpoint(s.public_url), 'days': list(enumerate(DAYS)),
+        'used': used, 'models': s.models, 'slot_minutes': minutes, 'next_minutes': s.slot_minutes,
+        'usage_delay': timing.usage_delay_seconds(),
         'error': request.query_params.get('error')})
+
+
+@router.post('/usage.csv')
+async def export_days(request: Request):
+    form = await request.form()
+    data = read_token(form.get('token', ''), 'manage')
+    if not data:
+        return expired()
+    return await run_in_threadpool(_daily_csv, data)
+
+
+def _daily_csv(data):
+    import csv
+    from io import StringIO
+    from fastapi.responses import Response
+    a = wiring.store().get_activity(data['activity_id'])
+    management_context(data, a)
+    body = StringIO()
+    writer = csv.writer(body)
+    writer.writerow(['date_utc', 'successful_requests', 'failed_requests', 'input_tokens', 'output_tokens', 'total_tokens'])
+    for row in wiring.ledger().days(a['organization_id'], a['id']):
+        writer.writerow([row['day'], row['ok'], row['failed'], row['input'], row['output'], row['input'] + row['output']])
+    return Response(body.getvalue(), media_type='text/csv', headers={
+        'Content-Disposition': 'attachment; filename="llm-access-days.csv"', 'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff'})
 
 
 @router.post('/override')
@@ -167,10 +298,21 @@ async def student_action(request: Request):
     if not data:
         return expired()
     svc = wiring.service()
-    k = svc.store.get_key(int(form.get('key_id', 0)))
-    if not k or k['activity_id'] != data['activity_id']:
+    management_context(data, svc.store.get_activity(data['activity_id']))
+    try:
+        key_id = int(form.get('key_id', 0))
+        if not 0 < key_id < 2**63:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise HTTPException(400, 'Invalid student key') from None
+    k = svc.store.get_key(key_id)
+    if not k or k['activity_id'] != data['activity_id'] or k['status'] == 'revoked':
         return HTMLResponse('<h2>Error</h2><p>Unknown student key.</p>', status_code=404)
     action = form.get('action')
+    if action not in ('block', 'unblock', 'revoke'):
+        raise HTTPException(400, 'Invalid key action')
+    if is_revoking(k) and action != 'revoke':
+        raise HTTPException(409, 'Revocation is pending. Reopen this activity to check.')
     if action == 'block':
         await run_in_threadpool(svc.block_student, k['id'])
     elif action == 'unblock':
@@ -184,17 +326,32 @@ async def student_action(request: Request):
 def _student_context(request, token, data, secret=None, error=None):
     svc = wiring.service()
     a = svc.store.get_activity(data['activity_id'])
+    _linked_activity(svc.store.db, a)
     s = wiring.settings_for(a['organization_id'])
     key = svc.store.get_current_key(a['id'], data['lms_user_id'])
+    minutes = a.get('slot_minutes') or s.slot_minutes
     usage = None
     if key:
-        totals, this_slot = _usage(a['id'], s.slot_minutes)
-        usage = {'total': totals.get(key['id'], {}).get('tokens', 0), 'slot': this_slot.get(key['id'], {}).get('tokens', 0)}
-    endpoint = s.public_url
-    return templates.TemplateResponse('llm_access_student.html', {
-        'request': request, 'token': token, 'a': a, 'state': _state(a), 'key': key, 'secret': secret, 'usage': usage,
-        'endpoint': endpoint, 'anthropic_base': endpoint[:-3] if endpoint.endswith('/v1') else endpoint,
-        'model': (a['models'] or [''])[0], 'notice_version': NOTICE_VERSION, 'slot_minutes': s.slot_minutes, 'error': error})
+        totals, this_slot = _usage(svc.store, a['id'], minutes)
+        usage = {'total': totals.get(key['lms_user_id'], {}).get('tokens', 0),
+                 'slot': this_slot.get(key['lms_user_id'], {}).get('tokens', 0)}
+        latest = wiring.ledger().last_use(a['organization_id'], a['id'], key_id=key['id'])
+        usage['last_use'] = _last_use_label(latest.get(key['id']))
+        for scope in ('slot', 'total'):
+            limit = a[scope + '_tokens']
+            if limit:
+                usage[scope + '_left'] = max(0, limit - usage[scope])
+        if a['pool_tokens']:
+            usage['pool_left'] = max(0, a['pool_tokens'] - sum(row.get('tokens', 0) for row in totals.values()))
+    endpoint = public_endpoint(s.public_url)
+    return _page('llm_access_student.html', {
+        'request': request, 'token': token, 'a': a, 'state': _state(a, slot_minutes=minutes), 'key': key, 'secret': secret, 'usage': usage,
+        'revoking': is_revoking(key),
+        'pending': bool(key and key['id'] in svc.store.pending_policies(a['id'])),
+        'endpoint': endpoint, 'examples': setup_examples(endpoint, a['models']) if key else [],
+        'notice_version': s.notice_version, 'slot_minutes': minutes,
+        'retention': s.notice_retention, 'contact': s.notice_contact,
+        'usage_delay': timing.usage_delay_seconds(), 'error': error})
 
 
 @router.get('/student')
@@ -212,17 +369,20 @@ async def issue(request: Request):
     data = read_token(token, 'student')
     if not data:
         return expired()
-    if form.get('accept') != NOTICE_VERSION:
+    accepted = form.get('accept')
+    if not isinstance(accepted, str) or not accepted:
         return _student_context(request, token, data, error='Read and accept the notice first.')
     svc = wiring.service()
+    _linked_activity(svc.store.db, svc.store.get_activity(data['activity_id']))
     try:
-        if form.get('rotate') == '1':
-            issued = svc.rotate_key(data['activity_id'], data['lms_user_id'], data.get('lms_email'), data.get('name'), NOTICE_VERSION)
-        else:
-            issued = svc.issue_key(data['activity_id'], data['lms_user_id'], data.get('lms_email'), data.get('name'), NOTICE_VERSION)
+        replace = form.get('rotate') == '1'
+        options = {'expected_key_id': form.get('current_key', '')} if replace else {}
+        issued = await run_in_threadpool(svc.rotate_key if replace else svc.issue_key,
+                                         data['activity_id'], data['lms_user_id'],
+                                         data.get('lms_email'), data.get('name'), accepted, **options)
     except KeyExists:
         return _student_context(request, token, data, error='You already have a key. Replace it if you lost it.')
-    except (AllocationError, SettingsError) as e:
+    except (AllocationError, SettingsError, KeyChanged) as e:
         return _student_context(request, token, data, error=str(e))
     except ProxyError as e:
         logger.error(f'proxy refused key issuance: {e}')

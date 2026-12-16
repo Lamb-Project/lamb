@@ -1,18 +1,19 @@
 """Database connection management.
 
 Provides a single engine and session factory for the Library Manager's
-SQLite database. All tables are created on first call to ``init_db``.
+SQLite database. Alembic runs on the first call to ``init_db``.
 """
 
 import logging
 from collections.abc import Generator
+from typing import TextIO
 
 from config import DB_PATH
 from sqlalchemy import create_engine, event
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import URL, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from database.models import Base
+from database.schema import upgrade_schema
 
 logger = logging.getLogger(__name__)
 
@@ -31,46 +32,53 @@ def _enable_sqlite_wal(dbapi_conn, _connection_record) -> None:  # noqa: ANN001
 _lock_file = None
 
 
-def init_db() -> None:
-    """Create the engine, enable SQLite optimizations, and create all tables.
-
-    Acquires an exclusive file lock on the database to prevent two instances
-    from running against the same data directory simultaneously.
-
-    Safe to call multiple times — tables are created only if they do not
-    already exist (``CREATE TABLE IF NOT EXISTS``).
-
-    Raises:
-        RuntimeError: If another instance holds the lock.
-    """
-    global _engine, _SessionLocal, _lock_file
+def lock_directory() -> TextIO:
+    """Hold the same data-directory lock for the server and the Alembic CLI."""
+    import fcntl
 
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-
-    import fcntl  # noqa: PLC0415
-
-    lock_path = DB_PATH.parent / ".lock"
-    _lock_file = open(lock_path, "w")  # noqa: SIM115
+    handle = (DB_PATH.parent / ".lock").open("a")
     try:
-        fcntl.flock(_lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as exc:
+        handle.close()
         raise RuntimeError(
             f"Another Library Manager instance is using {DB_PATH.parent}. "
             "Only one instance may run per data directory."
         ) from exc
+    return handle
 
-    _engine = create_engine(
-        f"sqlite:///{DB_PATH}",
+
+def database_engine() -> Engine:
+    engine = create_engine(
+        URL.create("sqlite", database=str(DB_PATH)),
         pool_pre_ping=True,
         connect_args={"check_same_thread": False},
     )
+    event.listen(engine, "connect", _enable_sqlite_wal)
+    return engine
 
-    event.listen(_engine, "connect", _enable_sqlite_wal)
 
-    Base.metadata.create_all(bind=_engine)
-
-    _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
-
+def init_db() -> None:
+    """Expose the session factory only after Alembic finishes successfully."""
+    global _engine, _SessionLocal, _lock_file
+    if _SessionLocal is not None:
+        return
+    lock = lock_directory()
+    try:
+        engine = database_engine()
+        try:
+            upgrade_schema(engine)
+            sessions = sessionmaker(bind=engine, expire_on_commit=False)
+        except BaseException:
+            engine.dispose()
+            raise
+    except BaseException:
+        lock.close()
+        raise
+    _lock_file = lock
+    _engine = engine
+    _SessionLocal = sessions
     logger.info("Database initialized at %s", DB_PATH)
 
 

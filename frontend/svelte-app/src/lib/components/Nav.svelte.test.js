@@ -21,8 +21,10 @@ vi.mock('$lib/stores/userStore', async () => {
 });
 import { moodleStatus } from '$lib/services/moodleService';
 import { apiKeysEnabled } from '$lib/services/apiKeysService';
-import { apiFetch } from '$lib/services/apiClient';
+import { apiFetch, apiJson } from '$lib/services/apiClient';
 import { user } from '$lib/stores/userStore';
+// The fixture exposes a writable store for switching the active session in this test.
+const { set: setUser } = /** @type {typeof user & {set: (value: object) => void}} */ (user);
 import { STORAGE_KEY } from '$lib/session/activityReturn';
 import Nav from './Nav.svelte';
 
@@ -41,7 +43,7 @@ const SWITCH = ['/lti/switch-organization', {
 
 /** @param {Record<string, any>} [data] - what the profile adds to the session; null for a profile without the new fields */
 function signIn(data = { organization: HERE, lti_organizations: [] }) {
-	user.set({
+	setUser({
 		isLoggedIn: true, token: 'session-token', name: 'Ada Teacher', email: 'ada@example.test', owiUrl: null,
 		data: { name: 'Ada Teacher', email: 'ada@example.test', role: 'user', ...data }
 	});
@@ -63,8 +65,9 @@ describe('the organization in the top bar', () => {
 		locale.set('en');
 		moodleStatus.mockResolvedValue({ settings: { enabled: false } });
 		apiKeysEnabled.mockResolvedValue(false);
+		vi.mocked(apiJson).mockResolvedValue({ can_create: false, teams: [] });
 		user.fetchAndPopulateProfile.mockResolvedValue({ success: true });
-		user.set({ isLoggedIn: false, token: null, name: null, email: null, owiUrl: null, data: null });
+		setUser({ isLoggedIn: false, token: null, name: null, email: null, owiUrl: null, data: null });
 		vi.stubGlobal('location', { href: 'http://localhost/assistants', origin: 'http://localhost', assign });
 	});
 	afterEach(() => {
@@ -99,6 +102,23 @@ describe('the organization in the top bar', () => {
 
 		expect(await screen.findByText('LAMB Tutorial University')).toHaveAttribute('data-organization-name');
 		expect(screen.queryByRole('button', { name: /Change organization/ })).toBeNull();
+	});
+
+	it('offers Team work alongside personal LTI organizations and puts no token in the URL', async () => {
+		signIn({ organization: HERE, lti_organizations: accounts });
+		const team = { team_id: 108, name: 'Calculus', organization_name: 'Mathematics', member_id: 2, role: 'member' };
+		vi.mocked(apiJson).mockResolvedValueOnce({ can_create: false, teams: [team] }).mockResolvedValueOnce({
+			team, token: 'lwt_' + 'X'.repeat(43), email: 'team-demo@lamb-team.invalid', personal: true,
+			expires_at: Math.floor(Date.now() / 1000) + 60
+		});
+		render(Nav);
+		await fireEvent.click(await switcher());
+		const choice = await screen.findByRole('button', { name: 'Mathematics › Calculus' });
+		expect(screen.getByRole('button', { name: /Faculty of Science\s*› My work/ })).toBeInTheDocument();
+		await fireEvent.click(choice);
+		await waitFor(() => expect(assign).toHaveBeenCalledWith('/assistants'));
+		expect(apiJson).toHaveBeenCalledWith('/teams/108/session', { method: 'POST' });
+		expect(sessionStorage.getItem('lamb-team-v1')).toContain('Calculus');
 	});
 
 	it('lists the organizations with two or more, the current one marked', async () => {

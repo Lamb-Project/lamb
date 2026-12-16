@@ -171,11 +171,42 @@ class SkillRouting:
         self.unguided = {'command': key, 'reason': reason, 'pack_version': getattr(pack, 'version', None)}
         return None
 
-    def note_unguided(self, outcome):
-        """Record what became of a command that ran without a guide. No arguments, no content."""
+    def observe_plan_step(self, key):
+        """Classify a step without activating a guide or changing an approved plan."""
+        from lamb.aac.pack_loader import allowed_skills
+        state = self.skill_state
+        pack = getattr(self, 'pack', None)
+        if not state or not pack or key == 'result.read':
+            return
+        try:
+            routing = pack.data('routing.yaml')
+            if key in routing['BOOTSTRAP']:
+                return
+            active = state.get('skill_id')
+            if key in routing['CAPABILITIES'].get(active, ()):
+                return
+            skill = routing['DEFAULT_SKILL'].get(key)
+            if skill and skill in allowed_skills(pack, state['brief']['layers'], state.get('integrations', ())):
+                return
+            reason = 'guide_unavailable' if skill else 'no_guide'
+        except (KeyError, OSError, TypeError, ValueError):
+            # A reporting error must never prevent an already authorized step.
+            return
+        self.unguided = {'command': key, 'reason': reason, 'pack_version': pack.version}
+
+    def take_unguided(self):
+        """Keep the caller's attempt separate from nested plan steps."""
         attempt, self.unguided = getattr(self, 'unguided', None), None
-        if attempt and self.session_logger:
-            self.session_logger.log('unguided_command', {**attempt, 'outcome': outcome})
+        return attempt
+
+    def note_unguided(self, attempt, outcome):
+        """Record routing metadata only. Never copy a proposal or command arguments."""
+        if not attempt or not self.session_logger:
+            return
+        data = {field: attempt.get(field) for field in ('command', 'reason', 'pack_version')}
+        if attempt.get('attempt_id'):
+            data['attempt_id'] = attempt['attempt_id']
+        self.session_logger.log('unguided_command', {**data, 'outcome': outcome})
 
     def record_request_prefix(self, messages, tools):
         """Content-free evidence of prefix reuse across requests and reopenings."""
@@ -192,6 +223,7 @@ class SkillRouting:
         self.skill_state['last_request'] = current
         if self.session_logger:
             self.session_logger.log('request_prefix', evidence)
+        return evidence['prefix_preserved']
 
 
 # Command groups that are LEGATUS's own machinery, not the user's resources.

@@ -9,7 +9,7 @@ from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
-from .models import Collection, Visibility
+from .models import Collection, MoodleCreation, Visibility
 from .connection import get_chroma_client, get_embedding_function_by_params
 
 
@@ -23,7 +23,8 @@ class CollectionService:
         owner: str,
         description: Optional[str] = None,
         visibility: Visibility = Visibility.PRIVATE,
-        embeddings_model: Optional[Dict[str, Any]] = None
+        embeddings_model: Optional[Dict[str, Any]] = None,
+        moodle_creation_id: Optional[str] = None,
     ) -> Collection:
         """Create a new collection in both SQLite and ChromaDB.
         
@@ -87,6 +88,10 @@ class CollectionService:
                 chromadb_uuid=str(chroma_collection.id)
             )
             db.add(db_collection)
+            if moodle_creation_id:
+                db.flush()
+                db.add(MoodleCreation(request_id=moodle_creation_id, owner=owner, collection_id=db_collection.id,
+                                      chromadb_uuid=db_collection.chromadb_uuid))
             db.commit()
             db.refresh(db_collection)
 
@@ -278,6 +283,7 @@ class CollectionService:
             print(f"Error deleting ChromaDB collection: {e}")
 
         # Delete from SQLite
+        db.query(MoodleCreation).filter_by(collection_id=collection_id).delete(synchronize_session=False)
         db.delete(db_collection)
         db.commit()
 

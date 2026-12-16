@@ -32,20 +32,23 @@ Upload educational materials (PDF, Word, Markdown) and LAMB automatically proces
 
 ### 🔒 **Privacy-First Architecture**
 - The students will access the Learning Assitants as Learning Activities within the LMS Course
-- No user information is shared with AI model providers
+- Use approved model providers for the course. Requests, uploaded files and authorized Moodle analysis can include personal information.
 - Can run on open source and open weights models running on your compute
 - Secure, self-hosted solution
+- Give students individual course keys with limits and opening times. See [student setup](Documentation/llm-access/student.md), [instructor guidance](Documentation/llm-access/instructor.md) and [gateway deployment](Documentation/installation/token-dealer.md).
 
 ### 🔌 **LTI Integration**
-Seamlessly integrate with Moodle and other Learning Management Systems through LTI (Learning Tools Interoperability) standard - publish your assistant as an external tool with just a few clicks.
+[Choose an LTI entry point](Documentation/architecture/lti_landscape.md) for a course activity, a single published assistant or an instructor's Creator workspace. Developers can [add an activity module](Documentation/architecture/activity_modules.md) with its own setup fields and launch pages.
 
 ### 🤖 **Multi-Model Support**
+- [Transcribe audio in Creator](Documentation/creator-transcription.md) through an organization-approved speech service.
 - Works with OpenAI API compatible models
 - Ollama inetgration
 - One-click model switching
 - Model-agnostic architecture
 
 ### 🔍 **Advanced Testing & Debugging**
+- [Service log for administrators](Documentation/organization-service-log.md) groups connection, retrieval and model failures by organization.
 - Debug mode showing complete prompts
 - Citation tracking with source references
 
@@ -73,28 +76,29 @@ LAMB features a modular, extensible architecture:
 - **Backend**: FastAPI-based server handling assistant management, LTI integration, and model orchestration
 - **Frontend**: Modern Svelte 5 application providing intuitive UI for assistant creation and management
 - **Knowledge Base Server**: Dedicated service for document ingestion and vector search
-- **Integration Layer**: Bridges with Open WebUI for model management  https://github.com/open-webui/open-webui
+- The native student chat runs in the LTI app. It uses the activity session for assistant access, streaming replies, history and archive.
 
 ## 🚀 Installation
 
 For the easiest setup experience, we recommend using Docker Compose to run all LAMB services:
 
-📘 **[Docker Installation Guide](Documentation/installation/deployLocal.md)** - One-command deployment with all services configured
+Follow the [0.9 installation and upgrade guide](Documentation/native-student-chat-upgrade.md).
 
 Migrating from the old (pre-`next`) Docker stack? See the **[official 0.6 → 0.7 upgrade guide](Documentation/installation/migrating-to-lamb-next.md)** and [0.7 deployment release notes](Documentation/release-notes-0.7.md).
 
 ### Quick Overview
 
 LAMB runs these main services:
-1. **Open WebUI Server** (port 8080) - Model management interface
-2. **LAMB Knowledge Base Server** (port 9090) - Document processing and vector search
-3. **LAMB Backend Server** (port 9099) - Core API and business logic (also serves the built frontend)
-4. **Library Manager** (port 9091) - Document repository (optional; `DISABLE`d by default)
-5. **Frontend dev server** (port 5173) - Vite with hot reload, enabled by the development Compose overlay
+1. **LAMB Knowledge Base Server** (port 9090) - Document processing and vector search
+2. **LAMB Backend Server** (port 9099) - Core API and business logic (also serves the built frontend)
+3. **Library Manager** (internal port 9091) - Document repository used by the native stack
+4. **Frontend dev server** (port 5173) - Vite with hot reload, enabled by the development Compose overlay
 
 ## 📖 Documentation
 
 ### 📚 For End Users
+Start with the [0.9 teacher and administrator FAQ](Documentation/FAQ.md). It includes a test lesson, a PDF assessment example, the student experience and an administrator checklist.
+
 Visit our [official website](http://www.lamb-project.org) for:
 - **User guides and tutorials**
 - **Feature documentation**
@@ -102,12 +106,17 @@ Visit our [official website](http://www.lamb-project.org) for:
 - **Community support**
 
 ### 📖 Developer Documentation
+
+For client integrations, start with the [Creator request fields and validation rules](Documentation/creator-validation.md).
+
 Comprehensive documentation is available in the [`/Documentation`](Documentation/) directory:
 
+- [Chat attachments for teachers, administrators and API clients](Documentation/chat-attachments.md)
 - [Architecture Reference](Documentation/architecture/lamb_architecture_v2.md)
-- [Local Docker Deployment](Documentation/installation/deployLocal.md)
-- [Development Environment (Docker Compose dev overlay)](Documentation/installation/deployLocal.md#45--development-overlay-hot-reload)
-- [Production Deployment (Hetzner)](Documentation/installation/deployNext.md)
+- [Single-file assistants with documents or pictures](Documentation/single-file-sources.md)
+- [0.9 native chat deployment and migration](Documentation/native-student-chat-upgrade.md)
+- [First installation, HTTPS and revision checks](Documentation/installation/native-09.md)
+- [Development overlay](Documentation/installation/native-09.md#development)
 
 ## 🗂️ Project Structure
 
@@ -122,7 +131,7 @@ lamb/
 ├── lamb-kb-server-stable/    # Knowledge base server
 ├── library-manager/          # Document repository service
 ├── lamb-cli/                 # Command-line client
-├── open-webui/               # Vendored Open WebUI snapshot
+├── frontend/module-chat/      # Student chat, activity setup and teacher monitoring
 ├── Documentation/            # Project documentation
 ├── docker-compose.next.yaml      # Container orchestration
 ├── docker-compose.next.dev.yaml  # Development overlay with hot reload

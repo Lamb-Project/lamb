@@ -1,5 +1,4 @@
 import json
-# import requests
 from typing import Dict, Any, Optional
 import time
 import asyncio
@@ -7,6 +6,9 @@ import aiohttp # Import aiohttp
 import config as app_config
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.logging_config import get_logger
+from lamb.completions.generation_options import resolve_temperature
+from lamb.completions.provider_error import ProviderFailure
+from lamb.completions.ollama_context import DEFAULT_WINDOW, configured_windows
 from utils.langsmith_config import traceable_llm_call, add_trace_metadata, is_tracing_enabled
 
 logger = get_logger(__name__, component="API")
@@ -84,6 +86,17 @@ async def get_available_llms(assistant_owner: Optional[str] = None): # Make asyn
         logger.error(f"Unexpected error fetching Ollama models: {str(e)}")
         return []
 
+def _chat_payload(model, messages, stream, body, temperature_preset, provider):
+    body = body or {}
+    options = {key: body[key] for key in ("top_p", "top_k") if key in body}
+    value = resolve_temperature(model, temperature_preset, body.get("temperature"))
+    if value is not None:
+        options["temperature"] = value
+    options["num_ctx"] = configured_windows(provider).get(model, DEFAULT_WINDOW)
+    return {"model": model, "messages": format_messages_for_ollama(messages),
+            "stream": stream, "options": options}
+
+
 def format_messages_for_ollama(messages: list) -> list:
     """Convert OpenAI message format to Ollama format"""
     return [
@@ -95,7 +108,7 @@ def format_messages_for_ollama(messages: list) -> list:
     ]
 
 @traceable_llm_call(name="ollama_completion", run_type="llm", tags=["ollama", "lamb"])
-async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any] = None, llm: str = None, assistant_owner: Optional[str] = None, use_small_fast_model: bool = False): # Make async
+async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any] = None, llm: str = None, assistant_owner: Optional[str] = None, use_small_fast_model: bool = False, *, temperature_preset: str = "standard"): # Make async
     """
     Ollama connector that returns OpenAI-compatible responses
 
@@ -192,277 +205,111 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
         if fallback_used:
             add_trace_metadata("fallback_used", True)
 
-    # Store org default for potential runtime fallback
-    org_default_for_fallback = None
-    if assistant_owner and config_source == "organization":
-        try:
-            config_resolver = OrganizationConfigResolver(assistant_owner)
-            ollama_config = config_resolver.get_provider_config("ollama")
-            org_default_for_fallback = ollama_config.get("default_model")
-        except:
-            pass
+    payload = _chat_payload(resolved_model, messages, stream, body, temperature_preset, ollama_config)
+    created = int(time.time())
+    identity = {"id": f"ollama-{created}", "created": created, "model": resolved_model}
 
-    # Helper to attempt API call with fallback on model-not-found errors
-    async def _attempt_ollama_call_with_fallback(model_to_use: str, ollama_params: dict, is_stream: bool, attempt_fallback: bool = True):
-        """
-        Attempt Ollama API call with fallback to org default on model errors.
-        Returns tuple: (success: bool, content_or_error: str)
-        """
-        try:
-            session = _get_ollama_session(base_url)
-            async with session.post(f"{base_url}/api/chat", json=ollama_params) as response:
-                response.raise_for_status()
+    def open_chat():
+        session = _get_ollama_session(base_url)
+        return session.post(f"{base_url.rstrip('/')}/api/chat", json=payload)
 
-                if is_stream:
-                    return (True, response)  # Return response object for streaming
-                else:
-                    ollama_response = await response.json()
-                    content = ollama_response.get("message", {}).get("content", "")
-                    if not content:
-                        return (False, f"Empty response from Ollama for model {model_to_use}")
-                    return (True, content)
+    if stream:
+        usage = _Result(resolved_model)
+        include = ((body or {}).get("stream_options") or {}).get("include_usage") is True
 
-        except aiohttp.ClientResponseError as e:
-            error_msg = f"API Error ({e.status}) for model {model_to_use}: {e.message}"
-            logger.error(f"Ollama {error_msg}")
+        async def generate_stream():
+            started = answered = False
 
-            # Check if this is a model-not-found error (404) and fallback is available
-            if e.status == 404 and attempt_fallback and org_default_for_fallback and model_to_use != org_default_for_fallback:
-                logger.warning(f"Model '{model_to_use}' not found, attempting fallback to '{org_default_for_fallback}'")
-                print(f"🔄 [Ollama] Model not found, retrying with org default: '{org_default_for_fallback}'")
-
-                # Retry with org default
-                fallback_params = ollama_params.copy()
-                fallback_params["model"] = org_default_for_fallback
-                success, result = await _attempt_ollama_call_with_fallback(org_default_for_fallback, fallback_params, is_stream, attempt_fallback=False)
-
-                if success:
-                    logger.info(f"✅ Ollama fallback to '{org_default_for_fallback}' succeeded")
-                    print(f"✅ [Ollama] Fallback successful with model: '{org_default_for_fallback}'")
-                    return (True, result)
-                else:
-                    logger.error(f"Ollama fallback to '{org_default_for_fallback}' also failed")
-                    comprehensive_error = (
-                        f"Ollama failure for organization '{org_name}':\n"
-                        f"  • Model '{model_to_use}' failed: {error_msg}\n"
-                        f"  • Fallback to '{org_default_for_fallback}' also failed: {result}\n"
-                        f"Please verify models are pulled in Ollama"
-                    )
-                    return (False, comprehensive_error)
-
-            return (False, error_msg)
-
-        except (asyncio.TimeoutError, aiohttp.ClientError) as e:
-            error_msg = f"Connection error for model {model_to_use}: {str(e)}"
-            logger.error(f"Ollama {error_msg}")
-            return (False, error_msg)
-
-        except Exception as e:
-            error_msg = f"Unexpected error for model {model_to_use}: {str(e)}"
-            logger.error(f"Ollama {error_msg}", exc_info=True)
-            return (False, error_msg)
-
-    try:
-        if stream:
-            async def generate_stream():
-                # Prepare Ollama request payload with stream=True
-                ollama_params = {
-                    "model": resolved_model,
-                    "messages": format_messages_for_ollama(messages),
-                    "stream": True # Explicitly set stream to True for Ollama
-                }
-                # Add any additional parameters from body
-                if body:
-                    for key in ["temperature", "top_p", "top_k"]:
-                        if key in body:
-                            ollama_params[key] = body[key]
-
-                logger.debug(f"Initiating Ollama stream with params: {ollama_params}")
-
-                response_id = f"ollama-{int(time.time())}" # Generate a base ID
-                created_time = int(time.time())
-                sent_initial_role = False
-
-                try:
-                    session = _get_ollama_session(base_url)
-                    async with session.post(f"{base_url}/api/chat", json=ollama_params) as response:
-                        response.raise_for_status() # Check for HTTP errors immediately
-
-                        # Process the stream line by line
-                        async for line_bytes in response.content:
-                            if not line_bytes:
-                                continue # Skip empty lines
-                            line = line_bytes.decode('utf-8').strip()
-                            logger.debug(f"Received Ollama chunk line: {line}")
-
-                            try:
-                                ollama_chunk = json.loads(line)
-                            except json.JSONDecodeError:
-                                logger.warning(f"Skipping invalid JSON chunk from Ollama: {line}")
-                                continue
-
-                            # Prepare OpenAI formatted chunk
-                            current_choice = {
-                                "index": 0,
-                                "delta": {},
-                                "logprobs": None,
-                                "finish_reason": None
-                            }
-                            data = {
-                                "id": response_id,
-                                "object": "chat.completion.chunk",
-                                "created": created_time,
-                                "model": resolved_model,
-                                "choices": [current_choice]
-                            }
-
-                            # Extract content delta
-                            delta_content = ollama_chunk.get("message", {}).get("content")
-
-                            # First chunk should include the role
-                            if not sent_initial_role:
-                                current_choice["delta"]["role"] = "assistant"
-                                sent_initial_role = True
-
-                            # Add content if present
-                            if delta_content:
-                                current_choice["delta"]["content"] = delta_content
-
-                            # Check if Ollama stream is done
-                            if ollama_chunk.get("done"): # Check the 'done' field from Ollama
-                                logger.debug("Ollama stream finished.")
-                                # Yield final content chunk first (if any content exists)
-                                if current_choice["delta"]:
-                                    yield f"data: {json.dumps(data)}\n\n"
-
-                                # Then yield final empty delta chunk with finish_reason
-                                current_choice["delta"] = {} # Final delta is usually empty
-                                current_choice["finish_reason"] = "stop"
-                                yield f"data: {json.dumps(data)}\n\n"
-                                break # Exit stream processing loop
-                            else:
-                                # Yield regular content chunk if delta is not empty
-                                if current_choice["delta"]:
-                                    yield f"data: {json.dumps(data)}\n\n"
-
-                except asyncio.TimeoutError:
-                     logger.error(f"Timeout calling Ollama API after 120 seconds")
-                     # Yield an error chunk?
-                     error_data = {
-                         "id": response_id,
-                         "object": "chat.completion.chunk",
-                         "created": created_time,
-                         "model": resolved_model,
-                         "choices": [{"index": 0, "delta": {"content": "[Ollama Error] Timeout"}, "finish_reason": "stop"}]
-                     }
-                     yield f"data: {json.dumps(error_data)}\n\n"
-                except aiohttp.ClientResponseError as e:
-                    logger.error(f"Error in Ollama API call ({e.status}): {e.message}")
-                    error_data = {
-                        "id": response_id,
-                        "object": "chat.completion.chunk",
-                        "created": created_time,
-                        "model": resolved_model,
-                        "choices": [{"index": 0, "delta": {"content": f"[Ollama Error] API Error {e.status}"}, "finish_reason": "stop"}]
-                    }
-                    yield f"data: {json.dumps(error_data)}\n\n"
-                except aiohttp.ClientError as e:
-                    logger.error(f"Connection error calling Ollama API: {str(e)}")
-                    error_data = {
-                        "id": response_id,
-                        "object": "chat.completion.chunk",
-                        "created": created_time,
-                        "model": resolved_model,
-                        "choices": [{"index": 0, "delta": {"content": "[Ollama Error] Connection Error"}, "finish_reason": "stop"}]
-                    }
-                    yield f"data: {json.dumps(error_data)}\n\n"
-                except Exception as e:
-                    logger.error(f"Unexpected error during Ollama API stream: {str(e)}", exc_info=True)
-                    error_data = {
-                        "id": response_id,
-                        "object": "chat.completion.chunk",
-                        "created": created_time,
-                        "model": resolved_model,
-                        "choices": [{"index": 0, "delta": {"content": "[Ollama Error] Unexpected Error"}, "finish_reason": "stop"}]
-                    }
-                    yield f"data: {json.dumps(error_data)}\n\n"
-                finally:
-                    # Always send [DONE] marker, even after errors
-                    logger.debug("Sending [DONE] marker.")
-                    yield "data: [DONE]\n\n"
-
-            return generate_stream()
-        else:
-            # Non-streaming: use aiohttp
-            content = f"[Ollama Error] Failed to get response from model {resolved_model}" # Default error
-
-            # Prepare Ollama request payload for non-streaming
-            ollama_params = {
-                "model": resolved_model,
-                "messages": format_messages_for_ollama(messages),
-                "stream": False  # Explicitly set stream to False for non-streaming
-            }
-            # Add any additional parameters from body
-            if body:
-                for key in ["temperature", "top_p", "top_k"]:
-                    if key in body:
-                        ollama_params[key] = body[key]
+            def chunk(delta, reason=None):
+                event = {**identity, "object": "chat.completion.chunk", "choices": [{
+                    "index": 0, "delta": delta, "logprobs": None, "finish_reason": reason}]}
+                if include:
+                    event["usage"] = None
+                return f"data: {json.dumps(event)}\n\n"
 
             try:
-                session = _get_ollama_session(base_url)
-                async with session.post(f"{base_url}/api/chat", json=ollama_params) as response:
+                async with open_chat() as response:
                     response.raise_for_status()
-                    ollama_response = await response.json()
-                    content = ollama_response.get("message", {}).get("content", "")
-                    if not content:
-                         logger.warning("Empty response from Ollama, falling back to bypass")
-                         content = f"[Ollama Error] No response from model: {resolved_model}"
-
+                    async for line in response.content:
+                        if not line.strip():
+                            continue
+                        part = json.loads(line)
+                        if not isinstance(part, dict) or part.get("error"):
+                            raise ProviderFailure()
+                        content = part.get("message", {}).get("content", "")
+                        if not isinstance(content, str):
+                            raise ProviderFailure()
+                        if content:
+                            answered |= bool(content.strip())
+                            yield chunk({"content": content, **({} if started else {"role": "assistant"})})
+                            started = True
+                        if part.get("done") is True:
+                            if not answered:
+                                raise ProviderFailure()
+                            reason = _finish_reason(part)
+                            break
+                    else:
+                        # HTTP 200 without an explicit terminal chunk is a truncated response.
+                        raise ProviderFailure()
             except asyncio.TimeoutError:
-                logger.error(f"Timeout calling Ollama API after 120 seconds")
-                # Raise or return error response? Returning error for now.
-                content = f"[Ollama Error] Timeout after 120s for model {resolved_model}"
-            except aiohttp.ClientResponseError as e:
-                 logger.error(f"Error in Ollama API call ({e.status}): {e.message}")
-                 content = f"[Ollama Error] API Error ({e.status}) for model {resolved_model}: {e.message}"
-            except aiohttp.ClientError as e:
-                logger.error(f"Connection error calling Ollama API: {str(e)}")
-                content = f"[Ollama Error] Connection error for model {resolved_model}: {str(e)}"
-            except Exception as e:
-                logger.error(f"Unexpected error during Ollama non-stream call: {str(e)}", exc_info=True)
-                content = f"[Ollama Error] Unexpected error for model {resolved_model}: {str(e)}"
+                raise ProviderFailure(timeout=True) from None
+            except Exception:
+                raise ProviderFailure() from None
+            # Emit success only after the upstream response has closed cleanly.
+            usage.update(_usage(part) or {})
+            yield chunk({}, reason)
+            if include and usage:
+                event = {**identity, "object": "chat.completion.chunk", "choices": [], "usage": usage}
+                yield f"data: {json.dumps(event)}\n\n"
+            yield "data: [DONE]\n\n"
 
-            # Create OpenAI-compatible response
-            return {
-                "id": f"ollama-{int(time.time())}",
-                "object": "chat.completion",
-                "created": int(time.time()),
-                "model": resolved_model,
-                "choices": [{
-                    "index": 0,
-                    "message": {
-                        "role": "assistant",
-                        "content": content
-                    },
-                    "finish_reason": "stop"
-                }],
-                "usage": {
-                    "prompt_tokens": -1, # Ollama response doesn't provide these
-                    "completion_tokens": -1,
-                    "total_tokens": -1
-                }
-            }
+        return generate_stream(), usage
 
-    # Removed outer try/except for requests errors as they are handled internally now
-    # except requests.Timeout:
-    #     logger.error(f"Timeout calling Ollama API after 120 seconds")
-    #     raise Exception("Ollama API timeout")
-    # except requests.RequestException as e:
-    #     logger.error(f"Error calling Ollama API: {str(e)}")
-    #     raise Exception(f"Ollama API error: {str(e)}")
-    # Keeping general exception catch
-    except Exception as e:
-        logger.error(f"Unexpected error in Ollama connector: {str(e)}", exc_info=True)
-        raise # Re-raise the original exception
+    try:
+        async with open_chat() as response:
+            response.raise_for_status()
+            result = await response.json()
+            content = result.get("message", {}).get("content")
+            if (result.get("error") or result.get("done") is not True
+                    or not isinstance(content, str) or not content.strip()):
+                raise ProviderFailure()
+            reason = _finish_reason(result)
+    except asyncio.TimeoutError:
+        raise ProviderFailure(timeout=True) from None
+    except Exception:
+        raise ProviderFailure() from None
+
+    return _Result(resolved_model, {
+        **identity,
+        "object": "chat.completion",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": content},
+                     "finish_reason": reason}],
+        "usage": _usage(result),
+    })
+
+
+class _Result(dict):
+    """Keep the effective model for accounting without adding fields to the API."""
+    def __init__(self, served_model, values=None):
+        super().__init__(values or {})
+        self.served_model = served_model
+
+
+def _usage(data):
+    prompt, completion = data.get("prompt_eval_count"), data.get("eval_count")
+    # Missing or corrupt counters are unknown. Never invent zero, -1 or an estimate.
+    if not all(type(count) is int and count >= 0 for count in (prompt, completion)):
+        return None
+    if prompt + completion > 2**63 - 1:
+        return None
+    return {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}
+
+
+def _finish_reason(result):
+    reason = result.get("done_reason") or "stop"
+    if reason not in ("stop", "length"):
+        raise ProviderFailure()
+    return reason
+
 
 AAC_DESCRIPTION = 'Sends completions to the configured Ollama endpoint.'

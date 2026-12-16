@@ -1,28 +1,30 @@
 import os
 import logging
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, EmailStr
 from typing import List
 from .database_manager import LambDatabaseManager
-from config import API_KEY  # Import the API_KEY from your config file
 from .lti_users_router import router as lti_users_router
 from .lti_creator_router import router as lti_creator_router
 # REMOVED: owi_router - OWI endpoints removed for security (Dec 27, 2025)
 # OWI managers are still used internally as service classes
 from fastapi.templating import Jinja2Templates
-from .simple_lti.simple_lti_main import router as simple_lti_router
 from .completions.main import router as completions_router
-from .mcp_router import router as mcp_router  # MCP protocol - KEEP (used by frontend for external MCP clients)
 from .lti_router import router as lti_router  # Unified LTI activity endpoint
 
 logging.basicConfig(level=logging.WARNING)
 
+import config as _config
+
 app = FastAPI(
     title="LAMB API",
     description="LAMB API for managing users and assistants",
-    version="1.0.0"
+    version="1.0.0",
+    # The schema lists every route of the installation; in production it is not served.
+    docs_url=None if _config.LAMB_ENVIRONMENT == "production" else "/docs",
+    redoc_url=None if _config.LAMB_ENVIRONMENT == "production" else "/redoc",
+    openapi_url=None if _config.LAMB_ENVIRONMENT == "production" else "/openapi.json",
 )
 
 # Static files are served only by the guarded Creator application mount.
@@ -42,12 +44,9 @@ templates.env.loader.searchpath = [
     os.path.abspath("lamb/lti/templates")
 ]
 
-@app.get("/v1")
-async def read_index(request: Request):
-    if os.getenv("DEV_MODE") == "true":
-        return templates.TemplateResponse("index.html", {"request": request, "api_key": API_KEY})
-    else:
-        return JSONResponse(content={"error": "Not found"}, status_code=404)
+# Removed in December 2026: /v1, /v1/lti_users and /v1/simple_lti rendered pages with the system
+# bearer token in them. Their templates were deleted long ago, so they only answered errors,
+# but nothing should hand that token to a template.
 
 # Removed unused template endpoints:
 # - /v1/auth (permissions.html) - unused legacy model permissions system
@@ -73,20 +72,14 @@ class UserPermissions(BaseModel):
 # REMOVED: organization_router (logic moved to OrganizationService)
 # REMOVED: config_router (unused configuration management)
 # REMOVED: owi_router (security risk - Dec 27, 2025)
-app.include_router(lti_users_router, prefix="/v1/lti_users")
+app.include_router(lti_users_router, prefix="/v1/lti_users")  # only the signed per-assistant launch is left
 app.include_router(lti_creator_router, prefix="/v1/lti_creator")  # LTI creator login
 app.include_router(lti_router, prefix="/v1/lti")  # Unified LTI activity endpoint
-app.include_router(simple_lti_router)
 app.include_router(completions_router, prefix="/v1/completions")
-app.include_router(mcp_router, prefix="/v1/mcp")  # MCP protocol - KEEP (used by frontend)
 
-@app.get("/v1/lti_users")
-async def read_lti_users(request: Request):
-    return templates.TemplateResponse("lti_users.html", {"request": request, "api_key": API_KEY})
-
-@app.get("/v1/simple_lti")
-async def read_simple_lti(request: Request):
-    return templates.TemplateResponse("simple_lti.html", {"request": request, "api_key": API_KEY})
+# Removed in December 2026: the MCP routes (/v1/mcp). They authenticated with one shared secret
+# (the LTI secret or, without one, the sign-up key) and took the user from a header the caller
+# wrote, so whoever held the secret acted as any user. No interface used them any more.
 
 # REMOVED: /v1/OWI/users/direct-role-update endpoint (security risk - Dec 27, 2025)
 # Role management now handled through creator_interface with proper authentication

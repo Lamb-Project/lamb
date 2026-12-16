@@ -118,7 +118,7 @@
             </select>
           {:else}
             <div class="mt-1 px-3 py-2 bg-gray-50 border border-gray-300 rounded-md text-sm text-gray-900">
-              {scoringType || 'points'}
+              {$locale ? $_('rubrics.metadataForm.' + (scoringType === 'single-point' ? 'singlePoint' : scoringType || 'points'), {default: scoringType || 'points'}) : scoringType || 'points'}
             </div>
           {/if}
         </div>

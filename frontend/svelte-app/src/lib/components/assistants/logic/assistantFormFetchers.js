@@ -10,9 +10,11 @@ import { apiJson } from '$lib/services/apiClient';
 import { isKbBasedRag, isRubricRag } from '$lib/utils/ragProcessorHelpers.js';
 import { getAssistantMetadataObject } from '$lib/utils/assistantData';
 
+/** @typedef {ReturnType<typeof import('./assistantFormState.svelte.js').createAssistantFormState>} AssistantForm */
+
 /**
  * Fetches accessible knowledge bases (owned + shared).
- * @param {import('./assistantFormState.svelte.js').createAssistantFormState} form
+ * @param {Pick<AssistantForm, 'selectedRagProcessor' | 'loadingKnowledgeBases' | 'kbFetchAttempted' | 'knowledgeBaseError' | 'ownedKnowledgeBases' | 'sharedKnowledgeBases'>} form
  */
 export async function fetchKnowledgeBases(form) {
 	if (form.loadingKnowledgeBases || form.kbFetchAttempted) return;
@@ -43,32 +45,40 @@ export async function fetchKnowledgeBases(form) {
 }
 
 /**
- * Fetches accessible rubrics.
- * @param {import('./assistantFormState.svelte.js').createAssistantFormState} form
+ * Fetch ready-to-use rubric choices. Ignore a late response to an earlier filter.
+ * @param {Pick<AssistantForm, 'selectedRagProcessor' | 'loadingRubrics' | 'rubricsFetchAttempted' | 'rubricError' | 'accessibleRubrics'>} form
+ * @param {Parameters<typeof fetchAccessibleRubrics>[0]} [page]
  */
-export async function fetchRubricsList(form) {
-	if (form.loadingRubrics || form.rubricsFetchAttempted) return;
+export async function fetchRubricsList(form, page = undefined) {
+	if (!page && (form.loadingRubrics || form.rubricsFetchAttempted)) return;
 	if (!isRubricRag(form.selectedRagProcessor)) return;
 
 	form.loadingRubrics = true;
 	form.rubricError = '';
 
 	try {
-		const response = await fetchAccessibleRubrics();
-		form.accessibleRubrics = response.rubrics || [];
+		const response = await fetchAccessibleRubrics(page);
+		if (page?.signal?.aborted) return;
+		if (page && (!Array.isArray(response.data) || !response.pagination)) {
+			throw new Error('Rubric paging requires the matching Creator API.');
+		}
+		form.accessibleRubrics = page ? response.data : response.rubrics || [];
+		return response;
 	} catch (err) {
-		console.error('Error fetching accessible rubrics:', err);
+		if (page?.signal?.aborted) return;
 		form.rubricError = err instanceof Error ? err.message : 'Failed to load rubrics';
 		form.accessibleRubrics = [];
 	} finally {
-		form.loadingRubrics = false;
-		form.rubricsFetchAttempted = true;
+		if (!page?.signal?.aborted) {
+			form.loadingRubrics = false;
+			form.rubricsFetchAttempted = true;
+		}
 	}
 }
 
 /**
  * Fetches the user's files.
- * @param {import('./assistantFormState.svelte.js').createAssistantFormState} form
+ * @param {Pick<AssistantForm, 'loadingFiles' | 'filesFetchAttempted' | 'fileError' | 'userFiles' | 'selectedFilePath'>} form
  * @param {{ force?: boolean, assistant?: any }} options
  */
 export async function fetchUserFiles(form, { force = false, assistant = null } = {}) {

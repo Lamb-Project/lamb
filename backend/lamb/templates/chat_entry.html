@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LAMB · Chat</title>
+<style nonce="{{ nonce }}">
+  body { margin: 0; background: #f5f7fa; color: #172a3d; font: 1rem/1.5 system-ui, sans-serif; }
+  main { max-width: 32rem; margin: min(8vh, 3rem) auto; padding: 1.5rem; border-radius: .75rem; background: white; }
+  h1 { margin: 0; font-size: 1.25rem; }
+  button { font: inherit; color: #fff; background: #174e97; border-radius: .5rem; padding: .75rem 1rem; border: 0; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+<h1>LAMB</h1>
+<p role="status">Opening the chat…</p>
+<form action="{{ route }}/start" method="post" target="_blank" rel="noopener noreferrer">
+  <input type="hidden" name="ticket" value="{{ ticket }}">
+  <button type="submit" hidden>Open chat in a new tab</button>
+  <noscript><button type="submit">Open chat in a new tab</button></noscript>
+</form>
+</main>
+<script nonce="{{ nonce }}">
+(async () => {
+    const form = document.querySelector('form');
+    const status = document.querySelector('[role=status]');
+    const button = form.querySelector('button');
+    const messages = {
+        en: ['This browser cannot keep your chat session inside the course. Open a new tab to continue.', 'Open chat in a new tab', 'To open the chat again, return to your course and reopen the activity.'],
+        ca: ['Aquest navegador no pot mantenir la sessió del xat dins del curs. Obre una pestanya nova per continuar.', 'Obre el xat en una pestanya nova', 'Per tornar al xat, torna al curs i obre l’activitat.'],
+        es: ['Este navegador no puede mantener la sesión del chat dentro del curso. Abre otra pestaña para continuar.', 'Abrir el chat en otra pestaña', 'Para volver al chat, abre la actividad desde el curso.'],
+        eu: ['Nabigatzaile honek ezin du txataren saioa ikastaro barruan mantendu. Ireki beste fitxa bat jarraitzeko.', 'Ireki txata beste fitxa batean', 'Txatera itzultzeko, ireki jarduera berriro ikastarotik.']
+    };
+    const lang = (navigator.language || 'en').split('-')[0];
+    const words = messages[lang] || messages.en;
+    document.documentElement.lang = messages[lang] ? lang : 'en';
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+        const response = await fetch('{{ route }}/probe', {
+            credentials: 'same-origin', cache: 'no-store', signal: controller.signal, redirect: 'error'
+        });
+        if (response.status === 204) {
+            form.target = '_self';
+            form.submit();
+            return;
+        }
+    } catch { /* The new tab works independently of the embedded probe. */ }
+    finally { clearTimeout(timeout); }
+    status.textContent = words[0];
+    button.textContent = words[1];
+    button.hidden = false;
+    form.addEventListener('submit', () => {
+        status.textContent = words[2];
+        button.hidden = true;
+    });
+})();
+</script>
+</body>
+</html>

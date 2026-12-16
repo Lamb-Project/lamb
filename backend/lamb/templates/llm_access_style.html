@@ -1,0 +1,48 @@
+<style nonce="{{ nonce }}">
+    * { box-sizing: border-box }
+    body { margin: 0; padding: 1.25rem; font: 1rem/1.5 system-ui, sans-serif; color: #172e45; background: #f0f5f8 }
+    main { max-width: 62rem; margin: auto; padding: clamp(1rem, 3vw, 2rem); background: white; border-radius: .9rem; border: 1px solid #d5e0ea; overflow-wrap: anywhere }
+    main.student { max-width: 45rem }
+    main > * + * { margin-top: 1.35rem }
+    h1 { margin: 0; font-size: 1.32rem; line-height: 1.3 }
+    h2 { font-size: 1.08rem; margin-bottom: .6rem }
+    p { margin: .55rem 0 }
+    button, summary, input, select { font: inherit }
+    button, summary { cursor: pointer; font-weight: 600 }
+    button { background: #144974; color: #fff; padding: .5rem .85rem; border: 1px solid #144974; border-radius: .4rem; margin: .25rem 0; min-height: 2.75rem }
+    button:hover { background: #0c3455; color: white }
+    button[name="override"]:not(.chosen), button[data-copy], button[name="action"] { background: #fff; color: #144974 }
+    button[value="revoke"] { color: #99201e; border-color: #99201e }
+    :focus-visible { outline: 3px solid #b05b02; outline-offset: 3px }
+    input:not([type="checkbox"]):not([type="radio"]) { border-radius: .35rem; padding: .45rem; border: 1px solid #758ca2; max-width: 100% }
+    label { display: inline-block; margin: .4rem .3rem .4rem 0 }
+    details, fieldset, section.notice, .key { padding: 1rem; border: 1px solid #c9d6e5; border-radius: .6rem; min-width: 0 }
+    details + details, fieldset + fieldset { margin-top: .6rem }
+    summary { color: #144974 }
+    .key { border: 2px solid #144974 }
+    .badge, [role="status"]:not(:empty), [role="alert"] { display: inline-block; padding: .4rem .65rem; border-radius: .35rem }
+    .open { background: #d7f6e8; color: #0c5945 }
+    .closed, code, pre, .notice { background: #f2f6fa }
+    [role="status"]:not(:empty), .warning { background: #fff4d8; color: #77410f }
+    [role="alert"] { color: #962222; background: #ffebeb }
+    dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(12rem,100%),1fr)); gap: .8rem }
+    dt, .hint, caption { color: #425975; font-size: .9rem }
+    dd { font-weight: 600; margin: .15rem 0; font-variant-numeric: tabular-nums }
+    table { text-align: left; width: 100%; border-collapse: collapse; font-size: .94rem }
+    caption { font-weight: 600; text-align: left; padding-top: .8rem }
+    .scroll, pre { overflow-x: auto }
+    td, th { border-bottom: 1px solid #d5e0ea; padding: .5rem; font-variant-numeric: tabular-nums; min-width: 5rem }
+    code, pre { font-size: .94rem; font-family: ui-monospace, monospace; user-select: all }
+    code { border-radius: .3rem; padding: .12rem .25rem }
+    pre { padding: .7rem; margin: .3rem 0; white-space: pre-wrap; overflow-wrap: anywhere }
+    .piece { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; justify-content: space-between }
+    .piece code { padding: .5rem; max-width: 100%; overflow-wrap: anywhere }
+    .piece:has(pre) { display: block }
+    .copy-state { font-size: .9rem }
+    @media (max-width: 36rem) {
+        body { padding: .45rem }
+        main { padding: .9rem }
+        details, fieldset, section.notice, .key { padding: .7rem }
+        table { font-size: .87rem }
+    }
+</style>

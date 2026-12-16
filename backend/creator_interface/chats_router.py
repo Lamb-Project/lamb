@@ -26,6 +26,7 @@ from lamb.services.lamb_chats_service import LambChatsService
 from lamb.database_manager import LambDatabaseManager
 from lamb.auth_context import AuthContext, get_auth_context
 from lamb.logging_config import get_logger
+from lamb.native_chat import transcript
 
 logger = get_logger(__name__, component="API")
 
@@ -82,6 +83,7 @@ class ChatMessage(BaseModel):
     timestamp: Optional[int] = None
     parentId: Optional[str] = None
     childrenIds: List[str] = []
+    interrupted: bool = False
 
 
 class ChatDetailResponse(BaseModel):
@@ -117,27 +119,8 @@ class DeleteChatResponse(BaseModel):
 # --- Helper Functions ---
 
 def parse_messages_from_chat(chat_data: Dict) -> List[Dict]:
-    """
-    Parse messages from OWI-style chat JSON structure.
-    Converts the nested messages dict to a sorted list.
-    """
-    messages = []
-    raw_messages = chat_data.get("history", {}).get("messages", {})
-    
-    for msg_id, msg_data in raw_messages.items():
-        messages.append({
-            "id": msg_id,
-            "role": msg_data.get("role", "unknown"),
-            "content": msg_data.get("content", ""),
-            "timestamp": msg_data.get("timestamp"),
-            "parentId": msg_data.get("parentId"),
-            "childrenIds": msg_data.get("childrenIds", [])
-        })
-    
-    # Sort by timestamp
-    messages.sort(key=lambda m: m.get("timestamp") or 0)
-    
-    return messages
+    """The selected dialogue, in the same order used for analytics."""
+    return transcript(chat_data, links=True)
 
 
 # --- Endpoints ---

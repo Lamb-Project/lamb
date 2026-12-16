@@ -6,6 +6,7 @@ Works with any object that has get_connection() and table_prefix (LambDatabaseMa
 production, a small stand-in in tests).
 """
 import json
+import secrets
 import sqlite3
 import time
 from contextlib import closing
@@ -14,6 +15,10 @@ ACTIVITY_FIELDS = ('resource_link_id', 'organization_id', 'context_id', 'context
                    'owner_email', 'owner_name', 'models_json', 'pool_tokens', 'slot_tokens', 'total_tokens',
                    'schedule_json', 'override', 'status', 'proxy_team_id')
 KEY_STATUSES = ('active', 'blocked', 'revoked')
+
+
+class KeyChanged(ValueError):
+    """The student or teacher changed this key while a replacement was being prepared."""
 
 
 class TokenDealerStore:
@@ -33,6 +38,7 @@ class TokenDealerStore:
         a = dict(row)
         a['models'] = json.loads(a.pop('models_json') or '[]')
         a['schedule'] = json.loads(a.pop('schedule_json') or '{}')
+        a['slot_minutes'] = a['schedule'].pop('slot_minutes', None)
         return a
 
     # ── activities ─────────────────────────────────────────────────────
@@ -49,7 +55,7 @@ class TokenDealerStore:
                             f"VALUES ({', '.join('?' for _ in cols)}, ?, ?)", [f[k] for k in cols] + [now, now])
             return cur.lastrowid
 
-    def update_activity(self, activity_id, **f):
+    def update_activity(self, activity_id, *, sync_key_policy=False, **f):
         f = dict(f)
         if 'models' in f:
             f['models_json'] = json.dumps(f.pop('models'))
@@ -61,6 +67,38 @@ class TokenDealerStore:
         with closing(self._conn()) as c, c:
             c.execute(f"UPDATE {self.tp}token_dealer_activities SET {', '.join(k + ' = ?' for k in cols)}, updated_at = ? "
                       f"WHERE id = ?", [f[k] for k in cols] + [int(time.time()), activity_id])
+            if sync_key_policy:
+                # The changed activity and the work needed for each existing
+                # key become visible in the same commit, even after a crash.
+                revision = secrets.token_hex(16)
+                c.execute(f"INSERT INTO {self.tp}token_dealer_sync_state (object, desired) "
+                          f"SELECT 'policy:' || id, ? FROM {self.tp}token_dealer_keys "
+                          "WHERE activity_id=? AND status IN ('active', 'blocked') "
+                          "ON CONFLICT(object) DO UPDATE SET desired=excluded.desired",
+                          (revision, activity_id))
+
+    def pending_policies(self, activity_id):
+        with closing(self._conn()) as c:
+            return dict(c.execute(
+                f"SELECT k.id, s.desired FROM {self.tp}token_dealer_keys k "
+                f"JOIN {self.tp}token_dealer_sync_state s ON s.object='policy:' || k.id "
+                "WHERE k.activity_id=? AND k.status IN ('active', 'blocked') "
+                "AND s.desired IS NOT s.applied", (activity_id,)))
+
+    def finish_policy(self, key_id, revision):
+        """A delayed reply must never mark a newer edit delivered."""
+        with closing(self._conn()) as c, c:
+            obj = f'policy:{key_id}'
+            hit = c.execute(
+                f"UPDATE {self.tp}token_dealer_sync_state SET applied=desired, applied_at=?, "
+                "last_error=NULL, last_error_at=NULL WHERE object=? AND desired=?",
+                (int(time.time()), obj, revision))
+            if hit.rowcount:
+                return True
+            # A stale request may have arrived after the current one. Reapply
+            # the latest saved settings, even if they had already succeeded.
+            c.execute(f"UPDATE {self.tp}token_dealer_sync_state SET applied=NULL WHERE object=?", (obj,))
+            return False
 
     def get_activity(self, activity_id):
         with closing(self._conn()) as c:
@@ -82,16 +120,69 @@ class TokenDealerStore:
             return [self._activity(r) for r in c.execute(q + " ORDER BY id", args).fetchall()]
 
     # ── keys ───────────────────────────────────────────────────────────
+    def report_catalog(self, organization_id):
+        """One read transaction for activity ownership, course identity and optional rates.
+
+        Keep student identities and key material out of administrator reports. Older
+        activities without a verified LMS installation must be shown separately.
+        """
+        p = self.tp
+        courses, prices, keys = {}, {}, {}
+        with closing(self._conn()) as c, c:
+            c.execute('BEGIN')
+            activities = [self._activity(row) for row in c.execute(
+                f"SELECT * FROM {p}token_dealer_activities WHERE organization_id=? ORDER BY id",
+                (organization_id,))]
+            for kid, aid, status in c.execute(
+                    f"SELECT k.id,k.activity_id,k.status FROM {p}token_dealer_keys k "
+                    f"JOIN {p}token_dealer_activities a ON a.id=k.activity_id "
+                    "WHERE k.organization_id=? AND a.organization_id=?",
+                    (organization_id, organization_id)):
+                keys.setdefault(aid, {})[kid] = status
+            columns = {row['name'] for row in c.execute(f"PRAGMA table_info({p}lti_activities)")}
+            if {'lms_origin', 'lms_scope'} <= columns:
+                for aid, origin, context, title in c.execute(
+                        f"SELECT a.id,l.lms_origin,l.context_id,l.context_title FROM {p}lti_activities l "
+                        f"JOIN {p}token_dealer_activities a ON a.resource_link_id=l.resource_link_id "
+                        "WHERE l.organization_id=? AND a.organization_id=? AND l.activity_type='llm_access' "
+                        "AND l.lms_scope<>'' AND l.lms_origin<>'' AND l.context_id<>''",
+                        (organization_id, organization_id)):
+                    courses[aid] = (origin, context, title)
+            if c.execute(f"PRAGMA table_info({p}model_pricing)").fetchone():
+                for model, inp, out in c.execute(
+                        f"SELECT model_name,input_per_1m,output_per_1m FROM {p}model_pricing WHERE provider=?",
+                        (f'token-dealer:{organization_id}',)):
+                    prices[model] = (inp, out)
+        return activities, keys, courses, prices
+
     def create_key(self, activity_id, organization_id, lms_user_id, user_ref, key_prefix, proxy_token,
-                   user_email=None, user_name=None, expires_at=None, notice_version=None):
+                   user_email=None, user_name=None, expires_at=None, notice_version=None, *, replaces=None, applied=None, slot_state=None):
         now = int(time.time())
         with closing(self._conn()) as c, c:
+            # Swap the rows in a single transaction. A concurrent block, revoke or
+            # second replacement must win over the stale request.
+            if replaces is not None:
+                changed = c.execute(
+                    f"UPDATE {self.tp}token_dealer_keys SET status='revoked', status_reason='rotated', revoked_at=? "
+                    f"WHERE id=? AND activity_id=? AND lms_user_id=? AND status='active' "
+                    f"AND EXISTS (SELECT 1 FROM {self.tp}token_dealer_activities WHERE id=? AND status='active')",
+                    (now, replaces, activity_id, lms_user_id, activity_id))
+                if not changed.rowcount:
+                    raise KeyChanged('The key has changed. Open this activity again.')
+                c.execute(f"INSERT OR REPLACE INTO {self.tp}token_dealer_sync_state (object, desired, applied, applied_at) "
+                          f"VALUES (?, 'deleted', 'closed', ?)", (f'key:{replaces}', now))
             cur = c.execute(
                 f"INSERT INTO {self.tp}token_dealer_keys (activity_id, organization_id, lms_user_id, user_ref, "
                 f"user_email, user_name, key_prefix, proxy_token, status, created_at, expires_at, "
                 f"notice_version, notice_accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)",
                 (activity_id, organization_id, lms_user_id, user_ref, user_email, user_name, key_prefix, proxy_token,
                  now, expires_at, notice_version, now if notice_version else None))
+            if applied is not None:
+                c.execute(f"INSERT INTO {self.tp}token_dealer_sync_state (object, desired, applied, applied_at) "
+                          f"VALUES (?, ?, ?, ?)", (f'key:{cur.lastrowid}', applied, applied, now))
+            if slot_state is not None:
+                c.execute(f"INSERT INTO {self.tp}token_dealer_sync_state (object, desired, applied, applied_at) "
+                          f"VALUES (?, ?, ?, ?)", (f'slot:{cur.lastrowid}', slot_state, slot_state, now))
             return cur.lastrowid
 
     def get_key(self, key_id):
@@ -114,13 +205,42 @@ class TokenDealerStore:
         with closing(self._conn()) as c:
             return [dict(r) for r in c.execute(q + " ORDER BY id", args).fetchall()]
 
+    def begin_revocation(self, key_id, reason):
+        """Mark this binding blocked before contacting the gateway. A worker can take over."""
+        with closing(self._conn()) as c, c:
+            c.execute(f"UPDATE {self.tp}token_dealer_keys SET status='blocked', status_reason=? "
+                      "WHERE id=? AND status!='revoked' AND COALESCE(status_reason,'') NOT LIKE 'revoking:%'",
+                      ('revoking:' + reason, key_id))
+            row = c.execute(f"SELECT * FROM {self.tp}token_dealer_keys WHERE id=? AND status='blocked' "
+                            "AND status_reason LIKE 'revoking:%'", (key_id,)).fetchone()
+            return dict(row) if row else None
+
+    def pending_revocations(self):
+        with closing(self._conn()) as c:
+            return [dict(row) for row in c.execute(
+                f"SELECT id, organization_id, activity_id, proxy_token, status_reason "
+                f"FROM {self.tp}token_dealer_keys WHERE status='blocked' AND status_reason LIKE 'revoking:%'")]
+
     def set_key_status(self, key_id, status, reason=None):
         if status not in KEY_STATUSES:
             raise ValueError(status)
         with closing(self._conn()) as c, c:
             c.execute(f"UPDATE {self.tp}token_dealer_keys SET status = ?, status_reason = ?, "
-                      f"revoked_at = CASE WHEN ? = 'revoked' THEN ? ELSE revoked_at END WHERE id = ?",
-                      (status, reason, status, int(time.time()), key_id))
+                      f"revoked_at = CASE WHEN ? = 'revoked' THEN ? ELSE revoked_at END WHERE id = ? "
+                      "AND status != 'revoked' AND (?='revoked' OR COALESCE(status_reason,'') NOT LIKE 'revoking:%')",
+                      (status, reason, status, int(time.time()), key_id, status))
+
+    def record_expiry(self, key_id, expires_at):
+        with closing(self._conn()) as c, c:
+            c.execute(f"UPDATE {self.tp}token_dealer_keys SET expires_at = ? WHERE id = ?", (expires_at, key_id))
+
+    def pending_deletions(self):
+        """Replacements are safe to deliver once the previous key is frozen. Retry cleanup separately."""
+        with closing(self._conn()) as c:
+            return [dict(row) for row in c.execute(
+                f"SELECT k.id, k.organization_id, k.proxy_token FROM {self.tp}token_dealer_keys k "
+                f"JOIN {self.tp}token_dealer_sync_state s ON s.object='key:' || k.id "
+                f"WHERE k.status='revoked' AND s.desired='deleted' AND s.applied!='deleted'")]
 
     def key_index(self, tokens=None):
         """proxy_token -> (key_id, activity_id, organization_id) for usage attribution: of every key
@@ -147,11 +267,16 @@ class TokenDealerStore:
         every live key of an active activity (timetables move on their own), and the live keys of
         archived activities that the proxy has not yet been told to close. Archived activities whose
         keys are closed cost nothing per cycle, however many accumulate."""
-        q = (f"SELECT k.id, k.status, k.proxy_token, k.organization_id, k.activity_id, "
-             f"a.status AS activity_status, a.override, a.schedule_json, s.applied "
+        q = (f"SELECT k.id, k.status, k.proxy_token, k.expires_at, k.organization_id, k.activity_id, k.lms_user_id, "
+             f"a.status AS activity_status, a.override, a.schedule_json, a.total_tokens, a.slot_tokens, s.applied, "
+             f"old.activity_id IS NOT NULL AS has_history, p.desired AS policy_revision, "
+             f"CASE WHEN p.desired IS NOT NULL THEN a.models_json END AS policy_models "
              f"FROM {self.tp}token_dealer_keys k JOIN {self.tp}token_dealer_activities a ON a.id = k.activity_id "
+             f"LEFT JOIN (SELECT DISTINCT activity_id, lms_user_id FROM {self.tp}token_dealer_keys WHERE status='revoked') old "
+             f"ON old.activity_id=k.activity_id AND old.lms_user_id=k.lms_user_id "
              f"LEFT JOIN {self.tp}token_dealer_sync_state s ON s.object = 'key:' || k.id "
-             f"WHERE k.status IN ('active', 'blocked') "
+             f"LEFT JOIN {self.tp}token_dealer_sync_state p ON p.object='policy:' || k.id AND p.desired IS NOT p.applied "
+             f"WHERE k.status IN ('active', 'blocked') AND COALESCE(k.status_reason,'') NOT LIKE 'revoking:%' "
              f"AND (a.status = 'active' OR s.applied IS NULL OR s.applied != 'closed') ORDER BY k.id")
         schedules, out = {}, []
         with closing(self._conn()) as c:
@@ -159,10 +284,14 @@ class TokenDealerStore:
                 aid = r['activity_id']
                 if aid not in schedules:
                     schedules[aid] = json.loads(r['schedule_json'] or '{}')
-                out.append({'key': {'id': r['id'], 'status': r['status'], 'proxy_token': r['proxy_token']},
+                out.append({'key': {'id': r['id'], 'status': r['status'], 'proxy_token': r['proxy_token'],
+                                     'expires_at': r['expires_at'], 'lms_user_id': r['lms_user_id'], 'has_history': r['has_history']},
                             'activity': {'id': aid, 'organization_id': r['organization_id'], 'status': r['activity_status'],
-                                         'override': r['override'], 'schedule': schedules[aid]},
-                            'applied': r['applied']})
+                                         'override': r['override'], 'schedule': schedules[aid],
+                                         'models': json.loads(r['policy_models']) if r['policy_models'] else [],
+                                         'slot_minutes': schedules[aid].get('slot_minutes'),
+                                         'slot_tokens': r['slot_tokens'], 'total_tokens': r['total_tokens']},
+                            'policy_revision': r['policy_revision'], 'applied': r['applied']})
         return out
 
     # ── sync state (what the proxy was last told) ──────────────────────

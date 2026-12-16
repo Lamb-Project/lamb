@@ -33,6 +33,7 @@ from lamb.aac.authorization import ActionAuthorizer, classify_user_confirmation
 from lamb.aac.authorization import DEFAULT_POLICY  # noqa: F401  tool_policy reads it from this module, where tests may patch it
 from lamb.aac.liteshell.shell import LiteShell, ShellResult, prepare_command
 from lamb.aac.context_metrics import ContextSizeError, is_context_rejection, request_sizes, usage_counts
+from lamb.aac.context_budget import BudgetSizeError, OutputLimitError, observe, prepare as prepare_request
 from lamb.aac.session_logger import SessionLogger
 from lamb.aac.learning_scenarios import adopt_created
 from lamb.aac.skill_routing import SkillRouting, catalogue_prompt
@@ -322,10 +323,23 @@ class AgentLoop(SkillRouting):
             async for event in events:
                 yield event
 
+    def _preflight(self, kwargs, request_id):
+        budget = getattr(self.llm_client, "_lamb_context_budget", None)
+        if not isinstance(budget, dict):
+            return None
+        estimate = prepare_request(kwargs, budget, self.skill_state, base_url=getattr(self.llm_client, "base_url", None))
+        if self.session_logger and self.session_logger.enabled:
+            self.session_logger.log("context_preflight", {
+                "turn_id": self._turn_id, "request_id": request_id, "tool_round": self._tool_rounds,
+                **estimate, **request_sizes(kwargs, [{}] + self.conversation),
+            })
+        if not estimate["allowed"]:
+            raise BudgetSizeError(self.skill_state)
+        return estimate
+
     async def _request_message(self, messages: list[dict], tools_enabled: bool,
                                streaming: bool) -> AsyncIterator[dict | str]:
         """One provider request, with the same message result for both consumers."""
-        self.record_request_prefix(messages, TOOL_DEFINITIONS if tools_enabled else None)
         kwargs = {"model": self.model, "messages": messages}
         if tools_enabled:
             kwargs.update(tools=TOOL_DEFINITIONS, tool_choice="auto")
@@ -343,25 +357,37 @@ class AgentLoop(SkillRouting):
             if not getattr(self.llm_client, '_lamb_no_stream_usage', False) and driver_key not in _STREAM_USAGE_UNSUPPORTED:
                 kwargs['stream_options'] = {"include_usage": True}
         request_id = str(uuid.uuid4())
-        observation = {'usage': None, 'request_id': request_id}
+        estimate = self._preflight(kwargs, request_id)
+        prefix_preserved = self.record_request_prefix(messages, TOOL_DEFINITIONS if tools_enabled else None)
+        observation = {'usage': None, 'request_id': request_id, 'estimate': estimate}
         started = time.monotonic()
         outcome = 'interrupted'
         slog = self.session_logger
         if slog and slog.enabled:
             slog.log('context_request', {**request_sizes(kwargs, [{}] + self.conversation), 'request_id': request_id,
                 'turn_id': self._turn_id, 'model': self.model, 'streaming': streaming,
-                'tool_round': self._tool_rounds, 'tools_enabled': tools_enabled})
+                'tool_round': self._tool_rounds, 'tools_enabled': tools_enabled,
+                'prefix_preserved': prefix_preserved})
         try:
             async with aclosing(self._provider_message(kwargs, tools_enabled, streaming, observation)) as events:
                 async for event in events:
                     yield event
             outcome = 'completed'
+        except OutputLimitError:
+            outcome = 'output_limited'
+            raise
+        except BudgetSizeError:
+            outcome = 'preflight_rejected'
+            raise
         except Exception as error:
             outcome = 'context_rejected' if is_context_rejection(error) else 'error'
             if outcome == 'context_rejected':
                 raise ContextSizeError(self.skill_state) from error
             raise
         finally:
+            if observation["estimate"]:
+                observe(self.skill_state, self.llm_client._lamb_context_budget,
+                        observation["estimate"], observation["usage"], kwargs)
             if slog:
                 slog.log('context_response', {'request_id': observation['request_id'], 'turn_id': self._turn_id,
                     'elapsed_ms': round((time.monotonic()-started)*1000, 1),
@@ -371,6 +397,8 @@ class AgentLoop(SkillRouting):
         if not streaming:
             response = await self.llm_client.chat.completions.create(**kwargs)
             observation['usage'] = usage_counts(getattr(response, 'usage', None))
+            if getattr(response.choices[0], "finish_reason", None) == "length":
+                raise OutputLimitError(self.skill_state)
             message = response.choices[0].message
             yield {"_message": {
                 "role": "assistant", "content": message.content or "",
@@ -397,6 +425,7 @@ class AgentLoop(SkillRouting):
                     'turn_id': self._turn_id, 'outcome': 'unsupported_stream_options', 'usage': None})
             observation['request_id'] = str(uuid.uuid4())
             kwargs = {k: v for k, v in kwargs.items() if k != 'stream_options'}
+            observation['estimate'] = self._preflight(kwargs, observation['request_id'])
             if self.session_logger and self.session_logger.enabled:
                 self.session_logger.log('context_request', {**request_sizes(kwargs, [{}] + self.conversation),
                     'request_id': observation['request_id'], 'turn_id': self._turn_id, 'model': self.model,
@@ -411,6 +440,8 @@ class AgentLoop(SkillRouting):
                     observation["usage"] = usage
                 if not chunk.choices:
                     continue
+                if getattr(chunk.choices[0], "finish_reason", None) == "length":
+                    raise OutputLimitError(self.skill_state)
                 delta = chunk.choices[0].delta
                 if delta.content:
                     text += delta.content
@@ -490,9 +521,20 @@ class AgentLoop(SkillRouting):
                     last = self.conversation[-1] if self.conversation else {}
                     if partial and not (last.get('role') == 'assistant' and last.get('content') == partial):
                         self.conversation.append({'role': 'assistant', 'content': partial})
+                    # A partial response is visible in history but does not close
+                    # the turn for projection. Persist only the affected indexes.
+                    if partial and self.skill_state is not None:
+                        interrupted = [i for i in range(start, len(self.conversation))
+                                       if self.conversation[i].get("role") == "tool"]
+                        if interrupted:
+                            self.skill_state.setdefault("interrupted_tool_indexes", []).extend(interrupted)
 
     async def _generate_agent_events(self, streaming: bool) -> AsyncIterator[dict | str]:
         """Shared legacy turn control; transport does not change tool semantics."""
+        from lamb.aac.turn_projection import plan
+
+        projection = plan(self.conversation, self.skill_state)
+        reduction_logged = False
         tool_rounds = 0
         announced_nudge = False  # at most one 'act or say what blocks you' follow-up per turn
         listing_nudge = False  # at most one 'pages of this listing were skipped' follow-up per turn
@@ -531,7 +573,10 @@ class AgentLoop(SkillRouting):
                 # a new partial response rather than duplicating that notice.
                 yield {"status": "thinking"}
             from lamb.aac.result_store import provider_messages
-            conversation = provider_messages(self.conversation)
+            conversation = provider_messages(self.conversation, projection.replacements)
+            if projection.replacements and self.session_logger and not reduction_logged:
+                self.session_logger.log("context_reduction", {"turn_id": self._turn_id, **projection.metrics()})
+                reduction_logged = True
             if self.pack and self.skill_state.get('brief'):
                 from lamb.aac.glossary import model_messages
                 conversation = model_messages(conversation, self.skill_state['brief']['glossary'])
@@ -805,6 +850,7 @@ class AgentLoop(SkillRouting):
             prepare_command(action["command"], getattr(self.shell, "allowlist", None))
         except ValueError as error:
             self.pending_action = None
+            self.note_unguided(action.get('unguided'), 'failed')
             result = ShellResult(False, error=str(error), command=action["command"])
             self._record_audit(action["command"], action.get("action_key"), False, 0, result)
             self.conversation.append({"role": "user", "content": f"[System: Removed invalid pending action; nothing executed. {error}]"})
@@ -821,6 +867,7 @@ class AgentLoop(SkillRouting):
                 logger.warning('Unused Moodle preparation retained for scheduled cleanup')
         if classification == 'edit':
             self.pending_action = None
+            self.note_unguided(action.get('unguided'), 'cancelled')
             self.conversation.append({'role': 'user', 'content':
                 '[System: The user is revising the proposal. Nothing was executed. Prepare a new action with their changes; do not ask for a preliminary approval.]'})
             return None
@@ -846,11 +893,14 @@ class AgentLoop(SkillRouting):
             except Exception as error:
                 result = ShellResult(False, error=str(error), command=action['command'])
             except BaseException:
+                self.note_unguided(action.get('unguided'), 'interrupted')
                 self._record_interrupted(action["command"], action.get("action_key"))
                 self.conversation.append({"role": "user", "content": user_message})
                 self.conversation.append({"role": "user", "content":
                     "[System: Approved action interrupted. Outcome may be unknown. Read back state before retrying: " + action['command'] + "]"})
                 raise
+            partial = isinstance(result.data, dict) and result.data.get('status') == 'partial'
+            self.note_unguided(action.get('unguided'), 'succeeded' if result.success and not partial else 'failed')
             adopt_created(self, action.get("action_key"), result)
             self._record_audit(action["command"], action.get("action_key"), result.success, result.elapsed_ms, result)
 
@@ -878,6 +928,7 @@ class AgentLoop(SkillRouting):
 
         elif classification == "reject":
             self.pending_action = None
+            self.note_unguided(action.get('unguided'), 'rejected')
 
             if self.session_logger:
                 self.session_logger.log_user_message(user_message)
@@ -931,7 +982,11 @@ class AgentLoop(SkillRouting):
         self.tool_audit.append(event)
 
     def reset(self) -> None:
+        if self.pending_action:
+            self.note_unguided(self.pending_action.get('unguided'), 'cancelled')
         self.conversation.clear()
+        if self.skill_state is not None:
+            self.skill_state.pop("interrupted_tool_indexes", None)
         self.pending_action = None
         self.tool_audit.clear()
 

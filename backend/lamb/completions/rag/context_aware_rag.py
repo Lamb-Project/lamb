@@ -119,9 +119,7 @@ OPTIMAL QUERY:"""
                     'content', '').strip()
 
         if optimized_query:
-            logger.info(
-                f"✅ Optimized query generated: {optimized_query[:100]}...")
-            logger.debug(f"Full optimized query: {optimized_query}")
+            logger.debug("Generated the retrieval query")
             return optimized_query
         else:
             logger.warning(
@@ -138,7 +136,7 @@ OPTIMAL QUERY:"""
             return ""
 
     except Exception as e:
-        logger.error(f"Error generating optimal query: {e}", exc_info=True)
+        logger.warning("Query optimization failed (%s), using the user message", type(e).__name__)
         # Fallback: return last user message
         for msg in reversed(messages):
             if msg.get("role") == "user":
@@ -162,20 +160,7 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
     - Semantic query enhancement using small-fast-model
     - Intelligent fallback to last user message if optimization fails
     """
-    logger.info("Using context_aware_rag processor with assistant: %s",
-                assistant.name if assistant else "None")
-
-    # Print the messages passed to the processor
-    logger.debug("=== MESSAGES ===")
-    try:
-        logger.debug(f"Messages count: {len(messages)}")
-        logger.debug(f"Messages content: {json.dumps(messages, indent=2)}")
-    except Exception as e:
-        logger.debug(f"Error logging messages: {str(e)}")
-        logger.debug(f"Messages type: {type(messages)}")
-        for i, msg in enumerate(messages):
-            logger.debug(f"Message {i+1}: {msg}")
-    logger.debug("=== END MESSAGES ===")
+    logger.debug("Retrieving context for %d messages", len(messages))
 
     # Create a JSON-serializable dictionary from the assistant
     assistant_dict = {}
@@ -188,13 +173,9 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
                     # Check if the value is JSON serializable
                     json.dumps({key: value})
                     assistant_dict[key] = value
-                except (TypeError, OverflowError, Exception) as e:
-                    logger.debug(f"Cannot serialize {key}: {str(e)}")
+                except Exception:
+                    logger.debug("Skipped a non-serializable assistant attribute")
                     assistant_dict[key] = str(value)
-
-    # Log the assistant dictionary
-    logger.debug(
-        f"Assistant Dictionary: {json.dumps(assistant_dict, indent=2)}")
 
     # Generate optimal query from full conversation context
     logger.info("Analyzing conversation context for optimal query generation...")
@@ -212,8 +193,6 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
                 else:
                     optimal_query = content
                 break
-
-    logger.info(f"Query for RAG retrieval: {optimal_query}")
 
     # Check if we have what we need to make a query
     if not assistant or not hasattr(assistant, 'RAG_collections') or not assistant.RAG_collections:
@@ -250,7 +229,7 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
 
     # Clean up collection IDs
     collections = [cid.strip() for cid in collections if cid.strip()]
-    logger.info(f"Found {len(collections)} collections: {collections}")
+    logger.info("Retrieving from %d collections", len(collections))
 
     # Get the top_k value or use a default
     top_k = getattr(assistant, 'RAG_Top_k', 3)
@@ -281,28 +260,15 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
     try:
         # Query each collection
         for collection_id in collections:
-            print(f"\n===== QUERYING COLLECTION: {collection_id} =====")
-
             url = f"{KB_SERVER_URL}/collections/{collection_id}/query"
-
-            print(f"URL: {url}")
-            print(f"Payload: {json.dumps(payload, indent=2)}")
 
             try:
                 # Make the request to the KB server
                 response = requests.post(url, headers=headers, json=payload)
 
-                print(f"Status Code: {response.status_code}")
-
                 if response.status_code == 200:
                     # Parse the JSON response
                     raw_response = response.json()
-                    # Print the entire raw response
-                    print(
-                        f"Response Summary: {len(raw_response.get('results', raw_response.get('documents', [])))} documents returned")
-                    print(
-                        f"Raw Response:\n{json.dumps(raw_response, indent=2)}")
-
                     # Store the response
                     all_responses[collection_id] = {
                         "status": "success",
@@ -310,23 +276,19 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
                     }
                 else:
                     error_text = response.text
-                    print(f"Error: {error_text}")
+                    logger.error("Knowledge base returned HTTP %s", response.status_code)
                     all_responses[collection_id] = {
                         "status": "error",
                         "error": f"Status code: {response.status_code}, Message: {error_text}"
                     }
             except Exception as collection_error:
                 error_msg = f"Error querying collection {collection_id}: {str(collection_error)}"
-                print(f"Error: {error_msg}")
+                logger.error("Knowledge base request failed (%s)", type(collection_error).__name__)
                 all_responses[collection_id] = {
                     "status": "error",
                     "error": error_msg
                 }
 
-            print("===========================================\n")
-
-        # Print a summary of all responses
-        print("\n===== SUMMARY OF ALL QUERIES =====")
         sources = []
         contexts = []
 
@@ -335,7 +297,7 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
             if status == "success":
                 documents = result["data"].get("results", result["data"].get("documents", []))
                 doc_count = len(documents)
-                print(f"Collection {cid}: {status} - {doc_count} documents")
+                logger.info("Retrieved %d documents", doc_count)
 
                 # Extract file_urls and create source URLs
                 # Supports both legacy (file_url) and new (original_file_url, markdown_file_url) metadata
@@ -399,12 +361,7 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
                     # Add the document content to contexts
                     if "data" in doc:
                         contexts.append(passage(doc))
-            else:
-                print(
-                    f"Collection {cid}: {status} - {result.get('error', 'Unknown error')}")
-
-        print("===================================\n")
-        print(f"Extracted {len(sources)} source URLs")
+        logger.debug("Extracted %d source URLs", len(sources))
 
         # Combine contexts into a single string
         combined_context = "\n\n".join(contexts) if contexts else ""
@@ -419,8 +376,7 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
 
     except Exception as e:
         error_message = f"Error in overall RAG process: {str(e)}"
-        logger.error(error_message)
-        print(f"Error: {error_message}")
+        logger.error("Retrieval failed (%s)", type(e).__name__)
         return {
             "context": "",
             "error": error_message,
@@ -429,6 +385,13 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
             "raw_responses": all_responses if all_responses else None
         }
 
+
+PROMPT_TEMPLATES = {
+    "en": "Passages relevant to this conversation\n{context}\n\nQuestion\n{user_input}",
+    "es": "Fragmentos relevantes para esta conversación\n{context}\n\nPregunta\n{user_input}",
+    "ca": "Fragments rellevants per a aquesta conversa\n{context}\n\nPregunta\n{user_input}",
+    "eu": "Elkarrizketa honetarako pasarte esanguratsuak\n{context}\n\nGaldera\n{user_input}",
+}
 
 AAC_DESCRIPTION = 'Uses conversation context and a model to reformulate the retrieval query.'
 

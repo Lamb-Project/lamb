@@ -1,22 +1,28 @@
-<script>
+<script lang="ts">
     import { onMount } from 'svelte';
     import { locale } from '$lib/i18n';
     import { moodleStatus, moodleConnectionSummary, prepareMoodleQrCommand, connectMoodle, disconnectMoodle, setApprovalPreferences } from '$lib/services/moodleService';
     import { clearWorkspaceDirty } from '$lib/services/frontendManage';
     import { qrCommandText } from '$lib/utils/moodleQrCommandText';
     import { moodleConnectionText, courseGroups } from '$lib/utils/moodleConnectionText';
-    let status = $state(null);
-    let summary = $state(null);
+    import { readStatus, preferences, confirmedAccount, command, disconnected, inventory,
+        type MoodleInventory, type MoodleStatus } from '$lib/utils/moodleIdentity';
+
+    let status = $state<MoodleStatus | null>(null);
+    let summary = $state<MoodleInventory | null>(null);
     let summaryLoading = $state(false);
     let summaryError = $state(false);
     let requestVersion = 0;
+    let active = false;
     let platform = $state('macos');
     let localCommand = $state('');
     let commandNotice = $state('');
     let credential = $state('');
-    let qrImage = $state(null);
-    let qrInput = $state(null);
+    let qrImage = $state<File | null>(null);
+    let qrForm = $state<HTMLFormElement>();
+    let tokenForm = $state<HTMLFormElement>();
     let busy = $state(false);
+    let checkRequired = $state(false);
     let error = $state('');
     let notice = $state('');
     let savingPreferences = $state(false);
@@ -25,17 +31,28 @@
     const text = $derived(moodleConnectionText($locale));
     const qrText = $derived(qrCommandText($locale));
     const groups = $derived(courseGroups(summary?.courses));
-    const connection = $derived(summary?.connection || status?.connection);
-    const release = $derived(summary?.release || connection?.release);
-    function siteLabel(url) {
+    const roles = $derived<('teacher' | 'student' | 'other')[]>(
+        groups.other.length ? ['teacher', 'student', 'other'] : ['teacher', 'student']);
+    const locked = $derived(busy || checkRequired);
+
+    function siteLabel(url: string) {
         try { const parsed = new URL(url); return parsed.host + parsed.pathname.replace(/\/$/, ''); }
-        catch { return url || ''; }
+        catch { return url; }
     }
+
+    function clearDraft() {
+        if (qrForm) clearWorkspaceDirty(qrForm);
+        if (tokenForm) clearWorkspaceDirty(tokenForm);
+        credential = ''; qrImage = null; localCommand = ''; commandNotice = '';
+    }
+
     async function loadSummary() {
+        if (!status?.connected || !status.connection) return;
+        const expected = status.connection;
         const version = ++requestVersion;
         summaryLoading = true; summaryError = false;
         try {
-            const result = await moodleConnectionSummary();
+            const result = inventory(await moodleConnectionSummary(), expected);
             if (version === requestVersion) summary = result;
         } catch {
             if (version === requestVersion) summaryError = true;
@@ -43,90 +60,161 @@
             if (version === requestVersion) summaryLoading = false;
         }
     }
+
+    async function checkStatus() {
+        if (busy || savingPreferences) return;
+        busy = true;
+        try {
+            const current = readStatus(await moodleStatus());
+            if (!active) return;
+            if (current.connection || !current.settings.enabled ||
+                (status && current.settings.base_url !== status.settings.base_url)) clearDraft();
+            requestVersion++;
+            status = current;
+            checkRequired = false; error = ''; notice = '';
+            summary = null; summaryError = false; summaryLoading = false;
+            if (current.connected) void loadSummary();
+        } catch {
+            if (active) { checkRequired = true; error = text.statusError; }
+        } finally {
+            if (active) busy = false;
+        }
+    }
+
     onMount(() => {
-        let mounted = true;
+        active = true;
         const os = navigator.userAgent;
         platform = /Windows/i.test(os) ? 'windows' : /Linux/i.test(os) ? 'linux' : 'macos';
-        moodleStatus().then(result => {
-            if (!mounted) return;
-            status = result;
-            if (status.connected) loadSummary();
-        }).catch(e => { if (mounted) error = e.message; });
-        return () => { mounted = false; requestVersion++; };
+        void checkStatus();
+        return () => { active = false; requestVersion++; };
     });
-    async function saveAdvanced(event) {
-        const input = event.currentTarget;
-        const prior = status.approval_preferences?.advanced_mode === true;
+
+    async function saveAdvanced(input: HTMLInputElement) {
+        if (!status || savingPreferences || locked) return;
+        const prior = status.approval_preferences.advanced_mode;
         savingPreferences = true; preferenceError = ''; preferenceNotice = '';
         try {
-            status.approval_preferences = await setApprovalPreferences(input.checked);
+            const saved = preferences(await setApprovalPreferences(input.checked));
+            if (!active) return;
+            if (saved.advanced_mode !== input.checked) throw new Error('Unconfirmed preference');
+            status.approval_preferences = saved;
             preferenceNotice = text.saved;
-        } catch (e) { input.checked = prior; preferenceError = e.message; }
-        finally { savingPreferences = false; }
+        } catch {
+            if (active) { input.checked = prior; preferenceError = text.preferencesError; }
+        } finally {
+            if (active) savingPreferences = false;
+        }
     }
-    async function connect(work, form) {
+
+    function uncertain() {
+        // A dropped success response is ambiguous. Permit a GET before any further write.
+        checkRequired = true;
+        error = text.uncertain;
+    }
+
+    async function connect() {
+        if (locked || !status || status.connection || !credential.trim()) return;
         busy = true; error = ''; notice = '';
         try {
-            const result = await work();
-            clearWorkspaceDirty(form);
-            credential = ''; summary = null; localCommand = ''; commandNotice = ''; qrImage = null;
-            status = {...status, ...result};
-            if (status.connected) loadSummary();
-        } catch (e) { error = e.message; }
-        finally { busy = false; }
+            const result = await connectMoodle({token: credential.trim()});
+            if (!active) return;
+            const connection = confirmedAccount(result, status.settings.base_url);
+            clearDraft();
+            status = {...status, connected: true, connection};
+            void loadSummary();
+        } catch (e) {
+            if (!active) return;
+            if (e instanceof Error && e.message.startsWith('Moodle identity verification failed')) {
+                error = text.invalidToken;
+            } else uncertain();
+        } finally {
+            if (active) busy = false;
+        }
     }
-    async function prepare(form) {
-        if (!qrImage) return;
-        busy = true; error = ''; localCommand = ''; commandNotice = '';
+
+    async function prepare(form: HTMLFormElement) {
+        if (locked || !qrImage || !status) return;
+        localCommand = ''; commandNotice = ''; notice = ''; error = '';
+        if (qrImage.size > 5 * 1024 * 1024) { error = text.imageTooLarge; return; }
+        busy = true;
         try {
             const result = await prepareMoodleQrCommand(qrImage, platform);
-            localCommand = result.command;
+            if (!active) return;
+            localCommand = command(result, status.settings.base_url, platform);
             clearWorkspaceDirty(form);
-        } catch (e) { error = e.message; }
-        finally { busy = false; }
+        } catch (e) {
+            if (!active) return;
+            const reason = e instanceof Error ? e.message : '';
+            error = reason.includes('instance allowed') ? text.wrongSite
+                : /No readable|more than one|multiple QR|single QR|one QR|could not read/i.test(reason) ? text.singleCode
+                : text.commandError;
+        } finally {
+            if (active) busy = false;
+        }
     }
+
     async function copyCommand() {
-        try { await navigator.clipboard.writeText(localCommand); commandNotice = qrText.copied; }
-        catch { commandNotice = qrText.manualCopy; }
+        const original = localCommand;
+        if (!original || locked) return;
+        try {
+            await navigator.clipboard.writeText(original);
+            if (active && localCommand === original) commandNotice = qrText.copied;
+        } catch {
+            if (active && localCommand === original) commandNotice = qrText.manualCopy;
+        }
     }
+
     async function disconnect() {
+        if (locked || !status?.connection) return;
         busy = true; error = ''; notice = '';
         try {
-            await disconnectMoodle();
+            const result = await disconnectMoodle();
+            if (!active) return;
+            if (!disconnected(result)) { uncertain(); return; }
             requestVersion++;
             summary = null; summaryLoading = false; summaryError = false;
             status = {...status, connected: false, connection: null};
-            credential = ''; qrImage = null; localCommand = ''; commandNotice = '';
+            clearDraft();
             notice = text.disconnected;
-        } catch (e) { error = e.message; }
-        finally { busy = false; }
+        } catch {
+            if (active) uncertain();
+        } finally {
+            if (active) busy = false;
+        }
     }
 </script>
 <div class="connection-page">
     <h1>{text.title}</h1>
     {#if status}<p class="muted intro">{status.connected ? text.connectedIntro : text.disconnectedIntro}</p>{/if}
     {#if error}<p role="alert" class="error">{error}</p>{/if}
+    {#if checkRequired}
+        <button type="button" class="secondary" disabled={busy || savingPreferences} onclick={checkStatus}>
+            {status ? text.recheck : text.retry}
+        </button>
+    {/if}
     {#if notice}<p role="status" class="notice">{notice}</p>{/if}
     {#if status}
         {#if status.connection}
+            {@const connection = summary?.connection ?? status.connection}
+            {@const release = summary?.release || connection.release}
             <section class="connection-card" aria-label={text.title}>
                 <span class:inactive={!status.connected} class="connection-status"><span aria-hidden="true">●</span> {status.connected ? text.connected : text.inactive}</span>
                 <h2 class="site">{siteLabel(connection.base_url)}</h2>
                 <p class="muted">{release ? `Moodle ${release}` : text.versionUnknown}</p>
                 <p class="account">{status.connected ? text.account : text.storedAccount} <strong>{connection.username}</strong>.</p>
                 {#if !status.connected}<p class="muted">{text.inactiveHelp}</p>{/if}
-                <button type="button" class="secondary disconnect" disabled={busy} onclick={disconnect}>{text.disconnect}</button>
+                <button type="button" class="secondary disconnect" disabled={locked || savingPreferences} onclick={disconnect}>{text.disconnect}</button>
             </section>
             {#if status.connected}
                 <section class="courses" aria-labelledby="moodle-course-heading">
                     <div class="course-heading"><h2 id="moodle-course-heading">{text.courses}</h2>{#if summary}<span class="muted">{text.courseCount(summary.courses.length)}</span>{/if}</div>
                     {#if summaryLoading}<p role="status" class="muted">{text.loadingCourses}</p>{/if}
-                    {#if summaryError}<div class="summary-error"><p role="alert">{text.coursesError}</p><button type="button" class="secondary" onclick={loadSummary}>{text.retry}</button></div>{/if}
+                    {#if summaryError}<div class="summary-error"><p role="alert">{text.coursesError}</p><button type="button" class="secondary" disabled={locked || savingPreferences} onclick={checkStatus}>{text.retry}</button></div>{/if}
                     {#if summary}
                         {#if summary.courses.length === 0}<p class="muted">{text.noCourses}</p>
                         {:else}
                             <div class="course-groups">
-                                {#each ['teacher', 'student', ...(groups.other.length ? ['other'] : [])] as role}
+                                {#each roles as role}
                                     <section class="course-group" class:other={role === 'other'} aria-label={text[role]}>
                                         <h3>{text[role]} <span class="muted count">{text.courseCount(groups[role].length)}</span></h3>
                                         <ul>
@@ -148,19 +236,14 @@
                 <h2>{text.connectTo} {siteLabel(status.settings.base_url)}</h2>
                 <p class="muted">{text.qrIntro}</p>
                 <ol>{#each text.steps as step}<li>{step}</li>{/each}</ol>
-                <form data-aac-edit-form onsubmit={e => {
-                    e.preventDefault();
-                    if (!qrImage) return;
-                    if (qrImage.size > 5 * 1024 * 1024) { error = text.imageTooLarge; return; }
-                    prepare(e.currentTarget);
-                }}>
+                <form bind:this={qrForm} data-aac-edit-form onsubmit={e => { e.preventDefault(); prepare(e.currentTarget); }}>
                     <div class="upload">
-                        <label>{text.qrLabel}<input bind:this={qrInput} type="file" accept="image/png,image/jpeg,image/webp" disabled={busy}
+                        <label>{text.qrLabel}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={locked}
                             onchange={e => { qrImage = e.currentTarget.files?.[0] || null; localCommand = ''; commandNotice = ''; error = ''; }} /></label>
                         <p class="muted formats">{text.formats}</p>
                     </div>
-                    <label>{qrText.platform}<select bind:value={platform} disabled={busy} onchange={() => {localCommand = ''; commandNotice = '';}}><option value="macos">macOS</option><option value="windows">Windows (PowerShell)</option><option value="linux">Linux</option></select></label>
-                    <button disabled={busy || !qrImage}>{busy ? qrText.preparing : qrText.prepare}</button>
+                    <label>{qrText.platform}<select bind:value={platform} disabled={locked} onchange={() => {localCommand = ''; commandNotice = '';}}><option value="macos">macOS</option><option value="windows">Windows (PowerShell)</option><option value="linux">Linux</option></select></label>
+                    <button disabled={locked || !qrImage}>{busy ? qrText.preparing : qrText.prepare}</button>
                 </form>
                 {#if localCommand}
                     <section class="local-command" aria-label={qrText.run}>
@@ -168,22 +251,22 @@
                         <p>{qrText.help}</p>
                         <p class="muted">{platform === 'windows' ? qrText.windowsHelp : platform === 'linux' ? qrText.linuxHelp : qrText.macHelp}</p>
                         <label>{qrText.command}<textarea readonly value={localCommand} rows="7" spellcheck="false"></textarea></label>
-                        <button type="button" onclick={copyCommand}>{qrText.copy}</button>
+                        <button type="button" disabled={locked} onclick={copyCommand}>{qrText.copy}</button>
                         {#if commandNotice}<p role="status">{commandNotice}</p>{/if}
                         <p class="muted">{qrText.private}</p>
                     </section>
                 {/if}
-                <form data-aac-edit-form onsubmit={e => { e.preventDefault(); connect(() => connectMoodle({token: credential.trim()}), e.currentTarget); }}>
+                <form bind:this={tokenForm} data-aac-edit-form onsubmit={e => { e.preventDefault(); connect(); }}>
                     <h3 class="token-heading">{qrText.paste}</h3>
                     <p class="muted">{qrText.tokenHelp}</p>
-                    <label>{text.token}<input type="password" autocomplete="off" spellcheck="false" bind:value={credential} required disabled={busy} /></label>
-                    <button disabled={busy || !credential.trim()}>{busy ? text.connecting : text.connect}</button>
+                    <label>{text.token}<input type="password" autocomplete="off" spellcheck="false" bind:value={credential} required disabled={locked} /></label>
+                    <button disabled={locked || !credential.trim()}>{busy ? text.connecting : text.connect}</button>
                 </form>
             </section>
         {:else}<p class="disabled-connector">{text.disabled}</p>{/if}
         <section class="preferences" aria-label={text.advanced}>
-            <label class="toggle"><input type="checkbox" checked={status.approval_preferences?.advanced_mode === true} disabled={savingPreferences}
-                onchange={saveAdvanced} aria-labelledby="moodle-advanced-label" aria-describedby="moodle-advanced-help" /><span><strong id="moodle-advanced-label">{text.advanced}</strong><span class="muted help" id="moodle-advanced-help">{text.advancedHelp}</span></span></label>
+            <label class="toggle"><input type="checkbox" checked={status.approval_preferences?.advanced_mode === true} disabled={savingPreferences || locked}
+                onchange={event => saveAdvanced(event.currentTarget)} aria-labelledby="moodle-advanced-label" aria-describedby="moodle-advanced-help" /><span><strong id="moodle-advanced-label">{text.advanced}</strong><span class="muted help" id="moodle-advanced-help">{text.advancedHelp}</span></span></label>
             {#if preferenceNotice}<p role="status" class="notice">{preferenceNotice}</p>{/if}
             {#if preferenceError}<p role="alert" class="error">{preferenceError}</p>{/if}
         </section>

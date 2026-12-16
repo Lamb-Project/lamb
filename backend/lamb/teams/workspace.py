@@ -1,0 +1,124 @@
+"""Short lived, revocable Team access. Only the Creator workspace dependency accepts it."""
+from dataclasses import dataclass
+import secrets
+
+from fastapi import HTTPException
+
+from lamb.auth_context import AuthContext
+from lamb.lti_onboarding import ACTIVITY_SESSION_SECONDS
+from lamb.teams import service as teams
+
+PREFIX = "lwt_"
+
+
+@dataclass(kw_only=True)
+class Workspace(AuthContext):
+    """Resource calls use the Team's stable owner. History and permissions use the person."""
+    team: dict
+    session_digest: str
+    expires_at: int
+    creator_user_id: int | None
+    created_id: str | None = None
+
+    def profile(self):
+        return {"team": {**teams._public(self.team), "display_name": self.team["display_name"],
+                         "kind": self.team["kind"]},
+                "email": self.user["email"], "expires_at": self.expires_at,
+                "personal": self.creator_user_id is not None}
+
+
+def created(auth, resource_id):
+    """Attach the new id to the current request's history without inspecting response bodies."""
+    if isinstance(auth, Workspace) and resource_id is not None:
+        auth.created_id = str(resource_id)
+
+
+def expired():
+    return HTTPException(401, "Please open the Team again", headers={"WWW-Authenticate": "Bearer"})
+
+
+def open_workspace(db, actor, team_id, *, until):
+    stamp = teams.now()
+    expires = min(int(until), stamp + ACTIVITY_SESSION_SECONDS)
+    if expires <= stamp:
+        raise expired()
+    token = PREFIX + secrets.token_urlsafe(32)
+    with teams.connection(db, write=True) as (c, p):
+        member = teams.membership(db, c, p, actor, team_id)
+        c.execute(f"DELETE FROM {p}team_sessions WHERE expires_at<=?", (stamp,))
+        c.execute(f"""INSERT INTO {p}team_sessions
+            (digest,member_id,creator_user_id,lms_instance,issued_at,expires_at) VALUES (?,?,?,?,?,?)""",
+            (teams.digest(token), member["member_id"], actor.user_id, actor.instance, stamp, expires))
+        teams.event(c, p, member, "team.enter")
+    return {"token": token, **resolve(db, token).profile()}
+
+
+def enter(db, auth, team_id):
+    actor = teams.person(auth)
+    until = auth.token_payload.get("exp") or 0
+    if actor.instance is not None:
+        launched = auth.token_payload["lti_identity"].get("launched_at") or 0
+        until = min(until, launched + ACTIVITY_SESSION_SECONDS)
+    return open_workspace(db, actor, team_id, until=until)
+
+
+def resolve(db, token):
+    if not token.startswith(PREFIX) or len(token) != 47:
+        raise expired()
+    fingerprint = teams.digest(token)
+    with teams.connection(db) as (c, p):
+        session = c.execute(f"""SELECT s.creator_user_id,s.lms_instance,s.expires_at,
+            m.actor_key,m.team_id,m.kind,m.activity_id,m.display_name,u.user_email
+            FROM {p}team_sessions s JOIN {p}team_members m ON m.id=s.member_id
+            JOIN {p}Creator_users u ON u.id=m.team_id
+            WHERE s.digest=? AND s.expires_at>? AND m.removed_at IS NULL""",
+            (fingerprint, teams.now())).fetchone()
+        if not session:
+            raise expired()
+        actor = teams.Actor(session["actor_key"], session["display_name"], session["kind"],
+                            session["creator_user_id"], session["lms_instance"], session["activity_id"])
+        try:
+            member = teams.membership(db, c, p, actor, session["team_id"])
+        except HTTPException as exc:
+            raise expired() from exc
+    org = db.get_organization_by_id(member["organization_id"])
+    user = db.get_creator_user_by_email(session["user_email"])
+    if (not user or user["enabled"] or user["auth_provider"] != "team" or not org
+            or org["status"] == "suspended" or user["organization_id"] != org["id"]):
+        raise expired()
+    user["organization"] = org
+    return Workspace(user=user, token_payload={}, organization=org, organization_role="member",
+                     features=(org.get("config") or {}).get("features") or {},
+                     team=dict(member), session_digest=fingerprint, expires_at=session["expires_at"],
+                     creator_user_id=actor.user_id)
+
+
+def leave(db, auth):
+    with teams.connection(db, write=True) as (c, p):
+        c.execute(f"DELETE FROM {p}team_sessions WHERE digest=?", (auth.session_digest,))
+        teams.event(c, p, auth.team, "team.leave")
+
+
+def delete_draft(db, auth, assistant_id):
+    """Serialize deletion with publication, including owner and member requests in different tabs."""
+    from lamb.assistant_availability import InvalidAvailability, change
+
+    with teams.connection(db, write=True) as (c, p):
+        try:
+            # A concurrent publication sees a disabled assistant if this transaction won.
+            change(c, p, assistant_id, False)
+        except InvalidAvailability as exc:
+            status = 409 if auth.team["role"] == "owner" else 403
+            raise HTTPException(status, "The Team owner must unpublish this assistant first") from exc
+        deleted = c.execute(f"""UPDATE {p}assistants SET owner='deleted_assistant@owi.com',
+            name=name || '_deleted_' || ? WHERE id=? AND owner=?""",
+            (teams.now(), assistant_id, auth.user["email"]))
+        if not deleted.rowcount:
+            raise HTTPException(404, "Team assistant unavailable")
+    return {"message": "Assistant soft deleted successfully"}
+
+
+def require_workspace(auth):
+    if not isinstance(auth, Workspace):
+        raise HTTPException(403, "Open a Team first")
+    return auth

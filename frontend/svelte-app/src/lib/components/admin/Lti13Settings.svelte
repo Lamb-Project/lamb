@@ -1,5 +1,5 @@
 <script>
-    import { onMount } from 'svelte';
+    import { onDestroy, onMount } from 'svelte';
     import { getApiUrl, getLambApiUrl } from '$lib/config';
 
     let registrations = $state([]);
@@ -27,12 +27,18 @@
 
     async function refresh() {
         const [rows, orgs] = await Promise.all([call(endpoint('registrations')), call(getApiUrl('/admin/organizations/list'))]);
+        if (!isMounted) return;
         registrations = rows;
         organizations = orgs.data || [];
-        try { info = await call(endpoint('registration-info')); }
-        catch (e) { error = e.message; }
+        try {
+            const details = await call(endpoint('registration-info'));
+            if (isMounted) info = details;
+        }
+        catch (e) { if (isMounted) error = e instanceof Error ? e.message : String(e); }
     }
-    onMount(async () => { try { await refresh(); } catch (e) { error = e.message; } });
+    let isMounted = true;
+    onDestroy(() => { isMounted = false; });
+    onMount(async () => { try { await refresh(); } catch (e) { if (isMounted) error = e instanceof Error ? e.message : String(e); } });
 
     function edit(row) {
         editing = row.id;
@@ -54,13 +60,13 @@
                 method: editing ? 'PUT' : 'POST', body: JSON.stringify(data)
             });
             await refresh(); editing = null; form = empty(); message = 'LTI 1.3 registration saved.';
-        } catch (e) { error = e.message; }
+        } catch (e) { error = e instanceof Error ? e.message : String(e); }
         finally { busy = false; }
     }
     async function rotate() {
         busy = true; error = ''; message = '';
         try { await call(endpoint('keys/rotate'), { method: 'POST' }); message = 'Signing key rotated. The previous public key remains available for 24 hours.'; }
-        catch (e) { error = e.message; }
+        catch (e) { error = e instanceof Error ? e.message : String(e); }
         finally { busy = false; }
     }
 </script>

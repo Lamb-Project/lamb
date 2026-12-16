@@ -147,6 +147,8 @@ Svelte 5 + SvelteKit + Vite + TailwindCSS 4. JavaScript with JSDoc (not TypeScri
 
 ## Key Configuration
 
+- HTML response policy defaults to `LAMB_CSP_MODE=report-only`. Set `LAMB_CSP_FRAME_ANCESTORS` for every LMS frame and `LAMB_CSP_CONNECT_ORIGINS` for split APIs before enforcing. See [browser policy and rollout](backend/README.md).
+
 - Backend env: `backend/.env` (copy from `backend/.env.example`)
 - KB Server env: `lamb-kb-server-stable/backend/.env` (copy from `.env.example`)
 - Library Manager env: `library-manager/backend/.env` (copy from `.env.example`) — requires `LAMB_API_TOKEN`

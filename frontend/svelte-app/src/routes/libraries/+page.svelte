@@ -71,7 +71,7 @@
 
     <div class="mt-6">
         {#if view === 'detail' && libraryId}
-            <LibraryDetail {libraryId} />
+            {#key libraryId}<LibraryDetail {libraryId} />{/key}
         {:else}
             <LibrariesList on:view={handleView} />
         {/if}

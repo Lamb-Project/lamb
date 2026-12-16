@@ -10,7 +10,8 @@
   import RubricAIGenerationModal from '$lib/components/evaluaitor/RubricAIGenerationModal.svelte';
 
   // Default text for when i18n isn't loaded yet
-  let localeLoaded = $state(!!$locale);
+  let localeLoaded = $derived(!!$locale);
+  let title = $derived(localeLoaded ? $_('rubrics.title') : 'Rubrics');
 
   // State Management
   /** @type {'list' | 'create'} */
@@ -88,10 +89,10 @@
 </script>
 
 <svelte:head>
-  <title>Evaluaitor - Educational Rubrics</title>
+  <title>{title} - LAMB</title>
 </svelte:head>
 
-<h1 class="text-3xl font-bold mb-4 text-brand">{localeLoaded ? $_('evaluaitor.title', { default: 'Evaluaitor' }) : 'Evaluaitor'}</h1>
+<h1 class="text-3xl font-bold mb-4 text-brand">{title}</h1>
 
 <!-- Tabs/View Navigation -->
 <div class="mb-6 border-b border-gray-200">
@@ -105,7 +106,7 @@
         goto(`${base}/evaluaitor`, { replaceState: true });
       }}
     >
-      {localeLoaded ? $_('evaluaitor.myRubricsTab', { default: 'My Rubrics' }) : 'My Rubrics'}
+      {localeLoaded ? $_('rubrics.myRubrics') : 'My Rubrics'}
     </button>
     <!-- Create View Button -->
     <button
@@ -116,7 +117,7 @@
         goto(`${base}/evaluaitor?view=create`, { replaceState: true });
       }}
     >
-      {localeLoaded ? $_('evaluaitor.createRubricTab', { default: 'Create Rubric' }) : 'Create Rubric'}
+      {localeLoaded ? $_('rubrics.createRubric') : 'Create Rubric'}
     </button>
     
   </nav>

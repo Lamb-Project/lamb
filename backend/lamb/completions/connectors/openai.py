@@ -1,11 +1,12 @@
 import json
 from typing import Dict, Any, Optional, List
-import time
 # import openai
 from openai import AsyncOpenAI, APIError, APIConnectionError, RateLimitError, AuthenticationError
 from httpx import Timeout
 import config as app_config
 from lamb.logging_config import get_logger
+from lamb.completions.generation_options import resolve_temperature
+from lamb.completions.image_input import ImageInputRejected
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.completions.provider_config import effective_openai_config
 from utils.langsmith_config import traceable_llm_call, add_trace_metadata, is_tracing_enabled
@@ -96,6 +97,24 @@ def format_conversation_response(messages: list) -> str:
     return "\n".join([f"{msg['role']}: {msg['content']}" for msg in messages])
 
 
+def _rejected_image(error):
+    """Distinguish a refused image from a timeout, missing credential or overloaded model."""
+    status = getattr(error, "status_code", None)
+    if status == 415:
+        return True
+    if status not in (400, 422):
+        return False
+    body = getattr(error, "body", None)
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        body = body["error"]
+    if isinstance(body, dict):
+        reason = " ".join(str(body.get(field, "")) for field in ("code", "param", "message", "type"))
+    else:
+        reason = str(getattr(error, "message", ""))
+    return any(term in reason.casefold() for term in
+               ("image", "vision", "multimodal", "only text", "text-only", "text only"))
+
+
 def has_images_in_messages(messages: List[Dict[str, Any]]) -> bool:
     """
     Check if any message contains image content
@@ -157,6 +176,9 @@ def transform_multimodal_to_vision_format(messages: List[Dict[str, Any]]) -> Lis
                         'type': 'text',
                         'text': item.get('text', '')
                     })
+                elif item.get('type') == 'image':
+                    # This part cannot be sent as-is. Do not silently drop it.
+                    raise ImageInputRejected()
                 elif item.get('type') == 'image_url':
                     vision_content.append({
                         'type': 'image_url',
@@ -267,100 +289,20 @@ def validate_image_urls(messages: List[Dict[str, Any]]) -> List[str]:
 
     return errors
 
+class _ProviderResult(dict):
+    """The configured serving model is billing metadata. Keep it out of the wire payload."""
+    served_model = None
+
+
 @traceable_llm_call(name="openai_completion", run_type="llm", tags=["openai", "lamb"])
-async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any] = None, llm: str = None, assistant_owner: Optional[str] = None, use_small_fast_model: bool = False):
-    """
-Connects to the specified Large Language Model (LLM) using the OpenAI API.
+async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any] = None, llm: str = None, assistant_owner: Optional[str] = None, use_small_fast_model: bool = False, *, temperature_preset: str = "standard"):
+    """Return a completion dict, or a pair of SSE iterator and live usage dict.
 
-This function serves as the primary interface for interacting with the LLM.
-It handles both standard (non-streaming) and streaming requests.
-
-**Current Behavior and Future Strategy:**
-
-- When `stream=False`, it makes a standard synchronous API call to OpenAI
-  and returns the complete response as a dictionary. This maintains
-  the original synchronous behavior of the function.
-
-- When `stream=True`, it leverages OpenAI's true streaming API. To maintain
-  the function's return type as a generator (similar to the previous
-  fake streaming implementation) and avoid breaking existing calling code,
-  it internally creates an *asynchronous* generator (`generate_real_stream`).
-  This internal generator iterates over the asynchronous stream of chunks
-  received from OpenAI and yields each chunk formatted as a Server-Sent
-  Event (`data: ...\n\n`), mimicking the structure of the previous
-  simulated streaming output. Finally, it yields the `data: [DONE]\n\n`
-  marker to signal the end of the stream.
-
-**Future Considerations:**
-
-- Callers of this function, when `stream=True`, will need to be aware that
-  they are now consuming a generator that yields real-time chunks from OpenAI.
-  If the calling code was written expecting the exact timing and content
-  of the fake stream, minor adjustments might be necessary. However, the
-  overall format of the yielded data should remain consistent.
-
-- For optimal performance and non-blocking behavior in the calling
-  application when `stream=True`, it is recommended that the caller
-  uses `async for` to iterate over the returned generator, as the underlying
-  OpenAI streaming is asynchronous.
-
-Args:
-    messages (list): A list of message dictionaries representing the conversation history.
-                     Each dictionary should have 'role' (e.g., 'user', 'assistant') and
-                     'content' keys.
-    stream (bool, optional): If True, enables streaming of the LLM's response.
-                              Defaults to False.
-    body (Dict, optional): A dictionary containing additional parameters to pass
-                           to the OpenAI API (e.g., 'temperature', 'top_p').
-                           Defaults to None.
-    llm (str, optional): The specific LLM model to use (e.g., 'gpt-4o').
-                         If None, it defaults to the value of the OPENAI_MODEL
-                         environment variable or OPENAI_MODEL env var. Defaults to None.
-    assistant_owner (str, optional): Email of assistant owner for org config resolution.
-    use_small_fast_model (bool, optional): If True, use organization's small-fast-model instead of default.
-                                           Defaults to False.
-
-Returns:
-    Generator: If `stream=True`, a generator yielding SSE formatted chunks
-               of the LLM's response as they arrive.
-    Dict: If `stream=False`, the complete LLM response as a dictionary.
+    Both record the configured model that served the request outside the wire payload.
+    Image and text requests share accounting. Never retry pictures as text.
     """
 
     # --- Helper function for VISION stream generation ---
-    async def _generate_vision_stream(vision_client: AsyncOpenAI, vision_params: dict):
-        """Generate streaming response for vision API calls"""
-        logger.debug(f"Vision Stream created")
-
-        try:
-            stream_obj = await vision_client.chat.completions.create(**vision_params)
-
-            async for chunk in stream_obj:
-                yield f"data: {chunk.model_dump_json()}\n\n"
-
-            yield "data: [DONE]\n\n"
-            logger.debug(f"Vision Stream completed successfully")
-
-        except Exception as e:
-            # If vision streaming fails, we can't easily fallback here
-            # The stream has already started, so we need to handle this differently
-            logger.error(f"Vision streaming failed: {str(e)}")
-            # The stream has started: the error goes out as a chunk
-            error_chunk = {
-                "id": "chatcmpl-error",
-                "object": "chat.completion.chunk",
-                "created": int(time.time()),
-                "model": vision_params.get("model", "unknown"),
-                "choices": [{
-                    "index": 0,
-                    "delta": {
-                        "content": f"Unable to send image to the base LLM, multimodality is not supported. {str(e)}"
-                    },
-                    "finish_reason": "stop"
-                }]
-            }
-            yield f"data: {json.dumps(error_chunk)}\n\n"
-            yield "data: [DONE]\n\n"
-
     config_resolver = OrganizationConfigResolver(assistant_owner)
     org_name = config_resolver.organization.get('name', 'Unknown')
     openai_config = config_resolver.get_provider_config("openai")
@@ -445,74 +387,12 @@ Returns:
     # Check for multimodal content and prepare messages accordingly
     multimodal_logger.debug(f"About to check for images in {len(messages)} messages")
     has_images = has_images_in_messages(messages)
-    multimodal_supported = False
-
-    multimodal_logger.info(f"Image detection result: has_images={has_images}")
-
     if has_images:
-        multimodal_logger.info("=== MULTIMODAL REQUEST DETECTED ===")
-        multimodal_logger.debug(f"Messages structure: {json.dumps(messages, indent=2)}")
+        # Keep a vision request intact. A failed image call must not silently answer
+        # a different question with only the text or substitute a diagnostic as an answer.
+        messages = transform_multimodal_to_vision_format(messages)
 
-        # Validate image URLs
-        validation_errors = validate_image_urls(messages)
-        if validation_errors:
-            multimodal_logger.warning(f"Image validation errors: {validation_errors}")
-            logger.warning(f"Image validation errors: {validation_errors}")
-            # Invalid images are sent on; the vision API rejects them
-
-        # Transform messages to vision format for initial attempt
-        vision_messages = transform_multimodal_to_vision_format(messages)
-        multimodal_logger.debug("Transformed messages to vision format")
-
-        # Try vision API call first
-        try:
-            multimodal_logger.info(f"Attempting vision API call with model: {resolved_model}")
-
-            # Prepare request parameters for vision API call
-            vision_params = body.copy() if body else {}
-            vision_params["model"] = resolved_model
-            vision_params["messages"] = vision_messages
-            vision_params["stream"] = stream
-
-            # Get shared client for vision attempt
-            vision_client = _get_openai_client(api_key, base_url)
-
-            logger.debug(f"OpenAI vision client acquired from pool")
-
-            # Try the vision API call
-            if stream:
-                return _generate_vision_stream(vision_client, vision_params)
-            else:
-                response = await vision_client.chat.completions.create(**vision_params)
-                logger.debug(f"OpenAI vision response created")
-                multimodal_logger.info("Vision API call successful")
-                multimodal_supported = True
-                return response.model_dump()
-
-        except Exception as vision_error:
-            error_msg = str(vision_error)
-            multimodal_logger.error(f"Vision API call failed: {error_msg}")
-            logger.warning(f"Vision API call failed: {error_msg}")
-
-            # Check if this is a streaming request - need to handle differently
-            if stream:
-                multimodal_logger.warning("Streaming vision failed, will send error in stream")
-                # For streaming, we'll handle the error in the streaming generator
-                # Just continue with fallback messages
-            else:
-                multimodal_logger.info("Falling back to text-only mode with warning message")
-
-            # Fallback to text-only with warning
-            fallback_messages = extract_text_from_multimodal_messages(messages)
-            messages = fallback_messages
-    else:
-        multimodal_logger.info("No images detected, using standard text mode")
-
-    # Standard text-only processing (or fallback from vision failure)
-    if not multimodal_supported and has_images:
-        multimodal_logger.warning("Using text-only fallback for multimodal request")
-
-    # Prepare request parameters for OpenAI API call (text-only or fallback)
+    served_model = resolved_model
     params = body.copy() if body else {}
     params["model"] = resolved_model
     params["messages"] = messages
@@ -536,186 +416,77 @@ Returns:
             API response or stream object
             
         Raises:
-            ValueError: With comprehensive error message if all attempts fail
+            ValueError: If the provider rejects the request and any retry
         """
+        nonlocal served_model
         current_model = params_to_use["model"]
         
         try:
             logger.debug(f"Attempting API call with model: {current_model}")
-            return await client.chat.completions.create(**params_to_use)
+            # Keep the original client preference intact for a retry on another model.
+            attempt = params_to_use.copy()
+            value = resolve_temperature(current_model, temperature_preset, attempt.pop("temperature", None))
+            if value is not None:
+                attempt["temperature"] = value
+            # The SDK merges extra_body after its normal keyword parameters.
+            extra = attempt.get("extra_body")
+            if isinstance(extra, dict) and "temperature" in extra:
+                attempt["extra_body"] = {key: val for key, val in extra.items() if key != "temperature"}
+            result = await client.chat.completions.create(**attempt)
+            served_model = current_model
+            return result
         
         except (APIError, APIConnectionError, RateLimitError, AuthenticationError) as e:
-            error_type = type(e).__name__
-            error_msg = str(e)
-            
-            # Log the failure
-            logger.error(f"OpenAI API error with model '{current_model}': [{error_type}] {error_msg}")
-
-            # Check if we should attempt fallback
+            # The SDK error text can include request data. Use the exception type
+            # for diagnostics and return only a short failure if retry is exhausted.
+            logger.warning("OpenAI request failed for %s (%s)", current_model, type(e).__name__)
+            if has_images and _rejected_image(e):
+                raise ImageInputRejected() from None
             if attempt_fallback and org_default_for_fallback and current_model != org_default_for_fallback:
-                logger.warning(f"Attempting fallback to organization default model: '{org_default_for_fallback}'")
+                return await _make_api_call_with_fallback(
+                    {**params_to_use, "model": org_default_for_fallback}, attempt_fallback=False)
+            raise ValueError("The configured model could not answer") from None
+        except Exception as problem:
+            logger.warning("Model request failed (%s)", type(problem).__name__)
+            raise ValueError("The configured model could not answer") from None
 
-                # Retry with org default model
-                fallback_params = params_to_use.copy()
-                fallback_params["model"] = org_default_for_fallback
-
-                try:
-                    result = await _make_api_call_with_fallback(fallback_params, attempt_fallback=False)
-                    logger.info(f"✅ Fallback to '{org_default_for_fallback}' succeeded")
-                    return result
-
-                except Exception as fallback_error:
-                    fallback_error_type = type(fallback_error).__name__
-                    fallback_error_msg = str(fallback_error)
-                    logger.error(f"Fallback to '{org_default_for_fallback}' also failed: [{fallback_error_type}] {fallback_error_msg}")
-                    
-                    # Both attempts failed - raise comprehensive error
-                    comprehensive_error = (
-                        f"OpenAI API failure for organization '{org_name}':\n"
-                        f"  • Requested model '{current_model}' failed: [{error_type}] {error_msg}\n"
-                        f"  • Fallback to default model '{org_default_for_fallback}' also failed: [{fallback_error_type}] {fallback_error_msg}\n"
-                        f"Please contact your organization administrator to verify:\n"
-                        f"  - API key has access to the configured models\n"
-                        f"  - Models are correctly configured in organization settings\n"
-                        f"  - API key has sufficient permissions and quota"
-                    )
-                    raise ValueError(comprehensive_error)
-            
-            else:
-                # No fallback available or this is already a fallback attempt
-                if not org_default_for_fallback:
-                    reason = "No organization default model configured"
-                elif current_model == org_default_for_fallback:
-                    reason = "Already using organization default model"
-                else:
-                    reason = "Fallback not available"
-                
-                comprehensive_error = (
-                    f"OpenAI API failure for organization '{org_name}':\n"
-                    f"  • Model '{current_model}' failed: [{error_type}] {error_msg}\n"
-                    f"  • {reason}\n"
-                    f"Please contact your organization administrator to verify:\n"
-                    f"  - API key is valid and has access to model '{current_model}'\n"
-                    f"  - Model exists and is available in your OpenAI organization\n"
-                    f"  - API key has sufficient permissions and quota"
-                )
-                raise ValueError(comprehensive_error)
-        
-        except Exception as e:
-            # Catch any other unexpected errors
-            logger.error(f"Unexpected error during OpenAI API call: {type(e).__name__}: {str(e)}", exc_info=True)
-            raise ValueError(f"Unexpected error calling OpenAI API with model '{current_model}': {str(e)}")
-
-    # --- Helper function for ORIGINAL stream generation --- (moved inside llm_connect)
-    async def _generate_original_stream():
-        response_id = None
-        created_time = None
-        model_name = None
-        sent_initial_role = False # Track if the initial chunk with role/refusal has been sent
-        logger.debug(f"Original Stream created")
-
-        stream_obj = await _make_api_call_with_fallback(params) # Use helper with fallback
-
-        async for chunk in stream_obj: # Use async for with the async generator
-            if not response_id:
-                response_id = chunk.id
-                created_time = chunk.created
-                model_name = chunk.model
-
-            if chunk.choices:
-                choice = chunk.choices[-1]
-                delta = choice.delta
-                finish_reason = choice.finish_reason
-
-                # Prepare the base data structure for the chunk
-                current_choice = {
-                    "index": 0,
-                    "delta": {}, # Initialize delta
-                    "logprobs": None, # Assuming no logprobs needed for now
-                    "finish_reason": finish_reason # finish_reason goes in choice, not delta
-                }
-                data = {
-                    "id": response_id or "chatcmpl-123",
-                    "object": "chat.completion.chunk",
-                    "created": created_time or int(time.time()),
-                    "model": model_name or params["model"],
-                    "choices": [current_choice]
-                    # Removed 'usage' field as it's not in OpenAI streaming chunks
-                    # "system_fingerprint": chunk.system_fingerprint, # Can be added if needed
-                }
-
-                # Populate delta more carefully
-                current_delta = {} # Reset delta payload for this chunk
-                is_chunk_to_yield = False
-
-                # Role: Only include in the very first message chunk
-                if delta.role is not None and not sent_initial_role:
-                    current_delta["role"] = delta.role
-                    # refusal is typically omitted unless present, not added as null
-                    # current_delta["refusal"] = None
-                    sent_initial_role = True
-                    is_chunk_to_yield = True
-
-                # Content: Include if present
-                if delta.content is not None:
-                    current_delta["content"] = delta.content
-                    is_chunk_to_yield = True
-
-                # Other fields (tool_calls, function_call): Include ONLY if present in delta
-                if hasattr(delta, 'tool_calls') and delta.tool_calls is not None:
-                     current_delta['tool_calls'] = delta.tool_calls
-                     is_chunk_to_yield = True
-                if hasattr(delta, 'function_call') and delta.function_call is not None:
-                     current_delta['function_call'] = delta.function_call
-                     is_chunk_to_yield = True
-
-                # Handle the final chunk specifically (where finish_reason is not None)
-                if finish_reason is not None:
-                    # Final chunk delta might be empty or contain final details if needed.
-                    # OpenAI often sends an empty delta in the final chunk.
-                    current_delta = {} # Ensure delta is empty unless specific fields need to be sent
-                    is_chunk_to_yield = True
-
-                # Only yield if there's something to send (content, role, finish_reason, etc.)
-                if is_chunk_to_yield:
-                    current_choice["delta"] = current_delta # Assign the constructed delta
-                    yield f"data: {json.dumps(data)}\\n\\n"
-
-        yield "data: [DONE]\\n\\n"
-        logger.debug(f"Original Stream completed")
-
-    # --- Helper function for EXPERIMENTAL stream generation ---
-    async def _generate_experimental_stream(usage_out: dict | None = None):
-        logger.debug(f"Experimental Stream created")
-        # Request usage in the final streaming chunk so callers can log it
-        stream_params = params.copy()
-        stream_params["stream_options"] = {"include_usage": True}
-
-        # Create a streaming response
-        stream_obj = await _make_api_call_with_fallback(stream_params) # Use helper with fallback
-
-        # Iterate through the stream and yield the JSON representation of each chunk
-        async for chunk in stream_obj: # Changed to async for
-            # Capture usage when the final chunk carries it
-            if usage_out is not None and hasattr(chunk, "usage") and chunk.usage:
-                usage_out["prompt_tokens"]     = chunk.usage.prompt_tokens
-                usage_out["completion_tokens"] = chunk.usage.completion_tokens
-                usage_out["total_tokens"]      = chunk.usage.total_tokens
-            yield f"data: {chunk.model_dump_json()}\n\n"
-
-        yield "data: [DONE]\n\n"
-        logger.debug(f"Experimental Stream completed")
-
-    # --- Main logic for llm_connect ---
     if stream:
-        # --- CHOOSE IMPLEMENTATION HERE ---
-        # return _generate_original_stream()
-        usage_out = {}
-        return _generate_experimental_stream(usage_out=usage_out), usage_out
-    else:
-        # Non-streaming call with fallback
-        response = await _make_api_call_with_fallback(params) # Use helper with fallback
-        logger.debug(f"Direct response created")
-        return response.model_dump()
+        usage = _ProviderResult()
+
+        async def chunks():
+            # Use the same accounting path for text and pictures. The SDK consumes
+            # [DONE] itself, so a clean transport EOF alone cannot prove completion.
+            options = {**(params.get("stream_options") or {}), "include_usage": True}
+            stream_obj = await _make_api_call_with_fallback(
+                {**params, "stream_options": options}, attempt_fallback=not has_images)
+            usage.served_model = served_model
+            finished = False
+            try:
+                async for chunk in stream_obj:
+                    if getattr(chunk, "usage", None):
+                        for field in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                            usage[field] = getattr(chunk.usage, field, None)
+                    raw = chunk.model_dump_json()
+                    event = json.loads(raw)
+                    if event.get("error"):
+                        raise RuntimeError("The provider rejected the request")
+                    if any(choice.get("finish_reason") is not None for choice in event.get("choices") or []):
+                        finished = True
+                    yield f"data: {raw}\n\n"
+                if not finished:
+                    raise RuntimeError("Incomplete provider stream")
+                yield "data: [DONE]\n\n"
+            finally:
+                if hasattr(stream_obj, "close"):
+                    await stream_obj.close()
+                elif hasattr(stream_obj, "aclose"):
+                    await stream_obj.aclose()
+
+        return chunks(), usage
+
+    response = await _make_api_call_with_fallback(params, attempt_fallback=not has_images)
+    result = _ProviderResult(response.model_dump())
+    result.served_model = served_model
+    return result
 
 AAC_DESCRIPTION = 'Sends completions to the configured OpenAI-compatible endpoint.'

@@ -165,38 +165,24 @@ class TestBuildAuthContext:
 
     @patch("lamb.auth_context._db")
     @patch("lamb.auth.decode_token")
-    def test_owi_fallback(self, mock_decode, mock_db):
-        """When LAMB JWT fails, OWI fallback is used."""
-        mock_decode.return_value = None  # LAMB JWT fails
+    def test_open_webui_tokens_are_not_lamb_sessions(self, mock_decode, mock_db):
+        """A token LAMB did not issue is refused without asking Open WebUI about it.
 
-        with patch("lamb.owi_bridge.owi_users.OwiUserManager") as MockOwi:
-            owi_instance = MockOwi.return_value
-            owi_instance.get_user_auth.return_value = {
-                "email": "owi@example.com",
-                "role": "user",
-                "id": "owi-123",
-            }
-            mock_db.get_creator_user_by_email.return_value = _make_user(email="owi@example.com")
-            mock_db.get_organization_by_id.return_value = _make_organization()
-            mock_db.get_user_organization_role.return_value = "admin"
+        Until December 2026 such a token was offered to Open WebUI, and an Open WebUI session
+        or API key became a LAMB session for the creator with the same address.
+        """
+        mock_decode.return_value = None  # not a LAMB JWT
 
-            ctx = _build_auth_context("owi-token")
-
-        assert ctx is not None
-        assert ctx.user["email"] == "owi@example.com"
-        assert ctx.is_org_admin is True
+        assert _build_auth_context("owi-token") is None
+        mock_db.get_creator_user_by_email.assert_not_called()
 
     @patch("lamb.auth_context._db")
     @patch("lamb.auth.decode_token")
     def test_both_auth_fail(self, mock_decode, mock_db):
-        """When both LAMB JWT and OWI fail, returns None."""
+        """A token that is not a LAMB JWT returns None."""
         mock_decode.return_value = None
 
-        with patch("lamb.owi_bridge.owi_users.OwiUserManager") as MockOwi:
-            owi_instance = MockOwi.return_value
-            owi_instance.get_user_auth.return_value = None
-
-            ctx = _build_auth_context("garbage-token")
+        ctx = _build_auth_context("garbage-token")
 
         assert ctx is None
 

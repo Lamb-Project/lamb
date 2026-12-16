@@ -1,12 +1,14 @@
-from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Depends, Form
+from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Depends, Form, Query
 from fastapi.security import HTTPBearer
 import os
 from dotenv import load_dotenv
-from lamb.owi_bridge.owi_users import OwiUserManager
 from lamb.database_manager import LambDatabaseManager
-from typing import Optional, List, Dict, Any, Union
+from typing import Optional, List, Dict, Any, Union, Literal
 from pydantic import BaseModel, Field
-from lamb.auth_context import _build_auth_context
+from lamb.auth_context import _build_auth_context, AuthContext, get_auth_context, workspace_context
+from .kb_pages import owned_page
+from .kb_file_edits import Citation, UpdatedCitation, RebuildFile, RebuiltFile, update_file
+from .list_page import ListPage
 from lamb.logging_config import get_logger
 from .knowledgebase_classes import (
     KnowledgeBaseCreate, KnowledgeBaseUpdate,
@@ -250,7 +252,6 @@ KB_SERVER_CONFIGURED = LAMB_KB_SERVER is not None and LAMB_KB_SERVER.strip() != 
 router = APIRouter()
 security = HTTPBearer()
 
-owi_user_manager = OwiUserManager()
 db_manager = LambDatabaseManager()
 kb_server_manager = KBServerManager()
 
@@ -282,7 +283,7 @@ async def authenticate_creator_user(request: Request) -> Dict[str, Any]:
     token = auth_header.replace("Bearer ", "") if auth_header.startswith("Bearer ") else auth_header
     
     try:
-        auth_ctx = _build_auth_context(token)
+        auth_ctx = workspace_context(request, token) or _build_auth_context(token)
     except Exception as auth_err:
         logger.error(f"Exception during authentication: {str(auth_err)}")
         raise HTTPException(
@@ -300,6 +301,12 @@ async def authenticate_creator_user(request: Request) -> Dict[str, Any]:
     creator_user = auth_ctx.user
     logger.info(f"Creator user authenticated: {creator_user.get('email')}")
     return creator_user
+
+
+def team_storage(request: Request, access_control: Optional[str]):
+    """Team sharing uses the LAMB registry. The underlying collection stays private."""
+    if getattr(request.state, "team_auth", None) is not None and access_control not in (None, "private"):
+        raise HTTPException(403, "Use Team sharing to grant access to this knowledge base")
 
 
 def get_user_organization(creator_user: Dict[str, Any]) -> Dict[str, Any]:
@@ -322,6 +329,31 @@ def get_user_organization(creator_user: Dict[str, Any]) -> Dict[str, Any]:
     
     # Fallback to system organization
     return db_manager.get_organization_by_slug("lamb")
+
+
+@router.patch("/kb/{kb_id}/files/{file_id}/metadata", response_model=UpdatedCitation, tags=["Knowledge Base Management"])
+async def edit_file_citation(kb_id: int, file_id: int, body: Citation, auth: AuthContext = Depends(get_auth_context)):
+    """Correct or clear the citation of an uploaded file without regenerating vectors."""
+    return await update_file(kb_server_manager, auth, kb_id, file_id, body)
+
+
+@router.post("/kb/{kb_id}/files/{file_id}/rebuild", response_model=RebuiltFile, tags=["Knowledge Base Management"])
+async def rebuild_file(kb_id: int, file_id: int, body: RebuildFile, auth: AuthContext = Depends(get_auth_context)):
+    """Rebuild only a retained source in a collection the caller owns."""
+    return await update_file(kb_server_manager, auth, kb_id, file_id, body)
+
+
+@router.get("/list", response_model=ListPage[dict], tags=["Knowledge Base Management"])
+async def list_owned_knowledge_bases(
+    limit: int = Query(10, ge=1, le=100),
+    offset: int = Query(0, ge=0, lt=2**63),
+    search: Optional[str] = Query(None, max_length=256),
+    sort_by: Literal["name", "created_at", "document_count"] = "created_at",
+    sort_order: Literal["asc", "desc"] = "desc",
+    auth: AuthContext = Depends(get_auth_context),
+):
+    """Search owned collections by name or description. The KB server applies the entire query."""
+    return await owned_page(kb_server_manager, auth.user, limit, offset, search, sort_by, sort_order)
 
 
 @router.get(
@@ -593,6 +625,7 @@ async def create_knowledge_base(
     Create a new knowledge base by connecting to the KB server
     """
     logger.info("Creating knowledge base via KB server")
+    team_storage(request, kb_data.access_control)
     try:
         # Authenticate creator user first to get organization context
         creator_user = await authenticate_creator_user(request)
@@ -616,6 +649,8 @@ async def create_knowledge_base(
         
         # Check if the result message indicates success regardless of status field
         if result and isinstance(result, dict):
+            from lamb.teams.workspace import created
+            created(getattr(request.state, "team_auth", None), result.get("kb_id"))
             if "message" in result and "Knowledge base created successfully" in result.get("message", ""):
                 # Fix the response to match KnowledgeBaseCreateResponse model
                 # Ensure kb_id and name are included
@@ -849,6 +884,7 @@ async def update_knowledge_base(
     Update a knowledge base by connecting to the KB server
     """
     logger.info(f"Updating knowledge base {kb_id} via KB server")
+    team_storage(request, kb_data.access_control)
     try:
         # Authenticate creator user first to get organization context
         creator_user = await authenticate_creator_user(request)

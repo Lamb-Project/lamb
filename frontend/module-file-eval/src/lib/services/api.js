@@ -55,23 +55,23 @@ const MODULE_PREFIX = '/lamb/v1/modules/file_evaluation';
  * The thrown error exposes `.code` (string) when the backend sends `{ code, message }`.
  * @param {Response} res
  */
-async function buildApiError(res) {
+export async function buildApiError(res) {
 	const text = await res.text();
-	let message = text || `HTTP ${res.status}`;
+	let message = '';
 	let code = '';
 	try {
 		const parsed = JSON.parse(text);
 		const detail = parsed?.detail;
 		if (typeof detail === 'string') {
 			message = detail;
-		} else if (detail && typeof detail === 'object') {
-			message = detail.message || text;
-			code = detail.code || '';
+		} else if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+			if (typeof detail.message === 'string') message = detail.message;
+			if (typeof detail.code === 'string') code = detail.code;
 		}
 	} catch {
 		/* not JSON */
 	}
-	return Object.assign(new Error(message), { code });
+	return Object.assign(new Error(message), { code, status: res.status });
 }
 
 /**
@@ -85,9 +85,19 @@ export async function apiFetch(path, opts = {}) {
 		...(opts.headers || {}),
 		Authorization: `Bearer ${token}`
 	};
-	const res = await fetch(url, { ...opts, headers });
-	if (!res.ok) throw await buildApiError(res);
-	return res.json();
+	// Bound list and progress reads including the JSON body. A long grade
+	// transfer is a write and must not be retried if its result is uncertain.
+	const controller = new AbortController();
+	const timer = !opts.signal && (!opts.method || opts.method === 'GET')
+		? setTimeout(() => controller.abort(), 30000)
+		: undefined;
+	try {
+		const res = await fetch(url, { ...opts, headers, signal: opts.signal ?? controller.signal });
+		if (!res.ok) throw await buildApiError(res);
+		return await res.json();
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**

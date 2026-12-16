@@ -2,8 +2,6 @@
   import { createEventDispatcher } from 'svelte';
   import { login } from '$lib/services/authService';
   import { replaceSessionWithLoginData } from '$lib/session/sessionManager';
-  import { goto } from '$app/navigation';
-  import { base } from '$app/paths';
   import { _ , locale } from '$lib/i18n';
   import { onMount } from 'svelte';
   
@@ -34,40 +32,19 @@
     try {
       const result = await login(email, password);
 
-      console.log('Login result:', result);
-      console.log('User type:', result.data?.user_type);
-
       // Check the success flag and nested data object
       if (result.success && result.data) {
-        // Check if user is an end_user and redirect to OWI
         if (result.data.user_type === 'end_user') {
-          console.log('End user detected! Redirecting to OWI...');
-          success = true;
-          message = 'Redirecting to Open WebUI...';
-
-          // Redirect to OWI with the launch URL
-          if (result.data.launch_url) {
-            console.log('Redirecting to:', result.data.launch_url);
-            window.location.href = result.data.launch_url;
-          } else {
-            // Fallback: show error if launch_url is missing
-            console.error('No launch_url in response!');
-            success = false;
-            message = 'Unable to redirect to Open WebUI. Please contact your administrator.';
-          }
+          window.location.assign(result.data.launch_url);
           return;
         }
-        console.log('Creator user detected, continuing to creator interface');
 
-        // For creator users, continue with normal login
+        // The home page reacts to this store immediately. A delayed redirect here
+        // would discard the first page the Creator opened after signing in.
         replaceSessionWithLoginData(result.data);
 
         success = true;
         message = 'Login successful!'; // Use a generic message or i18n key
-
-        setTimeout(() => {
-          goto(base + '/', { replaceState: true });
-        }, 1000);
       } else {
         // Handle login failure
         success = false;

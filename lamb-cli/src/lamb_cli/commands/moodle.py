@@ -165,6 +165,12 @@ def import_folder(source_ref: str, kb_id: Optional[int] = typer.Argument(None), 
                  + ingestion_options(chunk_size, chunk_overlap, splitter_type), session, confirm)
 
 
+@document_groups['folder'].command('reconcile')
+def folder_reconcile(batch_id: str, session: str = typer.Option(..., '--session')):
+    """Verify the destination of an interrupted batch without sending files."""
+    document_run(['folder', 'reconcile', batch_id], session)
+
+
 @document_groups['folder'].command('status')
 def folder_status(batch_id: str, session: str = typer.Option(..., '--session')):
     document_run(['folder', 'status', batch_id], session)
@@ -214,6 +220,19 @@ def import_refresh(import_id: str, session: str = typer.Option(..., '--session')
                    splitter_type: Optional[str] = typer.Option(None, '--splitter-type'),
                    confirm: Optional[str] = typer.Option(None, '--confirm')):
     document_run(['import', 'refresh', import_id] + ingestion_options(chunk_size, chunk_overlap, splitter_type), session, confirm)
+
+
+@import_app.command('reconcile')
+def import_reconcile(import_id: str, session: str = typer.Option(..., '--session'),
+                     job_id: Optional[int] = typer.Option(None, '--job-id', min=1)):
+    """Find a previously approved job without repeating an upload or replacement."""
+    document_run(['import','reconcile',import_id]+(['--job-id',str(job_id)] if job_id else []),session)
+
+
+@import_app.command('status')
+def import_status(import_id: str, session: str = typer.Option(..., '--session')):
+    """Show the current outcome and available actions for one import."""
+    document_run(['import','status',import_id],session)
 
 
 @import_app.command('finish')
@@ -285,7 +304,7 @@ def chart_list(offset: int = typer.Option(0, '--offset', min=0)):
 
 @chart_app.command('read')
 def chart_read(chart_id: str):
-    """Read the exact saved figures and timestamp of a chart."""
+    """Read the saved figures and timestamp, or a terminal deleted status."""
     run(['chart', 'read', chart_id])
 
 @chart_app.command('submissions')

@@ -1,19 +1,10 @@
-import os
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
-# API key from env. Backwards-compatible: fall back to the historical default
-# so existing installs keep working, but warn loudly — it must be overridden in
-# production (#413).
-import sys
-API_KEY = os.getenv("LAMB_API_KEY")
-if not API_KEY:
-    API_KEY = "0p3n-w3bu!"
-    print(
-        "WARNING [kb-server]: LAMB_API_KEY not set; using the insecure default token. "
-        "Set LAMB_API_KEY to a strong value in production.",
-        file=sys.stderr,
-    )
+# The token this server answers to. Local use falls back to the historical default with a
+# warning (#413); production does not start on a missing, published or short one.
+import token_policy
+API_KEY = token_policy.resolve()
 
 # Security scheme
 security = HTTPBearer(
@@ -35,7 +26,7 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
     Raises:
         HTTPException: If the token is invalid or missing
     """
-    if credentials.credentials != API_KEY:
+    if not token_policy.matches(credentials.credentials, API_KEY):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication token",

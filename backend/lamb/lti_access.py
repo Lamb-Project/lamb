@@ -91,7 +91,17 @@ def validate_global(settings):
     return {"whitelist_enabled": enabled, "allowed_instances": validate_instances(settings.get("allowed_instances", []))}
 
 
+def environment_instances():
+    """LMS installations admitted by the deployment: LTI_ALLOWED_LMS, comma-separated. Empty when
+    unset. When it is set it is checked first and in addition to what an administrator stored."""
+    import os
+    return [part.strip() for part in os.getenv("LTI_ALLOWED_LMS", "").split(",") if part.strip()]
+
+
 def require_global(db, instance):
+    deployed = environment_instances()
+    if deployed and not _listed(instance, deployed):
+        raise ValueError("This LMS is not allowed by the LAMB administrator.")
     policy = global_settings(db)
     if policy["whitelist_enabled"] and not _listed(instance, policy["allowed_instances"]):
         raise ValueError("This LMS is not allowed by the LAMB administrator.")

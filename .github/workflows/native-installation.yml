@@ -1,0 +1,38 @@
+name: Native installation
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - '.env.next.example'
+      - 'docker-compose.next*.yaml'
+      - 'scripts/*native*'
+      - 'scripts/tests/test_native_deployment.py'
+      - 'scripts/setup.sh'
+      - 'scripts/verify-deployment.sh'
+      - '.github/workflows/native-installation.yml'
+      - '.github/workflows/remote-deploy.yml'
+  pull_request:
+    paths:
+      - '.env.next.example'
+      - 'docker-compose.next*.yaml'
+      - 'scripts/*native*'
+      - 'scripts/tests/test_native_deployment.py'
+      - 'scripts/setup.sh'
+      - 'scripts/verify-deployment.sh'
+      - '.github/workflows/native-installation.yml'
+      - '.github/workflows/remote-deploy.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check setup and deployment wrappers
+        run: |
+          for wrapper in scripts/setup.sh scripts/deploy-native.sh scripts/verify-deployment.sh; do
+            bash -n "$wrapper"
+          done
+          python3 -m unittest discover -s scripts/tests -p test_native_deployment.py

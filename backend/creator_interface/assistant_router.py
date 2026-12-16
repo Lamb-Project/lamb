@@ -1,12 +1,8 @@
 from fastapi import APIRouter, Request, HTTPException, Depends, Query, Response
 from fastapi.security import HTTPBearer
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, StrictBool, ValidationError
 import httpx
 from dotenv import load_dotenv
-from lamb.owi_bridge.owi_users import OwiUserManager
-from lamb.owi_bridge.owi_group import OwiGroupManager
-from lamb.owi_bridge.owi_database import OwiDatabaseManager
-from lamb.owi_bridge.owi_model import OWIModel
 from creator_interface.openai_connect import OpenAIConnector
 from lamb.database_manager import LambDatabaseManager
 # Replaced HTTP endpoint imports with service layer
@@ -14,18 +10,25 @@ from lamb.services.assistant_service import AssistantService
 from lamb.services.rag_collections import RagCollectionsError, resolve_for_user
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.services.assistant_config_rules import config_errors, rule_inputs
+from lamb.attachment_rules import InvalidAttachmentLimit, validate_limit
+from lamb.completions.generation_options import InvalidTemperature, validate_temperature
+from lamb.assistant_model_config import InvalidModelRole, validate_model_role
 from lamb.services.organization_service import OrganizationService
+from creator_interface.assistant_defaults import read_defaults, require_defaults_admin
+from creator_interface.request_data import assistant_input, invalid, read_object
 from lamb.auth_context import AuthContext, get_auth_context
+from lamb.publication_quotas import PublicationLimitReached
+from lamb.assistant_availability import InvalidAvailability, set_enabled
+from creator_interface.list_page import ListPage
+from typing import Literal
 from typing import Optional, List, Dict, Any, Tuple, Union
 import re
 from .openai_connect import OpenAIConnector
 import json
-import time
 from fastapi.responses import JSONResponse
 import unicodedata
 from lamb.lamb_classes import Assistant
 import config
-from starlette.concurrency import run_in_threadpool
 from utils.name_sanitizer import sanitize_assistant_name_with_prefix
 from lamb.logging_config import get_logger
 
@@ -33,10 +36,17 @@ from lamb.logging_config import get_logger
 # Use LAMB_BACKEND_HOST for internal server-to-server requests
 PIPELINES_HOST = config.LAMB_BACKEND_HOST
 LAMB_BEARER_TOKEN = config.LAMB_BEARER_TOKEN
+db_manager = LambDatabaseManager()
 
 # --- Pydantic Models for Assistant Router --- #
 
+class AvailabilityChange(BaseModel):
+    enabled: StrictBool
+    model_config = {"extra": "forbid"}
+
+
 class AssistantCreateBody(BaseModel):
+    enabled: StrictBool = True
     name: str
     description: Optional[str] = ""
     instructions: Optional[str] = "" # Fallback for system_prompt
@@ -58,6 +68,7 @@ class AssistantPublishResponse(BaseModel):
 
 class AssistantCreateResponse(BaseModel):
     assistant_id: int
+    enabled: bool = True
     name: str
     description: Optional[str]
     owner: str
@@ -80,6 +91,7 @@ class AssistantGetResponse(BaseModel):
     oauth_consumer_name: Optional[str]
     published_at: Optional[int]
     published: bool # Existing field
+    enabled: bool = True
     created_at: Optional[int] = None  # Unix timestamp in seconds
     updated_at: Optional[int] = None  # Unix timestamp in seconds
     # Access control metadata (populated by get_assistant_proxy)
@@ -147,35 +159,31 @@ router = APIRouter()
 # Initialize security context for dependency injection
 security = HTTPBearer()
 
-owi_user_manager = OwiUserManager()
-db_manager = LambDatabaseManager()
-# Add OWI Manager instances
-owi_group_manager = OwiGroupManager()
-owi_db_manager = OwiDatabaseManager() # Assuming connection details are handled internally
-owi_model_manager = OWIModel(owi_db_manager) # Pass the OWI DB manager
 # --- End OWI Manager instances ---
 openai_connector = OpenAIConnector()
 
 
 @router.post('/prompt-filters/preview')
-async def preview_prompt_filters(body: Dict[str, Any], auth: AuthContext = Depends(get_auth_context)):
+def preview_prompt_filters(body: Dict[str, Any], auth: AuthContext = Depends(get_auth_context)):
     from lamb.completions.prompt_filters import validated_items, run_filters
     text = body.get('system_prompt', '')
     metadata = body.get('metadata', {})
     if not isinstance(text, str) or not isinstance(metadata, dict):
         raise HTTPException(400, 'Expected a system_prompt string and metadata object.')
     items = validated_items(metadata, text)
+    assigned = []
+    preview = run_filters(text, items, owner=auth.user.get("email"), org=auth.organization.get("id"),
+                          assigned=assigned, validate_only=body.get("validate_only") is True)
     if body.get('validate_only') is True:
         return {'valid': True}
-    return {'system_prompt': run_filters(text, items)}
+    return {'system_prompt': preview, **({"assigned_pages": assigned} if assigned else {})}
 
 
 def get_creator_user_from_token(auth_header: str) -> Optional[Dict[str, Any]]:
     """
     Get creator user from authentication token.
 
-    Tries LAMB JWT first; falls back to OWI token validation for
-    pre-migration tokens.
+    Accepts only a JWT issued by LAMB.
 
     Args:
         auth_header: The authorization header containing the token
@@ -217,28 +225,10 @@ def get_creator_user_from_token(auth_header: str) -> Optional[Dict[str, Any]]:
             if not creator_user:
                 return None
         else:
-            # --- OWI fallback for pre-migration tokens ---
-            logger.debug("LAMB JWT decode failed, trying OWI fallback")
-            user_auth = owi_user_manager.get_user_auth(auth_header)
-            if not user_auth:
-                logger.error("Invalid authentication token (both LAMB and OWI)")
-                return None
-
-            user_email = user_auth.get("email", "")
-            if not user_email:
-                logger.error("No email found in authentication token")
-                return None
-
-            creator_user = db_manager.get_creator_user_by_email(user_email)
-            if not creator_user:
-                logger.error(f"No creator user found for email: {user_email}")
-                return None
-
-            # Stored account state wins over the OWI token's role (#256)
-            from lamb.auth_context import apply_account_state
-            creator_user = apply_account_state(creator_user, user_auth.get('role'))
-            if not creator_user:
-                return None
+            # Only a token LAMB issued is a LAMB session: an Open WebUI session or API key
+            # is not offered to Open WebUI for validation any more (see lamb.auth_context).
+            logger.debug("Token is not a valid LAMB token")
+            return None
 
         # Fetch full organization data for access control
         organization_id = creator_user.get('organization_id')
@@ -338,20 +328,49 @@ def sanitize_filename(filename: str) -> str:
     return filename[:100] if filename else "assistant_export"
 
 
+@router.patch("/{assistant_id}/enabled")
+def change_availability(assistant_id: int, body: Optional[AvailabilityChange] = None,
+                        enabled: Optional[bool] = Query(None), auth: AuthContext = Depends(get_auth_context)):
+    """Set enabled in either the JSON body or the query without editing the assistant."""
+    access = auth.require_assistant_access(assistant_id, level="owner_or_admin")
+    if body is not None:
+        if enabled is not None:
+            raise HTTPException(422, detail="Pass enabled only once, in the body or the query.")
+        enabled = body.enabled
+    if enabled is None:
+        raise HTTPException(422, detail="The enabled flag is required.")
+    try:
+        changed = set_enabled(db_manager, assistant_id, enabled)
+    except InvalidAvailability as problem:
+        raise HTTPException(400, detail=problem.detail) from problem
+    if not changed:
+        raise HTTPException(404, detail="Assistant not found")
+    assistant = db_manager.get_assistant_by_id_with_publication(assistant_id)
+    if not assistant:
+        raise HTTPException(404, detail="Assistant not found")
+    assistant["is_owner"] = access == "owner"
+    assistant["access_level"] = "full" if access == "owner" else "read_only"
+    return {"success": True, "assistant_id": assistant_id, "enabled": assistant["enabled"],
+            "assistant": assistant, "message": "Assistant enabled" if assistant["enabled"] else "Assistant disabled"}
+
+
 @router.get("/capabilities")
 async def get_assistant_capabilities(auth: AuthContext = Depends(get_auth_context), request: Request = None):
     """Use the same authenticated Creator instance for discovery and writes."""
     from lamb.completions.main import list_processors_and_connectors
-    from lamb.assistant_model_config import model_configuration
+    from lamb.assistant_model_config import model_configuration, selection_policy
     from lamb.completions.org_config_resolver import OrganizationConfigResolver
     capabilities = await list_processors_and_connectors(auth=auth)
-    configured = OrganizationConfigResolver(auth.user['email']).get_global_default_model_config()
+    resolver = OrganizationConfigResolver(auth.user['email'])
+    configured = resolver.get_global_default_model_config()
+    capabilities = {**capabilities, **selection_policy(resolver, capabilities.get('connectors', {}))}
     defaults = (auth.organization.get('config') or {}).get('assistant_defaults') or {}
     from lamb.aac.brief import capability_map
     installation = await capability_map(auth, request.app.routes if request else ())
     return {**capabilities, **model_configuration(capabilities, defaults, configured), 'capability_map':installation,
-            'prompt_filters': [{'type': 'random', 'target': 'system_prompt', 'run_on': 'conversation_start',
-                                'compatible_prompt_processors': capabilities.get('prompt_processors', [])}]}
+            'prompt_filters': [{'type': kind, 'target': 'system_prompt', 'run_on': 'conversation_start',
+                                'compatible_prompt_processors': capabilities.get('prompt_processors', [])}
+                               for kind in ("random", "page")]}
 
 
 REQUIRED_PLUGIN_METADATA_KEYS = (
@@ -378,7 +397,7 @@ def validate_update_plugin_metadata(
     if raw_metadata is None:
         return None, (
             "Assistant updates must include metadata with prompt_processor, "
-            "connector, llm, and rag_processor."
+            "rag_processor and either model_role or a connector."
         )
 
     if isinstance(raw_metadata, dict):
@@ -396,8 +415,13 @@ def validate_update_plugin_metadata(
     else:
         return None, "Assistant metadata must be a JSON string or object."
 
+    try:
+        validate_model_role(metadata_dict)
+    except InvalidModelRole as exc:
+        return None, str(exc)
+    required = ("prompt_processor", "rag_processor") if "model_role" in metadata_dict else REQUIRED_PLUGIN_METADATA_KEYS
     missing_keys = [
-        key for key in REQUIRED_PLUGIN_METADATA_KEYS
+        key for key in required
         if not isinstance(metadata_dict.get(key), str) or not metadata_dict.get(key).strip()
     ]
     if missing_keys:
@@ -413,10 +437,8 @@ def validate_update_plugin_metadata(
 def _ensure_metadata_defaults(metadata_raw, owner_email: Optional[str] = None):
     """Ensure essential fields have defaults in assistant metadata.
 
-    The completion pipeline requires a valid prompt_processor, and updates require
-    prompt_processor, connector, llm and rag_processor. An assistant created with
-    minimal metadata (CLI, AAC, API) gets all four, so its first partial edit does not
-    fail (#335). connector and llm come from the owner's organization, as completions do.
+    New assistants follow the organization default. Legacy requests that supply
+    part of a named selection retain their previous completion behavior.
     """
     as_string = not isinstance(metadata_raw, dict)
     meta = {}
@@ -433,6 +455,13 @@ def _ensure_metadata_defaults(metadata_raw, owner_email: Optional[str] = None):
         meta["prompt_processor"] = "simple_augment"
     if not meta.get("rag_processor"):
         meta["rag_processor"] = "no_rag"
+    if "model_role" in meta:
+        return json.dumps(meta) if as_string else meta
+    if not meta.get("connector") and not meta.get("llm"):
+        meta.pop("connector", None)
+        meta.pop("llm", None)
+        meta["model_role"] = "default"
+        return json.dumps(meta) if as_string else meta
     if owner_email and (not meta.get("connector") or not meta.get("llm")):
         try:
             resolved = OrganizationConfigResolver(owner_email).resolve_model_for_completion(
@@ -471,9 +500,15 @@ def _merge_partial_metadata(stored_raw, incoming_raw):
     # send prompt_filters=null or an empty items list to remove them explicitly.
     if 'prompt_filters' not in incoming and 'prompt_filters' in stored:
         incoming['prompt_filters'] = stored['prompt_filters']
-    if all(isinstance(incoming.get(k), str) and incoming[k].strip() for k in REQUIRED_PLUGIN_METADATA_KEYS):
+    required = ("prompt_processor", "rag_processor", "model_role") if "model_role" in incoming else REQUIRED_PLUGIN_METADATA_KEYS
+    if all(isinstance(incoming.get(k), str) and incoming[k].strip() for k in required):
         return json.dumps(incoming) if isinstance(incoming_raw, str) else incoming
     merged = stored
+    if "model_role" in incoming:
+        merged.pop("connector", None)
+        merged.pop("llm", None)
+    elif "connector" in incoming or "llm" in incoming:
+        merged.pop("model_role", None)
     merged.update(incoming)
     return json.dumps(merged) if isinstance(incoming_raw, str) else merged
 
@@ -510,7 +545,15 @@ def prepare_assistant_body(
         metadata = _ensure_metadata_defaults(original_body.get("metadata", original_body.get("api_callback", "")),
                                              creator_user.get('email'))
         parsed_metadata = json.loads(metadata) if isinstance(metadata, str) else metadata
+        try:
+            validate_model_role(parsed_metadata)
+        except InvalidModelRole as exc:
+            return None, str(exc)
+        if isinstance(metadata, dict):
+            metadata = json.dumps(metadata)
         from lamb.completions.prompt_filters import validate_definition
+        validate_temperature(parsed_metadata)
+        validate_limit(parsed_metadata)
         validate_definition(parsed_metadata, original_body.get("system_prompt", original_body.get("instructions", "")))
         prompt_template = original_body.get("prompt_template", "")
         # Only default new, omitted templates for the built-in augmentation path.
@@ -543,11 +586,19 @@ def prepare_assistant_body(
             "RAG_collections": original_body.get("RAG_collections", "")
         }
 
+        # A partial edit must preserve the state that is live at write time.
+        if "enabled" in original_body:
+            if not isinstance(original_body["enabled"], bool):
+                return None, "enabled must be a boolean"
+            new_body["enabled"] = original_body["enabled"]
+
         # Remove None values
         new_body = {k: v for k, v in new_body.items() if v is not None}
 
         return new_body, None
 
+    except (InvalidTemperature, InvalidAttachmentLimit) as exc:
+        raise HTTPException(422, str(exc)) from exc
     except Exception as e:
         logger.error(f"Error preparing assistant body: {str(e)}")
         return None, f"Error preparing assistant body: {str(e)}"
@@ -632,7 +683,7 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
     """
     try:
         # 1. Get original request body
-        original_body = await request.json()
+        original_body = await assistant_input(request)
         original_name = original_body.get("name", "") # Store original name for error messages
 
         # 2. Authenticate user (provided by AuthContext dependency)
@@ -640,7 +691,7 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
 
         # 3. Validate that name is provided
         if not original_name or not original_name.strip():
-            raise HTTPException(status_code=400, detail="Assistant name is required")
+            invalid("name", "Assistant name is required")
 
         # 4. Sanitize name with duplicate checking
         # Create a function to check if prefixed name exists
@@ -696,6 +747,8 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
 
         from lamb.uploaded_files import validate_file_binding
         validate_file_binding(new_body["api_callback"], creator_user["email"])
+        from lamb.completions.prompt_filters import check_notepads
+        check_notepads(new_body, creator_user)
 
         # 6. Create Assistant in DB
         assistant_id = None
@@ -704,7 +757,6 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
             new_body['organization_id'] = creator_user.get('organization_id')
             assistant_object = Assistant(**new_body) # Validate against Pydantic model
             logger.info(f"Attempting direct DB create for assistant: {assistant_object.name}")
-            logger.info(f"Assistant object: {assistant_object}")
             assistant_id = db_manager.add_assistant(assistant_object)
             if assistant_id is None:
                 logger.error(f"DB create failed for '{original_name}' - likely already exists.")
@@ -712,7 +764,11 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
                     status_code=409, # Conflict
                     detail=f"An assistant named '{original_name}' already exists for this owner. Please choose a different name."
                 )
+            from lamb.teams.workspace import created
+            created(auth, assistant_id)
             logger.info(f"Successfully created assistant {assistant_id} via direct DB call.")
+        except HTTPException:
+            raise
         except ValidationError as ve:
             logger.error(f"Validation error creating Assistant object: {str(ve)}")
             raise HTTPException(status_code=422, detail=f"Validation error: {str(ve)}")
@@ -720,151 +776,20 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
             logger.error(f"Error during direct DB create: {str(e)}", exc_info=True)
             raise HTTPException(status_code=500, detail=f"Database error during assistant creation: {str(e)}")
 
-        # --- Start OWI Integration ---
-        logger.info(f"Starting OWI integration for assistant {assistant_id}")
-        try:
-            # Get admin token for OWI operations
-            admin_token = await run_in_threadpool(owi_user_manager.get_admin_user_token)
-            if not admin_token:
-                logger.error("Failed to get OWI admin token during assistant creation.")
-                # Don't fail the whole process, but log the error. Assistant is created locally.
-                # We might want to raise an error or have a retry mechanism later.
-                raise HTTPException(status_code=500, detail="Internal configuration error: OWI admin token unavailable.")
-
-            # Get OWI user details for the creator
-            owi_owner_user = owi_user_manager.get_user_by_email(creator_user['email'])
-            if not owi_owner_user or 'id' not in owi_owner_user:
-                logger.error(f"Could not find OWI user for email {creator_user['email']}")
-                # Don't fail, proceed with local publish but log issue.
-                raise HTTPException(status_code=404, detail=f"OWI User not found for owner email {creator_user['email']}. Cannot complete OWI setup.")
-
-            owi_owner_id = owi_owner_user['id']
-
-            # Define OWI group and model names
-            owi_group_name = f"assistant_{assistant_id}" # Use assistant ID for uniqueness
-            owi_model_id = str(assistant_id) # Use assistant ID for OWI model ID
-            owi_model_name = f"LAMB:{assistant_name}" # Use prefixed assistant name for display
-
-            # Create or get OWI group
-            owi_group = owi_group_manager.get_group_by_name(owi_group_name)
-            if not owi_group:
-                logger.info(f"OWI Group '{owi_group_name}' not found, creating...")
-                owi_group = owi_group_manager.create_group(
-                    name=owi_group_name,
-                    user_id=owi_owner_id,
-                    description=f"Group for assistant: {assistant_name}"
-                )
-                if not owi_group:
-                    logger.error(f"Failed to create OWI group '{owi_group_name}' for assistant {assistant_id}.")
-                    raise HTTPException(status_code=500, detail="Failed to create OWI group for assistant.")
-                logger.info(f"Successfully created OWI Group '{owi_group_name}' with ID: {owi_group.get('id')}")
-            else:
-                 logger.info(f"Found existing OWI Group '{owi_group_name}' with ID: {owi_group.get('id')}")
-
-            owi_group_id = owi_group.get('id')
-            if not owi_group_id:
-                 logger.error(f"OWI Group ID is missing for group '{owi_group_name}'.")
-                 raise HTTPException(status_code=500, detail="Failed to obtain OWI group ID.")
-
-            # Add creator user to the OWI group
-            add_user_success = owi_group_manager.add_user_to_group_by_email(owi_group_id, creator_user['email'])
-            if not add_user_success:
-                # Log error but proceed - maybe user was already added?
-                logger.warning(f"Failed to add user {creator_user['email']} to OWI group {owi_group_id}. User might already be a member.")
-
-            # Create or update OWI model with group permissions
-            created_at_ts = int(time.time())
-            
-            # Extract capabilities from assistant metadata
-            owi_capabilities = {"vision": False, "citations": True}  # Defaults
-            try:
-                metadata_str = new_body.get("metadata") or new_body.get("api_callback", "")
-                if metadata_str:
-                    metadata = json.loads(metadata_str) if isinstance(metadata_str, str) else metadata_str
-                    assistant_capabilities = metadata.get("capabilities", {})
-                    # Map assistant capabilities to OWI model capabilities
-                    owi_capabilities["vision"] = assistant_capabilities.get("vision", False)
-                    # Include image_generation if the assistant has it enabled
-                    if assistant_capabilities.get("image_generation", False):
-                        owi_capabilities["image_generation"] = True
-                    logger.info(f"Extracted capabilities for OWI model: {owi_capabilities}")
-            except (json.JSONDecodeError, AttributeError) as e:
-                logger.warning(f"Could not parse assistant metadata for capabilities: {e}. Using defaults.")
-            
-            model_created = owi_model_manager.create_model_api(
-                token=admin_token,
-                model_id=owi_model_id,
-                name=owi_model_name,
-                group_id=owi_group_id,
-                created_at=created_at_ts,
-                owned_by="lamb_v4", # System owner
-                description=new_body.get("description", ""),
-                suggestion_prompts=None,
-                capabilities=owi_capabilities,
-                params={}
-            )
-
-            if model_created:
-                logger.info(f"Successfully created OWI model '{owi_model_name}' ({owi_model_id}) linked to group {owi_group_id}.")
-            else:
-                logger.info(f"OWI model '{owi_model_name}' ({owi_model_id}) may already exist or failed to create via API. Attempting to update permissions.")
-                # If model creation failed, try adding the group to the existing model
-                model_updated = owi_model_manager.add_group_to_model_by_name(
-                    user_id=owi_owner_id, # Use owner's ID for permission check context? Old code used this.
-                    model_name=owi_model_name,
-                    group_id=owi_group_id,
-                    permission_type="read"
-                )
-                if not model_updated:
-                    logger.error(f"Failed to add group {owi_group_id} to existing OWI model '{owi_model_name}'. Manual intervention might be needed.")
-                    # Don't fail the entire process, but log the significant issue.
-                    # raise HTTPException(status_code=500, detail="Failed to update existing OWI model permissions.")
-                else:
-                    logger.info(f"Successfully added group {owi_group_id} permissions to existing OWI model '{owi_model_name}'.")
-
-        except Exception as owi_error:
-            logger.exception(f"Error during OWI integration for assistant {assistant_id}: {str(owi_error)}")
-            # Allow process to continue to local publish, but raise an error indicating partial success.
-            raise HTTPException(status_code=500, detail=f"Assistant created locally, but failed during OWI integration: {str(owi_error)}")
-        # --- End OWI Integration ---
-
-
-        # 6. Publish Assistant in DB (Local Record)
-        # Use the OWI group ID obtained above
-        # group_id = f"assistant_{assistant_id}" # Old way
-        local_group_id = owi_group_id # Use OWI group ID for local publish record consistency
-        local_group_name = owi_group_name # Use OWI group name
-        oauth_consumer_name = "" # create the assitant as unpublished 
-
-        logger.info(f"Attempting direct DB publish for assistant {assistant_id} using OWI Group ID {local_group_id}")
         try:
             publish_success = db_manager.publish_assistant(
                 assistant_id=assistant_id,
-                assistant_name=assistant_name, # This seems correct based on old code's usage
+                assistant_name=assistant_name,
                 assistant_owner=creator_user['email'],
-                group_id=local_group_id,
-                group_name=local_group_name,
-                oauth_consumer_name=None # This is used for the OAuth mapping in OWI
+                group_id=f"assistant_{assistant_id}",
+                group_name=f"assistant_{assistant_id}",
+                oauth_consumer_name=None,
             )
-            if not publish_success:
-                # Check if it failed due to existing OAuth name conflict
-                existing_pub = db_manager.get_published_assistant_by_oauth_consumer(oauth_consumer_name)
-                if existing_pub:
-                     error_detail = f"Assistant created and OWI setup possibly done, but local publish failed: OAuth Consumer Name '{oauth_consumer_name}' is already in use locally."
-                     logger.error(error_detail)
-                     # Return a 409 conflict, but the assistant IS created.
-                     # Maybe return the created assistant ID with an error message?
-                     # For now, stick to raising 409.
-                     raise HTTPException(status_code=409, detail=error_detail) # Conflict
-                else:
-                     error_detail = f"Assistant created and OWI setup possibly done, but local publish failed: Database error during publish for assistant {assistant_id}."
-                     logger.error(error_detail)
-                     raise HTTPException(status_code=500, detail=error_detail)
-            logger.info(f"Successfully published assistant {assistant_id} via direct DB call.")
-        except Exception as e:
-            logger.exception(f"Error during direct DB publish for assistant {assistant_id} (after OWI setup): {str(e)}")
-            # The assistant and OWI parts are likely done, but the final local publish failed.
-            raise HTTPException(status_code=500, detail=f"Assistant created and OWI setup possibly done, but database error during final local publish step: {str(e)}")
+        except Exception as exc:
+            logger.exception("Could not publish new assistant %s", assistant_id)
+            raise HTTPException(500, f"Assistant {assistant_id} was created, but publication failed.") from exc
+        if not publish_success:
+            raise HTTPException(500, f"Assistant {assistant_id} was created, but publication failed.")
 
         # 7. Fetch Final State from DB
         logger.info(f"Fetching final state for assistant {assistant_id} directly from DB.")
@@ -877,6 +802,7 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
         # Create a dictionary with the required data
         return {
             "assistant_id": final_assistant_data.get('id'),
+            "enabled": final_assistant_data['enabled'],
             "name": final_assistant_data.get('name'),
             "description": final_assistant_data.get('description'),
             "owner": final_assistant_data.get('owner'),
@@ -1151,70 +1077,50 @@ Example Success Response:
 }
 ```
     """,
-    response_model=AssistantListPaginatedResponse,
+    response_model=Union[AssistantListPaginatedResponse, ListPage[AssistantGetResponse]],
     dependencies=[Depends(security)],
     responses={
 })
-async def get_assistants_proxy(
+def get_assistants_proxy(
     request: Request,
     auth: AuthContext = Depends(get_auth_context),
     limit: int = Query(10, ge=1, le=100, description="Number of assistants per page"),
-    offset: int = Query(0, ge=0, description="Offset for pagination")
+    offset: int = Query(0, ge=0, lt=2**63, description="Offset for pagination"),
+    search: Optional[str] = Query(None, max_length=256),
+    status: Optional[Literal["published", "unpublished"]] = Query(None),
+    sort_by: Literal["name", "created_at", "updated_at", "id"] = Query("id"),
+    sort_order: Literal["asc", "desc"] = Query("desc"),
+    owner: Optional[str] = Query(None, min_length=1, max_length=320, description="Administrator only"),
+    organization_id: Optional[int] = Query(None, ge=1, lt=2**63, description="Administrator only"),
+    page_info: bool = Query(False, description="Return the standard data, pagination, filters and sort envelope"),
 ):
-    """
-    Proxy endpoint that forwards request to get assistants for the authenticated user with pagination.
-    """
+    """List the caller's assistants by default, or an explicitly authorized admin scope."""
+    from lamb.list_query import page_data
+    filters = {"search": search, "status": status, "owner": owner, "organization_id": organization_id}
+    if owner is not None or organization_id is not None:
+        if not auth.is_system_admin:
+            current_org = auth.organization.get("id")
+            if not auth.is_org_admin or not current_org or organization_id not in (None, current_org):
+                raise HTTPException(403, detail="Only administrators can filter within their organization.")
+            organization_id = current_org
+        owner_email = owner.strip() if owner is not None else None
+        if owner is not None and (not owner_email or owner_email == "deleted_assistant@owi.com"):
+            raise HTTPException(422, detail="Supply an active owner email.")
+    else:
+        owner_email = auth.user["email"]
+        if not owner_email:
+            raise HTTPException(403, detail="No Creator account.")
     try:
-        creator_user = auth.user
-        
-
-        # BYPASS INTERNAL API - Direct database access
-        logger.info(f"[DEBUG] get_assistants_proxy: BYPASSING internal API, using direct database access")
-        
-        # Initialize database manager
-        db_manager = LambDatabaseManager()
-        
-        # Get assistants directly from database
-        owner_email = creator_user.get('email')
-        logger.info(f"[DEBUG] get_assistants_proxy: Fetching assistants for owner: {owner_email}")
-        
-        assistants_list, total_count = db_manager.get_assistants_by_owner_paginated(
-            owner=owner_email,
-            limit=limit,
-            offset=offset
+        assistants, total = db_manager.get_assistants_by_owner_paginated(
+            owner=owner_email, limit=limit, offset=offset, organization_id=organization_id,
+            search=search, status=status, sort_by=sort_by, sort_order=sort_order,
         )
-        
-        logger.info(f"[DEBUG] get_assistants_proxy: Database returned {len(assistants_list)} assistants, total count: {total_count}")
-        
-        # Format the response to match expected structure
-        paginated_data = {
-            "assistants": assistants_list,
-            "total_count": total_count
-        }
-        
-        logger.info(f"[DEBUG] get_assistants_proxy: Formatted response data: {paginated_data}")
-        
-        # Ensure metadata is populated from api_callback if empty for each assistant
-        if 'assistants' in paginated_data:
-            for assistant in paginated_data['assistants']:
-                if not assistant.get('metadata') and assistant.get('api_callback'):
-                    assistant['metadata'] = assistant['api_callback']
-                    logger.info(f"Populated metadata from api_callback for assistant {assistant.get('id')}")
-
-        # Pydantic validation against AssistantListPaginatedResponse happens automatically
-        return paginated_data
-
-    except httpx.RequestError as e:
-        logger.error(f"Error forwarding request to get assistants: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error forwarding request: {str(e)}")
-    except HTTPException as he:
-        raise he  # Re-raise HTTP exceptions
-    except Exception as e:
-        logger.error(f"Internal server error in get_assistants_proxy: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Internal server error: {str(e)}")
-
+    except Exception as exc:
+        logger.exception("Could not load assistants")
+        raise HTTPException(500, detail="Could not load assistants.") from exc
+    if page_info:
+        return page_data(assistants, total, limit, offset, filters, sort_by, sort_order)
+    return {"assistants": assistants, "total_count": total}
 
 @router.post(
     "/generate_assistant_description",
@@ -1254,7 +1160,7 @@ async def generate_assistant_description(request: Request):
     Generate a description for an assistant using the configured OpenAI model
     """
     try:
-        body = await request.json()
+        body = await read_object(request)
         description = await openai_connector.generate_assistant_description(body)
         return {
             "description": description,
@@ -1315,8 +1221,7 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
     logger.info(f"Received update request for assistant ID: {assistant_id}")
     try:
         # Get the original request body
-        original_body = await request.json()
-        logger.info(f"Original request body for update: {original_body}")
+        original_body = await assistant_input(request)
 
         creator_user = auth.user
         logger.info(f"User {creator_user.get('email')} attempting to update assistant {assistant_id}.")
@@ -1335,6 +1240,8 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
         # Merge: fill in missing fields from current assistant so partial
         # updates don't wipe existing values
         current_metadata_str = current.api_callback or "{}"
+        if "api_callback" in original_body and "metadata" not in original_body:
+            original_body["metadata"] = original_body["api_callback"]
         merge_defaults = {
             "name": current.name,
             "description": current.description or "",
@@ -1393,6 +1300,8 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
         new_body["owner"] = current.owner
         from lamb.uploaded_files import validate_file_binding
         validate_file_binding(new_body["api_callback"], current.owner)
+        from lamb.completions.prompt_filters import check_notepads
+        check_notepads(new_body, creator_user, current)
 
         # Checked only when the configuration changes, so an unrelated edit never fails
         # on settings saved before these rules existed (#335).
@@ -1404,7 +1313,6 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
             if problems:
                 raise HTTPException(status_code=400, detail=" ".join(problems))
 
-        logger.info(f"Prepared body for update (Assistant ID {assistant_id}): {new_body}")
 
         # Create a mock request object with the prepared body
         from unittest.mock import Mock
@@ -1428,7 +1336,10 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
         assistant_obj = Assistant(**new_body)
         
         # Update via service layer
-        success = assistant_service.update_assistant(assistant_id, assistant_obj)
+        try:
+            success = assistant_service.update_assistant(assistant_id, assistant_obj)
+        except InvalidAvailability as problem:
+            raise HTTPException(400, detail=problem.detail) from problem
         
         if not success:
             raise HTTPException(status_code=404, detail=f"Assistant {assistant_id} not found or update failed")
@@ -1511,6 +1422,10 @@ async def delete_assistant_proxy(assistant_id: int, request: Request, auth: Auth
         # Initialize service  
         assistant_service = AssistantService()
         
+        if getattr(auth, "team", None):
+            from lamb.teams.workspace import delete_draft
+            return delete_draft(db_manager, auth, assistant_id)
+
         # Soft delete via service layer
         result = assistant_service.soft_delete_assistant_by_id(assistant_id)
 
@@ -1532,212 +1447,9 @@ async def delete_assistant_proxy(assistant_id: int, request: Request, auth: Auth
             status_code=500, detail=f"Internal server error: {str(e)}")
 
 
-@router.post(
-    "/upload_files",
-    tags=["Knowledge Base Management"],
-    summary="Upload Files",
-    description="""Upload files to a specified knowledge base in OpenWebUI using admin credentials.
-    Requires multipart/form-data with 'files' (one or more file uploads) and 'kb_id' fields.
-
-Example Request:
-```bash
-curl -X POST 'http://localhost:8000/creator/assistant/upload_files' \\
-  -H 'Authorization: Bearer <user_token>' \\
-  -F 'kb_id=kb_uuid_xyz' \\
-  -F 'files=@/path/to/document1.pdf' \\
-  -F 'files=@/path/to/document2.txt'
-```
-
-Example Success Response:
-```json
-{
-  "message": "Files processed",
-  "files": [
-    {
-      "filename": "document1.pdf",
-      "file_id": "file_uuid_123",
-      "status": "success",
-      "error": null
-    },
-    {
-      "filename": "document2.txt",
-      "file_id": "file_uuid_456",
-      "status": "success",
-      "error": null
-    }
-  ]
-}
-```
-Example Response with Errors:
-```json
-{
-  "message": "Files processed",
-  "files": [
-    {
-      "filename": "document1.pdf",
-      "file_id": "file_uuid_123",
-      "status": "success",
-      "error": null
-    },
-    {
-      "filename": "unsupported.zip",
-      "status": "error",
-      "error": "Upload failed: {"detail":"File type not supported"}",
-      "file_id": null
-    }
-  ]
-}
-```
-    """,
-    response_model=FileUploadResponse,
-    dependencies=[Depends(security)],
-    responses={
-})
-async def upload_files(request: Request, auth: AuthContext = Depends(get_auth_context)):
-    """
-    Upload files to a knowledge base using admin credentials.
-    Workflow:
-    1. Authenticate user
-    2. Upload files to OWI API
-    3. Add files to the specified knowledge base
-    """
-    logger.info("Received request to upload files")
-    try:
-        creator_user = auth.user
-        logger.info(f"Creator user authenticated: {creator_user.get('email')}")
-
-        # Get admin token for OWI API operations
-        logger.info("Getting admin token...")
-        admin_token = await run_in_threadpool(owi_user_manager.get_admin_user_token)
-        if not admin_token:
-            logger.error("Failed to get admin token")
-            raise HTTPException(
-                status_code=500,
-                detail="Failed to get admin token"
-            )
-        logger.info("Successfully got admin token")
-
-        # Parse multipart form data
-        form = await request.form()
-        files = form.getlist('files')
-        kb_id = form.get('kb_id')
-
-        if not files:
-            raise HTTPException(status_code=400, detail="No files provided")
-        if not kb_id:
-            raise HTTPException(
-                status_code=400, detail="No knowledge base ID provided")
-
-        logger.info(f"Uploading {len(files)} files to knowledge base {kb_id}")
-
-        # Process each file
-        uploaded_files = []
-        async with httpx.AsyncClient() as client:
-            for file in files:
-                try:
-                    # Prepare the file for upload
-                    file_content = await file.read()  # Read the file content
-                    files_data = {
-                        'file': (
-                            file.filename,
-                            file_content,
-                            file.content_type
-                        )
-                    }
-
-                    # First, upload the file to get a file ID
-                    # Add trailing slash
-                    file_upload_url = f"{owi_user_manager.OWI_API_BASE_URL}/files/"
-                    upload_response = await client.post(
-                        file_upload_url,
-                        headers={
-                            "Authorization": f"Bearer {admin_token}",
-                            "Accept": "application/json"
-                        },
-                        files=files_data
-                    )
-
-                    if not upload_response.is_success:
-                        logger.error(
-                            f"Failed to upload file {file.filename}: {upload_response.text}")
-                        uploaded_files.append({
-                            'filename': file.filename,
-                            'status': 'error',
-                            'error': f"Upload failed: {upload_response.text}"
-                        })
-                        continue
-
-                    file_data = upload_response.json()
-                    # OpenWebUI returns 'id' not 'file_id'
-                    file_id = file_data.get('id')
-
-                    if not file_id:
-                        error_msg = "No file ID received in response"
-                        logger.error(f"{error_msg} for {file.filename}")
-                        uploaded_files.append({
-                            'filename': file.filename,
-                            'status': 'error',
-                            'error': error_msg
-                        })
-                        continue
-
-                    # Add file to knowledge base
-                    kb_response = await client.post(
-                        f"{owi_user_manager.OWI_API_BASE_URL}/knowledge/{kb_id}/file/add",
-                        headers={
-                            "Authorization": f"Bearer {admin_token}",
-                            "Content-Type": "application/json",
-                            "Accept": "application/json"
-                        },
-                        json={"file_id": file_id}
-                    )
-
-                    if not kb_response.is_success:
-                        error_msg = f"Failed to add to knowledge base: {kb_response.text}"
-                        logger.error(f"{error_msg} for file {file_id}")
-                        uploaded_files.append({
-                            'filename': file.filename,
-                            'file_id': file_id,
-                            'status': 'error',
-                            'error': error_msg
-                        })
-                        continue
-
-                    uploaded_files.append({
-                        'filename': file.filename,
-                        'file_id': file_id,
-                        'status': 'success'
-                    })
-                    logger.info(f"Successfully processed file {file.filename}")
-
-                except Exception as e:
-                    logger.error(
-                        f"Error processing file {file.filename}: {str(e)}")
-                    uploaded_files.append({
-                        'filename': file.filename,
-                        'status': 'error',
-                        'error': str(e)
-                    })
-
-        if not uploaded_files:
-            raise HTTPException(
-                status_code=500,
-                detail="Failed to upload any files"
-            )
-
-        return {
-            "message": "Files processed",
-            "files": uploaded_files
-        }
-
-    except HTTPException as he:
-        raise he
-    except Exception as e:
-        logger.error(f"Unexpected error in upload_files: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Error uploading files: {str(e)}"
-        )
+@router.post("/upload_files", deprecated=True, dependencies=[Depends(get_auth_context)])
+async def upload_files():
+    raise HTTPException(410, "Use the knowledge base ingestion API for this collection.")
 
 
 @router.get(
@@ -1958,6 +1670,10 @@ async def publish_assistant(assistant_id: int, publish_request: PublishRequest, 
         logger.info(f"Successfully processed publish request for assistant {assistant_id}. Returning updated data.")
         return updated_assistant_data
 
+    except InvalidAvailability as problem:
+        raise HTTPException(400, detail=problem.detail) from problem
+    except PublicationLimitReached as problem:
+        raise HTTPException(403, detail=str(problem)) from problem
     except HTTPException as he:
         # Log specific HTTP exceptions raised within the logic
         logger.error(f"HTTPException during publish/unpublish for assistant {assistant_id}: Status={he.status_code}, Detail={he.detail}")
@@ -2003,13 +1719,12 @@ async def get_assistant_defaults_for_current_user(request: Request, auth: AuthCo
     description="""Updates the organization-scoped assistant_defaults.""",
     dependencies=[Depends(security)]
 )
-async def update_organization_assistant_defaults(slug: str, request: Request):
+async def update_organization_assistant_defaults(
+    slug: str, request: Request, auth: AuthContext = Depends(get_auth_context)
+):
+    require_defaults_admin(auth, slug)
     try:
-        # Call the core organization assistant defaults update function directly
-        logger.info(f"Updating assistant defaults for organization {slug} via direct call")
-        # Parse request body
-        body = await request.json()
-        assistant_defaults = body.get('assistant_defaults', body)
+        assistant_defaults = await read_defaults(request, wrapped=True)
         
         # Use OrganizationService to update defaults
         org_service = OrganizationService()

@@ -3,25 +3,40 @@ Organization management router for creator interface
 Provides admin endpoints to manage organizations through the creator interface
 """
 
+import sqlite3
+
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import Response
+from lamb.services.assistant_usage import add_profile_usage, assistant_usage
 from lamb.moodle.connection import public_user_config
 from fastapi import APIRouter, HTTPException, Depends, Query, Request
 from fastapi.security import HTTPBearer
-from pydantic import BaseModel, Field
-from typing import List, Dict, Any, Optional
+from pydantic import BaseModel, Field, StrictBool
+from typing import List, Dict, Any, Optional, Literal
 import httpx
 import json
 import time
 from datetime import datetime
+from creator_interface.request_data import invalid, read_object, text_fields
 from lamb.auth_context import AuthContext, get_auth_context, _build_auth_context
 import config
 from lamb.database_manager import LambDatabaseManager
+from lamb.organization_migration import MigrationConflict
 from lamb.logging_config import get_logger
-from lamb.owi_bridge.owi_users import OwiUserManager
+from lamb.completions import ollama_context
 from lamb.services import OrganizationService
+from creator_interface.assistant_defaults import read_defaults, require_defaults_admin
 from schemas import BulkUserActionRequest
 
+from creator_interface.creator_move_router import router as creator_move_router
+
 # Initialize router
+from . import image_settings
+from lamb.attachment_rules import site_ceiling
+from lamb.completions import image_access
+
 router = APIRouter()
+router.include_router(creator_move_router)
 security = HTTPBearer()
 
 # Initialize database manager
@@ -71,8 +86,8 @@ def get_user_organization_admin_info(auth_header: str) -> Optional[Dict[str, Any
         
         return {
             'user_id': user_id,
-            'user_email': user_details['user_email'],
-            'user_name': user_details['user_name'],
+            'user_email': creator_user['email'],
+            'user_name': creator_user['name'],
             'organization_id': org_id,
             'organization': organization,
             'role': 'admin'
@@ -148,6 +163,26 @@ async def verify_organization_admin_access(request: Request, organization_id: Op
         logger.error(f"Error verifying organization admin access: {e}")
         raise HTTPException(status_code=500, detail="Authorization check failed")
 
+def is_protected_from(admin_info: Dict[str, Any], user: Dict[str, Any]) -> bool:
+    """True when the caller is an organization admin and the target is a system administrator.
+
+    System administrators belong to the system organization, so that organization's admins meet
+    them in every user route below. Resetting the password of one made the caller a system
+    administrator (review of 13 December 2026).
+    """
+    if admin_info.get('role') == 'system_admin' or not user:
+        return False
+    # get_creator_user_by_id carries no role; the lookup by address does.
+    account = db_manager.get_creator_user_by_email(user.get('user_email') or user.get('email') or '')
+    return bool(account) and account.get('role') == 'admin'
+
+
+def refuse_system_administrator_target(admin_info: Dict[str, Any], user: Dict[str, Any]) -> None:
+    if is_protected_from(admin_info, user):
+        raise HTTPException(status_code=403,
+                            detail="Only a system administrator can change a system administrator's account")
+
+
 # Pydantic models for API requests/responses
 class OrganizationCreate(BaseModel):
     slug: str = Field(..., description="URL-friendly unique identifier")
@@ -215,69 +250,104 @@ async def verify_admin_access(request: Request) -> str:
     return auth_header
 
 
+# Configuration returned to the admin UI retains its shape and key status flags.
+_CONFIGURED_FLAGS = {"api_key", "apikey", "api_token", "signup_key"}
+_PRIVATE_CONFIG_FIELDS = _CONFIGURED_FLAGS | {
+    "authorization", "credentials", "external_service_keys", "headers",
+    "consumer_key", "private_key", "access_key", "secret_key",
+}
+
+
 def sanitize_org_config(config: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    SECURITY: Remove sensitive API keys from organization config before sending to frontend.
-    
-    Transforms API key fields to boolean indicators:
-        "api_key": "sk-xxx" -> "api_key_configured": true
-        "apikey": "xxx" -> "apikey_configured": true
-    
-    Args:
-        config: Raw organization configuration dict
-        
-    Returns:
-        Sanitized config dict with API keys replaced by boolean indicators
-    """
-    import copy
-    
-    if not config or not isinstance(config, dict):
-        return config
-    
-    safe_config = copy.deepcopy(config)
-    
-    # Sanitize provider API keys in setups
-    if 'setups' in safe_config:
-        for setup_name, setup in safe_config['setups'].items():
-            if not isinstance(setup, dict):
-                continue
-            providers = setup.get('providers', {})
-            if not isinstance(providers, dict):
-                continue
-            for provider_name, provider_config in providers.items():
-                if not isinstance(provider_config, dict):
-                    continue
-                # Handle 'api_key' field
-                if 'api_key' in provider_config:
-                    provider_config['api_key_configured'] = bool(provider_config['api_key'])
-                    del provider_config['api_key']
-                # Handle 'apikey' field (alternate spelling)
-                if 'apikey' in provider_config:
-                    provider_config['apikey_configured'] = bool(provider_config['apikey'])
-                    del provider_config['apikey']
-    
-    # Sanitize KB server API key
-    if 'kb_server' in safe_config and isinstance(safe_config['kb_server'], dict):
-        kb_server = safe_config['kb_server']
-        if 'api_key' in kb_server:
-            kb_server['api_key_configured'] = bool(kb_server['api_key'])
-            del kb_server['api_key']
-        if 'apikey' in kb_server:
-            kb_server['apikey_configured'] = bool(kb_server['apikey'])
-            del kb_server['apikey']
-        # Also handle 'api_token' for KB server
-        if 'api_token' in kb_server:
-            kb_server['api_token_configured'] = bool(kb_server['api_token'])
-            del kb_server['api_token']
-    
-    # Sanitize features signup key (sensitive for organization access)
-    if 'features' in safe_config and isinstance(safe_config['features'], dict):
-        features = safe_config['features']
-        if 'signup_key' in features:
-            features['signup_key_configured'] = bool(features['signup_key'])
-            del features['signup_key']
-    
-    return safe_config
+    """Remove stored credentials from the admin UI's configuration view."""
+    def sanitize(value):
+        if isinstance(value, list):
+            return [sanitize(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+
+        safe = {}
+        for key, item in value.items():
+            field = key.lower().replace("-", "_")
+            if field in _CONFIGURED_FLAGS:
+                safe[f"{key}_configured"] = bool(item)
+            elif field not in _PRIVATE_CONFIG_FIELDS and not field.endswith(
+                ("token", "secret", "password", "api_key", "apikey", "private_key", "_secret_key", "_admin_key")
+            ):
+                safe[key] = sanitize(item)
+        return safe
+
+    return sanitize(config)
+
+
+# Export only explicitly supported settings. A mapping describes fixed fields,
+# a one-element list describes a list, and a type or tuple of types describes a scalar.
+_MODEL_SELECTION = {"provider": str, "model": str}
+_PROVIDER_EXPORT = {"enabled": bool, "models": [str], "default_model": str}
+_KB_EXPORT = {
+    "embedding_model": str,
+    "collection_defaults": {"chunk_size": int, "chunk_overlap": int},
+}
+_ORGANIZATION_EXPORT = {
+    "version": str,
+    "features": {
+        "api_access": bool, "mcp_enabled": bool, "lti_publishing": bool,
+        "rag_enabled": bool, "sharing_enabled": bool, "signup_enabled": bool,
+    },
+    "limits": {"usage": {
+        "tokens_per_month": int, "max_assistants": int,
+        "max_assistants_per_user": int, "storage_gb": (int, float),
+    }},
+    "metadata": {"created_from_system": bool, "system_managed": bool},
+    "assistant_defaults": {
+        "connector": str, "llm": str, "prompt_processor": str, "rag_processor": str,
+    },
+    "kb_server": _KB_EXPORT,
+    "models": {"available": [str]},
+}
+_SETUP_EXPORT = {
+    "name": str, "is_default": bool, "global_default_model": _MODEL_SELECTION,
+    "small_fast_model": _MODEL_SELECTION, "knowledge_base": _KB_EXPORT,
+    "library": {"allowed_import_plugins": [str]},
+    "providers": {name: _PROVIDER_EXPORT for name in (
+        "openai", "ollama", "anthropic", "google", "openrouter", "llm",
+    )},
+}
+
+
+def _export_fields(value, fields):
+    if not isinstance(value, dict):
+        return {}
+
+    output = {}
+    for key, schema in fields.items():
+        field = value.get(key)
+        if isinstance(schema, dict) and isinstance(field, dict):
+            output[key] = _export_fields(field, schema)
+        elif isinstance(schema, list) and isinstance(field, list):
+            output[key] = [item for item in field if type(item) is schema[0]]
+        elif type(field) in (schema if isinstance(schema, tuple) else (schema,)):
+            output[key] = field
+    return output
+
+
+def export_org_config(config: Dict[str, Any]) -> Dict[str, Any]:
+    """Project saved settings onto the public export format."""
+    exported = _export_fields(config, _ORGANIZATION_EXPORT)
+    setups = config.get("setups") if isinstance(config, dict) else None
+    if isinstance(setups, dict):
+        exported["setups"] = {
+            name: _export_fields(setup, _SETUP_EXPORT)
+            for name, setup in setups.items()
+            if isinstance(setup, dict)
+        }
+    return exported
+
+
+def _kb_token(kb_url: str, kb_server: Dict[str, Any], organization: Dict[str, Any]) -> str:
+    """The token for a request this router sends to an organization's KB server (lamb.kb_destination)."""
+    from lamb import kb_destination
+    return kb_destination.token_for(kb_url, (kb_server or {}).get('api_key'), (organization or {}).get('slug', '')) or ""
 
 
 def sanitize_organization(org: Dict[str, Any]) -> Dict[str, Any]:
@@ -1027,9 +1097,9 @@ class MigrationValidateRequest(BaseModel):
 
 class MigrationRequest(BaseModel):
     target_organization_slug: str = Field(..., description="Target organization slug")
-    conflict_strategy: str = Field(default="rename", description="Conflict resolution strategy: 'rename', 'skip', or 'fail'")
-    preserve_admin_roles: bool = Field(default=False, description="Keep old organization admins as admins in target organization")
-    delete_source: bool = Field(default=False, description="Delete source organization after successful migration")
+    conflict_strategy: Literal["rename", "skip", "fail"] = Field(default="rename", description="Conflict resolution strategy: 'rename', 'skip', or 'fail'")
+    preserve_admin_roles: StrictBool = Field(default=False, description="Keep old organization admins as admins in target organization")
+    delete_source: StrictBool = Field(default=False, description="Retire the source only if all records moved. Any retained records cancel the transfer.")
 
 @router.post(
     "/organizations/{slug}/migration/validate",
@@ -1115,7 +1185,7 @@ async def validate_organization_migration(
         raise
     except Exception as e:
         logger.error(f"Error validating migration: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Migration preview unavailable.") from e
 
 @router.post(
     "/organizations/{slug}/migrate",
@@ -1194,53 +1264,26 @@ async def migrate_organization(
         validation_result = db_manager.validate_migration(source_org['id'], target_org['id'])
         if not validation_result.get('can_migrate'):
             raise HTTPException(
-                status_code=400,
+                status_code=409 if validation_result.get("blocking_resources") else 400,
                 detail=validation_result.get('error', 'Migration validation failed')
             )
         
-        # Execute migration
-        migration_report = db_manager.migrate_organization_comprehensive(
+        return db_manager.migrate_organization_comprehensive(
             source_org_id=source_org['id'],
             target_org_id=target_org['id'],
             source_org_slug=source_org['slug'],
             conflict_strategy=migration_data.conflict_strategy,
-            preserve_admin_roles=migration_data.preserve_admin_roles
+            preserve_admin_roles=migration_data.preserve_admin_roles,
+            delete_source=migration_data.delete_source,
         )
-        
-        if not migration_report.get('success'):
-            raise HTTPException(
-                status_code=500,
-                detail=migration_report.get('error', 'Migration failed')
-            )
-        
-        # Add warnings for renamed resources
-        warnings = []
-        assistants_renamed = migration_report.get('conflicts_resolved', {}).get('assistants_renamed', 0)
-        templates_renamed = migration_report.get('conflicts_resolved', {}).get('templates_renamed', 0)
-        
-        if assistants_renamed > 0:
-            warnings.append(f"{assistants_renamed} assistant(s) were renamed due to conflicts")
-        if templates_renamed > 0:
-            warnings.append(f"{templates_renamed} template(s) were renamed due to conflicts")
-        
-        migration_report['warnings'] = warnings
-        
-        # Optionally delete source organization
-        if migration_data.delete_source:
-            delete_success = db_manager.delete_organization(source_org['id'])
-            if not delete_success:
-                warnings.append(f"Migration succeeded but failed to delete source organization '{slug}'")
-                migration_report['warnings'] = warnings
-            else:
-                logger.info(f"Source organization '{slug}' deleted after successful migration")
-        
-        return migration_report
-        
+
     except HTTPException:
         raise
+    except MigrationConflict as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except Exception as e:
-        logger.error(f"Error during migration: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Organization migration failed")
+        raise HTTPException(status_code=500, detail="Migration failed. No changes were saved.") from e
 
 # Configuration management endpoints
 
@@ -1479,7 +1522,7 @@ async def get_organization_usage(
     "/organizations/{slug}/export",
     tags=["Organization Management"],
     summary="Export Organization Configuration",
-    description="""Export organization configuration as JSON.
+    description="""Export portable organization settings and resource counts as JSON.
 
 Example Request:
 ```bash
@@ -1535,7 +1578,7 @@ async def export_organization(
             "organization": {
                 "slug": org['slug'],
                 "name": org['name'],
-                "config": org['config']
+                "config": export_org_config(org['config'])
             },
             "statistics": db_manager.count_organization_resources(org['id'])
         }
@@ -1544,9 +1587,9 @@ async def export_organization(
             
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error(f"Error exporting organization: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Error exporting organization")
+        raise HTTPException(status_code=500, detail="Failed to export organization") from None
 
 @router.post(
     "/organizations/system/sync",
@@ -1605,7 +1648,7 @@ async def sync_system_organization(
 
         return {
             "message": "System organization synced successfully",
-            "organization": updated_org
+            "organization": sanitize_organization(updated_org)
         }
             
     except HTTPException:
@@ -1644,6 +1687,8 @@ class OrgAdminApiSettings(BaseModel):
     openai_api_key: Optional[str] = Field(None, description="OpenAI API key")
     openai_base_url: Optional[str] = Field(None, description="OpenAI API base URL (from OPENAI_BASE_URL env var)")
     ollama_base_url: Optional[str] = Field(None, description="Ollama server base URL (from OLLAMA_BASE_URL env var)")
+    ollama_context_windows: Optional[ollama_context.Windows] = Field(
+        None, description="Ollama context tokens by exact model ID. Omit to keep existing values or send {} to reset.")
     available_models: Optional[List[str]] = Field(None, description="List of available models (deprecated)")
     model_limits: Optional[Dict[str, Any]] = Field(None, description="Model usage limits")
     selected_models: Optional[Dict[str, List[str]]] = Field(None, description="Selected models per provider")
@@ -1662,6 +1707,8 @@ class KBTestRequest(BaseModel):
     api_key: str = Field(..., description="API key to test")
 
 class OrgUserResponse(BaseModel):
+    image_access: Optional[bool] = None
+    image_default: bool = False
     id: int
     email: str
     name: str
@@ -1849,16 +1896,9 @@ async def list_organization_users(request: Request, org: Optional[str] = None):
         org_id = admin_info['organization_id']
         
         users = db_manager.get_organization_users(org_id)
-        owi_manager = OwiUserManager()
-        
-        # Get enabled status for each user from OWI auth system
+        default_images = image_access.default_access(image_access.google(admin_info['organization'].get('config') or {}))
         user_responses = []
         for user in users:
-            enabled_status = owi_manager.get_user_status(user['email'])
-            if enabled_status is None:
-                enabled_status = True  # Default to enabled if status can't be determined
-                logger.warning(f"Could not determine enabled status for user {user['email']}, defaulting to enabled")
-            
             # Parse user_config from JSON string if needed
             raw_config = user.get('user_config', {})
             if isinstance(raw_config, str):
@@ -1870,10 +1910,11 @@ async def list_organization_users(request: Request, org: Optional[str] = None):
                 user_config = raw_config if raw_config else {}
 
             user_responses.append(OrgUserResponse(
+                image_access=image_access.override(user_config, org_id), image_default=default_images,
                 id=user['id'],
                 email=user['email'],
                 name=user['name'],
-                enabled=enabled_status,
+                enabled=bool(user["enabled"]),
                 created_at=user.get('joined_at', 0),
                 role=user.get('role', 'member'),
                 user_type=user.get('user_type', 'creator'),
@@ -1943,12 +1984,8 @@ async def create_organization_user(request: Request, user_data: OrgAdminUserCrea
             logger.warning(f"Failed to assign member role to user {user_id}")
         
         # Set enabled status if needed
-        if not user_data.enabled:
-            # Disable the user in OWI auth system
-            owi_manager = OwiUserManager()
-            if not owi_manager.update_user_status(user_data.email, False):
-                logger.warning(f"Failed to disable user {user_data.email} after creation")
-                # Note: We don't fail the entire operation since the user was created successfully
+        if not user_data.enabled and not db_manager.disable_user(user_id):
+            raise HTTPException(500, "Failed to disable user")
         
         return OrgUserResponse(
             id=user_id,
@@ -2002,16 +2039,15 @@ async def update_organization_user(request: Request, user_id: int, user_data: Or
         user = db_manager.get_creator_user_by_id(user_id)
         if not user or user.get('organization_id') != org_id:
             raise HTTPException(status_code=404, detail="User not found in this organization")
+        refuse_system_administrator_target(admin_info, user)
         
-        # Update the display name, in LAMB and in the student chat (Open WebUI)
+        # Update the user’s display name in LAMB.
         if user_data.name is not None:
             name = user_data.name.strip()
             if not name or len(name) > 255:
                 raise HTTPException(status_code=422, detail="The name must have between 1 and 255 characters")
             if not db_manager.update_creator_user_name(user_id, name):
                 raise HTTPException(status_code=500, detail="Failed to update user name")
-            if not OwiUserManager().update_user_name(user.get('user_email'), name):
-                logger.warning(f"Name of creator user {user_id} updated in LAMB but not in Open WebUI")
         
         # Update enabled status if provided
         if user_data.enabled is not None:
@@ -2023,9 +2059,8 @@ async def update_organization_user(request: Request, user_id: int, user_data: Or
                     detail="You cannot disable your own account. Please ask another administrator to disable your account if needed."
                 )
             
-            # Update user status in OWI auth system
-            owi_manager = OwiUserManager()
-            if not owi_manager.update_user_status(user.get('user_email'), user_data.enabled):
+            change_status = db_manager.enable_user if user_data.enabled else db_manager.disable_user
+            if db_manager.is_user_enabled(user_id) != user_data.enabled and not change_status(user_id):
                 logger.error(f"Failed to update enabled status for user {user.get('user_email')}")
                 raise HTTPException(status_code=500, detail="Failed to update user status")
         
@@ -2073,6 +2108,7 @@ async def change_user_password(request: Request, user_id: int, password_data: Or
         user = db_manager.get_creator_user_by_id(user_id)
         if not user or user.get('organization_id') != org_id:
             raise HTTPException(status_code=404, detail="User not found in this organization")
+        refuse_system_administrator_target(admin_info, user)
         
         # Change password using UserCreatorManager (same as system admin)
         from .user_creator import UserCreatorManager
@@ -2128,6 +2164,7 @@ async def delete_organization_user(request: Request, user_id: int, org: Optional
         user = db_manager.get_creator_user_by_id(user_id)
         if not user or user.get('organization_id') != org_id:
             raise HTTPException(status_code=404, detail="User not found in this organization")
+        refuse_system_administrator_target(admin_info, user)
         
         user_email = user.get('user_email')
         
@@ -2147,11 +2184,6 @@ async def delete_organization_user(request: Request, user_id: int, org: Optional
                 detail="Cannot delete an organization admin or owner. Please remove their admin privileges first."
             )
         
-        # Delete user from OWI auth system (if exists)
-        owi_manager = OwiUserManager()
-        owi_deleted = owi_manager.delete_user(user_email)
-        if not owi_deleted:
-            logger.warning(f"User {user_email} was not found in OWI auth system (may only exist in LAMB)")
         
         # Delete user from LAMB database
         if not db_manager.delete_creator_user(user_id):
@@ -2224,7 +2256,7 @@ async def org_admin_bulk_enable_users(
         valid_user_ids = []
         for user_id in action_data.user_ids:
             user = db_manager.get_creator_user_by_id(user_id)
-            if user and user['organization_id'] == org_id:
+            if user and user['organization_id'] == org_id and not is_protected_from(admin_info, user):
                 valid_user_ids.append(user_id)
         
         if not valid_user_ids:
@@ -2337,7 +2369,7 @@ async def org_admin_bulk_disable_users(
         valid_user_ids = []
         for user_id in user_ids_to_disable:
             user = db_manager.get_creator_user_by_id(user_id)
-            if user and user['organization_id'] == org_id:
+            if user and user['organization_id'] == org_id and not is_protected_from(admin_info, user):
                 valid_user_ids.append(user_id)
         
         if not valid_user_ids:
@@ -2549,6 +2581,219 @@ async def update_api_access_settings(request: Request, settings: OrgAdminApiAcce
     return {"api_access": settings.api_access}
 
 
+@router.get("/org-admin/service-log", dependencies=[Depends(security)])
+async def organization_service_log(request: Request, org: Optional[str] = None,
+                                   limit: int = Query(20, ge=1, le=100),
+                                   offset: int = Query(0, ge=0, le=2**31 - 1)):
+    """Aggregated service failures for a verified organization administrator."""
+    from lamb.service_log import page
+    admin = await _settings_admin(request, org)
+    if not admin.get("organization_id"):
+        raise HTTPException(403, "An organization is required")
+    return page(db_manager, admin["organization_id"], limit=limit, offset=offset)
+
+
+@router.get("/service-log", dependencies=[Depends(security)])
+async def site_service_log(auth: AuthContext = Depends(get_auth_context),
+                           limit: int = Query(20, ge=1, le=100),
+                           offset: int = Query(0, ge=0, le=2**31 - 1)):
+    """Cross-organization counters for site administrators only."""
+    from lamb.service_log import page
+    if not auth.is_system_admin:
+        raise HTTPException(403, "Site administrator required")
+    return page(db_manager, None, limit=limit, offset=offset)
+
+
+class AdminKeyBody(BaseModel):
+    label: Optional[str] = Field(None, max_length=100)
+    assistant_ids: List[int] = Field(..., min_length=1, max_length=200)
+    expires_in_days: int = Field(..., ge=1, le=365, description="An administrator's key always expires")
+
+
+def _admin_key_view(key: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: key.get(k) for k in ("id", "origin", "key_prefix", "label", "status", "created_at", "created_by",
+                                    "expires_at", "last_used_at", "revoked_at", "assistant_ids")}
+
+
+@router.get("/org-admin/keys", tags=["Organization Admin - Settings"],
+            summary="Keys administrators issued for applications", dependencies=[Depends(security)])
+async def list_admin_keys(request: Request, org: Optional[str] = None):
+    """The organization's administrator keys and the published assistants a new one may name
+    (access design of 13 December 2026, decision 3). Never the secret."""
+    from lamb import access_keys
+    admin_info = await _settings_admin(request, org)
+    org_id = admin_info['organization_id']
+    return {"assistants": access_keys.organization_published(db_manager, org_id),
+            "keys": [_admin_key_view(k) for k in access_keys.organization_keys(db_manager, org_id)]}
+
+
+@router.post("/org-admin/keys", status_code=201, tags=["Organization Admin - Settings"],
+             summary="Issue a key for an application", dependencies=[Depends(security)])
+async def issue_admin_key(request: Request, body: AdminKeyBody, org: Optional[str] = None):
+    """A key that names some of the organization's published assistants and expires. The secret
+    is shown once. A system administrator's key stops when that account stops being one; an
+    organization administrator's, when the account loses that role."""
+    import time
+    from lamb import access_keys
+    admin_info = await _settings_admin(request, org)
+    caller = _build_auth_context(request.headers.get("Authorization", "").replace("Bearer ", "", 1))
+    if caller is not None and (caller.token_payload or {}).get("takeover"):
+        raise HTTPException(status_code=403, detail="Keys cannot be issued while acting as another user")
+    org_id = admin_info['organization_id']
+    published = {a["id"] for a in access_keys.organization_published(db_manager, org_id)}
+    named = set(body.assistant_ids)
+    if named - published:
+        raise HTTPException(status_code=400, detail=f"Not published in this organization: {sorted(named - published)}")
+    origin = "system_admin" if admin_info.get('role') == 'system_admin' else "org_admin"
+    expires_at = int(time.time()) + body.expires_in_days * 86400
+    created, secret = access_keys.issue(db_manager, origin=origin, organization_id=org_id,
+                                        owner_user_id=admin_info['user_id'], assistant_ids=named, label=body.label,
+                                        expires_at=expires_at, created_by=admin_info['user_id'])
+    logger.info(f"{origin} key {created['id']} issued for organization {org_id}, {len(named)} assistants")
+    return {**_admin_key_view(created), "api_key": secret}
+
+
+@router.delete("/org-admin/keys/{key_id}", status_code=204, tags=["Organization Admin - Settings"],
+               summary="Revoke an administrator's key", dependencies=[Depends(security)])
+async def revoke_admin_key(request: Request, key_id: int, org: Optional[str] = None):
+    from lamb import access_keys
+    admin_info = await _settings_admin(request, org)
+    key = access_keys.describe(db_manager, key_id)
+    if not key or key["organization_id"] != admin_info['organization_id'] or key["origin"] not in ("org_admin", "system_admin"):
+        raise HTTPException(status_code=404, detail="Key not found")
+    if not access_keys.revoke(db_manager, key_id, by=admin_info['user_id']):
+        raise HTTPException(status_code=404, detail="Key not found or already revoked")
+    from fastapi import Response
+    return Response(status_code=204)
+
+
+class OrgMediaSettings(BaseModel):
+    creator_uploads_enabled: Optional[bool] = Field(None, description="Allow temporary file input in Creator chat")
+    extra_sites: List[str] = Field(default_factory=list, description="Sites this organization adds to the site's list")
+    uploads_enabled: bool = Field(False, description="Students may attach a file or a picture in the chat")
+    upload_limit_bytes: Optional[int] = Field(None, ge=1, le=50 * 1024 * 1024,
+                                              description="Largest upload; empty for the site's limit (2 MB unless changed)")
+
+
+class SiteMediaSettings(BaseModel):
+    max_upload_bytes: Optional[int] = Field(None, ge=1, le=50 * 1024 * 1024, strict=True,
+                                            description="Site-wide ceiling, including organization overrides")
+    sites: List[str] = Field(..., description="Sites every organization's student chat may show pictures and video from")
+    upload_limit_bytes: int = Field(2 * 1024 * 1024, ge=1, le=50 * 1024 * 1024)
+
+
+async def _settings_admin(request: Request, org: Optional[str]):
+    target_org_id = None
+    if org:
+        target_organization = db_manager.get_organization_by_slug(org)
+        if not target_organization:
+            raise HTTPException(status_code=404, detail=f"Organization '{org}' not found")
+        target_org_id = target_organization['id']
+    return await verify_organization_admin_access(request, target_org_id)
+
+
+@router.get("/org-admin/settings/images", tags=["Organization Admin - Settings"], dependencies=[Depends(security)])
+async def get_image_settings(request: Request, org: Optional[str] = None):
+    info = await _settings_admin(request, org)
+    return image_settings.status(info["organization"].get("config") or {})
+
+
+@router.put("/org-admin/settings/images", tags=["Organization Admin - Settings"], dependencies=[Depends(security)])
+async def set_image_settings(request: Request, body: image_settings.ImageSettings, org: Optional[str] = None):
+    info = await _settings_admin(request, org)
+    return image_settings.update(db_manager, info["organization_id"], body)
+
+
+@router.put("/org-admin/users/{user_id}/image-access", tags=["Organization Admin - User Management"],
+            dependencies=[Depends(security)])
+async def set_creator_image_access(request: Request, user_id: int, body: image_settings.ImageAccess,
+                                   org: Optional[str] = None):
+    info = await _settings_admin(request, org)
+    image_access.set_access(db_manager, info["organization_id"], user_id, body.enabled,
+                            info.get("role") == "system_admin")
+    return {"image_access": body.enabled}
+
+
+def _media_view(organization_id: int) -> Dict[str, Any]:
+    from lamb import media_policy
+    config = media_policy.media_settings(db_manager.get_organization_by_id(organization_id))
+    own_limit = config.get('upload_limit_bytes')
+    policy = media_policy.upload_policy(db_manager, organization_id)
+    return {"site_sites": media_policy.site_sites(db_manager),
+            "creator_uploads_enabled": (config.get("features") or {}).get("creator_uploads") is True,
+            "max_upload_bytes": site_ceiling(db_manager),
+            "extra_sites": media_policy.organization_sites(db_manager, organization_id),
+            "allowed_sites": media_policy.allowed_sites(db_manager, organization_id),
+            "uploads_enabled": policy["enabled"],
+            "upload_limit_bytes": own_limit if isinstance(own_limit, int) else None,
+            "effective_upload_limit_bytes": policy["limit_bytes"],
+            "site_upload_limit_bytes": media_policy.site_upload_limit(db_manager)}
+
+
+@router.get("/org-admin/settings/library-plugins", tags=["Organization Admin - Settings"],
+            summary="Effective Library import plugins", dependencies=[Depends(security)])
+async def get_library_plugins(request: Request, org: Optional[str] = None):
+    """Resolve permissions for the same selected organization as other admin settings."""
+    from creator_interface.library_manager_client import LibraryManagerClient
+
+    admin = await _settings_admin(request, org)
+    return await LibraryManagerClient().get_admin_plugins(admin["organization"])
+
+
+@router.get("/org-admin/settings/media", tags=["Organization Admin - Settings"],
+            summary="Outside sites and uploads in the student chat", dependencies=[Depends(security)])
+async def get_media_settings(request: Request, org: Optional[str] = None):
+    """The site's list of outside sites, what this organization adds, and whether students may upload
+    (access design of 13 December 2026, decisions 19, 20, 26, 33, 34)."""
+    admin_info = await _settings_admin(request, org)
+    return _media_view(admin_info['organization_id'])
+
+
+@router.put("/org-admin/settings/media", tags=["Organization Admin - Settings"],
+            summary="Update this organization's outside sites and uploads", dependencies=[Depends(security)])
+async def update_media_settings(request: Request, settings: OrgMediaSettings, org: Optional[str] = None):
+    from lamb import media_policy
+    admin_info = await _settings_admin(request, org)
+    try:
+        extra = media_policy.normalize_list(settings.extra_sites)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    config = media_policy.media_settings(db_manager.get_organization_by_id(admin_info['organization_id']))
+    config['media_sites_extra'] = extra
+    config.setdefault('features', {})['student_uploads'] = settings.uploads_enabled
+    if settings.creator_uploads_enabled is not None:
+        config['features']['creator_uploads'] = settings.creator_uploads_enabled
+    if settings.upload_limit_bytes is None:
+        config.pop('upload_limit_bytes', None)
+    else:
+        config['upload_limit_bytes'] = settings.upload_limit_bytes
+    if not db_manager.update_organization_config(admin_info['organization_id'], config):
+        raise HTTPException(status_code=500, detail="Failed to update the media settings")
+    return _media_view(admin_info['organization_id'])
+
+
+@router.put("/org-admin/settings/media/site", tags=["Organization Admin - Settings"],
+            summary="Update the site's outside sites and upload limit (system administrator)", dependencies=[Depends(security)])
+async def update_site_media_settings(request: Request, settings: SiteMediaSettings):
+    from lamb import media_policy
+    admin_info = await _settings_admin(request, None)
+    if admin_info.get('role') != 'system_admin':
+        raise HTTPException(status_code=403, detail="Only a system administrator sets the site's list")
+    try:
+        sites = media_policy.normalize_list(settings.sites)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    system = db_manager.get_organization_by_slug("lamb")
+    config = media_policy.media_settings(system)
+    if settings.max_upload_bytes is not None:
+        config['max_upload_bytes'] = settings.max_upload_bytes
+    config['media_sites'] = sites
+    config['site_upload_limit_bytes'] = settings.upload_limit_bytes
+    if not db_manager.update_organization_config(system['id'], config):
+        raise HTTPException(status_code=500, detail="Failed to update the site's media settings")
+    return {"sites": media_policy.site_sites(db_manager), "upload_limit_bytes": media_policy.site_upload_limit(db_manager)}
+
+
 @router.get(
     "/org-admin/settings/api",
     tags=["Organization Admin - Settings"], 
@@ -2615,6 +2860,8 @@ async def get_api_settings(request: Request, org: Optional[str] = None):
             "openai_default_base_url": effective_openai_config({})['base_url'],
             "openai_base_url_is_default": not bool((providers.get('openai', {}).get('base_url') or '').strip()),
             "ollama_base_url": providers.get('ollama', {}).get('base_url') or app_config.OLLAMA_BASE_URL,
+            "ollama_context_default": ollama_context.DEFAULT_WINDOW,
+            "ollama_context_windows": ollama_context.configured_windows(providers.get("ollama", {})),
             "available_models": available_models,
             "selected_models": selected_models,
             "default_models": default_models,
@@ -2850,6 +3097,12 @@ async def update_api_settings(request: Request, settings: OrgAdminApiSettings, o
                     config['setups']['default']['small_fast_model'] = {"provider": "", "model": ""}
                 logger.info("Cleared small-fast-model configuration")
 
+        if settings.ollama_context_windows is not None:
+            if "ollama" in providers:
+                providers["ollama"]["context_windows"] = settings.ollama_context_windows
+            elif settings.ollama_context_windows:
+                raise HTTPException(400, "Configure the Ollama provider before selecting context windows.")
+
         # Save configuration
         if not db_manager.update_organization_config(org_id, config):
             raise HTTPException(status_code=500, detail="Failed to update API settings")
@@ -2989,7 +3242,12 @@ async def test_kb_connection(
         # Use existing API key if placeholder is sent
         api_key_to_test = test_data.api_key
         if test_data.api_key == 'USE_EXISTING':
-            api_key_to_test = existing_kb_config.get('api_key', '')
+            # The stored key is tried against the address in this request, which the caller chooses:
+            # a stored copy of the deployment's token is not sent to an address that is not the
+            # deployment's KB server (lamb.kb_destination).
+            from lamb import kb_destination
+            api_key_to_test = kb_destination.withhold_deployment_copy(
+                test_data.url, existing_kb_config.get('api_key', ''), organization.get('slug', '')) or ''
             if not api_key_to_test:
                 return {
                     "success": False,
@@ -3162,7 +3420,12 @@ async def update_kb_settings(
         # Get existing config to preserve API key if not provided
         config = organization.get('config', {})
         existing_kb_config = config.get('kb_server', {})
-        api_key_to_test = settings.api_key if settings.api_key else existing_kb_config.get('api_key', '')
+        # Without a new key the stored one is tried against the new address, which the caller chooses:
+        # a stored copy of the deployment's token is not sent to an address that is not the
+        # deployment's KB server (lamb.kb_destination).
+        from lamb import kb_destination
+        api_key_to_test = settings.api_key if settings.api_key else (kb_destination.withhold_deployment_copy(
+            url, existing_kb_config.get('api_key', ''), organization.get('slug', '')) or '')
         
         # Mandatory connection test before saving
         try:
@@ -3327,7 +3590,7 @@ async def get_kb_embeddings_config(request: Request, org: Optional[str] = None):
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 f"{kb_url}/config/embeddings",
-                headers={"Authorization": f"Bearer {kb_server.get('api_key', '0p3n-w3bu!')}"}
+                headers={"Authorization": f"Bearer {_kb_token(kb_url, kb_server, organization)}"}
             )
             
             if response.status_code != 200:
@@ -3407,6 +3670,15 @@ async def update_kb_embeddings_config(
                 status_code=400,
                 detail="KB server URL not configured"
             )
+
+        # The embeddings configuration of a KB server applies to every organization that uses it.
+        # On the deployment's own KB server only the system administrator changes it.
+        from lamb import kb_destination
+        if kb_destination.is_deployment_kb(kb_url) and admin_info.get('role') != 'system_admin':
+            raise HTTPException(
+                status_code=403,
+                detail="The embeddings configuration of the shared KB server is changed by the system administrator"
+            )
         
         # Build payload with only provided fields
         payload = {}
@@ -3427,7 +3699,7 @@ async def update_kb_embeddings_config(
             response = await client.put(
                 f"{kb_url}/config/embeddings",
                 json=payload,
-                headers={"Authorization": f"Bearer {kb_server.get('api_key', '0p3n-w3bu!')}"}
+                headers={"Authorization": f"Bearer {_kb_token(kb_url, kb_server, organization)}"}
             )
             
             if response.status_code != 200:
@@ -3446,7 +3718,7 @@ async def update_kb_embeddings_config(
                             "apikey": config_update.apikey
                         }
                     },
-                    headers={"Authorization": f"Bearer {kb_server.get('api_key', '0p3n-w3bu!')}"}
+                    headers={"Authorization": f"Bearer {_kb_token(kb_url, kb_server, organization)}"}
                 )
                 
                 if bulk_response.status_code == 200:
@@ -3550,7 +3822,7 @@ async def get_lti_creator_settings(request: Request, org: Optional[str] = None):
         
         # Build launch URL
         import os
-        public_base_url = os.getenv("LAMB_PUBLIC_BASE_URL", "")
+        public_base_url = os.getenv("LAMB_PUBLIC_BASE_URL", "").strip().rstrip("/")
         launch_url = f"{public_base_url}/lamb/v1/lti_creator/launch" if public_base_url else None
         
         return LtiCreatorKeyResponse(
@@ -3630,7 +3902,18 @@ async def update_lti_creator_settings(
         
         # Check if key already exists
         existing_key = db_manager.get_lti_creator_key(org_id)
-        
+
+        # A new secret, or a new key next to the stored secret, must leave a secret that proves something.
+        from lamb import lti_security
+        candidate_key = settings.oauth_consumer_key or (existing_key or {}).get('oauth_consumer_key')
+        candidate_secret = settings.oauth_consumer_secret or (existing_key or {}).get('oauth_consumer_secret')
+        if (settings.oauth_consumer_secret or settings.oauth_consumer_key) and candidate_secret:
+            minimum = (lti_security.MIN_SECRET_LENGTH if settings.oauth_consumer_secret
+                       else lti_security.MIN_ACCEPTED_SECRET_LENGTH)
+            problem = lti_security.secret_problem(candidate_secret, candidate_key, minimum=minimum)
+            if problem:
+                raise HTTPException(status_code=400, detail=f"This LTI secret cannot be used: {problem}.")
+
         if existing_key:
             # Update existing key
             success = db_manager.update_lti_creator_key(
@@ -3672,7 +3955,7 @@ async def update_lti_creator_settings(
         
         # Build launch URL
         import os
-        public_base_url = os.getenv("LAMB_PUBLIC_BASE_URL", "")
+        public_base_url = os.getenv("LAMB_PUBLIC_BASE_URL", "").strip().rstrip("/")
         launch_url = f"{public_base_url}/lamb/v1/lti_creator/launch" if public_base_url else None
         
         # Get final key for response
@@ -3766,74 +4049,62 @@ class AssistantAccessInfo(BaseModel):
     users_with_access: List[str]  # emails
     organization_users: List[Dict[str, Any]]  # all org users for selection
 
+class AssistantUsageItem(AssistantListItem):
+    organization: str
+    chat_count: int
+    message_count: Optional[int]
+    unique_users: int
+    last_activity: Optional[int]
+    share_count: int
+
+
+class AssistantUsageList(BaseModel):
+    assistants: List[AssistantUsageItem]
+
+
 @router.get(
     "/org-admin/assistants",
     tags=["Organization Admin - Assistant Management"],
-    summary="List All Organization Assistants",
-    description="""List all assistants in the organization admin's organization.
-    
-Example Request:
-```bash
-curl -X GET 'http://localhost:8000/creator/admin/org-admin/assistants' \\
--H 'Authorization: Bearer <org_admin_token>'
-```
-
-Example Response:
-```json
-{
-  "assistants": [
-    {
-      "id": 1,
-      "name": "Math_Tutor",
-      "description": "Helps with math problems",
-      "owner": "prof@university.edu",
-      "published": true,
-      "group_id": "assistant_1",
-      "created_at": 1678886400
-    }
-  ]
-}
-```
-    """,
-    dependencies=[Depends(security)]
+    summary="List assistant metadata and aggregate usage",
+    response_model=AssistantUsageList,
+    description="""One row per assistant with saved Creator chats and chats in active
+    activities. Includes archived conversations. Message counts cover all saved history
+    entries and are null for unreadable histories. Participants are distinct Creator or
+    activity accounts, not verified people across courses. Last activity is the most
+    recent chat update in epoch seconds. A system administrator can select one
+    organization by slug or request all_organizations=true.""",
 )
-async def list_organization_assistants(request: Request, org: Optional[str] = None):
-    """List all assistants in the organization"""
+async def list_organization_assistants(
+    response: Response, org: Optional[str] = None, all_organizations: bool = False,
+    auth: AuthContext = Depends(get_auth_context),
+):
+    if not auth.is_system_admin and not auth.is_org_admin:
+        raise HTTPException(403, "Organization admin privileges required")
+    if all_organizations and not auth.is_system_admin:
+        raise HTTPException(403, "System administrator privileges required")
+    if all_organizations and org is not None:
+        raise HTTPException(422, "Select one organization or all organizations")
+    if all_organizations:
+        target_id = None
+    elif org:
+        target = await run_in_threadpool(db_manager.get_organization_by_slug, org)
+        if not target:
+            raise HTTPException(404, "Organization not found")
+        target_id = target["id"]
+    else:
+        target_id = 1 if auth.is_system_admin else auth.organization.get("id")
+    if not auth.is_system_admin and (not target_id or target_id != auth.organization.get("id")):
+        raise HTTPException(403, "Access denied for this organization")
+    response.headers["Cache-Control"] = "private, no-store"
     try:
-        # If org parameter is provided, get organization by slug
-        target_org_id = None
-        if org:
-            target_organization = db_manager.get_organization_by_slug(org)
-            if not target_organization:
-                raise HTTPException(status_code=404, detail=f"Organization '{org}' not found")
-            target_org_id = target_organization['id']
-        
-        admin_info = await verify_organization_admin_access(request, target_org_id)
-        org_id = admin_info['organization_id']
-        
-        # Get all assistants in organization
-        assistants = db_manager.get_assistants_by_organization(org_id)
-        
-        # Format response
-        assistants_list = []
-        for asst in assistants:
-            assistants_list.append(AssistantListItem(
-                id=asst['id'],
-                name=asst['name'],
-                description=asst.get('description'),
-                owner=asst['owner'],
-                published=asst.get('published', False),
-                group_id=asst.get('group_id'),
-                created_at=asst.get('created_at', 0)
-            ))
-        
-        return {"assistants": assistants_list}
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error listing organization assistants: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        assistants = await run_in_threadpool(
+            assistant_usage, db_manager, target_id, all_organizations=all_organizations,
+        )
+    except sqlite3.Error:
+        logger.error("Could not read the assistant usage summary")
+        raise HTTPException(503, "Assistant usage is unavailable") from None
+    return {"assistants": assistants}
+
 
 @router.get(
     "/org-admin/assistants/{assistant_id}/access",
@@ -3907,13 +4178,14 @@ async def get_assistant_access(request: Request, assistant_id: int, org: Optiona
                 detail="Assistant not found in this organization"
             )
         
-        # Get users with access (from OWI group)
-        users_with_access = []
-        if assistant.get('group_id'):
-            from lamb.owi_bridge.owi_group import OwiGroupManager
-            group_manager = OwiGroupManager()
-            users_with_access = group_manager.get_group_users_by_emails(assistant['group_id'])
-        
+        from lamb.modules.chat.student import database
+        with database() as (db, p):
+            users_with_access = [row[0] for row in db.execute(f"""
+                SELECT u.user_email FROM {p}Creator_users u
+                WHERE u.organization_id=? AND (u.user_email=? OR EXISTS (
+                    SELECT 1 FROM {p}assistant_chat_grants g WHERE g.account_id=u.id AND g.assistant_id=?))
+                ORDER BY u.user_email""", (org_id, assistant["owner"], assistant_id))]
+
         # Get all organization users
         org_users = db_manager.get_organization_users(org_id)
         organization_users = []
@@ -4027,57 +4299,32 @@ async def update_assistant_access(
                 detail="Assistant not found in this organization"
             )
         
-        # Check if assistant has a group
-        if not assistant.get('group_id'):
-            raise HTTPException(
-                status_code=400,
-                detail="Assistant does not have an OWI group. Only published assistants can have access managed."
-            )
-        
-        # Prevent owner from being removed
-        if access_update.action == 'revoke' and assistant['owner'] in access_update.user_emails:
-            raise HTTPException(
-                status_code=403,
-                detail="Cannot remove the assistant owner from access"
-            )
-        
-        # Verify all users belong to the organization
-        org_users = db_manager.get_organization_users(org_id)
-        org_user_emails = {user['email'] for user in org_users}
-        
-        for email in access_update.user_emails:
-            if email not in org_user_emails:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"User {email} does not belong to this organization"
-                )
-        
-        # Perform the action
-        from lamb.owi_bridge.owi_group import OwiGroupManager
-        group_manager = OwiGroupManager()
-        
-        if access_update.action == 'grant':
-            result = group_manager.add_users_to_group(
-                assistant['group_id'], 
-                access_update.user_emails
-            )
-        else:  # revoke
-            result = group_manager.remove_users_from_group(
-                assistant['group_id'], 
-                access_update.user_emails
-            )
-        
-        if result.get('status') == 'error':
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to update access: {result.get('error')}"
-            )
-        
-        return {
-            "message": "Access updated successfully",
-            "results": result.get('results', {})
-        }
-        
+        from lamb.modules.chat.student import database
+        with database() as (db, p):
+            db.execute("BEGIN IMMEDIATE")
+            published = db.execute(f"""SELECT a.owner FROM {p}assistants a
+                JOIN {p}assistant_publish pub ON pub.assistant_id=a.id
+                WHERE a.organization_id=? AND a.id=?""", (org_id, assistant_id)).fetchone()
+            if not published:
+                raise HTTPException(400, "Publish the assistant before assigning access")
+            results = {"added": [], "removed": [], "already_member": [], "not_found": [], "errors": []}
+            for email in dict.fromkeys(access_update.user_emails):
+                account = db.execute(f"SELECT id FROM {p}Creator_users WHERE user_email=? AND organization_id=?",
+                                     (email, org_id)).fetchone()
+                if not account:
+                    raise HTTPException(400, "Account does not belong to this organization")
+                if email == published["owner"] and access_update.action == "revoke":
+                    raise HTTPException(403, "Cannot remove the assistant owner from access")
+                if access_update.action == "grant":
+                    change = db.execute(f"INSERT OR IGNORE INTO {p}assistant_chat_grants VALUES (?,?)",
+                                        (assistant_id, account["id"]))
+                    results["added" if change.rowcount else "already_member"].append(email)
+                else:
+                    change = db.execute(f"DELETE FROM {p}assistant_chat_grants WHERE assistant_id=? AND account_id=?",
+                                        (assistant_id, account["id"]))
+                    results["removed" if change.rowcount else "not_found"].append(email)
+        return {"message": "Access updated successfully", "results": results}
+
     except HTTPException:
         raise
     except Exception as e:
@@ -4104,11 +4351,10 @@ async def get_organization_assistant_defaults(
         Dict containing the assistant_defaults object
     
     Raises:
-        HTTPException: 401 if unauthorized, 404 if organization not found, 500 on server error
+        HTTPException: 403 outside the authorized organization, 404 if it does not exist.
     """
+    require_defaults_admin(auth, slug)
     try:
-        if not auth.is_system_admin and not auth.is_org_admin:
-            raise HTTPException(status_code=401, detail="Admin access required")
         
         # Use OrganizationService instead of HTTP call
         org_service = OrganizationService()
@@ -4146,15 +4392,13 @@ async def update_organization_assistant_defaults(
         Dict with success message
     
     Raises:
-        HTTPException: 401 if unauthorized, 404 if organization not found, 500 on server error
+        HTTPException: 403 outside the authorized organization, 404 if it does not exist.
     """
+    require_defaults_admin(auth, slug)
     try:
-        if not auth.is_system_admin and not auth.is_org_admin:
-            raise HTTPException(status_code=401, detail="Admin access required")
         
-        # Get request body
-        body = await request.json()
-        
+        body = await read_defaults(request)
+
         # Use OrganizationService instead of HTTP call
         org_service = OrganizationService()
         updated_defaults = org_service.update_assistant_defaults(slug, body)
@@ -4403,10 +4647,19 @@ async def get_user_profile(request: Request, user_id: int, auth: AuthContext = D
                 raise HTTPException(status_code=403, detail="Insufficient privileges")
 
         # Fetch the profile
-        profile = db_manager.get_user_profile(user_id)
+        profile = await run_in_threadpool(db_manager.get_user_profile, user_id)
         if not profile:
             raise HTTPException(status_code=404, detail="User not found")
 
+        if auth.is_system_admin or auth.is_org_admin:
+            org_id = (profile.get("organization") or {}).get("id")
+            if not auth.is_system_admin and (not org_id or org_id != auth.organization.get("id")):
+                raise HTTPException(403, "Access denied for this organization")
+            try:
+                await run_in_threadpool(add_profile_usage, db_manager, profile)
+            except sqlite3.Error:
+                # The profile remains useful while statistics are temporarily unavailable.
+                logger.warning("Could not read usage for the administrator's user detail view")
         return profile
 
     except HTTPException:
@@ -4432,23 +4685,29 @@ async def get_lti_global_config(request: Request, auth: AuthContext = Depends(ge
     try:
         auth.require_system_admin()
 
+        import os
+        public_base = os.getenv("LAMB_PUBLIC_BASE_URL", "").strip().rstrip("/")
+        launch_url = f"{public_base}/lamb/v1/lti/launch" if public_base else None
         config = db_manager.get_lti_global_config()
         if config:
             return {
                 "source": "database",
+                "launch_url": launch_url,
                 "oauth_consumer_key": config["oauth_consumer_key"],
-                "oauth_consumer_secret_masked": config["oauth_consumer_secret"][:4] + "****",
+                "oauth_consumer_secret_masked": "********",   # no part of the secret leaves the server
+                "oauth_consumer_secret_set": bool(config["oauth_consumer_secret"]),
                 "updated_at": config.get("updated_at"),
                 "updated_by": config.get("updated_by"),
             }
 
-        import os
         env_key = os.getenv("LTI_GLOBAL_CONSUMER_KEY", "lamb")
         env_secret = os.getenv("LTI_GLOBAL_SECRET") or os.getenv("LTI_SECRET", "")
         return {
             "source": "environment",
+            "launch_url": launch_url,
             "oauth_consumer_key": env_key,
-            "oauth_consumer_secret_masked": env_secret[:4] + "****" if env_secret else "(not set)",
+            "oauth_consumer_secret_masked": "********" if env_secret else "(not set)",
+            "oauth_consumer_secret_set": bool(env_secret),
         }
     except HTTPException:
         raise
@@ -4469,11 +4728,17 @@ async def update_lti_global_config(request: Request, auth: AuthContext = Depends
     try:
         auth.require_system_admin()
 
-        body = await request.json()
+        body = await read_object(request)
+        text_fields(body, "oauth_consumer_key", "oauth_consumer_secret")
         key = body.get("oauth_consumer_key", "").strip()
         secret = body.get("oauth_consumer_secret", "").strip()
         if not key or not secret:
             raise HTTPException(status_code=400, detail="Both oauth_consumer_key and oauth_consumer_secret are required")
+
+        from lamb import lti_security
+        problem = lti_security.secret_problem(secret, key, minimum=lti_security.MIN_SECRET_LENGTH)
+        if problem:
+            raise HTTPException(status_code=400, detail=f"This LTI secret cannot be used: {problem}.")
 
         admin_email = auth.user.get("email", "")
         success = db_manager.set_lti_global_config(key, secret, updated_by=admin_email)
@@ -4539,7 +4804,7 @@ async def list_lti_activities(request: Request, org: Optional[str] = None, auth:
 async def update_lti_activity(activity_id: int, request: Request, auth: AuthContext = Depends(get_auth_context)):
     """Update an LTI activity (name, status)."""
     try:
-        body = await request.json()
+        body = await read_object(request)
 
         # Get activity and verify org admin access
         from lamb.database_manager import LambDatabaseManager
@@ -4566,15 +4831,15 @@ async def update_lti_activity(activity_id: int, request: Request, auth: AuthCont
         if not is_owner(activity, auth.user):
             raise HTTPException(403, 'Only the activity owner can change settings')
 
-        # Apply updates
-        updates = {}
-        if "activity_name" in body:
-            updates["activity_name"] = body["activity_name"]
-        if "status" in body and body["status"] in ("active", "disabled"):
-            updates["status"] = body["status"]
-
-        if updates:
-            _db.update_lti_activity(activity_id, **updates)
+        text_fields(body, "activity_name", "status")
+        if "activity_name" in body and not body["activity_name"].strip():
+            invalid("activity_name", "Give this learning activity a name.")
+        if "status" in body and body["status"] not in ("active", "disabled"):
+            invalid("status", "Use active or disabled for the activity status.")
+        updates = {key: body[key] for key in ("activity_name", "status") if key in body}
+        if not updates:
+            invalid("body", "Provide a learning activity name or status.")
+        _db.update_lti_activity(activity_id, **updates)
 
         return {"success": True, "activity_id": activity_id}
     except HTTPException:
@@ -4756,28 +5021,31 @@ async def get_agent_settings(request: Request, org: Optional[str] = None):
     providers = setup.get('providers', {})
     choices = {name: list(dict.fromkeys((p.get('models') or []) + ([p['default_model']] if p.get('default_model') else [])))
                for name, p in providers.items() if name in ('openai', 'ollama') and p.get('enabled') is not False}
-    from lamb.aac.pack_loader import lines_view, selected_line, development_mode
+    from lamb.aac.pack_loader import settings_packs, selected_line, development_mode
     warnings = []
     try:
         stored_settings = agent_settings(config)
     except ValueError as exc:
         stored_settings = {}
         warnings.append(str(exc))
-    try:
-        pack_lines, pack_warnings = lines_view()
-        warnings += pack_warnings
-    except (ValueError, OSError) as exc:
-        pack_lines = []
-        warnings.append(f'The knowledge packs are unavailable: {exc}')
+    packs = settings_packs(stored_settings)
+    warnings += packs['warnings']
     # Settings saved before the lines existed are shown as the line they now follow.
     shown = {key: value for key, value in stored_settings.items() if key not in ('pack_channel', 'pack_version')}
     shown.update(pack_line=selected_line(stored_settings), pack_dev_mode=development_mode(stored_settings))
     retired = stored_settings.get('pack_version') or None
     from lamb.aac.authorization import allowed_commands
     from lamb.aac.contract import command_reference
-    return {'settings': shown, 'warnings': warnings, 'models': choices,
+    from lamb.aac.context_budget import endpoint_id, configured
+    endpoints = {key: endpoint_id(key, providers[key].get('base_url')) for key in choices}
+    if shown.get("context_budget") is not None:
+        try:
+            configured(shown, setup)
+        except ValueError as exc:
+            warnings.append(str(exc))
+    return {'settings': shown, 'warnings': warnings, 'models': choices, 'context_endpoints': endpoints,
             'inherited_model': setup.get('global_default_model', {}), 'languages': LANGUAGES,
-            'pack_lines': pack_lines,
+            'pack_lines': packs['pack_lines'], 'pack_resolution': packs['pack_resolution'],
             # An exact version chosen earlier is no longer honoured; the form says so until the settings are saved.
             'pack_notice': {'retired_version': retired, 'line': shown['pack_line']} if retired else None,
             # Tools are LAMB's, not the pack's: the same for every line.
@@ -4792,7 +5060,16 @@ async def update_agent_settings(request: Request, settings: Dict[str, Any], org:
     config = deepcopy(admin['organization'].get('config', {}))
     setup = config.setdefault('setups', {}).setdefault('default', {})
     try:
+        # Clients predating this option omit it. They cannot silently clear
+        # an active limit or apply it to a newly selected endpoint.
+        previous = setup.get('aac')
+        if ('context_budget' not in settings and isinstance(previous, dict)
+                and previous.get('context_budget') is not None):
+            settings = {**settings, 'context_budget': previous['context_budget']}
         validated = validate_settings(settings, setup.get('providers', {}))
+        if 'context_budget' in validated:
+            from lamb.aac.context_budget import configured
+            configured(validated, setup)
         from lamb.aac.pack_loader import load_pack
         load_pack(validated)
     except ValueError as exc:
@@ -4800,7 +5077,8 @@ async def update_agent_settings(request: Request, settings: Dict[str, Any], org:
     setup['aac'] = validated
     if not db_manager.update_organization_config(admin['organization_id'], config):
         raise HTTPException(500, 'Failed to save agent settings')
-    return {'settings': validated}
+    from lamb.aac.pack_loader import settings_packs
+    return {'settings': validated, **settings_packs(validated)}
 
 
 @router.get('/org-admin/settings/moodle', dependencies=[Depends(security)])
@@ -4888,7 +5166,7 @@ async def get_token_dealer_settings(request: Request, org: Optional[str] = None)
 
 @router.put('/org-admin/settings/token-dealer', dependencies=[Depends(security)])
 async def update_token_dealer_settings(request: Request, org: Optional[str] = None):
-    from lamb.token_dealer.admin import apply_update
+    from lamb.token_dealer.admin import apply_update, preserve_slot_length
     from lamb.token_dealer.settings import SettingsError
     admin = await _agent_settings_admin(request, org)
     try:
@@ -4907,7 +5185,9 @@ async def update_token_dealer_settings(request: Request, org: Optional[str] = No
                 raise HTTPException(404, 'Organization not found')
             config = json.loads(row[0]) if row[0] else {}
             try:
+                previous = config
                 config = apply_update(config, body, admin.get('role') == 'system_admin')
+                preserve_slot_length(connection, db_manager.table_prefix, admin['organization_id'], previous, config)
             except PermissionError as exc:
                 raise HTTPException(403, str(exc)) from None
             except SettingsError as exc:
@@ -4923,12 +5203,13 @@ async def update_token_dealer_settings(request: Request, org: Optional[str] = No
 @router.get('/org-admin/token-dealer/usage', dependencies=[Depends(security)])
 async def get_token_dealer_usage(request: Request, org: Optional[str] = None):
     from lamb.token_dealer import wiring
-    from lamb.token_dealer.admin import usage_overview
+    from fastapi.concurrency import run_in_threadpool
+    from lamb.token_dealer.reporting import usage_report
     from lamb.token_dealer.settings import from_org_config, SettingsError
     admin = await _agent_settings_admin(request, org)
     try:
         settings = from_org_config(admin['organization'].get('config') or {})
     except SettingsError as exc:
         raise HTTPException(500, f'Stored LLM access settings are invalid: {exc}') from None
-    teachers = usage_overview(wiring.service(), wiring.ledger(), admin['organization_id'], settings)
-    return {'teachers': teachers, 'slot_minutes': settings.slot_minutes}
+    return await run_in_threadpool(
+        lambda: usage_report(wiring.service(), wiring.ledger(), admin['organization_id'], settings))

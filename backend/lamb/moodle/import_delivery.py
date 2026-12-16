@@ -66,6 +66,7 @@ async def finish(receipt, store, http, runtime):
     binding = runtime.result_binding()
     if not same_import_account(receipt['binding'], binding):
         raise PermissionError('Import belongs to a different Moodle site or account')
+    if receipt.get('needs_evidence'): return public_receipt(receipt)
     if receipt['status'] == 'completed': return public_receipt(receipt)
     if receipt['status'] == 'failed': return public_receipt(receipt)
     if receipt['status'] not in {'processing', 'replacement_ready'}:
@@ -74,6 +75,12 @@ async def finish(receipt, store, http, runtime):
     job_id = receipt['result']['file_registry_id']
     for _ in range(15):
         job = await http.get(f'/creator/knowledgebases/kb/{kid}/ingestion-jobs/{job_id}')
+        if receipt.get('replaced_file_id') or receipt['result'].get('reconciled'):
+            from .transfer_evidence import matches, job_id as verified_id
+            if not matches(receipt,job) or str(verified_id(job)) != str(job_id):
+                receipt['needs_evidence'] = 'new_identity_unverified'
+                store.put('receipts',receipt['import_id'],receipt)
+                return public_receipt(receipt)
         if job['status'] == 'completed': break
         if job['status'] in {'failed', 'cancelled', 'deleted'}:
             receipt['result']['job_status'] = job['status']
@@ -88,25 +95,19 @@ async def finish(receipt, store, http, runtime):
     if old:
         receipt['status'] = 'replacement_ready'
         store.put('receipts', receipt['import_id'], receipt)
-        # A SQLite row id alone is not permanent source identity. A removed file
-        # may have been replaced by an unrelated file under the same id.
-        from lamb.aac.liteshell.http_client import APIResponseError
-        try:
-            old_job = await http.get(f'/creator/knowledgebases/kb/{kid}/ingestion-jobs/{old}')
-        except APIResponseError as error:
-            if error.status_code != 404: raise
-            old_job = None  # Already absent; no deletion is necessary.
-        if old_job is not None and old_job.get('status') != 'deleted':
-            provenance = old_job.get('plugin_params', {}).get('moodle_provenance', {})
-            if isinstance(provenance, str):
-                try: provenance = json.loads(provenance)
-                except ValueError: provenance = {}
-            previous = store.get('versions', receipt['previous_version']) if receipt.get('previous_version') else None
-            if (not previous or not isinstance(provenance, dict) or provenance.get('import_id') != receipt['import_id']
-                    or provenance.get('source_hash') != previous['review']['source_hash']):
-                return dict(public_receipt(receipt), note='New content was ingested, but the previous file identity could not be verified. No file was deleted; inspect the KB before finishing.')
+        from .transfer_evidence import previous_is_safe
+        previous = store.get('versions',receipt['previous_version']) if receipt.get('previous_version') else None
+        check = await previous_is_safe(receipt, previous, http)
+        if check == 'ambiguous':
+            receipt['needs_evidence'] = 'previous_identity_unverified'
+            store.put('receipts',receipt['import_id'],receipt)
+            return dict(public_receipt(receipt), note='Previous file identity could not be verified. No file was deleted. Inspect the KB and reconcile before finishing.')
+        if check == 'verified':
             if runtime.result_binding() != binding:
                 raise PermissionError('Moodle connection changed before replacement cleanup')
+            if receipt.get('transfer_id'):
+                from .workload import require_destination
+                require_destination(runtime,receipt['destination'])
             await http.delete(f'/creator/knowledgebases/kb/{kid}/files/{old}')
     receipt['status'] = 'completed'
     receipt['result']['job_status'] = 'completed'
@@ -114,7 +115,7 @@ async def finish(receipt, store, http, runtime):
     return public_receipt(receipt)
 
 
-async def deliver(prepared, http, runtime, owner_id):
+async def deliver(prepared, http, runtime, owner_id, *, course_history=None):
     store = prepared.store
     with store.lock():
         if not isinstance(prepared, PreparedImport):
@@ -128,6 +129,16 @@ async def deliver(prepared, http, runtime, owner_id):
             return await finish(store.get('receipts', ticket['import_id']), store, http, runtime)
         if runtime.result_binding() != data['binding']:
             raise PermissionError('Moodle connection changed before import')
+        from .workload import require_destination
+        require_destination(runtime, data['destination'])
+        if course_history is not None and data['key'] == 'import.course-item' and not data.get('previous'):
+            same = ticket.get('reused') or await course_history.find(store, data, http, runtime)
+            if same:
+                # Record the approved decision on this ticket, never mutate or
+                # take over the previous import's refresh/recovery lifecycle.
+                ticket['reused'] = same
+                store.put('reviews', review_id, ticket)
+                return dict(same, status='completed', duplicate=True)
         previous = data.get('previous')
         previous_version = None
         import_id = previous['import_id'] if previous else str(uuid.uuid4())
@@ -137,9 +148,11 @@ async def deliver(prepared, http, runtime, owner_id):
                 raise PermissionError('Another replacement changed this import; review again')
             previous_version = str(uuid.uuid4())
             store.put('versions', previous_version, current)
-        receipt = {k: v for k, v in data.items() if k != 'previous'}
+        # The reviewed hashes and provenance are sufficient for checking and refresh.
+        receipt = {k: v for k,v in data.items() if k not in {'previous','content','originals'}}
         receipt.update(import_id=import_id, revision=(previous['revision'] + 1 if previous else 1),
             status='outcome_unknown', imported_at=datetime.now(timezone.utc).isoformat(), result={})
+        receipt['transfer_id'] = str(uuid.uuid4())
         if previous_version: receipt['previous_version'] = previous_version
         if previous and not data['destination']['single_file']:
             receipt['replaced_file_id'] = previous['result']['file_registry_id']
@@ -154,20 +167,33 @@ async def deliver(prepared, http, runtime, owner_id):
         try:
             download = prepared.download
             if data['destination']['single_file']:
+                from .direct_evidence import expected_reference, verified_file
+                if owner_id != runtime.store.owner_id:
+                    raise PermissionError('Moodle file owner changed')
                 if previous:
-                    from lamb.uploaded_files import owned_document
-                    reference = previous['result']['path']
-                    target = owned_document(reference, owner_id)
+                    reference = current['result']['path']
+                    target = verified_file(reference,owner_id,current['review'])
+                    if not target:
+                        receipt['result'] = {'message':'The original file changed or is unavailable. No file was overwritten.'}
+                        return failed_attempt(receipt,store)
                     fd, temporary = tempfile.mkstemp(dir=target.parent, prefix='.moodle-')
                     try:
                         with os.fdopen(fd, 'wb') as out:
                             out.write(download.content); out.flush(); os.fsync(out.fileno())
+                        from lamb.private_storage import sync_directory
                         os.replace(temporary, target)
+                        sync_directory(target.parent)
                     finally:
                         if os.path.exists(temporary): os.unlink(temporary)
-                    result = dict(previous['result'])
+                    result = dict(current['result'], size=len(download.content), name=download.filename)
+                    result.pop('reconciled',None)
                 else:
-                    result = await http.post('/creator/aac/files', files={'file': (download.filename, download.content, download.content_type)})
+                    reference = expected_reference(receipt,owner_id)
+                    result = await http.post('/creator/aac/files',
+                        files={'file': (download.filename, download.content, download.content_type)},
+                        data={'moodle_transfer_id':receipt['transfer_id']})
+                    if result.get('path') != reference or not verified_file(reference,owner_id,data['review']):
+                        raise ValueError('Uploaded file could not be verified. Reconcile this import before continuing.')
                 receipt.update(status='completed', result=result)
                 save_single_provenance(result['path'], receipt)
             else:
@@ -177,11 +203,13 @@ async def deliver(prepared, http, runtime, owner_id):
                 ingestion = configuration({}, previous=data['review'].get('ingestion'))
                 kid = data['destination']['kb_id']
                 provenance = dict(public_source(data['source']), imported_at=receipt['imported_at'],
-                                  source_hash=data['review']['source_hash'], import_id=import_id)
+                                  source_hash=data['review']['source_hash'], import_id=import_id,
+                                  converted_hash=data['review']['converted_hash'], transfer_id=receipt['transfer_id'])
                 result = await http.post(f'/creator/knowledgebases/kb/{kid}/plugin-ingest-file',
                     files={'file': (download.filename, download.content, download.content_type)},
                     data={'plugin_name': plugin, 'citation': data['source']['source_url'],
                           'moodle_provenance': json.dumps(provenance),
+                          'moodle_workload': json.dumps(data['review']['workload']),
                           **{key: str(ingestion[key]) for key in DEFAULTS}})
                 if result.get('status') == 'error' or not result.get('file_registry_id'):
                     raise ValueError('KB did not return an ingestion job. Import outcome is unknown; inspect the KB before retrying.')

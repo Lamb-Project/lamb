@@ -7,6 +7,7 @@ import os
 from unittest.mock import patch
 
 import pytest
+from rich.text import Text
 from typer.testing import CliRunner
 
 from lamb_cli.main import app
@@ -218,7 +219,7 @@ class TestKbUpload:
         httpx_mock.add_response(json={"uploaded": 1})
         result = runner.invoke(app, ["kb", "upload", "kb-1", str(f1)])
         assert result.exit_code == 0
-        assert "1 file" in result.output
+        assert "1 file" in Text.from_ansi(result.output).plain
 
     def test_upload_multiple_files(self, httpx_mock, mock_token, tmp_path):
         f1 = tmp_path / "a.txt"
@@ -228,7 +229,7 @@ class TestKbUpload:
         httpx_mock.add_response(json={"uploaded": 2})
         result = runner.invoke(app, ["kb", "upload", "kb-1", str(f1), str(f2)])
         assert result.exit_code == 0
-        assert "2 files" in result.output
+        assert "2 files" in Text.from_ansi(result.output).plain
 
     def test_upload_file_not_found(self, mock_token):
         result = runner.invoke(app, ["kb", "upload", "kb-1", "/nonexistent/file.pdf"])
@@ -243,7 +244,7 @@ class TestKbIngest:
             app, ["kb", "ingest", "kb-1", "--plugin", "web_scraper", "--url", "https://example.com"]
         )
         assert result.exit_code == 0
-        assert "job-1" in result.output
+        assert "job-1" in Text.from_ansi(result.output).plain
         req = httpx_mock.get_request()
         body = json.loads(req.content)
         assert body["plugin_name"] == "web_scraper"
@@ -256,7 +257,7 @@ class TestKbIngest:
             ["kb", "ingest", "kb-1", "--plugin", "youtube", "--youtube", "https://youtube.com/watch?v=abc"],
         )
         assert result.exit_code == 0
-        assert "job-2" in result.output
+        assert "job-2" in Text.from_ansi(result.output).plain
         req = httpx_mock.get_request()
         body = json.loads(req.content)
         assert body["parameters"]["video_url"] == "https://youtube.com/watch?v=abc"

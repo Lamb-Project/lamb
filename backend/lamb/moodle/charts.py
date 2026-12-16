@@ -1,5 +1,4 @@
 """Bounded, deterministic assignment chart pilot. No student-level records retained."""
-import fcntl
 import json
 import os
 import threading
@@ -11,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from .scope import MoodleScope
 from .storage import ensure_private, private_root
+from lamb.private_storage import file_lock, atomic_json, read_json, sync_directory
 from .forum_activity import TaskCancelled, TaskLimit, preview
 from .submission_dates import with_date_provenance
 
@@ -98,47 +98,128 @@ class ChartStore:
         self.root = ensure_private(Path(runtime.cache_root or private_root()) / 'charts' /
                                    str(runtime.store.organization_id) / str(runtime.store.owner_id))
 
+    MARKER = {'deleted': True}
+
+    @staticmethod
+    def _identity(identity):
+        try:
+            return str(uuid.UUID(identity))
+        except (ValueError, TypeError, AttributeError):
+            raise PermissionError('Chart is unavailable') from None
+
+    def _marker(self, identity):
+        return self.root / (identity + '.deleted')
+
+    def _finalize(self, path):
+        # The atomic content replacement below is the deletion. Moving the small
+        # marker out of the active set can be repeated after an interrupted rename.
+        os.replace(path, self._marker(path.stem))
+        sync_directory(self.root)
+
+    def _active(self):
+        paths = []
+        for path in self.root.glob('*.json'):
+            if path.is_symlink() or not path.is_file():
+                continue
+            if path.stat().st_size <= 32:
+                try:
+                    if read_json(path, 32) == self.MARKER:
+                        self._finalize(path)
+                        continue
+                except ValueError:
+                    pass
+            paths.append(path)
+        return paths
+
     def save(self, snapshot, binding):
-        identity = str(uuid.uuid4())
-        payload = json.dumps({'snapshot': snapshot, 'binding': binding}, ensure_ascii=False).encode()
-        if len(payload) > MAX_BYTES: raise ValueError('Chart exceeds the pilot size limit')
-        fd = os.open(self.root / '.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, 'w') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            if len(list(self.root.glob('*.json'))) >= MAX_CHARTS:
-                raise ValueError('Pilot chart storage is full (100 saved charts); ask an administrator to archive snapshots')
-            # Immutable write: inaccessible to anyone else until returned; fsync before publication.
+        envelope = {'snapshot': snapshot, 'binding': binding}
+        if len(json.dumps(envelope, ensure_ascii=False).encode()) > MAX_BYTES:
+            raise ValueError('Chart exceeds the pilot size limit')
+        with file_lock(self.root):
+            if len(self._active()) >= MAX_CHARTS:
+                raise ValueError('Pilot chart storage is full. Delete a saved snapshot in Moodle Charts to free space.')
+            identity = str(uuid.uuid4())
             path = self.root / (identity + '.json')
-            with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600), 'wb') as out:
-                out.write(payload); out.flush(); os.fsync(out.fileno())
+            if path.exists() or self._marker(identity).exists():
+                raise ValueError('Chart identity already exists')
+            atomic_json(path, envelope)
         return identity
 
-    def read(self, identity):
+    def is_deleted(self, identity):
+        """Check only the caller's private directory, with no connection or course request."""
+        identity = self._identity(identity)
+        with file_lock(self.root):
+            marker = self._marker(identity)
+            if marker.is_file() and not marker.is_symlink():
+                return True
+            path = self.root / (identity + '.json')
+            if path.is_file() and not path.is_symlink() and path.stat().st_size <= 32:
+                try:
+                    return read_json(path, 32) == self.MARKER
+                except ValueError:
+                    pass
+        return False
+
+    @staticmethod
+    def _removed(identity):
+        return {'chart_id': identity, 'status': 'deleted', 'retryable': False,
+                'evidence_kind': 'deleted_chart', 'refreshed': False}
+
+    def _entry(self, identity):
+        if self._marker(identity).is_file() and not self._marker(identity).is_symlink():
+            return self.MARKER
         try:
-            identity = str(uuid.UUID(identity))
-            with os.fdopen(os.open(self.root / (identity + '.json'), os.O_RDONLY | os.O_NOFOLLOW), 'rb') as source:
-                raw = source.read(MAX_BYTES + 1)
-            if len(raw) > MAX_BYTES: raise ValueError()
-            envelope = json.loads(raw)
-            if (not isinstance(envelope, dict)
-                    or not isinstance(envelope.get('snapshot'), dict)
+            path = self.root / (identity + '.json')
+            if not path.is_file() or path.is_symlink():
+                raise PermissionError()
+            envelope = read_json(path, MAX_BYTES)
+            if envelope == self.MARKER:
+                self._finalize(path)
+                return self.MARKER
+            if (not isinstance(envelope.get('snapshot'), dict)
+                    or not isinstance(envelope.get('binding'), dict)
                     or envelope['snapshot'].get('recipe') != 'assignment-submissions-v1'
                     or envelope.get('command', 'moodle.chart.submissions') != 'moodle.chart.submissions'):
                 raise ValueError('Unsupported saved chart')
+            return envelope
         except (OSError, ValueError, TypeError):
             raise PermissionError('Chart is unavailable') from None
+
+    def delete(self, identity):
+        """Discard the local snapshot only. The store is scoped by organization and Creator."""
+        from .store import _refuse_during_takeover
+        _refuse_during_takeover()
+        identity = self._identity(identity)
+        with file_lock(self.root):
+            if self._entry(identity) != self.MARKER:
+                path = self.root / (identity + '.json')
+                atomic_json(path, self.MARKER)
+                self._finalize(path)
+        return self._removed(identity)
+
+    def read(self, identity):
+        identity = self._identity(identity)
+        with file_lock(self.root):
+            envelope = self._entry(identity)
+        if envelope == self.MARKER:
+            return self._removed(identity)
         self.runtime.validate_result_binding(envelope['binding'], 'moodle.chart.submissions')
+        if self.is_deleted(identity):
+            return self._removed(identity)
         return {'chart_id': identity, **with_date_provenance(envelope['snapshot'])}
 
     def listing(self, offset=0):
         """Bound the scan, and never expose metadata before current ACL validation."""
         if not isinstance(offset, int) or offset < 0:
             raise ValueError('Invalid chart offset')
-        paths = sorted(self.root.glob('*.json'), key=lambda p: (p.lstat().st_mtime_ns, p.name), reverse=True)
+        with file_lock(self.root):
+            paths = sorted(self._active(), key=lambda p: (p.lstat().st_mtime_ns, p.name), reverse=True)
         items = []
         for path in paths[offset:offset + 20]:
             try:
                 data = self.read(path.stem)
+                if data.get('status') == 'deleted':
+                    continue
             except PermissionError:
                 continue
             items.append({key: data[key] for key in

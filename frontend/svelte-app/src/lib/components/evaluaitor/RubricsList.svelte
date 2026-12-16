@@ -1,4 +1,6 @@
 <script>
+    import { teamMember } from '$lib/session/team';
+import { activeToken } from '$lib/session/team';
   import { onMount, onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
   import { createEventDispatcher } from 'svelte';
@@ -164,7 +166,7 @@
 
   async function handleExportJSON(rubric) {
     try {
-      const token = localStorage.getItem('userToken');
+      const token = activeToken();
       if (!token) {
         throw new Error('Not authenticated');
       }
@@ -206,7 +208,7 @@
 
   async function handleExportMarkdown(rubric) {
     try {
-      const token = localStorage.getItem('userToken');
+      const token = activeToken();
       if (!token) {
         throw new Error('Not authenticated');
       }
@@ -503,7 +505,7 @@
                                         >
                                             {@html IconExport}
                                         </button>
-                                        <button
+                                        {#if !teamMember}<button
                                             onclick={() => handleToggleVisibility(rubric)}
                                             title={rubric.is_public ? (localeLoaded ? $_('rubrics.actions.makePrivate', { default: 'Make Private' }) : 'Make Private') : (localeLoaded ? $_('rubrics.actions.makePublic', { default: 'Make Public' }) : 'Make Public')}
                                             class="text-yellow-600 hover:text-yellow-900 p-1 rounded hover:bg-yellow-100 transition-colors duration-150"
@@ -513,7 +515,7 @@
                                             {:else}
                                                 {@html IconPublic}
                                             {/if}
-                                        </button>
+                                        </button>{/if}
                                         <button
                                             onclick={() => handleDelete(rubric)}
                                             title={localeLoaded ? $_('rubrics.actions.delete', { default: 'Delete' }) : 'Delete'}

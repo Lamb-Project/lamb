@@ -2,9 +2,20 @@
 # Use with docker-compose.next.prod.yaml and docker-compose.token-dealer.yaml.
 # Set LLM_PUBLIC_HOST (e.g. llm.lamb.yourdomain.com) and TOKEN_DEALER_PUBLIC_URL=https://<that host>/v1.
 services:
-  caddy:
+  token-dealer-proxy:
+    ports: !reset []
+
+  token-dealer-worker:
     environment:
-      LLM_PUBLIC_HOST: ${LLM_PUBLIC_HOST?Set LLM_PUBLIC_HOST}
+      LAMB_ENVIRONMENT: production
+      DEV_MODE: "false"
+      LAMB_JWT_SECRET: ${LAMB_JWT_SECRET:?Set a unique production LAMB_JWT_SECRET}
+      LAMB_KB_SERVER_TOKEN: ${LAMB_KB_SERVER_TOKEN:?Set the production KB token}
+
+  caddy:
+    networks: [default, token-dealer-access]
+    environment:
+      LLM_PUBLIC_HOST: ${LLM_PUBLIC_HOST:?Set LLM_PUBLIC_HOST}
     volumes:
       - ./token-dealer/Caddyfile.llm:/etc/caddy/extra/llm.caddy:ro
     depends_on:

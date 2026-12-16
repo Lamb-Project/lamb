@@ -16,6 +16,7 @@ try:
         code=error.get("errorcode") if isinstance(error,dict) else None
         messages={
             "invalidkey":"QR expired or already used. Generate a fresh QR and try again.",
+            "expiredkey":"QR expired or already used. Generate a fresh QR and try again.",
             "ipmismatch":"Moodle rejected the network address. Use the network that generated the QR.",
             "apprequired":"Moodle rejected the app identification header.",
             "qrcodedisabled":"Moodle QR login is disabled.",
@@ -106,6 +107,7 @@ def windows_command(endpoint, payload, protocol):
     if ($items[0].error) {{
       switch ($items[0].exception.errorcode) {{
         'ipmismatch' {{ $failure = 'Use the network that generated the QR.'; throw 'QR rejected' }}
+        'expiredkey' {{ $failure = 'QR expired or used. Generate a fresh QR.'; throw 'QR rejected' }}
         'invalidkey' {{ $failure = 'QR expired or used. Generate a fresh QR.'; throw 'QR rejected' }}
         'apprequired' {{ $failure = 'Moodle rejected the app identification header.'; throw 'QR rejected' }}
         'qrcodedisabled' {{ $failure = 'Moodle QR login is disabled.'; throw 'QR rejected' }}

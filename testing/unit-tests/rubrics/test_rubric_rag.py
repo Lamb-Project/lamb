@@ -3,12 +3,13 @@ Unit tests for rubric_rag processor
 """
 
 import json
-from unittest.mock import Mock, patch
-from backend.lamb.completions.rag.rubric_rag import rag_processor
+from unittest.mock import patch
+from lamb.completions.rag.rubric_rag import rag_processor
 
 
 class MockAssistant:
-    def __init__(self, metadata):
+    def __init__(self, metadata, prompt_template="{context}\n\n{user_input}"):
+        self.prompt_template = prompt_template
         self.api_callback = json.dumps(metadata)
         self.owner = "test@example.com"
         self.metadata = json.dumps(metadata)
@@ -59,8 +60,8 @@ def test_rubric_rag_with_valid_rubric_markdown():
         }
     }
 
-    # Mock the entire database import and call
-    with patch('backend.lamb.completions.rag.rubric_rag.RubricDatabaseManager') as mock_db_manager_class:
+    # Patch the manager at the module used by the processor's lazy import.
+    with patch('lamb.evaluaitor.rubric_database.RubricDatabaseManager') as mock_db_manager_class:
         mock_manager_instance = mock_db_manager_class.return_value
         mock_manager_instance.get_rubric_by_id.return_value = mock_rubric
 
@@ -130,7 +131,7 @@ def test_rubric_rag_with_valid_rubric_json():
     }
 
     # Mock database call
-    with patch('backend.lamb.completions.rag.rubric_rag.RubricDatabaseManager') as mock_db_manager_class:
+    with patch('lamb.evaluaitor.rubric_database.RubricDatabaseManager') as mock_db_manager_class:
         mock_manager_instance = mock_db_manager_class.return_value
         mock_manager_instance.get_rubric_by_id.return_value = mock_rubric
 
@@ -155,7 +156,10 @@ def test_rubric_rag_with_valid_rubric_json():
 
         # Verify it's JSON format
         try:
-            json_data = json.loads(result["context"])
+            wrapped = json.loads(result["context"])
+            assert wrapped["evaluation_instructions"]
+            json_data = wrapped["rubric"]
+            assert json_data == mock_rubric["rubric_data"]
             assert json_data["title"] == "JSON Test Rubric"
             assert json_data["scoringType"] == "points"
         except json.JSONDecodeError:
@@ -186,7 +190,7 @@ def test_rubric_rag_missing_rubric_id():
 def test_rubric_rag_rubric_not_found():
     """Test rubric_rag processor when rubric doesn't exist"""
 
-    with patch('backend.lamb.completions.rag.rubric_rag.RubricDatabaseManager') as mock_db_manager_class:
+    with patch('lamb.evaluaitor.rubric_database.RubricDatabaseManager') as mock_db_manager_class:
         mock_manager_instance = mock_db_manager_class.return_value
         mock_manager_instance.get_rubric_by_id.return_value = None  # Rubric not found
 
@@ -200,7 +204,10 @@ def test_rubric_rag_rubric_not_found():
             assistant=assistant
         )
 
-        assert "ERROR" in result["context"] or result["context"] == ""
+        assert result["context"] == ""
+        mock_manager_instance.get_rubric_by_id.assert_called_once_with("nonexistent-rubric", assistant.owner)
+        assert result["error"] == "Rubric not found or not accessible"
+        assert not result.get("system_context")
         assert result["sources"] == []
 
 
@@ -216,7 +223,7 @@ def test_rubric_rag_invalid_format():
         }
     }
 
-    with patch('backend.lamb.completions.rag.rubric_rag.RubricDatabaseManager') as mock_db_manager_class:
+    with patch('lamb.evaluaitor.rubric_database.RubricDatabaseManager') as mock_db_manager_class:
         mock_manager_instance = mock_db_manager_class.return_value
         mock_manager_instance.get_rubric_by_id.return_value = mock_rubric
 
@@ -248,7 +255,7 @@ def test_rubric_rag_default_format():
         }
     }
 
-    with patch('backend.lamb.completions.rag.rubric_rag.RubricDatabaseManager') as mock_db_manager_class:
+    with patch('lamb.evaluaitor.rubric_database.RubricDatabaseManager') as mock_db_manager_class:
         mock_manager_instance = mock_db_manager_class.return_value
         mock_manager_instance.get_rubric_by_id.return_value = mock_rubric
 
@@ -279,13 +286,37 @@ def test_rubric_rag_assistant_no_owner():
     # Remove owner attribute
     delattr(assistant, 'owner')
 
-    result = rag_processor(
-        messages=[{"role": "user", "content": "Test"}],
-        assistant=assistant
-    )
+    with patch("lamb.evaluaitor.rubric_database.RubricDatabaseManager") as manager:
+        result = rag_processor(
+            messages=[{"role": "user", "content": "Test"}],
+            assistant=assistant
+        )
+        manager.return_value.get_rubric_by_id.assert_not_called()
 
     assert result["context"] == ""
     assert result["sources"] == []
+
+
+def test_native_rubric_uses_owner_access_and_the_system_prompt():
+    data = {"title": "Fieldwork", "scoringType": "points", "maxScore": 20, "criteria": []}
+    with patch("lamb.evaluaitor.rubric_database.RubricDatabaseManager") as manager:
+        read = manager.return_value.get_rubric_by_id
+        read.return_value = {"title": data["title"], "rubric_data": json.dumps(data)}
+        for format_name in ("json", "markdown"):
+            read.reset_mock()
+            agent = MockAssistant({"rubric_id": "field", "rubric_format": format_name},
+                                  prompt_template="{user_input}")
+            result = rag_processor(messages=[{"role": "user", "content": "My work"}], assistant=agent)
+            read.assert_called_once_with("field", agent.owner)
+            assert result["context"] == ""
+            system = result["system_context"]
+            assert "Fieldwork" in system
+            assert system.count("FINAL SCORE: N") == 1
+            assert "divide the final score by 20 and multiply by 10" in system
+            assert result["sources"][0]["format"] == format_name
+            if format_name == "json":
+                content = system.split("\n\n## FINAL SCORE LINE", 1)[0]
+                assert json.loads(content)["rubric"] == data
 
 
 if __name__ == "__main__":
@@ -306,6 +337,7 @@ if __name__ == "__main__":
 
     # Run tests
     tests = [
+        (test_native_rubric_uses_owner_access_and_the_system_prompt, "native system rubric"),
         (test_rubric_rag_with_valid_rubric_markdown, "test_rubric_rag_with_valid_rubric_markdown"),
         (test_rubric_rag_with_valid_rubric_json, "test_rubric_rag_with_valid_rubric_json"),
         (test_rubric_rag_missing_rubric_id, "test_rubric_rag_missing_rubric_id"),

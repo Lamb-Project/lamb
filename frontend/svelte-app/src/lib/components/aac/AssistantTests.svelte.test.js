@@ -1,5 +1,5 @@
 import { describe, test, expect, vi } from 'vitest';
-import { render, waitFor } from '@testing-library/svelte';
+import { cleanup, render, waitFor } from '@testing-library/svelte';
 
 import { init, register, waitLocale } from 'svelte-i18n';
 register('en', () => import('$lib/locales/en.json'));
@@ -11,6 +11,8 @@ vi.mock('$lib/services/testService', () => ({
 	getEvaluations: vi.fn(async () => []),
 	createScenario: vi.fn(), deleteScenario: vi.fn(), runTests: vi.fn(), evaluateRun: vi.fn()
 }));
+import { getScenarios } from '$lib/services/testService';
+import { tick } from 'svelte';
 import AssistantTests from './AssistantTests.svelte';
 
 describe('AssistantTests', () => {
@@ -23,5 +25,19 @@ describe('AssistantTests', () => {
 		expect(calls.runs).toBe(1);
 		window.dispatchEvent(new CustomEvent('lamb-tests-changed', { detail: { assistantId: 9 } }));
 		await waitFor(() => expect(calls.runs).toBe(2));
+	});
+	test('keeps new scenarios when an older request fails last', async () => {
+		cleanup();
+		await waitLocale('en');
+		const pending = Promise.withResolvers();
+		vi.mocked(getScenarios).mockReturnValueOnce(pending.promise).mockResolvedValueOnce([]);
+		const { container } = render(AssistantTests, { assistantId: 9 });
+		window.dispatchEvent(new CustomEvent('lamb-tests-changed', { detail: { assistantId: 9 } }));
+		await waitFor(() => expect(container.querySelector('[data-aac-tab="tests"]')).toBeTruthy());
+		pending.reject(new Error('stale failure'));
+		await tick();
+		await tick();
+		expect(container.textContent).not.toContain('stale failure');
+		expect(container.querySelector('[data-aac-tab="tests"]')).toBeTruthy();
 	});
 });

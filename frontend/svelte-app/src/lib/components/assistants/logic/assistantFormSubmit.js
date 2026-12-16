@@ -4,6 +4,7 @@
  * Extracted from AssistantForm.svelte to enable isolated testing.
  */
 
+import { modelSelection } from './modelChoice.js';
 import { isKbBasedRag, isSingleFileRag, isRubricRag } from '$lib/utils/ragProcessorHelpers.js';
 
 /**
@@ -84,6 +85,9 @@ export function ragConfigErrors(form) {
 	if (!template.includes('{context}')) errors.push(`${name} needs {context} in the prompt template, where the retrieved content goes.`);
 	if (isKbBasedRag(rag) && !(form.selectedKnowledgeBases || []).length) errors.push(`${name} needs at least one knowledge base.`);
 	if (isSingleFileRag(rag) && !form.selectedFilePath) errors.push('Single file RAG needs a file.');
+	if (isSingleFileRag(rag) && !form.visionEnabled && /\.(?:jpe?g|png|gif|webp)$/i.test(form.selectedFilePath || '')) {
+		errors.push('Enable image input on a compatible model to use an image source.');
+	}
 	return errors;
 }
 
@@ -96,8 +100,7 @@ export function buildAssistantPayload(form) {
 	/** @type {Record<string, any>} */
 	const metadataObj = {
 		prompt_processor: form.selectedPromptProcessor,
-		connector: form.selectedConnector,
-		llm: form.selectedLlm,
+		...modelSelection(form),
 		rag_processor: form.selectedRagProcessor,
 		file_path: isSingleFileRag(form.selectedRagProcessor) ? form.selectedFilePath : '',
 		capabilities: {
@@ -105,6 +108,8 @@ export function buildAssistantPayload(form) {
 			image_generation: form.imageGenerationEnabled
 		}
 	};
+	if (form.temperature && form.temperature !== 'standard') metadataObj.temperature = form.temperature;
+	if (form.attachmentLimit != null) metadataObj.attachment_limit_bytes = Math.round(form.attachmentLimit * 1048576);
 	if (form.promptFilters != null) metadataObj.prompt_filters = form.promptFilters;
 
 	if (isRubricRag(form.selectedRagProcessor)) {
@@ -113,6 +118,9 @@ export function buildAssistantPayload(form) {
 	}
 
 	return {
+		// Avoid overwriting a pause made elsewhere during an unrelated edit.
+		...(typeof form.enabled === 'boolean' && form.enabled !== (form.initialAssistantData?.enabled !== false)
+			? { enabled: form.enabled } : {}),
 		name: form.name.trim(),
 		description: form.description,
 		system_prompt: form.system_prompt,

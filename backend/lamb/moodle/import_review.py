@@ -47,6 +47,40 @@ COURSE_WORDS = {
 }
 
 
+def course_item_label(item, locations, language):
+    """Keep Moodle names on one line and retain the precise path used by the importer."""
+    def clean(value):
+        return " ".join(str(value or "").splitlines()).strip()
+
+    source = item.get('source') or {}
+    module = source.get('module_id')
+    location = locations.get(str(module), {})
+    path = clean(item['path'])
+    title = clean(location.get('module'))
+    prefix = [clean(location.get(key)) for key in ('parent', 'section')]
+    if title and title != path and not path.startswith(title + '/'):
+        prefix.append(title)
+    label = ' / '.join(part for part in prefix if part)
+    if label:
+        label += ' / ' if not path.startswith('/') else ' '
+    label += path
+    kind = source.get('kind')
+    if kind in {'page', 'book'}:
+        titles = {'en': ('Moodle page', 'Moodle book'), 'es': ('Página de Moodle', 'Libro de Moodle'),
+                  'ca': ('Pàgina de Moodle', 'Llibre de Moodle'), 'eu': ('Moodleko orria', 'Moodleko liburua')}
+        page, book = titles.get(language, titles['en'])
+        document_type = book if kind == 'book' else page
+        if item.get('filename'):
+            label += ' (' + clean(item['filename']) + ')'
+    else:
+        filename = path.rsplit('/', 1)[-1]
+        document_type = filename.rsplit('.', 1)[-1].upper() if '.' in filename else ''
+    details = [f"#{module}" if module else '', document_type]
+    if any(details):
+        label += ' [' + ', '.join(part for part in details if part) + ']'
+    return label
+
+
 def render_course_batch(review, language, advanced, chunking):
     """Documents chosen across a course (#524): every document and every skip, before approval."""
     l = LABELS.get(language, LABELS['en'])
@@ -63,7 +97,8 @@ def render_course_batch(review, language, advanced, chunking):
         lines.append(chunking(review['files'][0]))
     for file in review['files']:
         losses = file.get('conversion_losses', {})
-        lines.append(f"- {file['path']} ({file['bytes']} bytes; {l[8]}: {losses.get('images', 0) + losses.get('media', 0)})")
+        label = course_item_label(file, review.get('locations', {}), language)
+        lines.append(f"- {label} ({file['bytes']} bytes; {l[8]}: {losses.get('images', 0) + losses.get('media', 0)})")
     if review.get('skipped'):
         lines.append(f"{w[1]}: {len(review['skipped'])}")
         for item in review['skipped']:
@@ -73,6 +108,20 @@ def render_course_batch(review, language, advanced, chunking):
 
 
 def render_review(review, language, advanced=True):
+    text = _render_review(review, language, advanced)
+    counts = review.get('workload')
+    if not counts:
+        return text
+    labels = {
+        'es': ('Trabajos de indexación', 'Fragmentos', 'Bytes convertidos', 'Bytes con solapamiento'),
+        'ca': ('Tasques d’indexació', 'Fragments', 'Bytes convertits', 'Bytes amb solapament'),
+        'eu': ('Indexatze-lanak', 'Zatiak', 'Bihurtutako byteak', 'Gainjartzea barne duten byteak'),
+    }.get(language, ('Ingestion jobs', 'Passages', 'Converted bytes', 'Bytes including overlap'))
+    values = ('jobs', 'passages', 'converted_bytes', 'embedding_bytes')
+    return text + '\n' + ' · '.join(f'{label} {counts[key]}' for label, key in zip(labels, values))
+
+
+def _render_review(review, language, advanced):
     l = LABELS.get(language, LABELS['en'])
     if review.get('kind') == 'course':
         def chunking(item):

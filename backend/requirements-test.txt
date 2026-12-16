@@ -1,0 +1,4 @@
+# What the backend tests need on top of requirements.txt. Nothing here is installed in the image.
+pytest==8.4.2
+pytest-asyncio==0.26.0
+respx==0.22.0

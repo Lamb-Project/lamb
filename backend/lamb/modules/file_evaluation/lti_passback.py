@@ -15,6 +15,7 @@ import requests
 from xml.sax.saxutils import escape
 from typing import Dict, Any, Optional
 from lamb.logging_config import get_logger
+from . import publication
 
 logger = get_logger(__name__, component="FILE_EVAL")
 
@@ -169,6 +170,7 @@ class LTIGradePassback:
         do in its own language. The message itself stays in the result for the detail."""
         text = (message or "").lower()
         for code, marks in (
+            ("stale_grade", ("changed during grade return",)),
             ("no_grade_service", ("no lis_outcome_service_url",)),
             ("lti_not_configured", ("lti credentials not configured",)),
             ("no_targets", ("no graded submissions",)),
@@ -214,36 +216,41 @@ class LTIGradePassback:
             store = Store(db)
             lis_outcome_url = activity.get("lis_outcome_service_url")
 
-            rows = conn.execute("""
-                SELECT ss.id AS ss_id, ss.lis_result_sourcedid, ss.student_id,
-                       g.score, g.comment
+            rows = conn.execute(f"""
+                SELECT ss.id AS ss_id, ss.lis_result_sourcedid, ss.student_id, fs.id AS file_submission_id,
+                       g.score, g.comment, {publication.GRADE_JSON} AS grade_json
                   FROM mod_file_eval_student_submissions ss
                   JOIN mod_file_eval_submissions fs ON ss.file_submission_id = fs.id
                   JOIN mod_file_eval_grades g ON fs.id = g.file_submission_id
-                 WHERE ss.activity_id = ?
+                 WHERE ss.activity_id = ? AND fs.activity_id = ss.activity_id
                    AND g.score IS NOT NULL
             """, (activity_id,)).fetchall()
             rows = [dict(row, lti13=store.has_grade_endpoint(activity["resource_link_id"], row["student_id"])) for row in rows]
-            rows = [row for row in rows if row["lti13"] or (row["lis_result_sourcedid"] or "").strip()]
+            has_target = any(row["lti13"] or (row["lis_result_sourcedid"] or "").strip() for row in rows)
             basic_outcomes_error = None
             if not consumer_key or not consumer_secret:
                 basic_outcomes_error = "LTI credentials not configured"
             elif not lis_outcome_url:
                 basic_outcomes_error = "No lis_outcome_service_url on activity"
             if basic_outcomes_error and not any(row["lti13"] for row in rows):
-                return {"success": False, "error": basic_outcomes_error, "sent": 0, "failed": 0,
+                return {"success": False, "error": basic_outcomes_error, "sent": 0, "failed": len(rows),
                         "error_code": LTIGradePassback.problem_code(basic_outcomes_error)}
 
-            if not rows:
-                return {"success": False, "error": "No graded submissions with a grade-return target", "sent": 0, "failed": 0,
+            if not has_target:
+                return {"success": False, "error": "No graded submissions with a grade-return target", "sent": 0, "failed": len(rows),
                         "error_code": "no_targets"}
 
             sent, failed, results = 0, 0, []
             for row in rows:
-                if row["lti13"]:
+                changed = "Submission or grade changed during grade return. Review the current submission before retrying."
+                if not publication.current(conn, row):
+                    res = {"success": False, "error_message": changed}
+                elif row["lti13"]:
                     from lamb.lti13.grades import send_score
                     res = send_score(activity['resource_link_id'], row['student_id'],
                                      row['score'], row['comment'] or 'Grade sent automatically')
+                elif not (row["lis_result_sourcedid"] or "").strip():
+                    res = {"success": False, "error_message": "No grade target. The student must relaunch from the LMS."}
                 elif basic_outcomes_error:
                     res = {"success": False, "status_code": None, "error_message": basic_outcomes_error}
                 else:
@@ -255,6 +262,10 @@ class LTIGradePassback:
                         score=row["score"],
                         comment=row["comment"] or "Grade sent automatically",
                     )
+                # Never hold the SQLite writer while waiting for an LMS. Commit
+                # each receipt before the next request, including in a group.
+                if res["success"] and not publication.confirm(conn, row, int(_time.time())):
+                    res = {"success": False, "status_code": res.get("status_code"), "error_message": changed}
                 err_detail = res.get("error_message")
                 results.append({
                     "student_id": row["student_id"],
@@ -264,14 +275,6 @@ class LTIGradePassback:
                     "status_code": res.get("status_code"),
                 })
                 if res["success"]:
-                    # Commit each result before the next LMS request. SQLite's
-                    # writer is shared by every table and organization, so no
-                    # network wait may run inside this write transaction.
-                    with conn:
-                        conn.execute(
-                            "UPDATE mod_file_eval_student_submissions SET sent_to_moodle = 1, sent_to_moodle_at = ? WHERE id = ?",
-                            (int(_time.time()), row["ss_id"]),
-                        )
                     sent += 1
                 else:
                     failed += 1

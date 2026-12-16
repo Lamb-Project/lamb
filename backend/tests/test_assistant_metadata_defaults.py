@@ -14,7 +14,8 @@ class Resolver:
 
 
 def required(meta):
-    return all(isinstance(meta.get(k), str) and meta[k].strip() for k in ar.REQUIRED_PLUGIN_METADATA_KEYS)
+    normalized, error = ar.validate_update_plugin_metadata({"metadata": meta})
+    return not error and json.loads(normalized) == meta
 
 
 def test_minimal_create_gets_complete_metadata_from_the_organization():
@@ -22,18 +23,19 @@ def test_minimal_create_gets_complete_metadata_from_the_organization():
         for raw in ('', None, 'not json', '[]', '{}'):
             meta = json.loads(ar._ensure_metadata_defaults(raw, 'owner@example.test'))
             assert required(meta) and meta == {'prompt_processor': 'simple_augment', 'rag_processor': 'no_rag',
-                                                'connector': 'openai', 'llm': 'gpt-4.1-mini'}
+                                                'model_role': 'default'}
         kept = ar._ensure_metadata_defaults({'rag_processor': 'simple_rag', 'connector': 'ollama', 'llm': 'qwen'}, 'o@x')
         assert kept['rag_processor'] == 'simple_rag' and kept['connector'] == 'ollama' and kept['llm'] == 'qwen'
 
 
-def test_unresolvable_organization_still_gets_the_connector_default():
+def test_organization_without_a_current_model_can_still_save_a_default_role():
     class Broken(Resolver):
         def resolve_model_for_completion(self, *a):
             raise ValueError('no model')
     with patch.object(ar, 'OrganizationConfigResolver', Broken):
         meta = json.loads(ar._ensure_metadata_defaults('', 'owner@example.test'))
-    assert meta['connector'] == 'openai' and meta['rag_processor'] == 'no_rag' and 'llm' not in meta
+    assert meta['model_role'] == 'default' and meta['rag_processor'] == 'no_rag'
+    assert 'llm' not in meta and 'connector' not in meta
 
 
 def test_partial_metadata_merges_over_stored_and_complete_metadata_replaces():

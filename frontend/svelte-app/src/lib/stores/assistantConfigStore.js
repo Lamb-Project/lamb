@@ -1,3 +1,4 @@
+import { activeToken, activeEmail } from '$lib/session/team';
 import { writable } from 'svelte/store';
 import { browser } from '$app/environment';
 import { getApiUrl } from '$lib/config';
@@ -8,7 +9,10 @@ import { reconcileModelDefaults } from '$lib/utils/assistantModelConfig.js';
  * @typedef {Object} SystemCapabilities
  * @property {string[]} [prompt_processors]
  * @property {Object.<string, any>} [connectors]
+ * @property {Record<string, {connector: string, llm: string, uses_default?: boolean} | null>} [model_roles]
+ * @property {Record<string, string[] | null>} [enabled_text_models]
  * @property {string[]} [rag_processors]
+ * @property {import('$lib/components/assistants/logic/promptStarters').Starters} [rag_prompt_starters]
  */
 
 /**
@@ -38,7 +42,7 @@ const CACHE_DURATION_MS = 60 * 60 * 1000; // Cache for 1 hour
  */
 function getUserScopedCacheKey(prefix) {
 	if (!browser) return prefix;
-	const email = localStorage.getItem('userEmail');
+	const email = activeEmail();
 	return `${prefix}_v2_${getApiUrl('')}_${email || ''}`;
 }
 
@@ -108,7 +112,7 @@ async function fetchSystemCapabilities() {
 		const capabilitiesUrl = getApiUrl('/assistant/capabilities');
 		console.log(`assistantConfigStore: Fetching capabilities from: ${capabilitiesUrl}`);
 
-		const token = browser ? localStorage.getItem('userToken') : null;
+		const token = browser ? activeToken() : null;
 		const headers = token ? { Authorization: `Bearer ${token}` } : {};
 
 		const capsResponse = await axios.get(capabilitiesUrl, { headers });
@@ -144,7 +148,7 @@ async function fetchStaticDefaults() {
 async function fetchOrganizationDefaults() {
 	if (!browser) return null;
 
-	const token = localStorage.getItem('userToken');
+	const token = activeToken();
 	if (!token) {
 		console.warn(
 			'assistantConfigStore: No auth token found; skipping organization defaults fetch.'

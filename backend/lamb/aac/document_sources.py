@@ -43,7 +43,9 @@ async def kb_files(auth, identity):
     if not access or level not in {'owner', 'shared'}:
         raise PermissionError('Knowledge base is not accessible')
     manager = KBServerManager()
-    details = await manager.get_knowledge_base_details(str(identity), auth.user, access_type=level)
+    details = await manager.get_knowledge_base_details(
+        str(identity), auth.user, access_type=level, include_document_sources=True
+    )
     if not isinstance(details, dict) or details.get('status') == 'error':
         raise ValueError('Knowledge base is unavailable')
     return details.get('files', []), manager._get_kb_config_for_user(auth.user)
@@ -58,10 +60,18 @@ async def list_sources(auth, kind, identity=None, course=None, user=None):
         return [source]
     if kind == 'kb':
         files, _ = await kb_files(auth, identity)
-        return [{'kind': 'kb', 'id': positive(identity), 'file_id': str(f['id']),
-                 'title': f.get('filename') or f.get('name') or str(f['id']),
-                 'filename': f.get('filename') or f.get('name'), 'citation': {'kb_id': positive(identity), 'file_id': str(f['id'])}}
-                for f in files if f.get('status') != 'deleted']
+        result = []
+        for item in files:
+            if item.get('status') == 'deleted':
+                continue
+            filename = item.get('filename') or item.get('name')
+            origin = item.get('moodle_source') or {}
+            file_id = str(item['id'])
+            result.append({'kind': 'kb', 'id': positive(identity), 'file_id': file_id,
+                           'title': origin.get('source_path') or filename or file_id,
+                           'filename': filename,
+                           'citation': {'kb_id': positive(identity), 'file_id': file_id, **origin}})
+        return result
     if kind == 'upload':
         from lamb.aac.files import ROOT, owned_file
         folder = ROOT / str(auth.user['id'])

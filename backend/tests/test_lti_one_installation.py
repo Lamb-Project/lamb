@@ -60,7 +60,7 @@ def lms(tmp_path, monkeypatch):
     monkeypatch.setattr(lti_router, 'Store', lambda: store)
     monkeypatch.setattr(lti_router, 'db_manager', db)
     monkeypatch.setattr(lti_router.manager, 'db_manager', db)
-    monkeypatch.setattr(lti_router.manager, 'get_lti_credentials', lambda: ('lamb', 'secret'))
+    monkeypatch.setattr(lti_router.manager, 'get_lti_credentials', lambda: ('lamb', 'fixture-lti-secret-0123456789'))
     monkeypatch.setattr(lti_router.manager, 'validate_oauth_signature', lambda *a: True)
     # The module answers with what the launch handed it.
     seen = lambda ctx: JSONResponse({'activity': ctx.resource_link_id, 'user': ctx.lms_user_id, 'username': ctx.username,
@@ -219,3 +219,10 @@ def test_a_platform_cannot_reach_an_organization_its_registration_does_not_list(
     refused = lms.on13('57')
     assert refused.status_code == 403 and 'not allowed for this LMS registration' in refused.text
     assert lms.on11('57').status_code == 200   # LTI 1.1 from the same installation: its own rules
+
+
+@pytest.fixture(autouse=True)
+def launches_without_a_signing_time(monkeypatch):
+    """The launch forms of this file carry no signing time or number. The rule that a launch is
+    usable once and for ten minutes has its own tests (test_lti_replay); zero turns it off here."""
+    monkeypatch.setenv("LTI_MAX_LAUNCH_AGE_SECONDS", "0")

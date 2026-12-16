@@ -1,7 +1,12 @@
 <script>
     import MoodleSettings from '$lib/components/admin/MoodleSettings.svelte';
+    import TeamsSetting from '$lib/components/admin/TeamsSetting.svelte';
+    import PublicationQuotas from '$lib/components/admin/PublicationQuotas.svelte';
+    import { _ } from '$lib/i18n';
     import TokenDealerSettings from '$lib/components/admin/TokenDealerSettings.svelte';
     import AgentSettings from '$lib/components/aac/AgentSettings.svelte';
+    import ContextWindows from '$lib/components/admin/ollama/ContextWindows.svelte';
+    import { contextChoices } from '$lib/components/admin/ollama/windows';
     import { onMount, onDestroy } from 'svelte';
     import { page } from '$app/stores';
     import { goto } from '$app/navigation';
@@ -11,19 +16,27 @@
     // leaves the admin panel showing "Failed to fetch" banners. (#353, M4)
     import { apiAxios as axios } from '$lib/services/apiClient';
     import { isAxiosError } from 'axios';
-    axios.isAxiosError = isAxiosError;
     import { user } from '$lib/stores/userStore';
+    import AssistantOverview from '$lib/components/admin/usage/AssistantOverview.svelte';
+    import { _ as usageText } from '$lib/i18n';
     import AssistantSharingModal from '$lib/components/assistants/AssistantSharingModal.svelte';
     import OrgApiAccessSettings from '$lib/components/admin/OrgApiAccessSettings.svelte';
+    import CreatorImageAccess from '$lib/components/admin/CreatorImageAccess.svelte';
+    import OrgImageSettings from '$lib/components/admin/OrgImageSettings.svelte';
+    import OrgMediaSettings from '$lib/components/admin/OrgMediaSettings.svelte';
+    import OrgAdminKeys from '$lib/components/admin/OrgAdminKeys.svelte';
+    import ServiceLog from '$lib/components/admin/ServiceLog.svelte';
     import OrgCreatorCodes from '$lib/components/admin/OrgCreatorCodes.svelte';
     import LtiAccessSettings from '$lib/components/admin/LtiAccessSettings.svelte';
+    import LtiCreatorSettings from '$lib/components/admin/LtiCreatorSettings.svelte';
     import Pagination from '$lib/components/common/Pagination.svelte';
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
     // BulkUserImport component not yet implemented
     // import BulkUserImport from '$lib/components/admin/BulkUserImport.svelte';
     import * as adminService from '$lib/services/adminService';
     import { processListData } from '$lib/utils/listHelpers';
-    import { getLambApiUrl } from '$lib/config';
+    import { getConfig, getLambApiUrl } from '$lib/config';
+    import LibraryPlugins from '$lib/components/admin/LibraryPlugins.svelte';
     
     // Import shared admin components
     import UserForm from '$lib/components/admin/shared/UserForm.svelte';
@@ -31,11 +44,10 @@
     import UserActionModal from '$lib/components/admin/shared/UserActionModal.svelte';
     import { beginTakeover } from '$lib/session/takeover';
     import { takeoverText, fill } from '$lib/utils/takeoverText';
-    import { locale as takeoverLocale } from 'svelte-i18n';
+    import { locale as takeoverLocale, _ as modelText } from 'svelte-i18n';
 
-    // Get user data
-    /** @type {any} */
-    let userData = $state(null);
+    // Svelte owns the store subscription for the lifetime of this page.
+    const userData = $derived($user);
 
     // Track mount status so async fetches that resolve after the user
     // navigates away don't write state to a destroyed component. (#353, M4)
@@ -50,19 +62,10 @@
     /** @type {string | null} */
     let error = $state(null);
 
-    // Assistants management state
-    /** @type {any[]} */
-    let orgAssistants = $state([]);
-    let isLoadingAssistants = $state(false);
-    let assistantsLoaded = $state(false); // Track if assistants have been loaded at least once
-    /** @type {string | null} */
-    let assistantsError = $state(null);
-    let assistantsSearchQuery = $state('');
-    let assistantsFilterPublished = $state('all');
-    
-    // Assistant sharing state
-    let assistantShareCounts = $state({}); // Map of assistant_id -> share count
+    // Refresh the aggregate after the sharing editor saves a change.
+    let assistantRefresh = $state(0);
     let showSharingModal = $state(false);
+    /** @type {any} */
     let modalAssistant = $state(null); // Assistant being shared in modal
 
     // Dashboard data
@@ -153,6 +156,11 @@
         signup_key: '',
         signup_key_masked: false
     });
+    /** @param {string} key @param {string} fallback */
+    function modelLabel(key, fallback) {
+        return $takeoverLocale ? $modelText('admin.modelDefaults.' + key, { default: fallback }) : fallback;
+    }
+
     /** @type {any} */
     let apiSettings = $state({
         openai_api_key_set: false,
@@ -209,6 +217,17 @@
         global_default_model: {provider: '', model: ''},
         small_fast_model: {provider: '', model: ''}
     });
+
+    /** @type {import('$lib/components/admin/ollama/windows').Edits} */
+    let windowEdits = $state({});
+    const ollamaChoices = $derived(contextChoices(newApiSettings.selected_models?.ollama,
+        apiSettings.ollama_context_windows, apiSettings.ollama_context_default, windowEdits));
+
+    /** @param {string} name @param {string} value */
+    function editWindow(name, value) {
+        windowEdits = {...windowEdits, [name]: value};
+        addPendingChange($modelText('ollamaWindows.changed'));
+    }
 
     // KB settings state
     /** @type {any} */
@@ -289,41 +308,6 @@
     let signupKey = $state('');
     let showSignupKey = $state(false);
     
-    // LTI Creator settings state
-    /** @type {any} */
-    let ltiCreatorSettings = $state({
-        has_key: false,
-        oauth_consumer_key: '',
-        enabled: false,
-        launch_url: '',
-        created_at: null
-    });
-    /** @type {any} */
-    let newLtiCreatorSettings = $state({
-        oauth_consumer_key: '',
-        oauth_consumer_secret: '',
-        enabled: true
-    });
-    let isLoadingLtiCreatorSettings = $state(false);
-    /** @type {string | null} */
-    let ltiCreatorSettingsError = $state(null);
-    let ltiCreatorSettingsSuccess = $state(false);
-    let showLtiCreatorSecret = $state(false);
-    
-    // Dirty tracking for LTI Creator settings
-    let ltiCreatorSettingsDirty = $derived.by(() => {
-        if (!ltiCreatorSettings.has_key) {
-            // For new keys, dirty if either field has content
-            return !!(newLtiCreatorSettings.oauth_consumer_key || newLtiCreatorSettings.oauth_consumer_secret);
-        }
-        // For existing keys, dirty if key changed, secret entered, or enabled toggled
-        return (
-            newLtiCreatorSettings.oauth_consumer_key !== (ltiCreatorSettings.oauth_consumer_key || '') ||
-            newLtiCreatorSettings.oauth_consumer_secret !== '' ||
-            newLtiCreatorSettings.enabled !== (ltiCreatorSettings.enabled ?? true)
-        );
-    });
-
     // --- LTI Activities State ---
     let ltiActivities = $state([]);
     let isLoadingLtiActivities = $state(false);
@@ -521,7 +505,6 @@
     function showAssistants() {
         currentView = 'assistants';
         goto(buildOrgAdminUrl('assistants'), { replaceState: true });
-        fetchAssistants();
     }
 
     function showLtiActivities() {
@@ -573,9 +556,9 @@
             if (!isMounted) return;
             if (err instanceof Error && err.message.startsWith('Session expired')) return;
             console.error('Error fetching dashboard:', err);
-            if (axios.isAxiosError(err) && err.response?.status === 403) {
+            if (isAxiosError(err) && err.response?.status === 403) {
                 error = 'Access denied. Organization admin privileges required.';
-            } else if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            } else if (isAxiosError(err) && err.response?.data?.detail) {
                 error = err.response.data.detail;
             } else if (err instanceof Error) {
                 error = err.message;
@@ -658,9 +641,9 @@
             if (!isMounted) return;
             if (err instanceof Error && err.message.startsWith('Session expired')) return;
             console.error('Error fetching users:', err);
-            if (axios.isAxiosError(err) && err.response?.status === 403) {
+            if (isAxiosError(err) && err.response?.status === 403) {
                 usersError = 'Access denied. Organization admin privileges required.';
-            } else if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            } else if (isAxiosError(err) && err.response?.data?.detail) {
                 usersError = err.response.data.detail;
             } else if (err instanceof Error) {
                 usersError = err.message;
@@ -817,7 +800,7 @@
             console.error('Error enabling user:', err);
             
             let errorMessage = 'Failed to enable user.';
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            if (isAxiosError(err) && err.response?.data?.detail) {
                 errorMessage = err.response.data.detail;
             } else if (err instanceof Error) {
                 errorMessage = err.message;
@@ -865,7 +848,7 @@
             console.error('Error disabling user:', err);
             
             let errorMessage = 'Failed to disable user.';
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            if (isAxiosError(err) && err.response?.data?.detail) {
                 errorMessage = err.response.data.detail;
             } else if (err instanceof Error) {
                 errorMessage = err.message;
@@ -927,7 +910,7 @@
             console.error('Error updating sharing permission:', err);
             
             let errorMessage = 'Failed to update sharing permission.';
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            if (isAxiosError(err) && err.response?.data?.detail) {
                 errorMessage = err.response.data.detail;
             } else if (err instanceof Error) {
                 errorMessage = err.message;
@@ -1088,7 +1071,7 @@
             console.error('Error disabling user:', err);
             
             let errorMessage = 'Failed to disable user.';
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            if (isAxiosError(err) && err.response?.data?.detail) {
                 errorMessage = err.response.data.detail;
             } else if (err instanceof Error) {
                 errorMessage = err.message;
@@ -1175,7 +1158,7 @@
             console.error('Error changing password:', err);
 
             let errorMessage = 'Failed to change password.';
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            if (isAxiosError(err) && err.response?.data?.detail) {
                 errorMessage = err.response.data.detail;
             } else if (err instanceof Error) {
                 errorMessage = err.message;
@@ -1249,9 +1232,9 @@
 
         } catch (err) {
             console.error('Error creating user:', err);
-            if (axios.isAxiosError(err) && err.response?.status === 403) {
+            if (isAxiosError(err) && err.response?.status === 403) {
                 createUserError = 'Access denied. Organization admin privileges required.';
-            } else if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            } else if (isAxiosError(err) && err.response?.data?.detail) {
                 createUserError = err.response.data.detail;
             } else if (err instanceof Error) {
                 createUserError = err.message;
@@ -1263,68 +1246,7 @@
         }
     }
 
-    // Assistants management functions
-    async function fetchAssistants() {
-        if (isLoadingAssistants) {
-            console.log("Already loading assistants, skipping duplicate request");
-            return;
-        }
-
-        isLoadingAssistants = true;
-        assistantsError = null;
-        
-        try {
-            const headers = {
-                'Authorization': `Bearer ${$user.token}`,
-                'Content-Type': 'application/json'
-            };
-            
-            // Scope to the organization a system admin opened, like the other tabs (#97).
-            const params = targetOrgSlug ? `?org=${encodeURIComponent(targetOrgSlug)}` : '';
-            const response = await axios.get(`${API_BASE}/org-admin/assistants${params}`, { headers });
-            if (!isMounted) return;
-            orgAssistants = response.data.assistants || [];
-            assistantsLoaded = true; // Mark as loaded even if empty
-
-            // Load share counts for all assistants
-            await loadAssistantShareCounts();
-        } catch (err) {
-            if (!isMounted) return;
-            if (err instanceof Error && err.message.startsWith('Session expired')) return;
-            console.error('Error fetching assistants:', err);
-            assistantsError = err.response?.data?.detail || 'Failed to fetch assistants';
-            assistantsLoaded = true; // Mark as loaded even on error to prevent infinite loops
-        } finally {
-            if (isMounted) isLoadingAssistants = false;
-        }
-    }
-
-    async function loadAssistantShareCounts() {
-        // Load share counts for all assistants
-        const counts = {};
-        
-        for (const assistant of orgAssistants) {
-            try {
-                const response = await axios.get(
-                    getLambApiUrl(`/creator/lamb/assistant-sharing/shares/${assistant.id}`),
-                    {
-                        headers: {
-                            'Authorization': `Bearer ${$user.token}`
-                        }
-                    }
-                );
-                
-                const shares = response.data || [];
-                counts[assistant.id] = shares.length;
-            } catch (error) {
-                console.error(`Error loading shares for assistant ${assistant.id}:`, error);
-                counts[assistant.id] = 0;
-            }
-        }
-        
-        assistantShareCounts = counts;
-    }
-
+    /** @param {import('$lib/components/admin/usage/usage').Summary} assistant */
     function openAssistantSharingModal(assistant) {
         modalAssistant = assistant;
         showSharingModal = true;
@@ -1336,10 +1258,8 @@
     }
 
     function handleSharingModalSaved() {
-        // Reload share counts after sharing changes
-        loadAssistantShareCounts();
+        assistantRefresh += 1;
     }
-
 
     function formatDate(timestamp) {
         if (!timestamp) return 'N/A';
@@ -1424,9 +1344,9 @@
             if (!isMounted) return;
             if (err instanceof Error && err.message.startsWith('Session expired')) return;
             console.error('Error fetching settings:', err);
-            if (axios.isAxiosError(err) && err.response?.status === 403) {
+            if (isAxiosError(err) && err.response?.status === 403) {
                 settingsError = 'Access denied. Organization admin privileges required.';
-            } else if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            } else if (isAxiosError(err) && err.response?.data?.detail) {
                 settingsError = err.response.data.detail;
             } else if (err instanceof Error) {
                 settingsError = err.message;
@@ -1473,7 +1393,7 @@
             assistantDefaultsJson = JSON.stringify(assistantDefaults, null, 2);
         } catch (err) {
             console.error('Error fetching assistant defaults:', err);
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            if (isAxiosError(err) && err.response?.data?.detail) {
                 assistantDefaultsError = err.response.data.detail;
             } else if (err instanceof Error) {
                 assistantDefaultsError = err.message;
@@ -1523,11 +1443,10 @@
             assistantDefaultsSuccess = true;
             addPendingChange('Assistant defaults updated');
         } catch (err) {
-            console.error('Error updating assistant defaults:', err);
-            if (err instanceof Error) {
-                assistantDefaultsError = err.message;
-            } else if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            if (isAxiosError(err) && typeof err.response?.data?.detail === 'string') {
                 assistantDefaultsError = err.response.data.detail;
+            } else if (err instanceof Error) {
+                assistantDefaultsError = err.message;
             } else {
                 assistantDefaultsError = 'Failed to update assistant defaults.';
             }
@@ -1555,6 +1474,7 @@
             });
 
             apiSettings = apiResponse.data;
+            windowEdits = {};
 
             // Initialize API edit form
             newApiSettings = {
@@ -1622,7 +1542,7 @@
             await fetchKbEmbeddingsConfig();
         } catch (err) {
             console.error('Error fetching KB settings:', err);
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            if (isAxiosError(err) && err.response?.data?.detail) {
                 kbSettingsError = err.response.data.detail;
             } else if (err instanceof Error) {
                 kbSettingsError = err.message;
@@ -1679,7 +1599,7 @@
             kbTestResult = response.data;
         } catch (err) {
             console.error('Error testing KB connection:', err);
-            if (axios.isAxiosError(err) && err.response?.data) {
+            if (isAxiosError(err) && err.response?.data) {
                 kbTestResult = err.response.data;
             } else {
                 kbTestResult = {
@@ -1748,7 +1668,7 @@
             }
         } catch (err) {
             console.error('Error updating KB settings:', err);
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            if (isAxiosError(err) && err.response?.data?.detail) {
                 kbSettingsError = err.response.data.detail;
             } else if (err instanceof Error) {
                 kbSettingsError = err.message;
@@ -1921,7 +1841,7 @@
 
         } catch (err) {
             console.error('Error updating KB embeddings config:', err);
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
+            if (isAxiosError(err) && err.response?.data?.detail) {
                 kbEmbeddingsConfigError = err.response.data.detail;
             } else if (err instanceof Error) {
                 kbEmbeddingsConfigError = err.message;
@@ -1955,141 +1875,6 @@
 
     function cancelApplyToAllKb() {
         showApplyToAllKbConfirmation = false;
-    }
-
-    // LTI Creator Settings functions
-    async function fetchLtiCreatorSettings() {
-        if (isLoadingLtiCreatorSettings) return;
-        isLoadingLtiCreatorSettings = true;
-        ltiCreatorSettingsError = null;
-        ltiCreatorSettingsSuccess = false;
-        
-        try {
-            const token = getAuthToken();
-            if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
-            }
-
-            const params = targetOrgSlug ? `?org=${targetOrgSlug}` : '';
-            const response = await axios.get(getApiUrl(`/org-admin/settings/lti-creator${params}`), {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-            
-            ltiCreatorSettings = response.data;
-            
-            // Initialize edit form
-            newLtiCreatorSettings = {
-                oauth_consumer_key: ltiCreatorSettings.oauth_consumer_key || '',
-                oauth_consumer_secret: '', // Never populate with actual secret
-                enabled: ltiCreatorSettings.enabled ?? true
-            };
-        } catch (err) {
-            console.error('Error fetching LTI creator settings:', err);
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
-                ltiCreatorSettingsError = err.response.data.detail;
-            } else if (err instanceof Error) {
-                ltiCreatorSettingsError = err.message;
-            } else {
-                ltiCreatorSettingsError = 'Failed to fetch LTI creator settings.';
-            }
-        } finally {
-            isLoadingLtiCreatorSettings = false;
-        }
-    }
-
-    async function saveLtiCreatorSettings() {
-        ltiCreatorSettingsError = null;
-        ltiCreatorSettingsSuccess = false;
-        
-        try {
-            const token = getAuthToken();
-            if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
-            }
-
-            // Validation
-            if (!ltiCreatorSettings.has_key) {
-                // Creating new key - require both key and secret
-                if (!newLtiCreatorSettings.oauth_consumer_key || !newLtiCreatorSettings.oauth_consumer_secret) {
-                    ltiCreatorSettingsError = 'Both Consumer Key and Consumer Secret are required to create a new LTI key.';
-                    return;
-                }
-            }
-
-            const params = targetOrgSlug ? `?org=${targetOrgSlug}` : '';
-            const payload = {
-                oauth_consumer_key: newLtiCreatorSettings.oauth_consumer_key || undefined,
-                oauth_consumer_secret: newLtiCreatorSettings.oauth_consumer_secret || undefined,
-                enabled: newLtiCreatorSettings.enabled
-            };
-
-            await axios.put(getApiUrl(`/org-admin/settings/lti-creator${params}`), payload, {
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Content-Type': 'application/json'
-                }
-            });
-
-            // Refresh settings
-            await fetchLtiCreatorSettings();
-            
-            // Show success message
-            ltiCreatorSettingsSuccess = true;
-            
-            // Clear secret field after save
-            newLtiCreatorSettings.oauth_consumer_secret = '';
-            
-            // Clear success message after 3 seconds
-            setTimeout(() => {
-                ltiCreatorSettingsSuccess = false;
-            }, 3000);
-
-        } catch (err) {
-            console.error('Error saving LTI creator settings:', err);
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
-                ltiCreatorSettingsError = err.response.data.detail;
-            } else if (err instanceof Error) {
-                ltiCreatorSettingsError = err.message;
-            } else {
-                ltiCreatorSettingsError = 'Failed to save LTI creator settings.';
-            }
-        }
-    }
-
-    async function deleteLtiCreatorSettings() {
-        ltiCreatorSettingsError = null;
-        
-        try {
-            const token = getAuthToken();
-            if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
-            }
-
-            const params = targetOrgSlug ? `?org=${targetOrgSlug}` : '';
-            await axios.delete(getApiUrl(`/org-admin/settings/lti-creator${params}`), {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-
-            // Refresh settings
-            await fetchLtiCreatorSettings();
-            
-            // Reset form
-            newLtiCreatorSettings = {
-                oauth_consumer_key: '',
-                oauth_consumer_secret: '',
-                enabled: true
-            };
-
-        } catch (err) {
-            console.error('Error deleting LTI creator settings:', err);
-            if (axios.isAxiosError(err) && err.response?.data?.detail) {
-                ltiCreatorSettingsError = err.response.data.detail;
-            } else if (err instanceof Error) {
-                ltiCreatorSettingsError = err.message;
-            } else {
-                ltiCreatorSettingsError = 'Failed to delete LTI creator settings.';
-            }
-        }
     }
 
     async function updateSignupSettings() {
@@ -2138,7 +1923,7 @@
             console.error('Error updating signup settings:', err);
             
             // Display user-friendly error message
-            if (axios.isAxiosError(err)) {
+            if (isAxiosError(err)) {
                 if (err.response?.data?.detail) {
                     signupSettingsError = err.response.data.detail;
                 } else if (err.response?.status === 400) {
@@ -2157,7 +1942,7 @@
     }
 
     async function updateApiSettings() {
-        if (!apiSettingsLoaded || isSavingApiSettings) return;
+        if (!apiSettingsLoaded || isSavingApiSettings || ollamaChoices?.invalid) return;
         isSavingApiSettings = true;
         apiSettingsError = null;
         apiSettingsSuccess = false;
@@ -2171,7 +1956,7 @@
                 ? getApiUrl(`/org-admin/settings/api?org=${targetOrgSlug}`)
                 : getApiUrl('/org-admin/settings/api');
 
-            await axios.put(apiUrl, newApiSettings, {
+            await axios.put(apiUrl, {...newApiSettings, ...ollamaChoices?.patch}, {
                 headers: {
                     'Authorization': `Bearer ${token}`,
                     'Content-Type': 'application/json'
@@ -2212,11 +1997,6 @@
     onMount(() => {
         console.log("Organization admin page mounted");
 
-        // Subscribe to user store
-        const unsubscribe = user.subscribe(userState => {
-            userData = userState;
-        });
-
         // Check if user is logged in
         if (!userData || !userData.isLoggedIn) {
             console.log("User not logged in, redirecting to login");
@@ -2228,6 +2008,7 @@
         const urlView = $page.url.searchParams.get('view') || 'dashboard';
         currentView = urlView;
         if ($page.url.searchParams.get('section') === 'lti-creator') settingsSubView = 'lti-creator';
+        if ($page.url.searchParams.get('section') === 'publication-quotas') settingsSubView = 'publication-quotas';
 
         // Get target organization from URL params (for system admin)
         targetOrgSlug = $page.url.searchParams.get('org');
@@ -2239,8 +2020,6 @@
             // dashboard already fetched above
         } else if (currentView === 'users') {
             fetchUsers();
-        } else if (currentView === 'assistants') {
-            fetchAssistants();
         } else if (currentView === 'lti-activities') {
             fetchLtiActivities();
         } else if (currentView === 'settings') {
@@ -2255,12 +2034,11 @@
 
     // Reactive statements to handle view changes
     $effect(() => {
-        if (currentView === 'dashboard' && !dashboardData) {
-            fetchDashboard();
-        } else if (currentView === 'users' && !usersLoaded) {
+        // Mount and showDashboard each load once. An empty result or error
+        // does not request another visit or restart a signed-out redirect.
+        if (!userData?.isLoggedIn) return;
+        if (currentView === 'users' && !usersLoaded) {
             fetchUsers();
-        } else if (currentView === 'assistants' && !assistantsLoaded) {
-            fetchAssistants();
         } else if (currentView === 'settings' && !signupSettings) {
             fetchSettings();
         }
@@ -2313,7 +2091,7 @@
                             class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'assistants' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
                             onclick={showAssistants}
                         >
-                            Assistants Access
+                            {$usageText('assistantUsage.title')}
                         </button>
                         <button
                             class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'lti-activities' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
@@ -2349,6 +2127,9 @@
                 <div class="mb-6">
                     <!-- Organization Header -->
                     {#if dashboardData}
+                        {#key targetOrgSlug}
+                            <ServiceLog orgSlug={targetOrgSlug} />
+                        {/key}
                         <div class="bg-gradient-to-r from-brand to-brand-hover rounded-lg shadow-lg mb-6">
                             <div class="px-6 py-6 text-white">
                                 <div class="flex items-center justify-between">
@@ -2897,6 +2678,7 @@
                                                             {user.enabled ? 'Enabled' : 'Disabled'}
                                                         </span>
                                                     </div>
+                                                    <CreatorImageAccess {user} orgSlug={targetOrgSlug} saved={fetchUsers} />
                                                 </td>
                                                 <!-- Actions -->
                                                 <td class="px-6 py-4 whitespace-nowrap text-xs font-medium">
@@ -2994,193 +2776,15 @@
                 </div>
             {/if}
 
-            <!-- Assistants Access View -->
             {#if currentView === 'assistants'}
-                <div class="mb-6">
-                    <!-- Organization Header for Assistants -->
-                    {#if dashboardData}
-                        <div class="bg-white border-l-4 border-brand shadow-sm rounded-lg mb-4">
-                            <div class="px-4 py-3">
-                                <div class="flex items-center justify-between">
-                                    <div>
-                                        <h1 class="text-xl font-semibold text-gray-900">{dashboardData.organization.name}</h1>
-                                        <p class="text-sm text-gray-600">Assistants Access</p>
-                                    </div>
-                                    <div class="text-right text-sm text-gray-500">
-                                        {#if targetOrgSlug}
-                                            <span class="text-xs text-brand">System Admin View</span>
-                                        {/if}
-                                        <div>ID: {dashboardData.organization.slug}</div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    {/if}
-
-                    <!-- Assistants Header -->
-                    <div class="bg-white shadow-sm rounded-lg p-4 mb-6">
-                        <div class="flex justify-between items-center">
-                            <div>
-                                <h2 class="text-xl font-semibold text-gray-800">Organization Assistants</h2>
-                                <p class="text-sm text-gray-600 mt-1">View and manage user access to all assistants in your organization</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Controls -->
-                    <div class="bg-white shadow-sm rounded-lg p-4 mb-4">
-                        <div class="flex gap-4 flex-wrap items-center">
-                            <div class="flex-1 min-w-[200px]">
-                                <input
-                                    type="text"
-                                    placeholder="Search assistants..."
-                                    bind:value={assistantsSearchQuery}
-                                    class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                                />
-                            </div>
-                            <div class="flex items-center gap-2">
-                                <label for="filter-published" class="text-sm font-medium text-gray-700">Filter:</label>
-                                <select
-                                    id="filter-published"
-                                    bind:value={assistantsFilterPublished}
-                                    class="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                                >
-                                    <option value="all">All Assistants</option>
-                                    <option value="published">Published Only</option>
-                                    <option value="unpublished">Unpublished Only</option>
-                                </select>
-                            </div>
-                            <button
-                                onclick={fetchAssistants}
-                                disabled={isLoadingAssistants}
-                                class="bg-brand hover:bg-brand-hover px-4 py-2 text-white rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                                {isLoadingAssistants ? 'Loading...' : 'Refresh'}
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Error Message -->
-                    {#if assistantsError}
-                        <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-md">
-                            {assistantsError}
-                        </div>
-                    {/if}
-
-                    <!-- Loading State -->
-                    {#if isLoadingAssistants}
-                        <div class="bg-white shadow-sm rounded-lg p-8 text-center">
-                            <div class="text-gray-600">Loading assistants...</div>
-                        </div>
-                    {:else}
-                        {#if orgAssistants.filter(asst => {
-                            const matchesSearch = !assistantsSearchQuery || 
-                                asst.name.toLowerCase().includes(assistantsSearchQuery.toLowerCase()) ||
-                                asst.owner.toLowerCase().includes(assistantsSearchQuery.toLowerCase()) ||
-                                (asst.description && asst.description.toLowerCase().includes(assistantsSearchQuery.toLowerCase()));
-                            const matchesPublished = 
-                                assistantsFilterPublished === 'all' ||
-                                (assistantsFilterPublished === 'published' && asst.published) ||
-                                (assistantsFilterPublished === 'unpublished' && !asst.published);
-                            return matchesSearch && matchesPublished;
-                        }).length === 0}
-                            <!-- Empty State -->
-                            <div class="bg-white shadow-sm rounded-lg p-8 text-center">
-                                <div class="text-gray-600">
-                                    {#if assistantsSearchQuery || assistantsFilterPublished !== 'all'}
-                                        <p>No assistants match your search criteria.</p>
-                                        <button
-                                            onclick={() => { assistantsSearchQuery = ''; assistantsFilterPublished = 'all'; }}
-                                            class="mt-4 px-4 py-2 bg-gray-200 text-gray-700 rounded-md hover:bg-gray-300"
-                                        >
-                                            Clear Filters
-                                        </button>
-                                    {:else}
-                                        <p>No assistants found in your organization.</p>
-                                    {/if}
-                                </div>
-                            </div>
-                        {:else}
-                            <!-- Assistants Table -->
-                            <div class="bg-white shadow-sm rounded-lg overflow-x-auto">
-                                <table class="min-w-full divide-y divide-gray-200">
-                                    <thead class="bg-gray-50">
-                                        <tr>
-                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
-                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
-                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Owner</th>
-                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Shared</th>
-                                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Created</th>
-                                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody class="bg-white divide-y divide-gray-200">
-                                        {#each orgAssistants.filter(asst => {
-                                            const matchesSearch = !assistantsSearchQuery || 
-                                                asst.name.toLowerCase().includes(assistantsSearchQuery.toLowerCase()) ||
-                                                asst.owner.toLowerCase().includes(assistantsSearchQuery.toLowerCase()) ||
-                                                (asst.description && asst.description.toLowerCase().includes(assistantsSearchQuery.toLowerCase()));
-                                            const matchesPublished = 
-                                                assistantsFilterPublished === 'all' ||
-                                                (assistantsFilterPublished === 'published' && asst.published) ||
-                                                (assistantsFilterPublished === 'unpublished' && !asst.published);
-                                            return matchesSearch && matchesPublished;
-                                        }) as assistant}
-                                            <tr class="hover:bg-gray-50">
-                                                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                                                    {assistant.name}
-                                                </td>
-                                                <td class="px-6 py-4 text-sm text-gray-600 max-w-xs truncate">
-                                                    {assistant.description || '—'}
-                                                </td>
-                                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600 font-mono text-xs">
-                                                    {assistant.owner}
-                                                </td>
-                                                <td class="px-6 py-4 whitespace-nowrap">
-                                                    {#if assistant.published}
-                                                        <span class="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
-                                                            Published
-                                                        </span>
-                                                    {:else}
-                                                        <span class="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
-                                                            Unpublished
-                                                        </span>
-                                                    {/if}
-                                                </td>
-                                                <!-- Shared Column -->
-                                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                                    {#if assistantShareCounts[assistant.id] !== undefined}
-                                                        {#if assistantShareCounts[assistant.id] === 0}
-                                                            <span class="text-gray-400">Not shared</span>
-                                                        {:else}
-                                                            <span class="text-blue-600 font-medium">
-                                                                Shared with {assistantShareCounts[assistant.id]} {assistantShareCounts[assistant.id] === 1 ? 'user' : 'users'}
-                                                            </span>
-                                                        {/if}
-                                                    {:else}
-                                                        <span class="text-gray-400">—</span>
-                                                    {/if}
-                                                </td>
-                                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                                    {formatDate(assistant.created_at)}
-                                                </td>
-                                                <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                                    <button
-                                                        onclick={() => openAssistantSharingModal(assistant)}
-                                                        class="bg-brand hover:bg-brand-hover px-3 py-1 text-white rounded-md text-xs"
-                                                    >
-                                                        Manage Sharing
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        {/each}
-                                    </tbody>
-                                </table>
-                            </div>
-                        {/if}
-                    {/if}
-                </div>
+                <AssistantOverview
+                    token={$user.token}
+                    orgSlug={targetOrgSlug}
+                    organization={dashboardData?.organization?.name}
+                    system={$user.data?.role === 'admin'}
+                    share={openAssistantSharingModal}
+                    revision={assistantRefresh}
+                />
             {/if}
 
             <!-- LTI Activities View -->
@@ -3416,22 +3020,21 @@
                                     </button>
                                     <button
                                         class="px-6 py-3 border-b-2 font-medium text-sm transition-colors duration-200 {settingsSubView === 'lti-creator' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
-                                        onclick={() => { 
-                                            settingsSubView = 'lti-creator';
-                                            // Lazy load LTI creator settings only when tab is clicked
-                                            if (!ltiCreatorSettings.has_key && !isLoadingLtiCreatorSettings) {
-                                                fetchLtiCreatorSettings();
-                                            }
-                                        }}
+                                        onclick={() => { settingsSubView = 'lti-creator'; }}
                                     >
                                         LTI Creator
                                     </button>
+                                    <button class="px-6 py-3 border-b-2 font-medium text-sm {settingsSubView === 'publication-quotas' ? 'border-brand text-brand' : 'border-transparent text-gray-500'}"
+                                        onclick={() => { settingsSubView = 'publication-quotas'; }}>{$_('publicationQuota.heading')}</button>
                                     <button class="px-6 py-3 border-b-2 font-medium text-sm {settingsSubView === 'moodle' ? 'border-brand text-brand' : 'border-transparent text-gray-500'}" onclick={() => {settingsSubView='moodle';}}>Moodle</button>
                                     <button class="px-6 py-3 border-b-2 font-medium text-sm {settingsSubView === 'token-dealer' ? 'border-brand text-brand' : 'border-transparent text-gray-500'}" onclick={() => {settingsSubView='token-dealer';}}>LLM access</button>
                                 </nav>
                             </div>
                         </div>
 
+                        {#if settingsSubView === 'publication-quotas' && getTargetSlug()}
+                            {#key getTargetSlug()}<PublicationQuotas org={getTargetSlug()} />{/key}
+                        {/if}
                         {#if settingsSubView === 'moodle'}
                             {#key targetOrgSlug}<MoodleSettings org={targetOrgSlug} />{/key}
                         {/if}
@@ -3440,6 +3043,9 @@
                         {/if}
                         <!-- General Settings Tab -->
                         {#if settingsSubView === 'general'}
+                        {#if getTargetSlug()}
+                            {#key getTargetSlug()}<TeamsSetting org={getTargetSlug()} />{/key}
+                        {/if}
                         <!-- Signup Settings -->
                         <div class="bg-white overflow-hidden shadow rounded-lg mb-6">
                             <div class="px-4 py-5 sm:p-6">
@@ -3505,6 +3111,11 @@
                             </div>
                         </div>
                         <OrgApiAccessSettings orgSlug={targetOrgSlug} />
+                        <OrgMediaSettings orgSlug={targetOrgSlug} />
+                        <OrgAdminKeys orgSlug={targetOrgSlug} />
+                        {#if getConfig().features.enableLibraries}
+                            <LibraryPlugins orgSlug={targetOrgSlug} />
+                        {/if}
                         {/if}
 
                         <!-- API Configuration Tab -->
@@ -3855,32 +3466,35 @@
                                         {/if}
                                     </div>
 
+                                    {#if apiSettingsLoaded && ollamaChoices && ollamaChoices.rows.length}
+                                        <ContextWindows choices={ollamaChoices} busy={isSavingApiSettings} change={editWindow} />
+                                    {/if}
+
                                     {#key targetOrgSlug}<AgentSettings org={targetOrgSlug} />{/key}
 
                                     <!-- Global Model Configurations -->
                                     <div class="mt-8 space-y-6">
                                         <h3 class="text-lg font-semibold text-gray-900 border-b pb-2">
-                                            Global Model Configuration
+                                            {modelLabel('heading', "Global Model Configuration")}
                                         </h3>
                                         <p class="text-sm text-gray-600">
-                                            Configure organization-wide default models that apply across all assistants and operations.
+                                            {modelLabel('intro', "Choose defaults for this organization from the enabled models.")}
                                         </p>
 
                                         <!-- Global Default Model Configuration -->
                                         <div class="p-4 bg-indigo-50 border border-indigo-200 rounded-md">
                                             <h4 class="text-md font-semibold text-indigo-900 mb-3">
-                                                Global Default Model
+                                                {modelLabel('global', "Global Default Model")}
                                             </h4>
                                             <p class="text-sm text-indigo-700 mb-4">
-                                                The primary model for this organization. Used for assistants and completions when 
-                                                no specific model is configured. This overrides per-provider defaults.
+                                                {modelLabel('globalHint', "When no model is specified, this model takes precedence over provider defaults.")}
                                             </p>
                                             
                                             <div class="grid grid-cols-2 gap-4">
                                                 <!-- Provider Selection -->
                                                 <div>
                                                     <label for="global-default-provider" class="block text-sm font-medium text-gray-700 mb-2">
-                                                        Provider
+                                                        {modelLabel('provider', "Provider")}
                                                     </label>
                                                     <select
                                                         id="global-default-provider"
@@ -3892,7 +3506,7 @@
                                                             addPendingChange('Global default model provider changed');
                                                         }}
                                                     >
-                                                        <option value="">-- None --</option>
+                                                        <option value="">{modelLabel('noProvider', "None")}</option>
                                                         {#each Object.keys(newApiSettings.selected_models || {}) as providerName}
                                                             {#if newApiSettings.selected_models[providerName]?.length > 0}
                                                                 <option value={providerName}>{providerName}</option>
@@ -3904,7 +3518,7 @@
                                                 <!-- Model Selection -->
                                                 <div>
                                                     <label for="global-default-model" class="block text-sm font-medium text-gray-700 mb-2">
-                                                        Model
+                                                        {modelLabel('model', "Model")}
                                                     </label>
                                                     <select
                                                         id="global-default-model"
@@ -3913,7 +3527,7 @@
                                                         disabled={!newApiSettings.global_default_model.provider}
                                                         onchange={() => addPendingChange('Global default model changed')}
                                                     >
-                                                        <option value="">-- Select Model --</option>
+                                                        <option value="">{modelLabel('choose', "Select a model")}</option>
                                                         {#if newApiSettings.global_default_model.provider && newApiSettings.selected_models[newApiSettings.global_default_model.provider]}
                                                             {#each newApiSettings.selected_models[newApiSettings.global_default_model.provider] as model}
                                                                 <option value={model}>{model}</option>
@@ -3925,12 +3539,12 @@
                                             
                                             {#if newApiSettings.global_default_model.provider && newApiSettings.global_default_model.model}
                                                 <div class="mt-3 p-2 bg-indigo-100 border border-indigo-300 rounded text-sm text-indigo-900">
-                                                    ✓ Global default model configured: 
+                                                    ✓ {modelLabel('current', "Selected model")}
                                                     <strong>{newApiSettings.global_default_model.provider}/{newApiSettings.global_default_model.model}</strong>
                                                 </div>
                                             {:else}
                                                 <div class="mt-3 p-2 bg-gray-50 border border-gray-200 rounded text-sm text-gray-600">
-                                                    ℹ️ No global default model configured. Per-provider defaults will be used.
+                                                    {modelLabel('unset', "No global model selected. Provider defaults apply.")}
                                                 </div>
                                             {/if}
                                         </div>
@@ -3938,19 +3552,17 @@
                                         <!-- Small Fast Model Configuration -->
                                         <div class="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-md">
                                             <h4 class="text-md font-semibold text-blue-900 mb-3">
-                                                Small Fast Model (Optional)
+                                                {modelLabel('fast', "Small Fast Model (Optional)")}
                                             </h4>
                                             <p class="text-sm text-blue-700 mb-4">
-                                                Configure a lightweight model for auxiliary plugin operations like query rewriting, 
-                                                classification, and data extraction. This can reduce costs and improve performance 
-                                                for internal processing tasks.
+                                                {modelLabel('fastHint', "Plugins can use a smaller model for tasks such as rewriting queries, classification or data extraction.")}
                                             </p>
                                             
                                             <div class="grid grid-cols-2 gap-4">
                                                 <!-- Provider Selection -->
                                                 <div>
                                                     <label for="small-fast-provider" class="block text-sm font-medium text-gray-700 mb-2">
-                                                        Provider
+                                                        {modelLabel('provider', "Provider")}
                                                     </label>
                                                     <select
                                                         id="small-fast-provider"
@@ -3962,7 +3574,7 @@
                                                             addPendingChange('Small fast model provider changed');
                                                         }}
                                                     >
-                                                        <option value="">-- None --</option>
+                                                        <option value="">{modelLabel('noProvider', "None")}</option>
                                                         {#each Object.keys(newApiSettings.selected_models || {}) as providerName}
                                                             {#if newApiSettings.selected_models[providerName]?.length > 0}
                                                                 <option value={providerName}>{providerName}</option>
@@ -3974,7 +3586,7 @@
                                                 <!-- Model Selection -->
                                                 <div>
                                                     <label for="small-fast-model" class="block text-sm font-medium text-gray-700 mb-2">
-                                                        Model
+                                                        {modelLabel('model', "Model")}
                                                     </label>
                                                     <select
                                                         id="small-fast-model"
@@ -3983,7 +3595,7 @@
                                                         disabled={!newApiSettings.small_fast_model.provider}
                                                         onchange={() => addPendingChange('Small fast model changed')}
                                                     >
-                                                        <option value="">-- Select Model --</option>
+                                                        <option value="">{modelLabel('choose', "Select a model")}</option>
                                                         {#if newApiSettings.small_fast_model.provider && newApiSettings.selected_models[newApiSettings.small_fast_model.provider]}
                                                             {#each newApiSettings.selected_models[newApiSettings.small_fast_model.provider] as model}
                                                                 <option value={model}>{model}</option>
@@ -3995,12 +3607,12 @@
                                             
                                             {#if newApiSettings.small_fast_model.provider && newApiSettings.small_fast_model.model}
                                                 <div class="mt-3 p-2 bg-green-50 border border-green-200 rounded text-sm text-green-800">
-                                                    ✓ Small fast model configured: 
+                                                    ✓ {modelLabel('current', "Selected model")}
                                                     <strong>{newApiSettings.small_fast_model.provider}/{newApiSettings.small_fast_model.model}</strong>
                                                 </div>
                                             {:else}
                                                 <div class="mt-3 p-2 bg-gray-50 border border-gray-200 rounded text-sm text-gray-600">
-                                                    ℹ️ No small fast model configured. Plugins will use default models for auxiliary operations.
+                                                    {modelLabel('fastUnset', "No separate model selected for these tasks.")}
                                                 </div>
                                             {/if}
                                         </div>
@@ -4037,7 +3649,7 @@
 
                                     <button
                                         onclick={updateApiSettings}
-                                        disabled={!apiSettingsLoaded || isSavingApiSettings}
+                                        disabled={!apiSettingsLoaded || isSavingApiSettings || !!ollamaChoices?.invalid}
                                         class="text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline transition-all duration-200 hover:opacity-90 {hasUnsavedChanges ? 'ring-2 ring-green-300' : ''}"
                                         style="background-color: {hasUnsavedChanges ? '#16a34a' : '#2271b3'};"
                                     >
@@ -4046,6 +3658,7 @@
                                 </div>
                             </div>
                         </div>
+                        <OrgImageSettings orgSlug={targetOrgSlug} changed={() => usersLoaded = false} />
                         {/if}
 
                         <!-- Knowledge Base Settings Tab -->
@@ -4394,176 +4007,11 @@
 
                         <!-- LTI Creator Settings Tab -->
                         {#if settingsSubView === 'lti-creator'}
-                        {#key targetOrgSlug}<LtiAccessSettings org={targetOrgSlug} />{/key}
-                        <div class="bg-white overflow-hidden shadow rounded-lg">
-                            <div class="px-4 py-5 sm:p-6">
-                                <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">LTI Creator Access</h3>
-                                <p class="text-sm text-gray-600 mb-4">
-                                    Configure LTI-based login for the Creator Interface. This allows educators to access LAMB
-                                    directly from their LMS (e.g., Moodle) without needing separate credentials.
-                                </p>
-
-                                <!-- Loading State -->
-                                {#if isLoadingLtiCreatorSettings}
-                                    <div class="flex items-center justify-center py-8">
-                                        <div class="inline-block animate-spin rounded-full h-6 w-6 border-b-2 border-brand mr-3"></div>
-                                        <span class="text-gray-500">Loading LTI settings...</span>
-                                    </div>
-                                {:else}
-                                    <!-- Error Message -->
-                                    {#if ltiCreatorSettingsError}
-                                        <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
-                                            <strong class="font-bold">Error: </strong>
-                                            <span class="block sm:inline">{ltiCreatorSettingsError}</span>
-                                        </div>
-                                    {/if}
-
-                                    <!-- Success Message -->
-                                    {#if ltiCreatorSettingsSuccess}
-                                        <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="alert">
-                                            <strong class="font-bold">Success! </strong>
-                                            <span class="block sm:inline">LTI creator settings saved successfully.</span>
-                                        </div>
-                                    {/if}
-
-                                    <!-- Current Status -->
-                                    <div class="mb-6 p-4 bg-gray-50 rounded-lg">
-                                        <h4 class="text-sm font-medium text-gray-700 mb-2">Current Status</h4>
-                                        {#if ltiCreatorSettings.has_key}
-                                            <div class="flex items-center mb-2">
-                                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {ltiCreatorSettings.enabled ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
-                                                    {ltiCreatorSettings.enabled ? 'Enabled' : 'Disabled'}
-                                                </span>
-                                            </div>
-                                            <p class="text-sm text-gray-600">
-                                                <strong>Consumer Key:</strong> <code class="bg-gray-100 px-1 rounded">{ltiCreatorSettings.oauth_consumer_key}</code>
-                                            </p>
-                                            {#if ltiCreatorSettings.launch_url}
-                                                <p class="text-sm text-gray-600 mt-1">
-                                                    <strong>Launch URL:</strong> <code class="bg-gray-100 px-1 rounded text-xs">{ltiCreatorSettings.launch_url}</code>
-                                                </p>
-                                            {/if}
-                                        {:else}
-                                            <p class="text-sm text-gray-500 italic">No LTI creator key configured yet.</p>
-                                        {/if}
-                                    </div>
-
-                                    <!-- Configuration Form -->
-                                    <div class="space-y-4">
-                                        <!-- Enable/Disable Toggle -->
-                                        {#if ltiCreatorSettings.has_key}
-                                            <div class="flex items-center">
-                                                <input
-                                                    id="lti-creator-enabled"
-                                                    type="checkbox"
-                                                    bind:checked={newLtiCreatorSettings.enabled}
-                                                    class="h-4 w-4 text-brand focus:ring-brand border-gray-300 rounded"
-                                                >
-                                                <label for="lti-creator-enabled" class="ml-2 block text-sm text-gray-700">
-                                                    Enable LTI Creator Access
-                                                </label>
-                                            </div>
-                                        {/if}
-
-                                        <!-- Consumer Key -->
-                                        <div>
-                                            <label for="lti-consumer-key" class="block text-sm font-medium text-gray-700">
-                                                OAuth Consumer Key
-                                            </label>
-                                            <input
-                                                id="lti-consumer-key"
-                                                type="text"
-                                                autocomplete="off"
-                                                bind:value={newLtiCreatorSettings.oauth_consumer_key}
-                                                placeholder="e.g., myorg_creator"
-                                                class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-brand focus:border-brand sm:text-sm"
-                                            >
-                                            <p class="mt-1 text-xs text-gray-500">
-                                                Must be unique across all organizations. Recommended format: <code>{dashboardData?.organization?.slug || 'orgslug'}_creator</code>
-                                            </p>
-                                        </div>
-
-                                        <!-- Consumer Secret -->
-                                        <div>
-                                            <label for="lti-consumer-secret" class="block text-sm font-medium text-gray-700">
-                                                OAuth Consumer Secret
-                                            </label>
-                                            <div class="relative mt-1">
-                                                <input
-                                                    id="lti-consumer-secret"
-                                                    type={showLtiCreatorSecret && newLtiCreatorSettings.oauth_consumer_secret ? 'text' : 'password'}
-                                                    autocomplete="new-password"
-                                                    bind:value={newLtiCreatorSettings.oauth_consumer_secret}
-                                                    placeholder={ltiCreatorSettings.has_key ? '••••••••  (leave blank to keep current)' : 'Enter a strong secret key'}
-                                                    class="block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 {newLtiCreatorSettings.oauth_consumer_secret ? 'pr-10' : ''} focus:outline-none focus:ring-brand focus:border-brand sm:text-sm"
-                                                >
-                                                {#if newLtiCreatorSettings.oauth_consumer_secret}
-                                                    <button
-                                                        type="button"
-                                                        onclick={() => showLtiCreatorSecret = !showLtiCreatorSecret}
-                                                        class="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600"
-                                                    >
-                                                        {#if showLtiCreatorSecret}
-                                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
-                                                            </svg>
-                                                        {:else}
-                                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                                                            </svg>
-                                                        {/if}
-                                                    </button>
-                                                {/if}
-                                            </div>
-                                            <p class="mt-1 text-xs text-gray-500">
-                                                Use a secure, random string. This will be used to sign LTI requests.
-                                            </p>
-                                        </div>
-
-                                        <!-- LTI Information Box -->
-                                        <div class="mt-4 p-4 bg-blue-50 border-l-4 border-blue-400 rounded">
-                                            <h4 class="text-sm font-medium text-blue-800 mb-2">Setting up LTI in your LMS</h4>
-                                            <ul class="text-xs text-blue-700 space-y-1">
-                                                <li>1. In your LMS, create a new External Tool (LTI 1.1)</li>
-                                                <li>2. Set the <strong>Launch URL</strong> to: <code class="bg-blue-100 px-1 rounded">{ltiCreatorSettings.launch_url || '/lamb/v1/lti_creator/launch'}</code></li>
-                                                <li>3. Enter the <strong>Consumer Key</strong> and <strong>Consumer Secret</strong> from above</li>
-                                                <li>4. Users who access via LTI will automatically get creator accounts</li>
-                                            </ul>
-                                        </div>
-
-                                        <!-- Action Buttons -->
-                                        <div class="flex items-center justify-between pt-4 border-t border-gray-200">
-                                            <button
-                                                class="text-white font-semibold py-2 px-4 rounded focus:outline-none focus:shadow-outline transition-colors {ltiCreatorSettingsDirty ? 'bg-brand hover:bg-brand-dark' : 'bg-gray-300 cursor-not-allowed'}"
-                                                onclick={saveLtiCreatorSettings}
-                                                disabled={!ltiCreatorSettingsDirty}
-                                            >
-                                                {ltiCreatorSettings.has_key ? 'Update LTI Settings' : 'Create LTI Key'}
-                                            </button>
-                                            {#if ltiCreatorSettings.has_key}
-                                                <button
-                                                    class="text-red-600 hover:text-red-800 font-semibold py-2 px-4 rounded focus:outline-none focus:shadow-outline"
-                                                    onclick={deleteLtiCreatorSettings}
-                                                >
-                                                    Delete LTI Key
-                                                </button>
-                                            {/if}
-                                        </div>
-
-                                        <!-- Security Note -->
-                                        <div class="mt-4 p-3 bg-yellow-50 border-l-4 border-yellow-400 rounded">
-                                            <p class="text-xs text-yellow-700">
-                                                <strong>Note:</strong> LTI creator users cannot change their passwords (they authenticate via LTI).
-                                                They are identified by their LMS user ID and can access LAMB from any LTI instance on their LMS.
-                                                LTI creator users can be promoted to organization admin by a system administrator.
-                                            </p>
-                                        </div>
-                                    </div>
-                                {/if}
-                            </div>
-                        </div>
-                        {#key targetOrgSlug}<OrgCreatorCodes org={targetOrgSlug} />{/key}
+                            {#key targetOrgSlug}
+                                <LtiAccessSettings org={targetOrgSlug} />
+                                <LtiCreatorSettings org={targetOrgSlug} slug={dashboardData?.organization?.slug} />
+                                <OrgCreatorCodes org={targetOrgSlug} />
+                            {/key}
                         {/if}
                     {/if}
                 </div>

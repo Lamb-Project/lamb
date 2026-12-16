@@ -17,7 +17,8 @@
 import { get } from 'svelte/store';
 import { assistantConfigStore } from '$lib/stores/assistantConfigStore';
 import { isKbBasedRag, isSingleFileRag, isRubricRag, normalizeRagProcessor } from '$lib/utils/ragProcessorHelpers.js';
-import { loadRagPlaceholders, selectModel } from './assistantFormUtils.svelte.js';
+import { loadRagPlaceholders } from './assistantFormUtils.svelte.js';
+import { roleChoice, savedChoice } from './modelChoice.js';
 import { getAssistantMetadataObject } from '$lib/utils/assistantData';
 
 /**
@@ -33,6 +34,7 @@ export function createAssistantFormState() {
 
 		// --- Form field state ---
 		name: '',
+		enabled: true,
 		description: '',
 		system_prompt: '',
 		prompt_template: '',
@@ -40,14 +42,19 @@ export function createAssistantFormState() {
 		isAdvancedMode: false,
 		/** @type {any} */
 		promptFilters: null,
+		temperature: 'standard',
+		attachmentLimit: /** @type {number|undefined} */ (undefined),
 
 		// --- Dynamic options (populated from config) ---
 		promptProcessors: [],
+		/** @type {string[]} */
 		connectorsList: [],
 		ragProcessors: [],
 
 		// --- Selected values ---
 		selectedPromptProcessor: '',
+		modelRole: 'default',
+		modelNotice: '',
 		selectedConnector: '',
 		selectedLlm: '',
 		selectedRagProcessor: '',
@@ -120,18 +127,20 @@ export function handleFieldChange(form) {
  * @param {() => string[]} getAvailableModels - getter function (evaluated after connector is set)
  */
 export function resetFormFieldsToDefaults(form, getAvailableModels) {
+	form.enabled = true;
 	form.promptFilters = null;
+	form.temperature = 'standard';
+	form.attachmentLimit = undefined;
 	const defaults = get(assistantConfigStore).configDefaults?.config || {};
 	form.system_prompt = defaults.system_prompt || '';
 	form.prompt_template = defaults.prompt_template || '';
 	form.RAG_Top_k = parseInt(defaults.RAG_Top_k || '3', 10) || 3;
 	form.selectedPromptProcessor = defaults.prompt_processor || (form.promptProcessors.length > 0 ? form.promptProcessors[0] : '');
-	form.selectedConnector = defaults.connector ?? '';
+	Object.assign(form, roleChoice('default', get(assistantConfigStore)));
 	let defaultRag = normalizeRagProcessor(defaults.rag_processor);
 	form.selectedRagProcessor = defaultRag || (form.ragProcessors.length > 0 ? form.ragProcessors[0] : '');
 
 	form.ragPlaceholders = loadRagPlaceholders(defaults);
-	form.selectedLlm = selectModel(defaults.llm || '', getAvailableModels());
 
 	form.selectedKnowledgeBases = [];
 	form.selectedFilePath = '';
@@ -150,8 +159,11 @@ export function populateFormFields(form, data, getAvailableModels, preserveDescr
 	if (!data) return;
 
 	const metadata = getAssistantMetadataObject(data);
+	form.temperature = metadata.temperature ?? 'standard';
+	form.attachmentLimit = metadata.attachment_limit_bytes ? metadata.attachment_limit_bytes / 1048576 : undefined;
 	form.promptFilters = metadata.prompt_filters ? JSON.parse(JSON.stringify(metadata.prompt_filters)) : null;
 
+	form.enabled = data.enabled !== false;
 	form.name = data.name?.replace(/^\d+_/, '') || '';
 	if (!preserveDescription) {
 		form.description = data.description || '';
@@ -162,12 +174,12 @@ export function populateFormFields(form, data, getAvailableModels, preserveDescr
 
 	if (form.configInitialized) {
 		form.selectedPromptProcessor = data.prompt_processor || metadata.prompt_processor || (form.promptProcessors.length > 0 ? form.promptProcessors[0] : '');
-		form.selectedConnector = data.connector || metadata.connector || (form.connectorsList.length > 0 ? form.connectorsList[0] : '');
+		Object.assign(form, savedChoice({
+			...metadata,
+			connector: metadata.connector || data.connector || '',
+			llm: metadata.llm || data.llm || ''
+		}, get(assistantConfigStore)));
 		form.selectedRagProcessor = data.rag_processor || metadata.rag_processor || (form.ragProcessors.length > 0 ? form.ragProcessors[0] : '');
-
-		const targetLlm = data.llm || metadata.llm;
-		// Evaluate availableModels AFTER selectedConnector is set
-		form.selectedLlm = targetLlm || ''; // Preserve stored preference when discovery is unavailable.
 
 		const defaults = get(assistantConfigStore).configDefaults?.config || {};
 		form.ragPlaceholders = loadRagPlaceholders(defaults);

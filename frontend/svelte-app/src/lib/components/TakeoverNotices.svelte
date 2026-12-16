@@ -1,6 +1,6 @@
 <script>
 	/** Tells a creator that an administrator acted on their account (#523). */
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { locale } from 'svelte-i18n';
 	import { takeoverNotices, dismissTakeoverNotices } from '$lib/services/takeoverService';
 	import { takeoverText, fill, when } from '$lib/utils/takeoverText';
@@ -9,14 +9,20 @@
 	/** @type {any[]} */
 	let notices = $state([]);
 
+	let isMounted = true;
+	onDestroy(() => { isMounted = false; });
 	onMount(async () => {
-		try { notices = (await takeoverNotices()).notices || []; } catch { notices = []; }
+		const token = localStorage.getItem('userToken');
+		try {
+			const result = await takeoverNotices();
+			if (isMounted && token === localStorage.getItem('userToken')) notices = result.notices || [];
+		} catch { /* Optional banner. Retry on the next visit. */ }
 	});
 
 	async function dismiss() {
 		const ended = notices.filter(n => !n.active).map(n => n.id);
 		try { await dismissTakeoverNotices(ended); } catch { /* shown again next time */ }
-		notices = notices.filter(n => n.active);
+		if (isMounted) notices = notices.filter(n => n.active);
 	}
 </script>
 

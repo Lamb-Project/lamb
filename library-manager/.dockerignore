@@ -8,5 +8,6 @@ __pycache__/
 .gitignore
 .dockerignore
 README.md
-backend/.env.example
+backend/.env
+backend/.env.*
 tests/.yt_cache/

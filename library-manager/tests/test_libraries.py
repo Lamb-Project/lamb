@@ -93,7 +93,8 @@ async def test_delete_library(client: AsyncClient):
     )
 
     resp = await client.delete(f"/libraries/{lib_id}", headers=AUTH_HEADERS)
-    assert resp.status_code == 200
+    assert resp.status_code == 202
+    assert resp.json()["cleanup_status"] == "pending"
 
     resp = await client.get(f"/libraries/{lib_id}", headers=AUTH_HEADERS)
     assert resp.status_code == 404

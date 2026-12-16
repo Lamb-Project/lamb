@@ -1,0 +1,34 @@
+"""Exercise the installed CLI entry point so permission errors reach the terminal."""
+import sys
+
+import pytest
+
+from lamb_cli.main import _cli
+
+
+@pytest.mark.parametrize(("action", "name"), [
+    ("upload", "simple_import"),
+    ("import-url", "url_import"),
+    ("import-youtube", "youtube_transcript_import"),
+])
+def test_plugin_denial_shows_name_and_org_hint(action, name, httpx_mock, tmp_path,
+                                              mock_token, mock_server_url, monkeypatch, capsys):
+    httpx_mock.add_response(
+        method="POST", url=f"{mock_server_url}/creator/libraries/lib/{action}", status_code=403,
+        json={"detail": f"Import plugin '{name}' is disabled for this organization. "
+                        "Ask your organization administrator to check allowed_import_plugins."},
+    )
+    if action == "upload":
+        sample = tmp_path / "reading.txt"
+        sample.write_text("test")
+        args = [str(sample), "--plugin", name]
+    else:
+        args = ["--url", "https://example.invalid"]
+    monkeypatch.setattr(sys, "argv", ["lamb", "library", action, "lib", *args])
+    with pytest.raises(SystemExit) as exc:
+        _cli()
+    assert exc.value.code != 0
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert name in output and "allowed_import_plugins" in output
+    assert "Import started" not in output and "Uploaded" not in output

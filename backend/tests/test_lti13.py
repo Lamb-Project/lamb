@@ -105,9 +105,10 @@ def test_valid_launch_stable_ids_optional_pii_and_exact_roles(env):
     ({'iss':'https://impostor.example'}, []), ({'aud':'wrong-client'}, []),
     ({'aud':['client-1','another']}, []), ({'azp':'another'}, []),
     ({'nonce':'wrong'}, []), ({}, ['nonce']), ({}, ['sub']), ({'sub':''}, []),
-    ({}, ['exp']), ({}, ['iat']), ({'exp':int(time.time())-60}, []),
+    ({}, ['exp']), ({}, ['iat']), (lambda: {'exp': int(time.time()) - 60}, []),
     ({'exp':float('inf')}, []), ({'exp':float('nan')}, []),
-    ({'iat':int(time.time())+120}, []), ({'iat':int(time.time())-700}, []),
+    (lambda: {'iat': int(time.time()) + 120, 'exp': int(time.time()) + 300}, []),
+    (lambda: {'iat': int(time.time()) - 700}, []),
     ({CLAIM+'deployment_id':'unknown'}, []), ({}, [CLAIM+'deployment_id']),
     ({CLAIM+'target_link_uri':'https://evil.example/launch'}, []),
     ({CLAIM+'message_type':'LtiDeepLinkingRequest'}, []), ({CLAIM+'version':'1.1'}, []),
@@ -122,7 +123,8 @@ def test_valid_launch_stable_ids_optional_pii_and_exact_roles(env):
     ({CLAIM+'ext':{'user_username':'lti13_u_forged'}}, []),
 ])
 def test_invalid_launches_never_create_objects(env, changes, remove):
-    form = launch(env, changes, remove)
+    # Collection may precede this launch by several minutes on a busy CI runner.
+    form = launch(env, changes() if callable(changes) else changes, remove)
     with pytest.raises(ValueError):
         protocol.validate_launch(form, env.store)
     assert object_count(env) == 0
@@ -364,7 +366,7 @@ def test_unlinked_instructor_gets_the_creator_code_page_with_no_way_to_link_a_pa
 
 
 def test_lti11_reserved_ids_and_mixed_protocol_rejected(api, env, monkeypatch):
-    monkeypatch.setattr(api.router.manager,'get_lti_credentials',lambda:('lamb','secret'))
+    monkeypatch.setattr(api.router.manager,'get_lti_credentials',lambda:('lamb','fixture-lti-secret-0123456789'))
     monkeypatch.setattr(api.router.manager,'validate_oauth_signature',lambda *a:True)
     response = api.client.post('/lamb/v1/lti/launch', data={'oauth_consumer_key':'lamb','resource_link_id':'lti13_r_attack','user_id':'u'})
     assert response.status_code == 400
@@ -431,9 +433,16 @@ def test_service_failure_does_not_report_grade_success(env, monkeypatch):
     assert not result['success'] and '503' in result['error_message']
 
 
-def test_relay_csp_allows_only_self_and_configured_chat_origin(env, monkeypatch):
+def test_relay_csp_only_submits_to_native_origin(env, monkeypatch):
     monkeypatch.setenv('OWI_PUBLIC_BASE_URL', 'https://chat.example:9443/some/path')
     response = protocol.browser_response('synthetic-id-token', 'state')
     policy = response.headers['content-security-policy']
-    assert "form-action 'self' https://chat.example:9443;" in policy
+    assert "form-action 'self'" in policy and "chat.example" not in policy
     assert 'platform.example' not in policy
+
+
+@pytest.fixture(autouse=True)
+def launches_without_a_signing_time(monkeypatch):
+    """The launch forms of this file carry no signing time or number. The rule that a launch is
+    usable once and for ten minutes has its own tests (test_lti_replay); zero turns it off here."""
+    monkeypatch.setenv("LTI_MAX_LAUNCH_AGE_SECONDS", "0")

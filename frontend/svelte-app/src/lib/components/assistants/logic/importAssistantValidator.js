@@ -52,7 +52,7 @@ export function validateImportedAssistant(jsonContent, capabilities, modelExtrac
     validationLog.push('ℹ️ System capabilities loaded. Performing detailed checks...');
 
     // Validate required fields
-    const requiredFields = ['name', 'system_prompt', 'metadata'];
+    const requiredFields = ['name', 'system_prompt'];
     for (const field of requiredFields) {
         if (!(field in parsedData)) {
             validationLog.push(`❌ Missing required field: ${field}`);
@@ -64,8 +64,25 @@ export function validateImportedAssistant(jsonContent, capabilities, modelExtrac
     if (metadataStr && typeof metadataStr === 'string') {
         try {
             callbackData = JSON.parse(metadataStr);
+            if (!callbackData || typeof callbackData !== 'object' || Array.isArray(callbackData)) {
+                throw new Error('Expected an object for assistant metadata.');
+            }
+            if (Object.hasOwn(callbackData, 'model_role') &&
+                (!['default', 'fast'].includes(callbackData.model_role) ||
+                 Object.hasOwn(callbackData, 'connector') || Object.hasOwn(callbackData, 'llm'))) {
+                validationLog.push('❌ Use default or fast as the model role without a connector or model name.');
+            }
             validationLog.push('✅ Parsed metadata successfully.');
+            if (callbackData && Object.hasOwn(callbackData, 'temperature') &&
+                !['lowest', 'standard', 'high'].includes(callbackData.temperature)) {
+                validationLog.push('❌ Temperature must be lowest, standard or high.');
+            }
 
+            if (callbackData && Object.hasOwn(callbackData, 'attachment_limit_bytes') &&
+                (!Number.isInteger(callbackData.attachment_limit_bytes) || callbackData.attachment_limit_bytes < 1 ||
+                 callbackData.attachment_limit_bytes > 52428800)) {
+                validationLog.push('❌ Attachment limit must be a whole number between 1 and 52428800 bytes.');
+            }
             // Validate against capabilities
             if (callbackData.prompt_processor && !capabilities.prompt_processors?.includes(callbackData.prompt_processor)) {
                 validationLog.push(`⚠️ Invalid prompt_processor: ${callbackData.prompt_processor}. Available: ${capabilities.prompt_processors?.join(', ')}`);

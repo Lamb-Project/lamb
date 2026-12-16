@@ -2,18 +2,18 @@
  import { clearWorkspaceDirty } from '$lib/services/frontendManage';
   import { createEventDispatcher } from 'svelte';
   import { _, locale } from '$lib/i18n';
-  import { createRubric, updateRubric } from '$lib/services/rubricService';
+  import { createRubric, savedRubricId, updateRubric } from '$lib/services/rubricService';
 
   const dispatch = createEventDispatcher();
 
   // Default text for when i18n isn't loaded yet
-  let localeLoaded = $state(!!$locale);
+  const localeLoaded = $derived(!!$locale);
 
-  // Props
+  /** @type {{rubric?: {rubricId: string, rubricData: import('$lib/services/rubricService.js').RubricData} | null}} */
   let { rubric = null } = $props();
 
   // Form state
-  let formState = $state(rubric ? 'edit' : 'create');
+  const formState = $derived(rubric ? 'edit' : 'create');
   let isSubmitting = $state(false);
   let error = $state('');
   let success = $state('');
@@ -28,20 +28,24 @@
 
 
   // Criteria management
-  let criteria = $state([
+  // Translate the example once. A locale change must not overwrite edits.
+  let criteria = $state(exampleCriteria());
+  function exampleCriteria() {
+    return [
     {
       id: 'criterion-1',
-      name: 'Content Knowledge',
-      description: 'Understanding of subject matter',
+      name: ($locale ? $_('rubrics.editor.subjectName') : 'Content Knowledge'),
+      description: ($locale ? $_('rubrics.editor.subjectDescription') : 'Understanding of subject matter'),
       weight: 40,
       levels: [
-        { id: 'level-1-1', score: 4, label: 'Exemplary', description: 'Demonstrates comprehensive understanding' },
-        { id: 'level-1-2', score: 3, label: 'Proficient', description: 'Demonstrates adequate understanding' },
-        { id: 'level-1-3', score: 2, label: 'Developing', description: 'Demonstrates partial understanding' },
-        { id: 'level-1-4', score: 1, label: 'Beginning', description: 'Demonstrates limited understanding' }
+        { id: 'level-1-1', score: 4, label: ($locale ? $_('rubrics.editor.exemplary') : 'Exemplary'), description: ($locale ? $_('rubrics.editor.strong') : 'Demonstrates comprehensive understanding') },
+        { id: 'level-1-2', score: 3, label: ($locale ? $_('rubrics.editor.proficient') : 'Proficient'), description: ($locale ? $_('rubrics.editor.adequate') : 'Demonstrates adequate understanding') },
+        { id: 'level-1-3', score: 2, label: ($locale ? $_('rubrics.editor.developing') : 'Developing'), description: ($locale ? $_('rubrics.editor.partial') : 'Demonstrates partial understanding') },
+        { id: 'level-1-4', score: 1, label: ($locale ? $_('rubrics.editor.beginning') : 'Beginning'), description: ($locale ? $_('rubrics.editor.limited') : 'Demonstrates limited understanding') }
       ]
     }
-  ]);
+    ];
+  }
 
   // Initialize form with rubric data if editing
   $effect(() => {
@@ -59,6 +63,7 @@
   });
 
   // Handle form submission
+  /** @param {SubmitEvent} event */
   async function handleSubmit(event) {
     event?.preventDefault();
     const submittedForm = event?.currentTarget;
@@ -83,64 +88,72 @@
         maxScore
       };
 
-      let result;
-      if (formState === 'create') {
-        result = await createRubric(rubricData);
-      } else {
-        // For edit, we need to include the rubricId
-        rubricData.rubricId = rubric.rubricId;
-        result = await updateRubric(rubric.rubricId, rubricData, rubric.owner_email);
-      }
+      const result = rubric
+        ? await updateRubric(rubric.rubricId, { ...rubricData, rubricId: rubric.rubricId })
+        : await createRubric(rubricData);
 
       clearWorkspaceDirty(submittedForm);
       success = localeLoaded ? $_('rubrics.form.successMessage', { default: 'Rubric saved successfully!' }) : 'Rubric saved successfully!';
 
       // Dispatch success event
-      dispatch('formSuccess', { rubricId: result.rubricId || result.id });
+      dispatch('formSuccess', { rubricId: savedRubricId(result) ?? rubric?.rubricId });
 
     } catch (err) {
-      error = err.message || (localeLoaded ? $_('rubrics.form.errorMessage', { default: 'Failed to save rubric' }) : 'Failed to save rubric');
+      error = (err instanceof Error && err.message) || (localeLoaded ? $_('rubrics.form.errorMessage', { default: 'Failed to save rubric' }) : 'Failed to save rubric');
     } finally {
       isSubmitting = false;
     }
   }
 
 
-  // Criteria management
+  // Removing a middle row must not cause the next one to reuse a live ID.
+  /** @param {string} prefix @param {Array<{id: string}>} rows */
+  function nextId(prefix, rows) {
+    const used = new Set(rows.map(row => row.id));
+    let n = rows.length + 1;
+    while (used.has(prefix + n)) n++;
+    return prefix + n;
+  }
+
   function addCriterion() {
-    const newId = `criterion-${criteria.length + 1}`;
+    const newId = nextId('criterion-', criteria);
     criteria = [...criteria, {
       id: newId,
       name: '',
       description: '',
       weight: 25,
       levels: [
-        { id: `${newId}-1`, score: 4, label: 'Exemplary', description: '' },
-        { id: `${newId}-2`, score: 3, label: 'Proficient', description: '' },
-        { id: `${newId}-3`, score: 2, label: 'Developing', description: '' },
-        { id: `${newId}-4`, score: 1, label: 'Beginning', description: '' }
+        { id: `${newId}-1`, score: 4, label: ($locale ? $_('rubrics.editor.exemplary') : 'Exemplary'), description: '' },
+        { id: `${newId}-2`, score: 3, label: ($locale ? $_('rubrics.editor.proficient') : 'Proficient'), description: '' },
+        { id: `${newId}-3`, score: 2, label: ($locale ? $_('rubrics.editor.developing') : 'Developing'), description: '' },
+        { id: `${newId}-4`, score: 1, label: ($locale ? $_('rubrics.editor.beginning') : 'Beginning'), description: '' }
       ]
     }];
   }
 
+  /** @param {number} index */
   function removeCriterion(index) {
     if (criteria.length > 1) {
       criteria = criteria.filter((_, i) => i !== index);
     }
   }
 
+  /** @param {number} criterionIndex */
   function addLevel(criterionIndex) {
     const criterion = criteria[criterionIndex];
-    const newLevelId = `${criterion.id}-${criterion.levels.length + 1}`;
+    const newLevelId = nextId(criterion.id + '-', criterion.levels);
+    const scores = criterion.levels.map(level => level.score);
+    const min = Math.min(...scores);
     criterion.levels = [...criterion.levels, {
       id: newLevelId,
-      score: Math.max(1, Math.min(...criterion.levels.map(l => l.score)) - 1),
-      label: 'New Level',
+      score: min >= 1 ? min - 1 : Math.max(0, ...scores) + 1,
+      label: ($locale ? $_('rubrics.editor.newLevel') : 'New Level'),
       description: ''
     }];
     criteria = [...criteria]; // Trigger reactivity
   }
 
+  /** @param {number} criterionIndex @param {number} levelIndex */
   function removeLevel(criterionIndex, levelIndex) {
     const criterion = criteria[criterionIndex];
     if (criterion.levels.length > 2) {
@@ -150,6 +163,7 @@
   }
 
   // Helper functions for max score and scoring type explanations
+  /** @param {string} scoringType */
   function getMaxScoreHint(scoringType) {
     switch (scoringType) {
       case 'points':
@@ -167,6 +181,7 @@
     }
   }
 
+  /** @param {string} scoringType */
   function getScoringTypeExplanation(scoringType) {
     switch (scoringType) {
       case 'points':
@@ -184,20 +199,19 @@
     }
   }
 
-  // Reactive logic to update max score when scoring type changes
+  // Apply defaults only when the teacher selects a different scoring type.
+  // An editable points maximum of 4 or 100 must survive normal typing.
+  /** @param {string} value */
+  function setScoringType(value) {
+    scoringType = value;
+    if (value === 'percentage') maxScore = 100;
+    else if (value === 'holistic') maxScore = 4;
+    else if (value === 'points') maxScore = 10;
+  }
+
   $effect(() => {
-    if (scoringType === 'percentage') {
-      maxScore = 100;
-    } else if (scoringType === 'holistic') {
-      maxScore = 4;
-    } else if (scoringType === 'single-point') {
-      maxScore = criteria.length || 3;
-    } else if (scoringType === 'checklist') {
-      maxScore = criteria.length || 5;
-    } else if (scoringType === 'points') {
-      if (maxScore === 100 || maxScore === 4) { // Reset from other types
-        maxScore = 10;
-      }
+    if (scoringType === 'single-point' || scoringType === 'checklist') {
+      maxScore = criteria.length;
     }
   });
 </script>
@@ -279,7 +293,7 @@
             <option value="3-5">3-5</option>
             <option value="6-8">6-8</option>
             <option value="9-12">9-12</option>
-            <option value="Higher Education">Higher Education</option>
+            <option value="Higher Education">{($locale ? $_('rubrics.editor.higher') : 'Higher Education')}</option>
           </select>
         </div>
 
@@ -289,14 +303,15 @@
           </label>
           <select
             id="scoringType"
-            bind:value={scoringType}
+            value={scoringType}
+            onchange={event => setScoringType(event.currentTarget.value)}
             class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
           >
-            <option value="points">Points</option>
-            <option value="percentage">Percentage</option>
-            <option value="holistic">Holistic</option>
-            <option value="single-point">Single Point</option>
-            <option value="checklist">Checklist</option>
+            <option value="points">{($locale ? $_('rubrics.metadataForm.points') : 'Points')}</option>
+            <option value="percentage">{($locale ? $_('rubrics.metadataForm.percentage') : 'Percentage')}</option>
+            <option value="holistic">{($locale ? $_('rubrics.metadataForm.holistic') : 'Holistic')}</option>
+            <option value="single-point">{($locale ? $_('rubrics.metadataForm.singlePoint') : 'Single Point')}</option>
+            <option value="checklist">{($locale ? $_('rubrics.metadataForm.checklist') : 'Checklist')}</option>
           </select>
         </div>
       </div>
@@ -442,17 +457,20 @@
                   <input
                     type="number"
                     bind:value={level.score}
+                    aria-label={$locale ? $_('rubrics.editor.levelScore') : 'Level score'}
                     class="w-16 border border-gray-300 rounded px-2 py-1 text-sm"
                     min="0"
                   />
                   <input
                     type="text"
                     bind:value={level.label}
+                    aria-label={$locale ? $_('rubrics.form.levelLabel') : 'Label'}
                     class="w-32 border border-gray-300 rounded px-2 py-1 text-sm"
                     placeholder={localeLoaded ? $_('rubrics.form.levelLabel', { default: 'Label' }) : 'Label'}
                   />
                   <textarea
                     bind:value={level.description}
+                    aria-label={$locale ? $_('rubrics.form.levelDescription') : 'Description'}
                     rows="3"
                     class="flex-1 border border-gray-300 rounded px-3 py-2 text-sm focus:ring-blue-500 focus:border-blue-500"
                     placeholder={localeLoaded ? $_('rubrics.form.levelDescription', { default: 'Description' }) : 'Description'}

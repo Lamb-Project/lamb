@@ -37,14 +37,19 @@ def _setup_db():
     """Initialize the database and discover plugins for the test session."""
     from config import ensure_directories  # noqa: PLC0415
     from main import _discover_plugins  # noqa: PLC0415
+
     ensure_directories()
     init_db()
     _discover_plugins()
 
     from youtube_cache import install_youtube_cache  # noqa: PLC0415
+
     install_youtube_cache()
 
-    yield
+    # Let the isolated interpreter resolve the registered cache plugin too.
+    with pytest.MonkeyPatch.context() as environment:
+        environment.setenv("PYTHONPATH", str(os.path.abspath(_TESTS_DIR)), prepend=os.pathsep)
+        yield
     shutil.rmtree(_TEST_DIR, ignore_errors=True)
 
 
@@ -58,13 +63,18 @@ async def client():
     Yields:
         An ``AsyncClient`` that sends requests in-process (no network).
     """
+    from tasks.cleanup import start_cleanup, stop_cleanup
     from tasks.worker import start_worker, stop_worker  # noqa: PLC0415
 
     await start_worker()
+    await start_cleanup()
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
-    await stop_worker()
+    try:
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            yield ac
+    finally:
+        await stop_worker()
+        await stop_cleanup()
 
 
 @pytest.fixture

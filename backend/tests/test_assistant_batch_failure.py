@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock,Mock,patch
 from contextlib import ExitStack
 from lamb.lamb_classes import Assistant
 from lamb.services.test_service import TestService
+from tests.access_key_fixture import open_key
 
 class BatchFailure(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -30,7 +31,7 @@ class BatchFailure(unittest.IsolatedAsyncioTestCase):
         assistant=self.assistant=Assistant(id=25,organization_id=1,name='Batch',description='',owner='owner@test',
             api_callback='{}',system_prompt='Test',prompt_template='',pre_retrieval_endpoint='',
             post_retrieval_endpoint='',RAG_endpoint='',RAG_Top_k=0,RAG_collections='')
-        stack.enter_context(patch('lamb.services.assistant_service.AssistantService',return_value=N(get_assistant_by_id=Mock(return_value=assistant))))
+        stack.enter_context(patch('lamb.access_keys.for_creator',return_value=open_key()))
         base='lamb.completions.main.'
         stack.enter_context(patch(base+'get_assistant_details',return_value=assistant))
         stack.enter_context(patch(base+'resolve_completion_config',side_effect=lambda a,p:p))
@@ -47,10 +48,10 @@ class BatchFailure(unittest.IsolatedAsyncioTestCase):
 
     async def test_timeout_returns_partial_results_and_continues(self):
         connector=self.pipeline(TimeoutError('Injected completion timeout'))
-        results=await self.service.run_all_scenarios(25,'owner@test')
+        results=await self.service.run_all_scenarios(25,object())
         self.assertEqual(len(results),3)
         self.assertIn('id',results[0]);self.assertIn('id',results[2])
-        self.assertIn('Injected completion timeout',results[1]['error'])
+        self.assertEqual(results[1]['error'],'The test completion failed.')
         self.assertEqual(results[1]['scenario_id'],'1')
         self.assertEqual(connector.await_count,3)
         # Each scenario went through prepare_assistant: processing receives its own copy
@@ -67,6 +68,6 @@ class BatchFailure(unittest.IsolatedAsyncioTestCase):
     async def test_cancel_preserves_finished_run_without_starting_later_scenario(self):
         connector=self.pipeline(asyncio.CancelledError())
         with self.assertRaises(asyncio.CancelledError):
-            await self.service.run_all_scenarios(25,'owner@test')
+            await self.service.run_all_scenarios(25,object())
         self.assertEqual(connector.await_count,2)
         self.assertEqual([r['scenario_id'] for r in self.service.list_runs(25)],['0'])

@@ -54,7 +54,6 @@ class Pack:
 # five packs are installed: the stable one shipped with this LAMB version, the stable packs
 # of the two previous LAMB versions, one release candidate and one beta. Git has the rest.
 LINES = ('stable', 'legacy-1', 'legacy-2', 'rc', 'beta')
-# Offered only to an organization in development mode: outside it, only stable (Marc, 3 December 2026).
 DEV_LINES = ('legacy-1', 'legacy-2', 'rc', 'beta')
 WORKSPACE = 'lamb-default'  # where the beta is written; every other pack is a frozen release
 ABOUT = 'ABOUT.md'          # written for people, never sent to the model, outside the content hashes
@@ -90,11 +89,10 @@ def installed_lines(root=None):
 
 
 def development_mode(settings):
-    """Whether the organization asked to see the lines besides stable: previous versions, rc and beta. A channel saved before the
-    switch existed counts as having asked."""
+    """Only a pre-switch rc or beta channel implies development mode."""
     if 'pack_dev_mode' in settings:
         return settings['pack_dev_mode'] is True
-    return 'pack_line' not in settings and settings.get('pack_channel') in DEV_LINES
+    return 'pack_line' not in settings and settings.get('pack_channel') in ('rc', 'beta')
 
 
 def selected_line(settings):
@@ -166,9 +164,9 @@ def about(pack):
     return (match.group(1).strip(), text[match.end():].lstrip('\n')) if match else ('', text)
 
 
-def lines_view(root=None):
+def lines_view(root=None, *, lines=None):
     """What an administrator chooses from: each line with its version, summary and document."""
-    lines, warnings, rows = installed_lines(root), [], []
+    lines, warnings, rows = lines or installed_lines(root), [], []
     for line in LINES:
         row = {'line': line, 'version': lines[line], 'development': line in DEV_LINES, 'summary': '', 'about': ''}
         if lines[line]:
@@ -179,6 +177,28 @@ def lines_view(root=None):
                 warnings.append(f'The {line} knowledge pack could not be verified: {exc}')
         rows.append(row)
     return rows, warnings
+
+
+def settings_packs(settings, root=None):
+    """Report what new sessions will load without changing the saved selection."""
+    requested = selected_line(settings)
+    try:
+        lines = installed_lines(root)
+        rows, warnings = lines_view(root, lines=lines)
+    except (ValueError, OSError, yaml.YAMLError) as exc:
+        return {'pack_lines': [], 'warnings': [f'The knowledge packs are unavailable: {exc}'],
+                'pack_resolution': {'requested_line': requested, 'effective_line': None,
+                                    'effective_version': None, 'fallback_reason': 'manifest_unavailable'}}
+    effective = requested if lines[requested] else 'stable'
+    version = next(row['version'] for row in rows if row['line'] == effective)
+    # load_pack falls back only for an empty line. A broken installed pack is
+    # an error and must never be reported as a successful fallback.
+    reason = 'empty_line' if requested != effective else None
+    if not version:
+        effective, reason = None, 'verification_failed'
+    return {'pack_lines': rows, 'warnings': warnings,
+            'pack_resolution': {'requested_line': requested, 'effective_line': effective,
+                                'effective_version': version, 'fallback_reason': reason}}
 
 
 def allowed_skills(pack, layers, integrations=None):

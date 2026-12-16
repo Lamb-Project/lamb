@@ -89,6 +89,27 @@ async def test_report_rechecks_current_access_and_org(store):
 
 
 @pytest.mark.asyncio
+async def test_legatus_report_rechecks_activity_evidence_after_the_owner_removes_access(store, monkeypatch):
+    from creator_interface import analytics_router
+    from lamb.services import activity_analysis
+    _, session, _, _ = store
+    summary = {'id': 'analysis', 'kind': 'activity-analysis', 'assistant_id': 7,
+               'destination': {'resource': 'assistant', 'id': '7', 'tab': 'analysis'}}
+    session['skill_info']['execution']['reports'].append(summary)
+    current = {'chat': {'messages': []}}
+    record = {**summary, 'content': 'One observation', 'evidence': [{'chat_id': 'chat'}]}
+    monkeypatch.setattr(analytics_router, 'check_assistant_access_for_analytics', lambda *args: 'full')
+    monkeypatch.setattr(analytics_router.analytics_service, 'for_auth',
+        lambda auth: N(get_chat_detail=lambda chat, aid: current.get(chat)))
+    monkeypatch.setattr(activity_analysis, 'AnalysisStore', lambda: N(get=lambda *args, **kwargs: record))
+    assert await api.read_report('session_1', 'analysis', Response(), Auth()) == record
+    current.clear()
+    with pytest.raises(HTTPException) as exc:
+        await api.read_report('session_1', 'analysis', Response(), Auth())
+    assert exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_change_history_hides_values_after_revocation(store):
     auth = Auth()
     assert len(await api.read_changes('session_1', Response(), auth)) == 1
@@ -104,3 +125,18 @@ async def test_snapshot_requires_owner_access(store):
     auth.denied = True
     with pytest.raises(HTTPException):
         await api.assistant_snapshot(7, Response(), auth)
+
+
+@pytest.mark.asyncio
+async def test_restore_cannot_reinstate_revoked_image_generation(store, monkeypatch):
+    from lamb.completions import image_access
+
+    path, _, old, _ = store
+    old['api_callback'] = '{"connector":"banana_img"}'
+    monkeypatch.setattr(image_access, "creator_allowed", lambda db, owner, org_id: False)
+    request = N(json=AsyncMock(return_value={'session_id': 'session_1', 'change_id': 'change_1'}))
+    with pytest.raises(HTTPException) as error:
+        await api.restore_assistant(7, request, Auth())
+    assert error.value.status_code == 403
+    with sqlite3.connect(path) as c:
+        assert c.execute("SELECT api_callback FROM T_assistants WHERE id=7").fetchone()[0] == '{}'

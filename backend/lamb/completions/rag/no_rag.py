@@ -15,4 +15,6 @@ def rag_processor(
         "sources": []
     }
 
+PROMPT_TEMPLATES = dict.fromkeys(("en", "es", "ca", "eu"), "{user_input}")
+
 AAC_DESCRIPTION = 'Uses no external grounding context.'

@@ -55,18 +55,23 @@ def test_an_activity_of_the_system_organization_is_launched_like_any_other(clien
 def legacy_student_client(db, monkeypatch, organization_id):
     from lamb import lti_creator_router, lti_users_router
     monkeypatch.setattr(lti_users_router, 'db_manager', db)
-    monkeypatch.setenv('LTI_SECRET', 'secret')
+    monkeypatch.setenv('LTI_SECRET', 'fixture-lti-secret-0123456789')
     monkeypatch.setattr(db, 'get_published_assistant_by_oauth_consumer',
                         lambda _: {'assistant_id': 5} if organization_id else None, raising=False)
     monkeypatch.setattr(db, 'get_assistant_by_id', lambda _: SimpleNamespace(organization_id=organization_id), raising=False)
     monkeypatch.setattr(db, 'get_lti_user_by_email', lambda _: {'id': 9}, raising=False)
-    monkeypatch.setattr(lti_users_router.owi_user_manager, 'get_auth_token', Mock(return_value='synthetic-token'))
+    from fastapi.responses import RedirectResponse
+    async def open_chat(username, publication, *, subject, installation, resource, embedded):
+        assert embedded is False
+        assert subject == 'student-1' and resource == 'course-link'
+        return RedirectResponse('/m/chat/student', status_code=303)
+    monkeypatch.setattr(lti_users_router, 'open_published_assistant', open_chat)
     app = FastAPI()
     app.include_router(lti_users_router.router, prefix='/legacy')
     test_client = TestClient(app, follow_redirects=False)
     def send(instance):
-        data = {'oauth_consumer_key': 'key', 'user_id': 'student-1', 'tool_consumer_instance_guid': instance}
-        data['oauth_signature'] = lti_creator_router.generate_oauth_signature(data, 'POST', 'http://testserver/legacy/lti', 'secret')
+        data = {'oauth_consumer_key': 'key', 'resource_link_id': 'course-link', 'user_id': 'student-1', 'tool_consumer_instance_guid': instance}
+        data['oauth_signature'] = lti_creator_router.generate_oauth_signature(data, 'POST', 'http://testserver/legacy/lti', 'fixture-lti-secret-0123456789')
         return test_client.post('/legacy/lti', data=data).status_code
     return send
 
@@ -154,7 +159,7 @@ def test_the_whitelist_is_off_until_enabled_then_applies_to_every_lti_11_entry(c
 
 def test_signed_launch_and_headers_cannot_bypass_the_whitelist(client, db, monkeypatch):
     from lamb.lti_activity_manager import LtiActivityManager
-    real = SimpleNamespace(get_lti_credentials=lambda: ('key', 'secret'),
+    real = SimpleNamespace(get_lti_credentials=lambda: ('key', 'fixture-lti-secret-0123456789'),
         _compute_oauth_signature=LtiActivityManager._compute_oauth_signature)
     monkeypatch.setattr(lti_router.manager, 'validate_oauth_signature',
         lambda *a, **k: LtiActivityManager.validate_oauth_signature(real, *a, **k))
@@ -163,7 +168,7 @@ def test_signed_launch_and_headers_cannot_bypass_the_whitelist(client, db, monke
         data = {'oauth_consumer_key': 'key', 'resource_link_id': 'r1', 'roles': 'Instructor',
             'user_id': 'teacher-1', 'tool_consumer_instance_guid': instance}
         data['oauth_signature'] = LtiActivityManager._compute_oauth_signature(
-            data, 'POST', 'http://testserver/lamb/v1/lti/launch', 'secret')
+            data, 'POST', 'http://testserver/lamb/v1/lti/launch', 'fixture-lti-secret-0123456789')
         return data
     assert client.post('/lamb/v1/lti/launch', data=signed(B), headers={'Origin': A, 'Referer': A}).status_code == 403
     good = client.post('/lamb/v1/lti/launch', data=signed(A))
@@ -315,3 +320,10 @@ def test_the_system_admin_sets_the_whitelist_and_may_type_what_no_launch_has_sho
     lock(db, ORG_B, [])
     assert access.global_settings(db) == policy and access.locked_instances(db.get_organization_by_slug('lamb')) == [A]
     assert db.get_organization_by_id(ORG_B)['config']['features'] == before
+
+
+@pytest.fixture(autouse=True)
+def launches_without_a_signing_time(monkeypatch):
+    """The launch forms of this file carry no signing time or number. The rule that a launch is
+    usable once and for ten minutes has its own tests (test_lti_replay); zero turns it off here."""
+    monkeypatch.setenv("LTI_MAX_LAUNCH_AGE_SECONDS", "0")

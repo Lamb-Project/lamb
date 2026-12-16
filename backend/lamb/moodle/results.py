@@ -2,6 +2,7 @@
 import fcntl
 import json
 import os
+import stat
 import time
 import uuid
 from pathlib import Path
@@ -21,6 +22,22 @@ def encoded(value):
     return json.dumps(value, ensure_ascii=False).encode()
 
 
+def _retention_order(path):
+    """Read only the fixed first field, never load all sixteen snapshots to order them."""
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError('Unsafe Moodle evidence storage')
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as source:
+        header = source.read(64)
+    prefix = b'{"saved_ns":'
+    if header.startswith(prefix):
+        stamp, separator, _ = header[len(prefix):].partition(b',')
+        if separator and stamp.isdigit() and len(stamp) <= 21:
+            return int(stamp)
+    # Legacy snapshots predate the sequence and only have filesystem resolution.
+    return info.st_mtime_ns
+
+
 class ResultStore:
     def __init__(self, organization_id, owner_id, *, base_url, moodle_user_id, generation, root=None):
         root = Path(root) if root is not None else private_root()
@@ -31,10 +48,6 @@ class ResultStore:
     def save(self, snapshot):
         ensure_private(self.folder)
         identity = str(uuid.uuid4())
-        envelope = {'id': identity, 'binding': self.binding, 'expires_at': time.time() + TTL_SECONDS, 'snapshot': snapshot}
-        payload = encoded(envelope)
-        if len(payload) > MAX_RESULT_BYTES:
-            raise ValueError('Moodle evidence storage limit exceeded; select fewer courses')
         fd = os.open(self.folder / '.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -55,24 +68,32 @@ class ResultStore:
                     protected.update(run_references([run], time.time()))
                 except (OSError, ValueError, KeyError, TypeError):
                     raise ValueError('Cannot verify Moodle recovery references; no evidence was evicted') from None
-            files = sorted(self.folder.glob('*.json'), key=lambda p: p.stat().st_mtime)
+            ordered = sorted((_retention_order(path), path) for path in self.folder.glob('*.json'))
+            # Assign the sequence inside the owner lock. Even a coarse clock or a backwards
+            # adjustment cannot make the most recent result the first eviction candidate.
+            saved = max(time.time_ns(), ordered[-1][0] + 1 if ordered else 0)
+            envelope = {'saved_ns': saved, 'id': identity, 'binding': self.binding,
+                        'expires_at': time.time() + TTL_SECONDS, 'snapshot': snapshot}
+            if len(encoded(envelope)) > MAX_RESULT_BYTES:
+                raise ValueError('Moodle evidence storage limit exceeded. Select fewer courses.')
+            files = [path for _, path in ordered]
             if unknown_references:
                 # Unknown references protect every existing result. New
                 # results are still allowed below quota; never evict to fit.
                 protected.update(path.stem for path in files)
-            for path in files:
-                if path.is_symlink():
-                    raise ValueError('Unsafe Moodle evidence storage')
-                if path.stem not in protected and (path.stat().st_mtime < time.time() - TTL_SECONDS or len(files) >= MAX_RESULTS):
-                    path.unlink()
-                else:
-                    continue
-                # Count remaining files without weakening the per-owner cap.
-                files = [p for p in files if p != path]
-            if len(files) >= MAX_RESULTS:
+            expired = time.time() - TTL_SECONDS
+            evict = [p for p in files if p.stem not in protected and p.stat().st_mtime < expired]
+            remaining = [p for p in files if p not in evict]
+            required = max(0, len(remaining) - MAX_RESULTS + 1)
+            evict.extend([p for p in remaining if p.stem not in protected][:required])
+            if len(files) - len(evict) >= MAX_RESULTS:
                 raise ValueError('Moodle evidence storage is full of active recovery handles or preserved unreadable references; wait for expiry or ask an administrator to inspect recovery storage')
             dest = self.folder / (identity + '.json')
+            # Keep previous evidence until publication succeeds. After a crash the next
+            # owner write accounts for any extra file under the same lock.
             atomic_json(dest, envelope)
+            for path in evict:
+                path.unlink()
         return identity
 
     def read(self, identity):
@@ -106,6 +127,7 @@ def summary(identity, snapshot):
         text, shortened = preview(post['source'].get('message', ''), 200)
         subject, _ = preview(post['source'].get('subject', ''), 100)
         result['post_preview'].append({k: post[k] for k in ('id', 'course_id', 'forum_id', 'discussion_id', 'timecreated')} | {
+            **({'discussion_page':post['discussion_page']} if 'discussion_page' in post else {}),
             'subject': subject, 'text_excerpt': text, 'excerpt_shortened': shortened})
     # Stay within a byte cap even with multibyte names/content. This is a task
     # projection limit, not a claim of global model context accounting.

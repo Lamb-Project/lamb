@@ -5,11 +5,14 @@
 -->
 <script>
     import { createEventDispatcher, tick } from 'svelte';
+    import { modalFocus } from './modalFocus.js';
     import { createLibrary } from '$lib/services/libraryService';
     import { _ } from '$lib/i18n';
 
     const dispatch = createEventDispatcher();
 
+    /** @type {HTMLElement|null} */
+    let opener = $state(null);
     let isOpen = $state(false);
     let isSubmitting = $state(false);
     let error = $state('');
@@ -17,12 +20,12 @@
     let name = $state('');
     let description = $state('');
 
-    /** Open the modal and reset the form. */
-    export async function open() {
-        isOpen = true;
+    /** @param {HTMLElement} [trigger] */
+    export async function open(trigger) {
+        opener = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
         resetForm();
+        isOpen = true;
         await tick();
-        document.getElementById('lib-name')?.focus();
     }
 
     function close() {
@@ -95,6 +98,7 @@
         aria-modal="true"
         aria-labelledby="create-library-title"
         tabindex="-1"
+        use:modalFocus={{ opener, first: '#lib-name' }}
         onclick={handleBackdropClick}
         onkeydown={handleKeydown}
     >

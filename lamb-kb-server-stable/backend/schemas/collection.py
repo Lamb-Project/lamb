@@ -35,6 +35,7 @@ class CollectionBase(BaseModel):
 
 class CollectionCreate(CollectionBase):
     """Schema for creating a new collection."""
+    moodle_creation_id: Optional[str] = Field(None, pattern=r"^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$")
     owner: str = Field(..., description="Owner of the collection")
     embeddings_model: Optional[EmbeddingsModel] = Field(
         None, 
@@ -110,3 +111,17 @@ class BulkUpdateEmbeddingsResponse(BaseModel):
     failed: int = Field(..., description="Number of collections that failed to update")
     collections: List[Dict[str, Any]] = Field(..., description="List of updated collection IDs and names")
     error: Optional[str] = Field(None, description="Error message if the operation failed")
+
+
+class OwnedCollectionSummary(BaseModel):
+    id: int
+    owner: str
+    name: str
+    description: Optional[str] = None
+    creation_date: Optional[datetime] = None
+    document_count: int
+
+
+class OwnedCollectionPage(BaseModel):
+    total: int
+    items: List[OwnedCollectionSummary]

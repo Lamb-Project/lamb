@@ -21,6 +21,13 @@ def command_reference(allowed=None):
         prefix = '' if key.startswith('frontend-manage.') else 'lamb '
         options = ' '.join('--'+f.replace('_','-') if len(f)>1 else '-'+f for f in flags.split())
         rows.append(f'- {prefix}{command}: args={minimum}..{maximum}; options={options or "none"}; policy={ActionAuthorizer().check(key)}. {description}')
+    if allowed is None or {"notepad.list", "notepad.get", "assistant.create"} <= set(allowed):
+        rows.append("Notepads are Creator documents. Keep them separate from LEGATUS session notes. "
+                    "The installed page filter adds a whole page to the system prompt once per conversation. "
+                    "Use the returned Notepad ID with --notepad exercises=ID and {{PAGE:exercises:1}} or "
+                    "{{PAGE:exercises:Heat}}. For {{PAGE:exercises:{{RANDOM:1-3}}}} also pass --random-filter. "
+                    "Check that every number exists. A new conversation draws again. Previewing is a sample. "
+                    "Keep personal data out of prompts and pages.")
     return '\n'.join(rows)
 
 

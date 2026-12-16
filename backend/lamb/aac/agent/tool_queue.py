@@ -25,11 +25,15 @@ async def queue_action(agent, tool_call, command, action_key, parsed_args, parse
         return {"success": False, "awaiting_user_confirmation": True,
                 "error": "An action is already awaiting confirmation"}
     review = None
-    if action_key == 'moodle.folder.finish':
+    if action_key in {'moodle.folder.finish','moodle.import.finish'}:
         import shlex
-        current = await agent.shell.execute('moodle folder status ' + shlex.quote(parsed_kwargs['batch_id']))
-        if not current.success or current.data.get('status') == 'completed':
-            # A completed batch has no remaining write to authorize.
+        if action_key == 'moodle.folder.finish':
+            lookup = 'moodle folder status ' + shlex.quote(parsed_kwargs['batch_id'])
+        else:
+            lookup = 'moodle import status ' + shlex.quote(parsed_kwargs['import_id'])
+        current = await agent.shell.execute(lookup)
+        if not current.success or current.data.get('can_continue') is False or current.data.get('status') == 'completed':
+            # No remaining safe write means there is no approval to request.
             agent._record_audit(command, action_key, current.success, current.elapsed_ms, current)
             return dict(current.to_dict(), action_executed=False)
     if action_key == "moodle.assign.grade":
@@ -91,7 +95,13 @@ async def queue_action(agent, tool_call, command, action_key, parsed_args, parse
     if review is not None:
         agent.pending_action['moodle_review'] = review
     agent._record_audit(command, action_key, True, 0, None, queued=True)
-    agent.note_unguided('awaiting_approval')
+    attempt = agent.take_unguided()
+    if attempt:
+        # A separate, opaque ID correlates the two trace entries. The approval
+        # nonce and command arguments stay out of usage reports.
+        attempt = {**attempt, 'attempt_id': uuid.uuid4().hex}
+        agent.pending_action['unguided'] = attempt
+        agent.note_unguided(attempt, 'awaiting_approval')
     if agent.session_logger:
         agent.session_logger.log("action_queued", {
             "command": command,

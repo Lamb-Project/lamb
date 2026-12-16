@@ -1,6 +1,6 @@
 <script>
 	/** Shown while an administrator acts as a creator (#523). */
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { locale } from 'svelte-i18n';
 	import { get } from 'svelte/store';
 	import { user } from '$lib/stores/userStore';
@@ -13,13 +13,19 @@
 	let info = $state(null);
 	let leaving = $state(false);
 
+	let isMounted = true;
+	onDestroy(() => { isMounted = false; });
 	onMount(async () => {
+		const token = get(user).token;
+		const sameSession = () => token && get(user).token === token && localStorage.getItem('userToken') === token;
 		try {
-			info = await currentTakeover(get(user).token || '');
+			const result = await currentTakeover(token || '');
+			if (!isMounted || !sameSession()) return;
+			info = result;
 			// Ended in another tab or expired: go back to the administrator's own account.
 			if (!info?.active) await returnFromTakeover(false);
 		} catch {
-			await returnFromTakeover(false);
+			if (isMounted && sameSession()) await returnFromTakeover(false);
 		}
 	});
 

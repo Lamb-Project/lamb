@@ -8,6 +8,9 @@ ROOT = Path(__file__).resolve().parent.parent / 'static' / 'public'
 def owned_document(reference, owner_id):
     if not isinstance(reference, str) or not reference or '\\' in reference:
         raise ValueError('Invalid uploaded document reference')
+    if reference.split("/")[1:2] == ["sources"]:
+        from lamb.reference_files import original
+        return original(reference, owner_id)
     relative=Path(reference)
     if relative.is_absolute() or len(relative.parts)!=2 or '..' in relative.parts or relative.parts[0]!=str(owner_id):
         raise ValueError('Uploaded document must belong to the assistant owner')
@@ -26,6 +29,8 @@ def document_for_owner(reference, owner_email):
 def validate_file_binding(metadata, owner_email):
     value=json.loads(metadata) if isinstance(metadata,str) else metadata
     if isinstance(value,dict) and value.get('rag_processor')=='single_file_rag':
+        from lamb.reference_files import check_vision
+        check_vision(value.get('file_path'), value)
         try:
             document_for_owner(value.get('file_path'),owner_email)
         except ValueError as error:

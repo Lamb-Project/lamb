@@ -1,14 +1,22 @@
 <script>
-  import { rubricStore } from '$lib/stores/rubricStore.svelte.js';
+  import { _, locale } from '$lib/i18n';
+  import { rubricStore, rubricColumns } from '$lib/stores/rubricStore.svelte.js';
   import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
 
   // Props
   let { isEditMode = false } = $props();
 
   // Local state for inline editing
-  let editingCell = $state(null); // {criterionId, levelId, field}
+  /**
+   * @typedef {import('$lib/stores/rubricStore.svelte.js').Criterion} Criterion
+   * @typedef {import('$lib/stores/rubricStore.svelte.js').Level} Level
+   * @typedef {import('$lib/stores/rubricStore.svelte.js').LevelColumn} LevelColumn
+   * @typedef {'name'|'weight'|'description'} CellField
+   */
+  /** @type {{criterionId: string, levelId: string | null, columnKey?: string, field: CellField} | null} */
+  let editingCell = $state(null);
   let editValue = $state('');
-  let ignoreNextBlur = $state(false); // Flag to prevent immediate blur on focus
+  const columns = $derived(rubricColumns(rubricStore.rubric?.criteria ?? []));
   
   // Delete confirmation modal state
   let showDeleteCriterionModal = $state(false);
@@ -20,70 +28,53 @@
   let levelToDelete = $state(null);
 
   // Start editing a cell
+  /**
+   * @param {string} criterionId
+   * @param {string | null} levelId
+   * @param {CellField} field
+   * @param {string} currentValue
+   */
   function startEditing(criterionId, levelId, field, currentValue) {
     editingCell = { criterionId, levelId, field };
     editValue = currentValue || '';
-    ignoreNextBlur = true; // Set flag to ignore the first blur event
   }
 
-  // Start editing a level cell, creating the level if it doesn't exist
-  function startEditingLevel(criterion, levelTemplate, level) {
+  /**
+   * A missing cell is only inserted when the instructor commits an edit.
+   * @param {Criterion} criterion
+   * @param {LevelColumn} column
+   * @param {Level | undefined} level
+   */
+  function startEditingLevel(criterion, column, level) {
     if (!isEditMode) return;
-
-    // If level doesn't exist, create it first
-    if (!level) {
-      const newLevel = {
-        score: levelTemplate.score,
-        label: levelTemplate.label,
-        description: ''
-      };
-      
-      rubricStore.addLevelToCriterion(criterion.id, newLevel);
-      
-      // After adding, find the newly created level in the updated criterion
-      // We need to wait a tick for the store to update
-      setTimeout(() => {
-        const updatedCriterion = rubricStore.rubric.criteria.find(c => c.id === criterion.id);
-        if (updatedCriterion) {
-          const newlyAddedLevel = updatedCriterion.levels.find(l => l.score === levelTemplate.score);
-          if (newlyAddedLevel) {
-            startEditing(criterion.id, newlyAddedLevel.id, 'description', '');
-          }
-        }
-      }, 0);
-    } else {
-      // Level exists, start editing directly
-      startEditing(criterion.id, level.id, 'description', level.description || '');
-    }
+    editingCell = { criterionId: criterion.id, levelId: level?.id ?? null, columnKey: column.key, field: 'description' };
+    editValue = level?.description ?? '';
   }
 
-  // Focus input helper
+  /** @param {HTMLInputElement | HTMLTextAreaElement} node */
   function focusInput(node) {
-    // Use setTimeout to ensure the element is fully rendered before focusing
-    setTimeout(() => {
+    queueMicrotask(() => {
+      if (!node.isConnected) return;
       node.focus();
       node.select();
-      // Reset the ignore blur flag after a short delay
-      setTimeout(() => {
-        ignoreNextBlur = false;
-      }, 100);
-    }, 10);
+    });
   }
 
   // Save cell edit
   function saveCellEdit() {
     if (!editingCell) return;
-    
-    // Ignore the first blur event after opening the editor
-    if (ignoreNextBlur) {
-      return;
-    }
-
-    const { criterionId, levelId, field } = editingCell;
-
-    // If levelId is present, we're editing a level cell, not a criterion field
-    if (levelId) {
-      rubricStore.updateCell(criterionId, levelId, field, editValue);
+    const { criterionId, levelId, field, columnKey } = editingCell;
+    // Clear first so a blur during DOM replacement cannot save the same edit again.
+    editingCell = null;
+    if (columnKey) {
+      const column = columns.find(item => item.key === columnKey);
+      if (levelId) {
+        rubricStore.updateCell(criterionId, levelId, 'description', editValue);
+      } else if (column && editValue.trim()) {
+        rubricStore.addLevelToCriterion(criterionId, {
+          score: column.score, label: column.label, description: editValue
+        });
+      }
     } else {
       // Editing criterion fields (name, description, weight)
       if (field === 'name' || field === 'description') {
@@ -96,9 +87,7 @@
       }
     }
 
-    editingCell = null;
     editValue = '';
-    ignoreNextBlur = false;
   }
 
   // Cancel cell edit
@@ -108,6 +97,7 @@
   }
 
   // Handle keyboard events for input fields
+  /** @param {KeyboardEvent} event */
   function handleKeydown(event) {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
@@ -118,6 +108,7 @@
   }
 
   // Handle keyboard events for textarea fields
+  /** @param {KeyboardEvent} event */
   function handleTextareaKeydown(event) {
     // Allow Enter for new lines, save only on Ctrl+Enter or Escape to cancel
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -130,28 +121,28 @@
 
   // Add new criterion
   function addCriterion() {
+    /** @type {import('$lib/stores/rubricStore.svelte.js').NewCriterion} */
     const newCriterion = {
-      name: 'New Criterion',
-      description: 'Description of the new criterion',
+      name: ($locale ? $_('rubrics.editor.newCriterion') : 'New Criterion'),
+      description: ($locale ? $_('rubrics.editor.newDescription') : 'Description of the new criterion'),
       weight: 10,
       levels: []
     };
 
-    // Copy levels from first criterion if it exists
-    if (rubricStore.rubric?.criteria?.length > 0) {
-      const firstCriterion = rubricStore.rubric.criteria[0];
-      newCriterion.levels = firstCriterion.levels.map(level => ({
+    // Include levels from all criteria, including a column absent on the first row.
+    if (columns.length) {
+      newCriterion.levels = columns.map(level => ({
         score: level.score,
         label: level.label,
-        description: 'Description for this level'
+        description: ($locale ? $_('rubrics.editor.newLevelDescription') : 'Description for this level')
       }));
     } else {
       // Default levels
       newCriterion.levels = [
-        { score: 4, label: 'Exemplary', description: 'Exemplary performance' },
-        { score: 3, label: 'Proficient', description: 'Proficient performance' },
-        { score: 2, label: 'Developing', description: 'Developing performance' },
-        { score: 1, label: 'Beginning', description: 'Beginning performance' }
+        { score: 4, label: ($locale ? $_('rubrics.editor.exemplary') : 'Exemplary'), description: ($locale ? $_('rubrics.editor.strong') : 'Demonstrates comprehensive understanding') },
+        { score: 3, label: ($locale ? $_('rubrics.editor.proficient') : 'Proficient'), description: ($locale ? $_('rubrics.editor.adequate') : 'Demonstrates adequate understanding') },
+        { score: 2, label: ($locale ? $_('rubrics.editor.developing') : 'Developing'), description: ($locale ? $_('rubrics.editor.partial') : 'Demonstrates partial understanding') },
+        { score: 1, label: ($locale ? $_('rubrics.editor.beginning') : 'Beginning'), description: ($locale ? $_('rubrics.editor.limited') : 'Demonstrates limited understanding') }
       ];
     }
 
@@ -159,6 +150,7 @@
   }
 
   // Open remove criterion modal
+  /** @param {string} criterionId */
   function removeCriterion(criterionId) {
     criterionToDelete = criterionId;
     showDeleteCriterionModal = true;
@@ -182,17 +174,18 @@
   // Add new performance level
   function addLevel() {
     const newLevel = {
-      score: 5,
-      label: 'Advanced',
-      description: 'Advanced performance level'
+      score: Math.max(0, ...columns.map(column => column.score)) + 1,
+      label: ($locale ? $_('rubrics.editor.advanced') : 'Advanced'),
+      description: ($locale ? $_('rubrics.editor.advancedDescription') : 'Advanced performance level')
     };
 
     rubricStore.addLevel(newLevel);
   }
 
   // Open remove level modal
-  function removeLevel(levelId) {
-    levelToDelete = levelId;
+  /** @param {string} key */
+  function removeLevel(key) {
+    levelToDelete = key;
     showDeleteLevelModal = true;
   }
   
@@ -211,26 +204,12 @@
     levelToDelete = null;
   }
 
-  // Get common level structure based on first criterion
-  function getCommonLevels() {
-    if (!rubricStore.rubric?.criteria?.length) return [];
-    
-    // Use the first criterion as the template for level structure
-    const firstCriterion = rubricStore.rubric.criteria[0];
-    return firstCriterion.levels || [];
-  }
-
-  // Get level for a specific criterion by score matching (more reliable than ID)
-  function getCriterionLevel(criterion, targetScore) {
-    return criterion.levels?.find(level => level.score === targetScore) || null;
-  }
-
   // Calculate total weight percentage
   function getTotalWeight() {
     if (!rubricStore.rubric?.criteria?.length) return 0;
     
     return rubricStore.rubric.criteria.reduce((sum, criterion) => {
-      const weight = parseFloat(criterion.weight) || 0;
+      const weight = Number(criterion.weight) || 0;
       return sum + weight;
     }, 0);
   }
@@ -242,29 +221,31 @@
 <div class="bg-white shadow rounded-lg">
   <div class="px-6 py-4 border-b border-gray-200">
     <div class="flex justify-between items-center">
-      <h3 class="text-lg font-medium text-gray-900">Rubric Criteria</h3>
-      <div class="flex space-x-2">
-        <button
-          onclick={isEditMode ? addCriterion : null}
-          disabled={!isEditMode}
-          class="inline-flex items-center px-3 py-1 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <svg class="-ml-1 mr-1 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
-          </svg>
-          Add Criterion
-        </button>
-        <button
-          onclick={isEditMode ? addLevel : null}
-          disabled={!isEditMode}
-          class="inline-flex items-center px-3 py-1 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <svg class="-ml-1 mr-1 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
-          </svg>
-          Add Level
-        </button>
-      </div>
+      <h3 class="text-lg font-medium text-gray-900">{($locale ? $_('rubrics.editor.title') : 'Rubric Criteria')}</h3>
+      {#if isEditMode}
+        <div class="flex space-x-2">
+          <button
+            onclick={isEditMode ? addCriterion : null}
+            disabled={!isEditMode}
+            class="inline-flex items-center px-3 py-1 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <svg class="-ml-1 mr-1 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
+            </svg>
+            {($locale ? $_('rubrics.form.addCriterion') : 'Add Criterion')}
+          </button>
+          <button
+            onclick={isEditMode ? addLevel : null}
+            disabled={!isEditMode}
+            class="inline-flex items-center px-3 py-1 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <svg class="-ml-1 mr-1 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
+            </svg>
+            {($locale ? $_('rubrics.form.addLevel') : 'Add Level')}
+          </button>
+        </div>
+      {/if}
     </div>
   </div>
 
@@ -273,21 +254,21 @@
       <thead class="bg-gray-50">
         <tr>
           <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-            Criterion
+            {($locale ? $_('rubrics.editor.criterion') : 'Criterion')}
           </th>
           <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-            Weight
+            {($locale ? $_('rubrics.editor.weight') : 'Weight')}
           </th>
-          {#each getCommonLevels() as levelTemplate}
+          {#each columns as levelTemplate}
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
               <div class="flex items-center justify-between">
-                <span>{levelTemplate.label || 'Level'} ({levelTemplate.score || '?'})</span>
-                {#if getCommonLevels().length > 2}
+                <span>{levelTemplate.label || ($locale ? $_('rubrics.editor.level') : 'Level')} ({levelTemplate.score ?? '?'})</span>
+                {#if isEditMode && levelTemplate.removable}
                   <button
-                    onclick={() => isEditMode && removeLevel(levelTemplate.id)}
+                    onclick={() => isEditMode && removeLevel(levelTemplate.key)}
                     disabled={!isEditMode}
                     class="ml-2 text-red-400 hover:text-red-600 disabled:opacity-50 disabled:cursor-not-allowed"
-                    title="Remove this level"
+                    title={($locale ? $_('rubrics.editor.removeLevel') : 'Remove this level')}
                   >
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
@@ -297,9 +278,11 @@
               </div>
             </th>
           {/each}
-          <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-            Actions
-          </th>
+          {#if isEditMode}
+            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+              {($locale ? $_('rubrics.editor.actions') : 'Actions')}
+            </th>
+          {/if}
         </tr>
       </thead>
       <tbody class="bg-white divide-y divide-gray-200">
@@ -316,7 +299,7 @@
                     onblur={saveCellEdit}
                     class="w-full px-2 py-1 border-2 border-blue-500 rounded text-sm focus:ring-blue-500 focus:border-blue-600 shadow-lg"
                     use:focusInput
-                    placeholder="Enter criterion name (Enter to save, Esc to cancel)"
+                    placeholder={($locale ? $_('rubrics.editor.criterionNameHint') : 'Enter criterion name (Enter to save, Esc to cancel)')}
                   />
                 {:else}
                   <div
@@ -326,11 +309,11 @@
                     tabindex="0"
                     class="{isEditMode ? 'cursor-pointer hover:bg-blue-50 hover:border-blue-200 border border-transparent' : 'cursor-default'} p-1 rounded text-sm font-medium text-gray-900"
                   >
-                    {criterion.name || 'Unnamed Criterion'}
+                    {criterion.name || ($locale ? $_('rubrics.editor.unnamed') : 'Unnamed Criterion')}
                   </div>
                 {/if}
 
-                {#if editingCell?.criterionId === criterion.id && editingCell?.field === 'description' && !editingCell?.levelId}
+                {#if editingCell?.criterionId === criterion.id && editingCell?.field === 'description' && !editingCell?.columnKey}
                   <textarea
                     bind:value={editValue}
                     onkeydown={handleTextareaKeydown}
@@ -338,7 +321,7 @@
                     rows="2"
                     class="w-full px-2 py-1 border-2 border-blue-500 rounded text-sm focus:ring-blue-500 focus:border-blue-600 shadow-lg"
                     use:focusInput
-                    placeholder="Enter criterion description (Ctrl+Enter to save, Esc to cancel)"
+                    placeholder={($locale ? $_('rubrics.editor.descriptionHint') : 'Enter criterion description (Ctrl+Enter to save, Esc to cancel)')}
                   ></textarea>
                 {:else}
                   <div
@@ -348,7 +331,7 @@
                     tabindex="0"
                     class="{isEditMode ? 'cursor-pointer hover:bg-blue-50 hover:border-blue-200 border border-transparent' : 'cursor-default'} p-1 rounded text-sm text-gray-600"
                   >
-                    {criterion.description || 'No description'}
+                    {criterion.description || ($locale ? $_('rubrics.editor.noDescription') : 'No description')}
                   </div>
                 {/if}
               </div>
@@ -382,10 +365,10 @@
             </td>
 
             <!-- Performance Levels -->
-            {#each getCommonLevels() as levelTemplate}
-              {@const level = getCriterionLevel(criterion, levelTemplate.score)}
+            {#each columns as levelTemplate}
+              {@const level = levelTemplate.cells[criterionIndex]}
               <td class="px-6 py-4">
-                {#if editingCell?.criterionId === criterion.id && editingCell?.levelId === level?.id && editingCell?.field === 'description'}
+                {#if editingCell?.criterionId === criterion.id && editingCell?.columnKey === levelTemplate.key && editingCell?.field === 'description'}
                   <textarea
                     bind:value={editValue}
                     onkeydown={handleTextareaKeydown}
@@ -393,7 +376,7 @@
                     rows="3"
                     class="w-full px-2 py-1 border-2 border-blue-500 rounded text-sm focus:ring-blue-500 focus:border-blue-600 shadow-lg"
                     use:focusInput
-                    placeholder="Enter level description (Ctrl+Enter to save, Esc to cancel)"
+                    placeholder={($locale ? $_('rubrics.editor.levelHint') : 'Enter level description (Ctrl+Enter to save, Esc to cancel)')}
                   ></textarea>
                 {:else}
                   <div
@@ -403,27 +386,32 @@
                     tabindex={isEditMode ? 0 : -1}
                     class="{isEditMode ? 'cursor-pointer hover:bg-blue-50 hover:border-blue-200 border border-transparent' : 'cursor-default'} p-2 rounded text-sm text-gray-700 min-h-[60px]"
                   >
-                    {level?.description || 'No description'}
+                    {#if level?.label && level.label !== levelTemplate.label}
+                      <strong>{level.label}</strong><br />
+                    {/if}
+                    {level?.description || ($locale ? $_('rubrics.editor.noDescription') : 'No description')}
                   </div>
                 {/if}
               </td>
             {/each}
 
-            <!-- Actions -->
-            <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-              {#if rubricStore.rubric?.criteria?.length > 1}
-                <button
-                  onclick={() => isEditMode && removeCriterion(criterion.id)}
-                  disabled={!isEditMode}
-                  class="text-red-600 hover:text-red-900 disabled:opacity-50 disabled:cursor-not-allowed"
-                  title="Remove criterion"
-                >
-                  <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                  </svg>
-                </button>
-              {/if}
-            </td>
+            {#if isEditMode}
+              <!-- Actions -->
+              <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                {#if (rubricStore.rubric?.criteria?.length ?? 0) > 1}
+                  <button
+                    onclick={() => isEditMode && removeCriterion(criterion.id)}
+                    disabled={!isEditMode}
+                    class="text-red-600 hover:text-red-900 disabled:opacity-50 disabled:cursor-not-allowed"
+                    title={($locale ? $_('rubrics.editor.removeCriterion') : 'Remove criterion')}
+                  >
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                  </button>
+                {/if}
+              </td>
+            {/if}
           </tr>
         {/each}
 
@@ -431,7 +419,7 @@
         {#if rubricStore.rubric?.criteria?.length}
           <tr class="bg-gray-50 border-t-2 border-gray-300 font-semibold">
             <td class="px-6 py-4 text-sm text-gray-900" colspan="2">
-              Total
+              {($locale ? $_('rubrics.editor.total') : 'Total')}
             </td>
             <td class="px-6 py-4 text-sm text-center">
               <div class="flex items-center justify-center">
@@ -454,12 +442,12 @@
               </div>
               {#if totalWeight !== 100}
                 <div class="text-xs {totalWeight > 100 ? 'text-red-500' : 'text-yellow-500'} mt-1">
-                  {totalWeight > 100 ? 'Exceeds 100%' : 'Should equal 100%'}
+                  {totalWeight > 100 ? ($locale ? $_('rubrics.editor.tooMuch') : 'Exceeds 100%') : ($locale ? $_('rubrics.editor.tooLittle') : 'Should equal 100%')}
                 </div>
               {/if}
             </td>
             <!-- Empty cells for performance levels -->
-            {#each getCommonLevels() as _}
+            {#each columns as _}
               <td class="px-6 py-4"></td>
             {/each}
             <!-- Empty cell for actions -->
@@ -480,13 +468,13 @@
   {/if}
 
   <!-- Empty State -->
-  {#if !rubricStore.rubric?.criteria?.length}
+  {#if isEditMode && !rubricStore.rubric?.criteria?.length}
     <div class="px-6 py-12 text-center">
       <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
       </svg>
-      <h3 class="mt-2 text-sm font-medium text-gray-900">No criteria yet</h3>
-      <p class="mt-1 text-sm text-gray-500">Get started by adding your first criterion.</p>
+      <h3 class="mt-2 text-sm font-medium text-gray-900">{($locale ? $_('rubrics.editor.noCriteria') : 'No criteria yet')}</h3>
+      <p class="mt-1 text-sm text-gray-500">{($locale ? $_('rubrics.editor.addFirst') : 'Get started by adding your first criterion.')}</p>
       <div class="mt-6">
         <button
           onclick={addCriterion}
@@ -495,7 +483,7 @@
           <svg class="-ml-1 mr-2 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
           </svg>
-          Add Criterion
+          {($locale ? $_('rubrics.form.addCriterion') : 'Add Criterion')}
         </button>
       </div>
     </div>
@@ -505,9 +493,9 @@
 <!-- Remove Criterion Confirmation Modal -->
 <ConfirmationModal
     bind:isOpen={showDeleteCriterionModal}
-    title="Remove Criterion"
-    message="Are you sure you want to remove this criterion? This will delete all associated performance level descriptions."
-    confirmText="Remove"
+    title={($locale ? $_('rubrics.editor.removeCriterion') : 'Remove criterion')}
+    message={($locale ? $_('rubrics.editor.confirmCriterion') : 'Remove this criterion and its level descriptions?')}
+    confirmText={($locale ? $_('rubrics.editor.remove') : 'Remove')}
     variant="danger"
     onconfirm={confirmRemoveCriterion}
     oncancel={cancelRemoveCriterion}
@@ -516,9 +504,9 @@
 <!-- Remove Level Confirmation Modal -->
 <ConfirmationModal
     bind:isOpen={showDeleteLevelModal}
-    title="Remove Performance Level"
-    message="Are you sure you want to remove this performance level from all criteria? This action cannot be undone."
-    confirmText="Remove"
+    title={($locale ? $_('rubrics.editor.levelTitle') : 'Remove Performance Level')}
+    message={($locale ? $_('rubrics.editor.confirmLevel') : 'Remove this column and its descriptions from all criteria? You can undo this edit before saving.')}
+    confirmText={($locale ? $_('rubrics.editor.remove') : 'Remove')}
     variant="danger"
     onconfirm={confirmRemoveLevel}
     oncancel={cancelRemoveLevel}

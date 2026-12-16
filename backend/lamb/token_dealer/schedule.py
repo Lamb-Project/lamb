@@ -92,25 +92,84 @@ def is_open(schedule, override='auto', now=None):
     return False
 
 
-def next_change(schedule, override='auto', now=None, slot_minutes=10, horizon_days=14):
-    """The next slot boundary at which is_open flips, or None within the horizon."""
+def _boundaries(day, zone, windows):
+    """UTC instants where a local shift can start or finish on this date."""
+    midnight = datetime.combine(day, dtime(0), zone)
+    tomorrow = midnight + timedelta(days=1)
+    first, last = midnight.astimezone(timezone.utc), tomorrow.astimezone(timezone.utc)
+    changes = {first, last}
+    for window in windows:
+        if day.weekday() in window['days']:
+            for field in ('start', 'end'):
+                wall = datetime.combine(day, _hm(window[field]), zone)
+                # A clock moving back can cross the same boundary twice.
+                changes.update(wall.replace(fold=fold).astimezone(timezone.utc) for fold in (0, 1))
+    if midnight.utcoffset() != tomorrow.utcoffset():
+        # A spring gap can jump directly into or past an open window. Include
+        # the transition itself even if no configured local time exists there.
+        lo, hi = first, last
+        while hi - lo > timedelta(minutes=1):
+            middle = lo + timedelta(minutes=(hi - lo) // timedelta(minutes=2))
+            if middle.astimezone(zone).utcoffset() == midnight.utcoffset():
+                lo = middle
+            else:
+                hi = middle
+        changes.add(hi)
+    return sorted(changes)
+
+
+def next_change(schedule, override='auto', now=None, slot_minutes=10, horizon_days=None):
+    """Return the next actual change, in UTC, including distant start and end dates.
+
+    Keep slot_minutes for existing callers. Slot lengths constrain the saved
+    wall times at validation. They do not determine the UTC offset of a school.
+    """
     if override in ('open', 'closed'):
         return None
-    now = now or datetime.now(timezone.utc)
-    step = timedelta(minutes=slot_minutes)
-    t = datetime.fromtimestamp((int(now.timestamp()) // (slot_minutes * 60) + 1) * slot_minutes * 60, timezone.utc)
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    zone = ZoneInfo(schedule.get('timezone') or 'UTC')
+    today = now.astimezone(zone).date()
+    first = max(today, date.fromisoformat(schedule['from'])) if schedule.get('from') else today
+    last = date.fromisoformat(schedule['until']) if schedule.get('until') else None
+    if last and last < today:
+        return None
+    horizon = now + timedelta(days=horizon_days) if horizon_days is not None else None
+    if schedule.get('mode', 'always') == 'always':
+        change = (datetime.combine(first, dtime(0), zone).astimezone(timezone.utc)
+                  if first > today else end_of_validity(schedule))
+        return change if change and (horizon is None or change <= horizon) else None
+
     state = is_open(schedule, override, now)
-    end = now + timedelta(days=horizon_days)
-    while t <= end:
-        if is_open(schedule, override, t) != state:
-            return t
-        t += step
+    # Start on the first permitted day, even for a class scheduled next term.
+    # A weekly window skipped by a clock change can reappear the following week.
+    for offset in range(15):
+        day = first + timedelta(days=offset)
+        if last and day > last:
+            break
+        for candidate in _boundaries(day, zone, schedule.get('weekly', [])):
+            if horizon and candidate > horizon:
+                return None
+            if candidate > now and is_open(schedule, override, candidate) != state:
+                return candidate
     return None
 
 
 def end_of_validity(schedule):
-    """UTC datetime after which the activity can never open again (end of 'until'), or None."""
+    """End of 'until' in UTC, before applying a teacher override, or None."""
     if not schedule.get('until'):
         return None
     tz = ZoneInfo(schedule.get('timezone') or 'UTC')
     return datetime.combine(date.fromisoformat(schedule['until']) + timedelta(days=1), dtime(0), tz).astimezone(timezone.utc)
+
+
+def expiry(activity):
+    """Desired proxy expiry as an epoch, or None while a teacher forces access open."""
+    end = None if activity['override'] == 'open' else end_of_validity(activity['schedule'])
+    return int(end.timestamp()) if end else None
+
+
+def duration(expires_at, now):
+    """LiteLLM takes a relative duration. A past deadline is also blocked explicitly."""
+    if expires_at is None:
+        return None
+    return f'{max(1, int(expires_at - now.timestamp()))}s'

@@ -281,7 +281,7 @@ async def test_result_endpoint_owner_denial_and_bad_pointer(store):
         assert denied.value.status_code==404
 
 
-@pytest.mark.parametrize('command', ['analytics.analysis-context', 'analytics.reports', 'analytics.report', 'analytics.chat-detail'])
+@pytest.mark.parametrize('command', ['analytics.analysis-context', 'analytics.reports', 'analytics.report', 'analytics.chat-detail', 'analytics.chats'])
 def test_analysis_pages_recheck_full_access_and_reject_aggregate_roles(store, command):
     from lamb.aac.result_authority import authority
     from lamb.aac.result_reader import read_result
@@ -297,3 +297,108 @@ def test_analysis_pages_recheck_full_access_and_reject_aggregate_roles(store, co
             auth.can_access_assistant = lambda _, access=access: access
             with pytest.raises(PermissionError, match='full analytics access'):
                 read_result(auth, identity, '/data/conversations', 0)
+
+
+@pytest.mark.parametrize("limit", ["count", "bytes"])
+@pytest.mark.parametrize("failure", ["write", "publish", "stamp"])
+def test_failed_replacement_preserves_every_previous_result(store, monkeypatch, limit, failure):
+    from lamb import private_storage
+
+    before = [saved(store, {"data": str(i) * 700}) for i in range(2)]
+    prior = {p: p.read_bytes() for p in store.folder.glob("*.json")}
+    if limit == "count":
+        monkeypatch.setattr(rs, "MAX_RESULTS", 2)
+    else:
+        monkeypatch.setattr(rs, "MAX_OWNER_BYTES", sum(len(data) for data in prior.values()))
+
+    def interrupted(*args, **kwargs):
+        raise OSError("storage interrupted")
+
+    with monkeypatch.context() as fault:
+        if failure == "write":
+            fault.setattr(private_storage.os, "fsync", interrupted)
+        elif failure == "publish":
+            fault.setattr(private_storage, "sync_directory", interrupted)
+        else:
+            fault.setattr(rs.os, "utime", interrupted)
+        with pytest.raises(OSError, match="storage interrupted"):
+            saved(store, {"data": "x" * 800})
+
+    assert {p: p.read_bytes() for p in store.folder.glob("*.json")} == prior
+    assert [store.read(row["id"]) for row in before] == before
+    assert not list(store.folder.glob(".pending-*"))
+    latest = saved(store, {"data": "x" * 800})
+    assert store.read(latest["id"]) == latest
+    with pytest.raises(PermissionError):
+        store.read(before[0]["id"])
+    files = list(store.folder.glob("*.json"))
+    assert len(files) <= rs.MAX_RESULTS
+    assert sum(p.stat().st_size for p in files) <= rs.MAX_OWNER_BYTES
+
+
+def test_reused_snapshot_identifier_cannot_overwrite_a_result(store, monkeypatch):
+    earlier = saved(store, {"data": "first"})
+    monkeypatch.setattr(rs.uuid, "uuid4", lambda: rs.uuid.UUID(earlier["id"]))
+    with pytest.raises(ValueError):
+        saved(store, {"data": "second"})
+    assert store.read(earlier["id"]) == earlier
+
+
+def test_concurrent_replacements_serialize_and_respect_both_caps(store, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(rs, "MAX_RESULTS", 5)
+    monkeypatch.setattr(rs, "MAX_OWNER_BYTES", 5000)
+
+    def save(index):
+        payload = {"data": str(index).zfill(2) * 400}
+        ref = store.save(payload, origin={"command": "help"})
+        return ref["result_id"], payload
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = dict(pool.map(save, range(24)))
+
+    files = list(store.folder.glob("*.json"))
+    assert len(results) == 24
+    assert 1 < len(files) <= rs.MAX_RESULTS
+    assert sum(p.stat().st_size for p in files) <= rs.MAX_OWNER_BYTES
+    assert all(store.read(p.stem)["payload"] == results[p.stem] for p in files)
+    assert not list(store.folder.glob(".pending-*"))
+
+
+@pytest.mark.parametrize("command", [
+    "cases 42", "scenarios 42", "runs 42", "evaluations 42",
+    "case-detail 7 42", "scenario-detail 7 42", "run-detail 7 42",
+    "run-detail 7 --assistant 42", "run-detail 7 -a 42",
+])
+def test_saved_test_evidence_requires_the_current_assistant_grant(store, command):
+    from lamb.aac.result_reader import read_result
+    shell = LiteShell("", "fixture", "fixture@example.invalid", 1, user_id=1)
+    payload = {"success": True, "data": {"id": 7, "assistant_id": 42, "evidence": "t" * 10000}}
+    model = shell.model_result("lamb test " + command, payload)
+    ref = model["context_result"]["result_id"]
+    row = store.read(ref)
+    assert row["origin"]["authority"] == {
+        "version": 1, "resources": [{"kind": "assistant", "id": 42}]}
+    auth = N(user={"id": 1}, organization={"id": 1, "config": {}},
+             is_system_admin=False, is_org_admin=False)
+    with patch("lamb.aac.brief.role_axes", return_value={"layers": ["creator"]}):
+        auth.can_access_assistant = lambda resource: "shared" if resource == 42 else "none"
+        assert read_result(auth, ref, "/data/id", 0)["value"] == 7
+        auth.can_access_assistant = lambda resource: "owner" if resource == 7 else "none"
+        with pytest.raises(PermissionError):
+            read_result(auth, ref, "/data/id", 0)
+
+
+@pytest.mark.parametrize("key,args,options", [
+    ("test.run-detail", ["7"], {}),
+    ("test.case-detail", ["7"], {"assistant": "42"}),
+    ("test.scenario-detail", ["7", "99"], {}),
+    ("test.runs", ["invalid"], {}),
+    ("test.evaluations", ["0"], {}),
+    ("analytics.chats", ["invalid"], {}),
+    ("test.run", ["42"], {}),
+])
+def test_invalid_or_write_selector_cannot_borrow_a_row_identity(key, args, options):
+    from lamb.aac.result_authority import authority
+    assert authority(key, args, {"data": {"id": 7, "assistant_id": 42}}, options=options) is None

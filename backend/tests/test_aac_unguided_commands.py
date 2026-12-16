@@ -112,7 +112,9 @@ def test_a_write_with_no_guide_still_waits_for_the_user(stores):
     shell.execute.assert_not_awaited()
     assert a.pending_action['command'] == 'lamb assistant delete 7'
     assert unguided(a) == [{'command': 'assistant.delete', 'reason': 'no_guide',
-                            'pack_version': load_pack().version, 'outcome': 'awaiting_approval'}]
+                            'pack_version': load_pack().version, 'outcome': 'awaiting_approval',
+                            'attempt_id': a.pending_action['unguided']['attempt_id']}]
+    assert unguided(a)[0]['attempt_id'] != a.pending_action['nonce']
 
 
 def test_a_guide_reserved_for_another_role_does_not_stop_the_command():
@@ -194,10 +196,14 @@ def test_the_traces_give_the_candidates_for_new_guides_without_any_content(tmp_p
 
     rows = {row['command']: row for row in summarize()}
     assert rows['assistant.get'] == {'command': 'assistant.get', 'reason': 'no_guide', 'pack_version': load_pack().version,
-                                     'attempts': 3, 'succeeded': 2, 'failed': 1, 'awaiting_approval': 0, 'sessions': 1, 'users': 1}
+                                     'attempts': 3, 'succeeded': 2, 'failed': 1, 'awaiting_approval': 0,
+                                     'cancelled': 0, 'rejected': 0, 'interrupted': 0, 'sessions': 1, 'users': 1}
     assert rows['assistant.delete']['awaiting_approval'] == 1
     assert summarize(since=datetime.utcnow() + timedelta(hours=1)) == []
     # Only the event data is checked: the timestamp's digits may contain 404 by chance.
     recorded = [json.loads(line)['data'] for path in tmp_path.rglob('*.jsonl') for line in path.read_text().splitlines()
                 if 'unguided_command' in line]
-    assert len(recorded) == 4 and not any('404' in json.dumps(data) or 'lamb assistant' in json.dumps(data) for data in recorded)
+    assert len(recorded) == 4
+    for data in recorded:
+        data.pop('attempt_id', None)  # A random ID can contain the digits 404 by coincidence.
+        assert '404' not in json.dumps(data) and 'lamb assistant' not in json.dumps(data)

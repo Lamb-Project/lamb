@@ -137,8 +137,9 @@ class LlmAccessModule(ActivityModule):
         if not td:
             return {}
         keys = wiring.store().list_keys(activity_id=td['id'])
-        totals = wiring.ledger().totals(activity_id=td['id'])
-        return {'students_with_keys': len(keys), 'tokens_used': sum(v['tokens'] for v in totals.values()),
+        ledger = wiring.ledger()
+        totals = ledger.totals(activity_id=td['id'])
+        return {'students_with_keys': len(keys), 'tokens_used': sum(ledger.billed(td['id'], totals).values()),
                 'requests_served': sum(v['requests_ok'] for v in totals.values()),
                 'requests_refused': sum(v['requests_refused'] for v in totals.values())}
 

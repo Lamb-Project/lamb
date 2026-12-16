@@ -5,14 +5,6 @@
     import axios from 'axios';
 
     /**
-     * @typedef {Object} OrgConfig
-     * @property {string} version
-     * @property {Object} setups
-     * @property {{rag_enabled: boolean, lti_publishing: boolean, signup_enabled: boolean}} features
-     * @property {{usage: {tokens_per_month: number, max_assistants: number, max_assistants_per_user: number, storage_gb: number}}} limits
-     */
-
-    /**
      * @typedef {Object} OrgFormData
      * @property {string} slug
      * @property {string} name
@@ -20,7 +12,6 @@
      * @property {boolean} signup_enabled
      * @property {string} signup_key
      * @property {boolean} use_system_baseline
-     * @property {OrgConfig} config
      */
 
     /**
@@ -40,6 +31,11 @@
         onSuccess = () => {},
         onClose = () => {}
     } = $props();
+
+    /** @param {string} key @param {string} fallback */
+    function label(key, fallback) {
+        return localeLoaded ? $_('admin.newOrganization.' + key, { default: fallback }) : fallback;
+    }
 
     // --- Form State ---
     /** @type {OrgFormData} */
@@ -67,30 +63,7 @@
             admin_user_id: null,
             signup_enabled: false,
             signup_key: '',
-            use_system_baseline: true,
-            config: {
-                version: "1.0",
-                setups: {
-                    default: {
-                        name: "Default Setup",
-                        providers: {},
-                        knowledge_base: {}
-                    }
-                },
-                features: {
-                    rag_enabled: true,
-                    lti_publishing: true,
-                    signup_enabled: false
-                },
-                limits: {
-                    usage: {
-                        tokens_per_month: 1000000,
-                        max_assistants: 100,
-                        max_assistants_per_user: 10,
-                        storage_gb: 10
-                    }
-                }
-            }
+            use_system_baseline: true
         };
     }
 
@@ -117,7 +90,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error(localeLoaded ? $_('admin.organizations.errors.authTokenNotFound') : 'Authentication token not found. Please log in again.');
             }
 
             const apiUrl = getApiUrl('/admin/organizations/system/users');
@@ -131,18 +104,18 @@
             if (response.data && Array.isArray(response.data)) {
                 systemOrgUsers = response.data;
             } else {
-                throw new Error('Invalid response format.');
+                throw new Error(label('invalidResponse', "Unexpected response when loading system users."));
             }
         } catch (err) {
             console.error('Error fetching system org users:', err);
             if (axios.isAxiosError(err) && err.response?.status === 401) {
-                systemUsersError = 'Access denied. Admin privileges required.';
+                systemUsersError = label('denied', "Administrator permissions are required.");
             } else if (axios.isAxiosError(err) && err.response?.data?.detail) {
                 systemUsersError = err.response.data.detail;
             } else if (err instanceof Error) {
                 systemUsersError = err.message;
             } else {
-                systemUsersError = 'An unknown error occurred while fetching system users.';
+                systemUsersError = label('couldNotLoad', "Could not load system users.");
             }
             systemOrgUsers = [];
         } finally {
@@ -180,14 +153,13 @@
         }
         
         // Validate signup key if signup is enabled
-        if (signupEnabled && (!signupKey || signupKey.trim().length < 8)) {
+        if (signupEnabled && (!signupKey || signupKey.length < 8)) {
             createOrgError = localeLoaded ? $_('admin.organizations.errors.signupKeyLength', { default: 'Signup key must be at least 8 characters long when signup is enabled.' }) : 'Signup key must be at least 8 characters long when signup is enabled.';
             return;
         }
         
-        // Validate signup key format if provided
-        if (signupKey && !/^[a-zA-Z0-9_-]+$/.test(signupKey)) {
-            createOrgError = localeLoaded ? $_('admin.organizations.errors.signupKeyInvalid', { default: 'Signup key can only contain letters, numbers, hyphens, and underscores.' }) : 'Signup key can only contain letters, numbers, hyphens, and underscores.';
+        if (signupEnabled && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{6,62}[a-zA-Z0-9]$/.test(signupKey)) {
+            createOrgError = label('keyHint', "Use a unique key of 8 to 64 letters, numbers, hyphens or underscores. Start and end with a letter or number.");
             return;
         }
         
@@ -238,7 +210,7 @@
                 createOrgError = err.message;
             } else {
                 createOrgError = localeLoaded 
-                    ? $_('admin.organizations.errors.unknown', { default: 'An unknown error occurred while creating the organization.' })
+                    ? $_('admin.organizations.errors.unknownError', { default: 'An unknown error occurred while creating the organization.' })
                     : 'An unknown error occurred while creating the organization.';
             }
         } finally {
@@ -269,8 +241,8 @@
 </script>
 
 {#if isOpen}
-    <div class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50 flex items-center justify-center">
-        <div class="relative mx-auto p-5 border w-full max-w-2xl shadow-lg rounded-md bg-white">
+    <div class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50 p-3">
+        <div class="relative mx-auto my-6 p-5 border w-full max-w-2xl shadow-lg rounded-md bg-white">
             <div class="mt-3">
                 <h3 class="text-lg leading-6 font-medium text-gray-900 text-center">
                     {localeLoaded ? $_('admin.organizations.create.title', { default: 'Create New Organization' }) : 'Create New Organization'}
@@ -300,11 +272,11 @@
                                     class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline" 
                                     bind:value={newOrg.slug} 
                                     required 
-                                    pattern="[a-z0-9-]+"
-                                    title="Only lowercase letters, numbers, and hyphens allowed"
+                                    pattern="[a-z0-9\-]+"
+                                    title={label('slugHint', "Use lowercase letters, digits and hyphens in this identifier.")}
                                 />
-                                <p class="text-gray-500 text-xs italic mt-1">
-                                    URL-friendly identifier (lowercase, numbers, hyphens only)
+                                <p class="text-gray-600 text-xs mt-1">
+                                    {label('slugHint', "Use lowercase letters, digits and hyphens in this identifier.")}
                                 </p>
                             </div>
                             
@@ -326,11 +298,11 @@
                         <!-- Admin User Selection (Optional) -->
                         <div class="mb-4 text-left">
                             <label for="admin_user" class="block text-gray-700 text-sm font-bold mb-2">
-                                Organization Admin
-                                <span class="text-gray-400 font-normal text-xs ml-1">(optional)</span>
+                                {label('administrator', "Organization admin")}
+                                <span class="text-gray-400 font-normal text-xs ml-1">{label('optional', "(optional)")}</span>
                             </label>
                             {#if isLoadingSystemUsers}
-                                <div class="text-gray-500 text-sm">Loading system users...</div>
+                                <div class="text-gray-500 text-sm">{label('loading', "Loading system users…")}</div>
                             {:else if systemUsersError}
                                 <div class="text-red-500 text-sm">{systemUsersError}</div>
                             {:else}
@@ -340,34 +312,30 @@
                                     class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
                                     bind:value={newOrg.admin_user_id}
                                 >
-                                    <option value={null}>No admin (assign later)</option>
+                                    <option value={null}>{label('later', "Assign later")}</option>
                                     {#each systemOrgUsers.filter(user => user.role !== 'admin') as user}
-                                        <option value={user.id}>{user.name} ({user.email}) - {user.role}</option>
+                                        <option value={user.id}>{user.name} ({user.email}) - {user.role === 'member' ? label('member', "member") : user.role}</option>
                                     {/each}
                                 </select>
                             {/if}
-                            <p class="text-gray-500 text-xs italic mt-1">
-                                Optionally select a user from the system organization to become admin.
-                                You can also create the organization without an admin and promote a member later from the organization's member list.
-                                <strong>Note:</strong> System admins are not eligible as they must remain in the system organization.
+                            <p class="text-gray-600 text-xs mt-1">
+                                {label('handover', "Selecting a Creator moves their account from the system organization and makes them an administrator here. System administrators must stay in the system organization. You can leave this blank and promote a member later.")}
                             </p>
                         </div>
 
                         <!-- Signup Configuration -->
                         <div class="mb-4 text-left">
-                            <label for="signup_config_section" class="block text-gray-700 text-sm font-bold mb-2">
-                                Signup Configuration
-                            </label>
+                            <h4 class="block text-gray-700 text-sm font-bold mb-2">{label('signup', "Teacher signup")}</h4>
                             <div id="signup_config_section" class="mb-3">
                                 <label class="flex items-center">
                                     <input type="checkbox" name="signup_enabled" bind:checked={newOrg.signup_enabled} class="mr-2">
-                                    <span class="text-sm">Enable organization-specific signup</span>
+                                    <span class="text-sm">{label('enable', "Enable signup with an organization key")}</span>
                                 </label>
                             </div>
                             
                             {#if newOrg.signup_enabled}
                                 <div>
-                                    <label for="signup_key" class="block text-gray-600 text-sm mb-1">Signup Key *</label>
+                                    <label for="signup_key" class="block text-gray-600 text-sm mb-1">{label('key', "Signup key")} *</label>
                                     <input 
                                         type="text" 
                                         id="signup_key"
@@ -375,13 +343,13 @@
                                         class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline" 
                                         bind:value={newOrg.signup_key} 
                                         required={newOrg.signup_enabled}
-                                        pattern="[a-zA-Z0-9_-]+"
-                                        title="Only letters, numbers, hyphens, and underscores allowed"
+                                        pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]+[a-zA-Z0-9]"
+                                        title={label('keyHint', "Use a unique key of 8 to 64 letters, numbers, hyphens or underscores. Start and end with a letter or number.")}
                                         minlength="8"
                                         maxlength="64"
                                     />
-                                    <p class="text-gray-500 text-xs italic mt-1">
-                                        Unique key for users to signup to this organization (8-64 characters)
+                                    <p class="text-gray-600 text-xs mt-1">
+                                        {label('keyHint', "Use a unique key of 8 to 64 letters, numbers, hyphens or underscores. Start and end with a letter or number.")}
                                     </p>
                                 </div>
                             {/if}
@@ -391,72 +359,13 @@
                         <div class="mb-4 text-left">
                             <label class="flex items-center">
                                 <input type="checkbox" name="use_system_baseline" bind:checked={newOrg.use_system_baseline} class="mr-2">
-                                <span class="text-sm">Copy system organization configuration as baseline</span>
+                                <span class="text-sm">{label('copy', "Copy settings from the system organization")}</span>
                             </label>
-                            <p class="text-gray-500 text-xs italic mt-1">
-                                Inherit providers and settings from the system organization
+                            <p class="text-gray-600 text-xs mt-1">
+                                {label('copyHint', "This makes a one-time copy of the system organization's settings, including provider credentials. Leave it unchecked to set up providers separately.")}
                             </p>
                         </div>
 
-                        <div class="mb-4 text-left">
-                            <label for="org_features" class="block text-gray-700 text-sm font-bold mb-2">
-                                {localeLoaded ? $_('admin.organizations.create.features', { default: 'Features' }) : 'Features'}
-                            </label>
-                            <div class="grid grid-cols-2 gap-2">
-                                <label class="flex items-center">
-                                    <input type="checkbox" bind:checked={newOrg.config.features.rag_enabled} class="mr-2">
-                                    <span class="text-sm">RAG Enabled</span>
-                                </label>
-                                <label class="flex items-center">
-                                    <input type="checkbox" bind:checked={newOrg.config.features.lti_publishing} class="mr-2">
-                                    <span class="text-sm">LTI Publishing</span>
-                                </label>
-                                <label class="flex items-center">
-                                    <input type="checkbox" bind:checked={newOrg.config.features.signup_enabled} class="mr-2">
-                                    <span class="text-sm">Signup Enabled</span>
-                                </label>
-                            </div>
-                        </div>
-
-                        <div class="mb-4 text-left" style="display: none;">
-                            <label for="org_limits" class="block text-gray-700 text-sm font-bold mb-2">
-                                {localeLoaded ? $_('admin.organizations.create.limits', { default: 'Usage Limits' }) : 'Usage Limits'}
-                            </label>
-                            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                <div>
-                                    <label for="tokens_per_month" class="block text-gray-600 text-xs mb-1">Tokens/Month</label>
-                                    <input 
-                                        type="number" 
-                                        id="tokens_per_month"
-                                        class="shadow appearance-none border rounded w-full py-1 px-2 text-gray-700 text-sm leading-tight focus:outline-none focus:shadow-outline" 
-                                        bind:value={newOrg.config.limits.usage.tokens_per_month}
-                                        min="0"
-                                    />
-                                </div>
-                                <div>
-                                    <label for="max_assistants" class="block text-gray-600 text-xs mb-1">Max Assistants</label>
-                                    <input 
-                                        type="number" 
-                                        id="max_assistants"
-                                        class="shadow appearance-none border rounded w-full py-1 px-2 text-gray-700 text-sm leading-tight focus:outline-none focus:shadow-outline" 
-                                        bind:value={newOrg.config.limits.usage.max_assistants}
-                                        min="1"
-                                    />
-                                </div>
-                                <div>
-                                    <label for="storage_gb" class="block text-gray-600 text-xs mb-1">Storage (GB)</label>
-                                    <input 
-                                        type="number" 
-                                        id="storage_gb"
-                                        class="shadow appearance-none border rounded w-full py-1 px-2 text-gray-700 text-sm leading-tight focus:outline-none focus:shadow-outline" 
-                                        bind:value={newOrg.config.limits.usage.storage_gb}
-                                        min="0"
-                                        step="0.1"
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                        
                         <div class="flex items-center justify-between">
                             <button 
                                 type="button" 

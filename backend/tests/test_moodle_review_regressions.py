@@ -110,13 +110,16 @@ def replacement(tmp_path):
     from lamb.moodle.import_store import ImportStore
     storage = ImportStore(1,7,tmp_path)
     binding={'generation':1,'base_url':'https://moodle.test','moodle_user_id':7,'policy':{'allow_grade_write':False}}
-    rt=N(result_binding=lambda:dict(binding),store=N(organization_id=1,owner_id=7),cache_root=tmp_path)
+    registry = N(get_kb_registry_entry=lambda kid: {'organization_id':1,'owner_user_id':7} if kid=='12' else None)
+    rt=N(result_binding=lambda:dict(binding),store=N(organization_id=1,owner_id=7,db=registry),cache_root=tmp_path)
     old={'import_id':str(uuid.uuid4()), 'status':'completed','revision':1,'binding':binding,
          'destination':{'single_file':False,'kb_id':12},'source':{'kind':'page','course_id':10,'source_url':'https://moodle.test/mod/page/view.php?id=22'},
          'review':{'source_hash':'old'},'result':{'file_registry_id':43}}
     storage.put('receipts',old['import_id'],old)
     data={'binding':dict(binding),'destination':old['destination'],'source':old['source'],
-          'review':{'source_hash':'new','converted_hash':'new'},'previous':{k:old[k] for k in ('import_id','revision','result','destination')}}
+          'review':{'source_hash':'new','converted_hash':'new',
+                    'workload':dict(jobs=1,passages=1,source_bytes=3,converted_bytes=3,embedding_bytes=3)},
+          'previous':{k:old[k] for k in ('import_id','revision','result','destination')}}
     approval=storage.review(data)
     return PreparedImport(Download('page.md',b'new','text/markdown'),data,storage),rt,old,binding
 
@@ -127,6 +130,8 @@ def test_failed_refresh_restores_completed_revision_and_never_retries_approval(t
     prepared,rt,old,_=replacement(tmp_path)
     error={'403':APIResponseError(403,'denied'),'connect':httpx.ConnectError('offline')}.get(failure)
     http=N(post=AsyncMock(side_effect=error,return_value={'status':'processing','file_registry_id':44}),get=AsyncMock(return_value={'status':'failed'}),delete=AsyncMock())
+    http.get.side_effect = lambda _: {'status':'failed','id':44,'collection_id':12,
+        'plugin_params':{'moodle_provenance':http.post.await_args.kwargs['data']['moodle_provenance']}}
     result=asyncio.run(deliver(prepared,http,rt,7))
     assert result['status']=='failed' and result['previous_revision_retained']==1
     assert load_receipt(rt,old['import_id'])==old
@@ -196,8 +201,13 @@ def test_disguised_archive_and_html_losses_are_visible():
 def test_replacement_does_not_delete_reused_file_id(tmp_path):
     prepared,rt,old,_=replacement(tmp_path)
     http=N(post=AsyncMock(return_value={'status':'processing','file_registry_id':44}),
-           get=AsyncMock(side_effect=[{'status':'completed'}, {'status':'completed','plugin_params':{'moodle_provenance':{'import_id':'someone-else','source_hash':'other'}}}]),
-           delete=AsyncMock())
+           get=AsyncMock(), delete=AsyncMock())
+    http.get.side_effect = lambda url: (
+        {'status':'completed','id':44,'collection_id':12,
+         'plugin_params':{'moodle_provenance':http.post.await_args.kwargs['data']['moodle_provenance']}}
+        if url.endswith('/44') else
+        {'status':'completed','id':43,'collection_id':12,
+         'plugin_params':{'moodle_provenance':{'import_id':'someone-else','source_hash':'other'}}})
     result=asyncio.run(deliver(prepared,http,rt,7))
     assert result['status']=='replacement_ready' and 'identity could not be verified' in result['note']
     http.delete.assert_not_awaited()

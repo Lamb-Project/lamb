@@ -1,5 +1,6 @@
 <script>
   import { base } from '$app/paths';
+  import CreatorHelp from '$lib/help/CreatorHelp.svelte';
   import { VERSION_INFO } from '$lib/version.js';
   import { _, locale } from '$lib/i18n';
   
@@ -18,7 +19,9 @@
         <span class="font-semibold text-gray-900">LAMB</span>
         <span>{$locale ? $_('app.tagline', { default: 'Learning Assistants Manager and Builder' }) : 'Learning Assistants Manager and Builder'}</span>
         <span class="text-gray-400" title="Version: {VERSION_INFO.version}, Commit: {VERSION_INFO.commit}, Branch: {VERSION_INFO.branch}, Build Date: {VERSION_INFO.buildDate}">{versionDisplay}</span>
-        <span class="text-gray-400">•</span>
+        <span aria-hidden="true" class="text-gray-400">•</span>
+        <CreatorHelp />
+        <span aria-hidden="true" class="text-gray-400">•</span>
         <a 
           href="https://lamb-project.org" 
           target="_blank" 

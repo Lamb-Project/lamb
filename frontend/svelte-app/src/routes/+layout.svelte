@@ -22,18 +22,26 @@
 	import ActivityReturnBar from '$lib/components/ActivityReturnBar.svelte';
 	import { captureActivity, stripSessionParams } from '$lib/session/activityReturn';
 
+	import { workspace, workspacePath, checkTeam, leaveTeam } from '$lib/session/team';
+	import { locale } from '$lib/i18n';
+	import { teamText } from '$lib/utils/teams';
+
 	let { children } = $props();
-	let sessionReady = $state(!$page.url.searchParams.get('token'));
+	let guestClosed = $derived($page.url.pathname === base + '/teams' && $page.url.searchParams.get('closed') === '1');
+	let allowedHere = $derived(!workspace || workspacePath($page.url.pathname));
+	let sessionReady = $state(!workspace && !$page.url.searchParams.get('token'));
 	let processingToken = $state(false);
 	let processedToken = $state(/** @type {string | null} */ (null));
 	let sessionError = $state(/** @type {string | null} */ (null));
 	// Protected pages never render without a session; the landing page shows the login (#260, #218).
 	let loginRequired = $derived(needsLogin($page.url.pathname, !!$user.isLoggedIn, base));
 	$effect(() => {
-		if (browser && sessionReady && loginRequired) goto(`${base}/`, { replaceState: true });
+		if (browser && workspace && sessionReady && !allowedHere) {
+			goto(base + '/assistants', { replaceState: true });
+		} else if (browser && !guestClosed && sessionReady && loginRequired) goto(`${base}/`, { replaceState: true });
 	});
 	// An administrator acting as a creator (#523); the page reloads on start and on return.
-	const acting = browser && !!takeoverReturn();
+	const acting = browser && !workspace && !!takeoverReturn();
 	$effect(() => {
 		// The creator session ended or expired: restore the administrator's own session.
 		if (acting && sessionReady && !$user.isLoggedIn) returnFromTakeover(false);
@@ -44,6 +52,10 @@
 		if (!browser) return;
 
 		const token = url.searchParams.get('token');
+		if (workspace) {
+			if (token) window.location.replace(url.href);
+			return;
+		}
 		if (!token) {
 			sessionError = null;
 			if (!processingToken) {
@@ -61,7 +73,7 @@
 		sessionError = null;
 
 		try {
-			await replaceSessionWithToken(token);
+			if (!await replaceSessionWithToken(token)) return;
 			processedToken = token;
 			// A teacher who came from an LMS activity (#562): keep the way back for this tab. Only once
 			// the new session is in place, because replacing a session forgets the previous activity.
@@ -81,6 +93,16 @@
 	onMount(() => {
 		if (!browser) return;
 
+		const verify = () => {
+			if (!workspace) return;
+			void checkTeam().then(ok => { sessionReady = ok; sessionError = null; })
+				.catch(() => { sessionReady = false; sessionError = 'Team service unavailable'; });
+		};
+		verify();
+		const expiry = workspace
+			? window.setTimeout(leaveTeam, Math.max(0, workspace.expires_at * 1000 - Date.now()))
+			: undefined;
+		window.addEventListener('focus', verify);
 		const unsubscribe = page.subscribe(($page) => {
 			void handleTokenLogin($page.url);
 		});
@@ -96,6 +118,10 @@
 		// on a full localStorage.clear().)
 		const onStorage = (/** @type {StorageEvent} */ e) => {
 			if (e.key && e.key !== 'userToken') return;
+			if (workspace) {
+				if (workspace.personal) leaveTeam();
+				return;
+			}
 			const current = get(user).token || null;
 			const next = localStorage.getItem('userToken') || null;
 			if (next !== current) {
@@ -106,20 +132,25 @@
 
 		return () => {
 			unsubscribe();
+			window.clearTimeout(expiry);
+			window.removeEventListener('focus', verify);
 			window.removeEventListener('storage', onStorage);
 		};
 	});
 </script>
 
+{#if guestClosed}
+	<main class="mx-auto max-w-xl p-8 text-lg text-gray-800">{teamText($locale).end}</main>
+{:else}
 <div class="min-h-screen bg-gray-50 text-gray-900 flex flex-col">
-	<div class="lamb-workspace" class:agent-open={$sidebarOpen && !!$user.token} style:--aac-width={$sidebarWidth + "px"} inert={$sidebarOpen && $sidebarMobile && !!$user.token}>
+	<div class="lamb-workspace" class:agent-open={!workspace && $sidebarOpen && !!$user.token} style:--aac-width={$sidebarWidth + "px"} inert={!workspace && $sidebarOpen && $sidebarMobile && !!$user.token}>
 	{#if acting && sessionReady && $user.token}<TakeoverBar />{/if}
 	<Nav />
-	{#if sessionReady && $user.token}<ActivityReturnBar />{/if}
-	{#if !acting && sessionReady && $user.token}<TakeoverNotices />{/if}
+	{#if !workspace && sessionReady && $user.token}<ActivityReturnBar />{/if}
+	{#if !workspace && !acting && sessionReady && $user.token}<TakeoverNotices />{/if}
 
 
-	<main oninputcapture={markWorkspaceDirty} onchangecapture={markWorkspaceDirty} class="w-full mx-auto py-6 sm:px-6 lg:px-8 flex-grow" class:aac-workspace={$sidebarOpen && !!$user.token}>
+	<main oninputcapture={markWorkspaceDirty} onchangecapture={markWorkspaceDirty} class="w-full mx-auto py-6 sm:px-6 lg:px-8 flex-grow" class:aac-workspace={!workspace && $sidebarOpen && !!$user.token}>
 		{#if sessionError}
 			<div class="max-w-md mx-auto mt-12 bg-red-50 border border-red-200 rounded-lg p-6 text-center">
 				<h2 class="text-lg font-semibold text-red-800">Unable to start session</h2>
@@ -128,15 +159,17 @@
 					Return to login
 				</a>
 			</div>
-		{:else if sessionReady && !loginRequired}
+		{:else if sessionReady && allowedHere && !loginRequired}
 			{@render children()}
 		{/if}
 	</main>
 
 	<Footer />
 	</div>
-	{#if sessionReady && $user.token}<AacSidebar hideFloatingLauncher={$page.url.pathname === `${base}/moodle` && ($page.url.searchParams.get('tab') === 'charts' || !!$page.url.searchParams.get('chart'))} />{/if}
+	{#if !workspace && sessionReady && $user.token}<AacSidebar hideFloatingLauncher={$page.url.pathname === `${base}/moodle` && ($page.url.searchParams.get('tab') === 'charts' || !!$page.url.searchParams.get('chart'))} />{/if}
 </div>
+
+{/if}
 
 <style>
 .lamb-workspace { min-height: 100vh; display: flex; flex-direction: column; min-width: 0; width: 100%; }

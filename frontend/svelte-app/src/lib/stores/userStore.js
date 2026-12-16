@@ -1,6 +1,7 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { browser } from '$app/environment';
 import { clearActivity } from '$lib/session/activityReturn';
+import { workspace, teamUser, leaveTeam } from '$lib/session/team';
 
 // Function to safely parse JSON from localStorage
 /**
@@ -31,20 +32,22 @@ function getUrlToken() {
 
 // Initialize user state from localStorage if available
 const bootstrapToken = getUrlToken();
-const storedUser = browser 
+const storedUser = workspace ? teamUser(workspace) : browser
   ? (bootstrapToken
-    ? { token: null, name: null, email: null, owiUrl: null, data: null }
+    ? { token: null, name: null, email: null, data: null }
     : {
       token: localStorage.getItem('userToken'),
       name: localStorage.getItem('userName'),
       email: localStorage.getItem('userEmail'),
-      owiUrl: localStorage.getItem('OWI_url'),
       data: getStoredJson('userData') // Use safe parse function
     })
-  : { token: null, name: null, email: null, owiUrl: null, data: null };
+  : { token: null, name: null, email: null, data: null };
 
 // Create the user store
 const createUserStore = () => {
+  // A token may be restored after a takeover. An earlier request must not
+  // become current again just because the stored string matches.
+  let revision = 0;
   const { subscribe, set } = writable({
     isLoggedIn: !!storedUser.token,
     ...storedUser
@@ -59,18 +62,15 @@ const createUserStore = () => {
      * @param {string} userData.token - Authentication token.
      * @param {string} userData.name - User's name.
      * @param {string} userData.email - User's email.
-     * @param {string} [userData.launch_url] - Optional OpenWebUI launch URL.
      * @param {any} [userData.role] - User role (within nested data, actual structure might vary)
      */
     login: (userData) => {
+      revision++;
       // Only store in localStorage if in browser environment
       if (browser) {
         localStorage.setItem('userToken', userData.token);
         localStorage.setItem('userName', userData.name);
         localStorage.setItem('userEmail', userData.email);
-        if (userData.launch_url) {
-          localStorage.setItem('OWI_url', userData.launch_url);
-        }
         localStorage.setItem('userData', JSON.stringify(userData)); // Store the whole object again
       }
       
@@ -80,7 +80,6 @@ const createUserStore = () => {
         token: userData.token,
         name: userData.name,
         email: userData.email,
-        owiUrl: userData.launch_url || null, // Handle potential undefined
         data: userData
       });
     },
@@ -91,6 +90,7 @@ const createUserStore = () => {
      * @param {string} token - Authentication token.
      */
     setToken: (token) => {
+      revision++;
       if (browser && token) {
         localStorage.setItem('userToken', token);
         localStorage.removeItem('userName');
@@ -103,7 +103,6 @@ const createUserStore = () => {
         token: token,
         name: null,
         email: null,
-        owiUrl: null,
         data: null
       });
     },
@@ -119,20 +118,24 @@ const createUserStore = () => {
      * a failure and surfaced via the returned result. (#353, H6)
      */
     fetchAndPopulateProfile: async () => {
-      const { fetchUserProfile } = await import('$lib/services/authService.js');
-      const token = browser ? localStorage.getItem('userToken') : null;
+      if (workspace) return { success: true, data: teamUser(workspace).data };
+      const token = browser ? get({subscribe}).token : null;
       if (!token) return null;
+      const started = revision;
+      const changed = () => revision !== started || localStorage.getItem('userToken') !== token;
+      const superseded = { success: false, superseded: true };
 
+      const { fetchUserProfile } = await import('$lib/services/authService.js');
+      if (changed()) return superseded;
       const result = await fetchUserProfile(token);
+      if (changed()) return superseded;
       const data = result?.success ? result.data : null;
-      if (data && data.name && data.email) {
+      if (typeof data?.name === 'string' && data.name.trim() &&
+          typeof data.email === 'string' && data.email.trim()) {
         const userData = { ...data, token };
         if (browser) {
           localStorage.setItem('userName', userData.name);
           localStorage.setItem('userEmail', userData.email);
-          if (userData.launch_url) {
-            localStorage.setItem('OWI_url', userData.launch_url);
-          }
           localStorage.setItem('userData', JSON.stringify(userData));
         }
         set({
@@ -140,7 +143,6 @@ const createUserStore = () => {
           token: token,
           name: userData.name,
           email: userData.email,
-          owiUrl: userData.launch_url || null,
           data: userData
         });
         return result;
@@ -158,6 +160,8 @@ const createUserStore = () => {
     
     // Logout function
     logout: () => {
+      revision++;
+      if (workspace) { leaveTeam(); return; }
       if (browser) {
         console.log('Logging out: Clearing user identity from localStorage');
         localStorage.removeItem('userToken');
@@ -175,7 +179,6 @@ const createUserStore = () => {
         token: null,
         name: null,
         email: null,
-        owiUrl: null,
         data: null
       });
     }

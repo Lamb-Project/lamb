@@ -27,7 +27,14 @@ class CommandSpec:
         try:
             # Parsing is deliberately separate from invoke(). No CLI context/client.
             with self.parser.make_context(self.key, list(arguments)) as context:
-                return dict(context.params)
+                values = dict(context.params)
+                if self.key in {'forum.reply','forum.posts'}:
+                    for key in ('forum_id','discussion_id','discussion_page'):
+                        if values.get(key) is None:
+                            values.pop(key,None)
+                    if 'discussion_page' in values and 'forum_id' not in values:
+                        raise ValueError('Specify --forum-id together with --discussion-page')
+                return values
         except click.ClickException as exc:
             raise ValueError(exc.format_message() + self.quote_hint(arguments)) from None
         except click.exceptions.Exit:
@@ -68,7 +75,7 @@ class CommandSpec:
 
 
 # LAMB reads built on reviewed standard web services, beyond the installed moodle-cli catalogue.
-LAMB_READS = frozenset({'course.inventory'})
+LAMB_READS = frozenset({'course.inventory', 'assign.statement'})
 
 
 @lru_cache(maxsize=1)
@@ -95,6 +102,16 @@ def command_specs():
         if key == 'wiki.pages':
             parser = click.Command(name, params=[click.Argument(['wiki_id'], type=click.IntRange(min=1))],
                                    help='List pages in a wiki activity (WIKI_ID from course contents).', add_help_option=False)
+        if key in {'forum.reply','forum.posts'}:
+            parser.params.extend([
+                click.Option(['--forum-id'], type=click.IntRange(min=1),
+                             help='Choose the forum in the verified course for the live discussion check.'),
+                click.Option(['--discussion-page'],type=click.IntRange(min=0,max=9999),
+                             help='Optional zero-based page in creation order, as shown by Moodle news.'),
+            ])
+            if key=='forum.reply':
+                parser.params.append(click.Option(['--discussion-id'],type=click.IntRange(min=1),
+                    help='Verify this exact discussion for a nested reply when its posts have not been read here.'))
         if key == 'assign.grade':
             parser.params.append(click.Option(['--rationale'], required=True, help='Reason for the proposed grade, recorded with the approved action.'))
         # Same canonical field guidance as upstream --help; model results carry it too.
@@ -108,7 +125,46 @@ def command_specs():
         click.Option(['--mimetype'], default=None, help='Only modules with a file of this MIME type, e.g. application/pdf.')],
         help='List every course module with its section, parent section and files.', add_help_option=False)
     result['course.inventory'] = CommandSpec('course.inventory', inventory.help, 'auto', inventory)
+    statement = click.Command('statement', params=[click.Argument(['assign_id'], type=click.IntRange(min=1))],
+        help=('Read one assignment description and activity instructions available to the teacher in the selected '
+              'course. Use the assignment ID from assign list. Files and link targets are omitted. '
+              'Show both fields and any gaps to the teacher for confirmation.'), add_help_option=False)
+    result['assign.statement'] = CommandSpec('assign.statement', statement.help, 'auto', statement)
     return result
+
+
+@lru_cache(maxsize=1)
+def cache_specs():
+    sections = click.Choice(['course', 'forums', 'assignments', 'enrolment', 'calendar'])
+    result = {}
+    for key, desc in (('sync', 'Refresh the private course cache'),
+                      ('cache.show', 'Read a private cache section with its sync time')):
+        parser = click.Command(key.split('.')[-1], params=[
+            click.Argument(['course_id'], type=click.IntRange(min=1)),
+            click.Option(['--section'], required=key == 'cache.show', type=sections),
+        ], help=desc, add_help_option=False)
+        result[key] = CommandSpec(key, desc, 'auto', parser)
+    return result
+
+
+def shell_specs():
+    """The same Click metadata drives discovery and parsing. Filter by live access before displaying it."""
+    from .document_contract import document_specs
+    from .task_contract import task_specs
+    return {**command_specs(), **task_specs(), **document_specs(), **cache_specs()}
+
+
+def help_spec(tokens):
+    """Recognize only a command path followed by help. Values after -- still belong to the parser."""
+    if len(tokens) not in (3, 4) or tokens[0] != 'moodle' or tokens[-1] not in ('--help', '-h'):
+        return None
+    path = tokens[1:-1]
+    if path == ['forum', 'activity']:
+        return shell_specs()['news']
+    key = '.'.join(path)
+    if path != key.split('.'):
+        return None
+    return shell_specs().get(key)
 
 
 def prepare_moodle(command):
@@ -122,14 +178,12 @@ def prepare_moodle(command):
     document = parse_document(tokens)
     if document is not None:
         return document
-    if len(tokens) >= 2 and tokens[:2] == ['moodle', 'sync']:
-        parser = click.Command('sync', params=[click.Argument(['course_id'],type=click.IntRange(min=1)), click.Option(['--section'],type=click.Choice(['course','forums','assignments','enrolment','calendar']))],add_help_option=False)
-        spec=CommandSpec('sync','Refresh the private course cache','auto',parser)
-        return spec,spec.parse(tokens[2:])
-    if len(tokens) >= 3 and tokens[:3] == ['moodle','cache','show']:
-        parser = click.Command('show', params=[click.Argument(['course_id'],type=click.IntRange(min=1)), click.Option(['--section'],required=True,type=click.Choice(['course','forums','assignments','enrolment','calendar']))],add_help_option=False)
-        spec=CommandSpec('cache.show','Read a private cache section with its sync time','auto',parser)
-        return spec,spec.parse(tokens[3:])
+    if tokens[:2] == ['moodle', 'sync']:
+        spec = cache_specs()['sync']
+        return spec, spec.parse(tokens[2:])
+    if tokens[:3] == ['moodle', 'cache', 'show']:
+        spec = cache_specs()['cache.show']
+        return spec, spec.parse(tokens[3:])
     if len(tokens) < 3 or tokens[0] != 'moodle':
         raise ValueError('Use moodle GROUP COMMAND; consult the Moodle command reference')
     key = '.'.join(tokens[1:3])

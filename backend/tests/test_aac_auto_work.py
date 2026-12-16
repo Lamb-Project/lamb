@@ -350,6 +350,7 @@ async def test_report_waits_only_for_answered_runs_and_names_them():
     assert len(h.evaluations) == 1 and not a.pending_action
     saved = await a._execute_tool(tool('lamb report save --content Final'))
     assert saved['success'], saved
+    assert saved['data']['run_ids'] == [live]
     assert (await a._execute_tool(tool('lamb plan finish')))['success']
 
 
@@ -474,6 +475,9 @@ async def test_auto_analysis_approval_save_and_readback():
     # Exercise JSON decoding through the same shell parser as the model tool.
     from lamb.aac.liteshell.shell import prepare_command
     import shlex
+    with pytest.raises(ValueError, match='list of conversation IDs'):
+        await a.auto_work.handle('report.save', [], {'json': json.dumps({'content': content, 'reviewed_chat_ids': [42]})})
+    assert not saved
     with pytest.raises(ValueError, match='Unknown reviewed label'):
         await a.auto_work.handle('report.save', [], {'json': json.dumps({'content': content, 'reviewed_labels': ['Conversation 9']})})
     command = 'lamb report save --json ' + shlex.quote(json.dumps({'content': content, 'reviewed_labels': ['Conversation 1']}))
@@ -612,3 +616,80 @@ async def test_a_verdict_is_never_resolved_as_an_assistant(command, expected):
     a, _, _ = agent()
     normalized = await a.auto_work.normalize(command)
     assert shlex.split(normalized) == shlex.split(expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('extra', [
+    {'reviewed_chat_ids': [1, 2, 3]},
+    {'reviewed_chat_ids': None},
+    {'reviewed_labels': ['Conversation 9']},
+    {'reviewed_chat_ids': 'run_1', 'reviewed_labels': ['untrusted']},
+])
+async def test_qa_reports_use_executed_runs_even_with_model_supplied_conversation_fields(extra):
+    """JAP DEMO-07/08. A QA plan has no activity-analysis draft or conversation receipt."""
+    a, h, checkpoints = agent()
+    await prepare(a, proposal())
+    await a._resolve_pending_action('yes')
+    executed = await a._execute_tool(tool('lamb plan execute'))
+    assert (await a._execute_tool(tool('lamb test evaluate run_1 7 mixed --notes Focus')))['success']
+    command = 'lamb report save --json ' + shlex.quote(json.dumps({'content': 'One real result', **extra}))
+    saved = await a._execute_tool(tool(command))
+    assert saved['success'] and not a.pending_action, saved
+    assert 'report save --content' in executed['data']['next']
+    assert saved['data']['run_ids'] == ['run_1']
+    assert 'ignored' in saved['data']['notice'].lower()
+    assert saved['data']['destination']['tab'] == 'tests'
+    assert (await a._execute_tool(tool('lamb plan finish')))['success']
+    assert not (await a._execute_tool(tool(command)))['success']
+    assert len(h.runs) == 1 and len(h.evaluations) == 1
+    second, _, _ = agent()
+    second.skill_state = checkpoints[-1]
+    second.auto_work = AutoWork(second)
+    report = await second.auto_work.handle('report.get', [saved['data']['id']], {})
+    assert report['content'] == 'One real result' and report['run_ids'] == ['run_1']
+    assert not any(key in report for key in extra)
+    assert 'untrusted' not in json.dumps(report)
+
+
+@pytest.mark.asyncio
+async def test_no_report_instructions_or_new_report_when_none_was_approved():
+    a, _, _ = agent()
+    await prepare(a, proposal(report=None, evaluate=False))
+    await a._resolve_pending_action('yes')
+    executed = await a._execute_tool(tool('lamb plan execute'))
+    assert 'report' not in executed['data']['next']
+    assert not (await a._execute_tool(tool('lamb report save --content Unrequested')))['success']
+    assert not a.auto_work.state['reports']
+    assert (await a._execute_tool(tool('lamb plan finish')))['success']
+
+
+@pytest.mark.asyncio
+async def test_after_reloaded_qa_results_a_separate_approval_can_improve_and_rerun():
+    a, h, saved = agent()
+    await prepare(a, proposal())
+    await a._resolve_pending_action('yes')
+    await a._execute_tool(tool('lamb plan execute'))
+    await a._execute_tool(tool('lamb test evaluate run_1 7 mixed --notes Focus'))
+    result = await a._execute_tool(tool('lamb report save --content Baseline --reviewed 123'))
+    assert result['success'] and result['data']['run_ids'] == ['run_1']
+    assert (await a._execute_tool(tool('lamb plan finish')))['success']
+    later, _, checkpoints = agent()
+    later.skill_state = copy.deepcopy(saved[-1])
+    later.shell._http_client = h
+    later.auto_work = AutoWork(later)
+    later.shell.knowledge['auto_work'] = later.auto_work
+    correction = proposal(title='Improve focus and repeat the same case', steps=[
+        {'id': 'edit', 'command': 'lamb assistant update 7 --system-prompt Focus'},
+        {'id': 'repeat', 'command': 'lamb test run 7 --case case_1', 'after': 'edit'}])
+    pending = await prepare(later, correction)
+    assert pending.get('awaiting_user_confirmation'), pending
+    assert h.assistant['system_prompt'] == 'Original' and h.calls == 1
+    await later._resolve_pending_action('yes')
+    assert (await later._execute_tool(tool('lamb plan execute')))['success']
+    assert h.assistant['system_prompt'] == 'Focus'
+    assert [r['scenario_id'] for r in h.runs] == ['case_1', 'case_1']
+    await later._execute_tool(tool('lamb test evaluate run_2 7 good --notes Focus'))
+    assert (await later._execute_tool(tool('lamb report save --content Comparison')))['success']
+    assert (await later._execute_tool(tool('lamb plan finish')))['success']
+    assert [r['run_ids'] for r in checkpoints[-1]['execution']['reports']] == [['run_1'], ['run_2']]
+    assert h.calls == 2 and len(h.cases) == 1 and len(h.evaluations) == 2

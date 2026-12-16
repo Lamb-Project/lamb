@@ -2,16 +2,20 @@
 
 import json
 import logging
+from typing import Annotated
 
 from database.connection import get_session
+from database.models import FileCleanup
 from dependencies import verify_token
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from schemas.libraries import (
     LibraryCreate,
     LibraryListResponse,
     LibraryResponse,
 )
 from services import library_service
+from services.file_cleanup import CleanupConflict
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -44,6 +48,8 @@ async def create_library(
             name=body.name,
             import_config=body.import_config,
         )
+    except CleanupConflict as exc:
+        raise HTTPException(status_code=409, detail="File cleanup pending.") from exc
     except IntegrityError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -102,27 +108,29 @@ async def list_libraries(
     return {"libraries": libs, "total": total}
 
 
-@router.delete("/{lib_id}", status_code=status.HTTP_200_OK)
-async def delete_library(
-    lib_id: str,
-    db: Session = Depends(get_session),
-) -> dict:
-    """Delete a library and all its content.
-
-    LAMB is responsible for checking that no KB references this library's
-    items before calling this endpoint.
-
-    Args:
-        lib_id: Library UUID.
-        db: Database session.
-
-    Returns:
-        Confirmation message.
-    """
-    deleted = library_service.delete_library(db, lib_id)
-    if not deleted:
+@router.delete("/{lib_id}", status_code=status.HTTP_202_ACCEPTED)
+def delete_library(lib_id: str, db: Session = Depends(get_session)) -> JSONResponse:
+    """Immediately remove library access and return a durable cleanup ticket."""
+    try:
+        receipt = library_service.delete_library(db, lib_id)
+    except CleanupConflict as exc:
+        raise HTTPException(status_code=409, detail="Check the library storage location.") from exc
+    if receipt is None:
         raise HTTPException(status_code=404, detail="Library not found.")
-    return {"message": f"Library {lib_id} deleted."}
+    return JSONResponse(status_code=202, content={
+        "message": f"Library {lib_id} removed. File cleanup queued.", **receipt.response(),
+    })
+
+
+@router.get("/cleanup/{ticket}")
+def cleanup_status(ticket: str, db: Annotated[Session, Depends(get_session)]) -> dict[str, str]:
+    """Expose the outcome only. Completed receipts expire after one hour."""
+    job = db.get(FileCleanup, ticket)
+    if not job:
+        raise HTTPException(status_code=404, detail="Unknown or expired file cleanup receipt.")
+    if job.completed_at is not None:
+        return {"status": "complete"}
+    return {"status": "retrying" if job.attempts else "pending"}
 
 
 @router.get("/{lib_id}/import-config")

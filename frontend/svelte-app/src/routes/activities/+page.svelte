@@ -60,7 +60,7 @@
               </div>
               {#if activity.can_manage}
                 <button onclick={() => openActivity(activity.id)} disabled={opening !== null} class="shrink-0 rounded-lg bg-[#2271b3] px-4 py-2 text-white disabled:opacity-50">{text.open}</button>
-              {:else}<p class="text-sm text-gray-500 sm:max-w-xs">{text.access}</p>{/if}
+              {:else}<p class="text-sm text-gray-500 sm:max-w-xs">{activity.activity_type === 'teams' && activity.status === 'active' ? text.teamOwnerOnly : text.access}</p>{/if}
             </li>
           {/each}
         </ul>

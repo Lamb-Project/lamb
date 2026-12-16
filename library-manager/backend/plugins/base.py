@@ -91,7 +91,10 @@ class LibraryImportPlugin(abc.ABC):
     Subclasses must set the class-level attributes ``name``,
     ``description``, ``supported_source_types``, and
     ``supported_file_types``, and implement ``import_content`` and
-    ``get_parameters``.
+    ``get_parameters``. Register at module scope. Each conversion imports
+    that module in a fresh interpreter. Return a result with serializable
+    metadata, keep helpers in the same process group, and assume the worker
+    can stop the process without running cleanup callbacks.
     """
 
     name: str = "base"
@@ -190,6 +193,14 @@ class PluginRegistry:
         cls._plugins[plugin_class.name] = plugin_class
         logger.debug("Registered import plugin: %s", plugin_class.name)
         return plugin_class
+
+    @classmethod
+    def plugin_module(cls, name: str) -> str:
+        """Resolve a registered module without constructing the plugin in the worker."""
+        plugin = cls._plugins.get(name)
+        if plugin is None or cls.get_plugin_mode(name) == "DISABLE":
+            raise ValueError("Import plugin is unavailable")
+        return plugin.__module__
 
     @classmethod
     def get_plugin(cls, name: str) -> LibraryImportPlugin | None:

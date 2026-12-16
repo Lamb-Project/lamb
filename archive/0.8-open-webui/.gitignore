@@ -1,0 +1,6 @@
+# Include the files tracked in the retired distribution.
+!static/
+!docs/
+!data/
+!package-lock.json
+!docker-compose.yaml

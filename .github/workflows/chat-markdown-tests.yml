@@ -1,0 +1,27 @@
+name: Chat renderer tests
+
+# The Markdown renderer shared by the student chat and the teachers' transcript views:
+# formulas in every form models write them, prices that are not formulas, input that must not
+# crash it, and hostile content that must stay inert.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install and test
+        working-directory: frontend/chat-markdown
+        run: |
+          npm install --no-audit --no-fund
+          npm test

@@ -17,6 +17,8 @@ from config import CONTENT_DIR, PERMALINK_PREFIX
 from database.models import ContentItem
 from sqlalchemy.orm import Session
 
+from services import file_cleanup
+
 logger = logging.getLogger(__name__)
 
 
@@ -37,6 +39,8 @@ def write_structured_content(
     source_ref: dict[str, Any],
     original_file_path: Path | None = None,
     original_filename: str | None = None,
+    *,
+    destination: Path | None = None,
 ) -> Path:
     """Write the common structured format to disk.
 
@@ -66,7 +70,8 @@ def write_structured_content(
     Returns:
         The base path of the content directory.
     """
-    base_dir = CONTENT_DIR / organization_id / library_id / item_id
+    # A worker may stage the entire result outside the served tree until success.
+    base_dir = destination or CONTENT_DIR / organization_id / library_id / item_id
     base_dir.mkdir(parents=True, exist_ok=True)
 
     permalink_base = f"{PERMALINK_PREFIX}/{organization_id}/{library_id}/{item_id}"
@@ -363,35 +368,12 @@ def get_original_path(
 
 def delete_content_item(
     db: Session,
-    organization_id: str,
+    organization_id: str | None,
     library_id: str,
     item_id: str,
-) -> bool:
-    """Delete a content item from disk and database.
-
-    Args:
-        db: Database session.
-        organization_id: Organization ID.
-        library_id: Library UUID.
-        item_id: Content item UUID.
-
-    Returns:
-        ``True`` if deleted, ``False`` if not found.
-    """
-    item = db.query(ContentItem).filter(ContentItem.id == item_id).first()
-    if item is None:
-        return False
-
-    # DB first, then disk — if crash occurs between, DB is clean.
-    db.delete(item)
-    db.commit()
-
-    item_dir = get_item_base_path(organization_id, library_id, item_id)
-    if item_dir.exists():
-        shutil.rmtree(item_dir, ignore_errors=True)
-
-    logger.info("Deleted content item %s", item_id)
-    return True
+) -> file_cleanup.Receipt | None:
+    """Remove access and finish small items on the request's background thread."""
+    return file_cleanup.remove(db, library_id, item_id, organization_id)
 
 
 # ---------------------------------------------------------------------------

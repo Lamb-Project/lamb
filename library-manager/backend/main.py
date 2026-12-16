@@ -15,6 +15,7 @@ from database.connection import init_db
 from fastapi import FastAPI
 from routers import content, importing, libraries, system
 from routers.importing import purge_stale_uploads
+from tasks.cleanup import start_cleanup, stop_cleanup
 from tasks.worker import recover_stale_jobs, start_worker, stop_worker
 
 # --- Logging ---
@@ -43,12 +44,14 @@ async def lifespan(app: FastAPI):
     purge_stale_uploads()
     recover_stale_jobs()
     await start_worker()
+    await start_cleanup()
     logger.info("Library Manager started on port %d", config.PORT)
 
-    yield
-
-    # Shutdown
-    await stop_worker()
+    try:
+        yield
+    finally:
+        await stop_worker()
+        await stop_cleanup()
     logger.info("Library Manager stopped")
 
 

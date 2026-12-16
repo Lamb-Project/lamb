@@ -12,7 +12,8 @@ import json
 import re
 import shlex
 
-STEP_ID = re.compile(r'[a-z][a-z0-9_]{0,39}')
+from lamb.aac.plan_fields import STEP_ID, dependency_problem, report_problem
+
 REFERENCE = re.compile(r'[a-z][a-z0-9_]{0,39}(?:\.[A-Za-z0-9_]+)+')
 PLAN_FIELDS = {'title', 'steps', 'assistant_calls', 'tool_estimate', 'evaluate', 'report', 'extend'}
 STEP_FIELDS = {'id', 'title', 'operation', 'arguments', 'options', 'after', 'when'}
@@ -54,7 +55,9 @@ PLAN_TOOL = {
                 'assistant_calls': {'type': 'integer', 'description': 'Cumulative ceiling of calls to the target assistant for the whole task.'},
                 'tool_estimate': {'type': 'integer'},
                 'evaluate': {'type': 'boolean', 'description': 'true approves your own evaluation of the runs this plan produces.'},
-                'report': {'type': 'object', 'description': 'Only when a report is requested: {"title": "...", "assistant_id": "7"}.'},
+                'report': {'type': 'object', 'description': 'Only for a requested report. Supply title and assistant_id. '
+                           'Add analysis_id only for a student activity analysis with a verified draft. '
+                           'For tests, LAMB supplies the answered runs automatically.'},
             },
             'required': ['title', 'steps'],
         },
@@ -147,13 +150,28 @@ def render_step(step, known_steps):
     if contract is not None and not contract[0] <= len(arguments) <= contract[1]:
         expected = str(contract[0]) if contract[0] == contract[1] else f'{contract[0]} to {contract[1]}'
         problems.append({'field': 'arguments', 'problem': f'{" ".join(tokens)} takes {expected} positional value(s); {len(arguments)} given.'})
+    if key in {"assistant.create", "assistant.update"}:
+        from lamb.assistant_model_config import validate_model_role
+        selected = {k.replace("-", "_"): v for k, v in options.items()
+                    if isinstance(k, str) and v is not False and v is not None}
+        try:
+            if "model-role" in options and "model_role" in options:
+                raise ValueError("Provide model_role only once.")
+            validate_model_role(selected)
+        except ValueError as exc:
+            problems.append({"field": "options.model_role", "problem": str(exc)})
     accepted = set(contract[2].split()) if contract is not None else None
+    supplied = set()
     for name, value in options.items():
         field = f'options.{name}'
         if not isinstance(name, str) or not re.fullmatch(r'[a-z][a-z0-9_-]*', name) or name in {'help', 'h', 'json'}:
             problems.append({'field': field, 'problem': 'Not an option name. Write it without dashes, for example system_prompt.'})
             continue
         flag = '--' + name.replace('_', '-')
+        if flag in supplied:
+            problems.append({'field': field, 'problem': f'Option {flag} occurs twice. Use a single spelling.'})
+            continue
+        supplied.add(flag)
         if accepted is not None and name.replace('-', '_') not in {a.replace('-', '_') for a in accepted}:
             listed = ', '.join(sorted(a.replace('-', '_') for a in accepted)) or 'none'
             problems.append({'field': field, 'problem': f'{" ".join(tokens)} has no option "{name}". Its options: {listed}.'})
@@ -197,12 +215,15 @@ def plan_from_structure(payload):
     if not isinstance(extend, bool):
         problems.append({'step': None, 'field': 'extend', 'problem': 'Expected true or false.'})
         extend = False
+    problem = report_problem(payload.get('report'))
+    if problem:
+        problems.append({'step': None, 'field': problem[0], 'problem': problem[1]})
     raw = payload.get('steps')
     if not isinstance(raw, list) or not raw:
         return None, extend, problems + [{'step': None, 'field': 'steps', 'problem': 'Give at least one step.'}]
     steps, known = [], set()
     for index, item in enumerate(raw):
-        label = item.get('id') if isinstance(item, dict) and isinstance(item.get('id'), str) and item.get('id') else f'#{index + 1}'
+        label = item.get('id') if isinstance(item, dict) and isinstance(item.get('id'), str) and STEP_ID.fullmatch(item['id']) else f'#{index + 1}'
         if not isinstance(item, dict):
             problems.append({'step': label, 'field': 'step', 'problem': 'Each step is an object with id and operation.'})
             continue
@@ -213,10 +234,9 @@ def plan_from_structure(payload):
             problems.append({'step': label, 'field': 'id', 'problem': 'This id is already used by an earlier step.'})
         after, when = item.get('after'), item.get('when', 'success')
         # In an extension an earlier step may belong to the approved plan; that is checked when the plan is prepared.
-        if after is not None and not extend and after not in known:
-            problems.append({'step': label, 'field': 'after', 'problem': f'"{after}" is not an earlier step of this plan.'})
-        if when not in ('success', 'failure', 'always'):
-            problems.append({'step': label, 'field': 'when', 'problem': 'Use success, failure or always.'})
+        problem = dependency_problem(after, when, known if not extend else _AnyStep())
+        if problem:
+            problems.append({'step': label, 'field': problem[0], 'problem': problem[1]})
         if 'title' in item and not isinstance(item['title'], str):
             problems.append({'step': label, 'field': 'title', 'problem': 'Expected text.'})
         command, found = render_step(item, known if not extend else _AnyStep())
