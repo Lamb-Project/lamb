@@ -787,29 +787,29 @@ class MarkItDownPlusPlugin(IngestPlugin):
     
     def _chunk_by_page(self, content: str, pages_per_chunk: int = 1) -> Tuple[List[str], List[Dict], bool]:
         """Split content by page markers."""
-        combined_pattern = '|'.join(self.PAGE_PATTERNS)
-        parts = re.split(f'({combined_pattern})', content, flags=re.MULTILINE)
-        
-        pages = []
-        current_page = []
-        
-        for part in parts:
-            if part is None:
-                continue
-            is_marker = any(re.match(pattern, part) for pattern in self.PAGE_PATTERNS)
-            if is_marker:
-                if current_page:
-                    pages.append('\n'.join(current_page))
-                current_page = [part]
-            else:
-                current_page.append(part)
-        
-        if current_page:
-            pages.append('\n'.join(current_page))
-        
-        if len(pages) <= 1:
+        # The patterns carry their own capture groups, so the split has to be
+        # driven by finditer: `re.split` with a capturing group returns every
+        # group as its own element, which put each marker's page number into the
+        # passage as a line of its own (#654).
+        combined_pattern = '|'.join(f'(?:{pattern})' for pattern in self.PAGE_PATTERNS)
+        markers = list(re.finditer(combined_pattern, content, flags=re.MULTILINE))
+
+        if len(markers) <= 1:
             return [], [], False
-        
+
+        # A page runs from its marker to the next one. Text before the first
+        # marker is the document's preamble, so it belongs to page 1; counting it
+        # as a page of its own shifted every page_range by one (#654).
+        pages = []
+        for index, marker in enumerate(markers):
+            end = markers[index + 1].start() if index + 1 < len(markers) else len(content)
+            pages.append(content[marker.start():end].strip())
+
+        preamble = content[:markers[0].start()].strip()
+        if preamble:
+            pages[0] = f'{preamble}\n\n{pages[0]}'.strip()
+
+        pages_per_chunk = max(1, pages_per_chunk)
         chunks = []
         metadata = []
         for i in range(0, len(pages), pages_per_chunk):
