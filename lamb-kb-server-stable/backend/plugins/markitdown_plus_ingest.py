@@ -24,6 +24,7 @@ import re
 import json
 import uuid
 import base64
+from bisect import bisect_left
 import shutil
 import logging
 import time
@@ -272,9 +273,9 @@ class MarkItDownPlusPlugin(IngestPlugin):
                 "min": 100,
                 "max": 10000,
                 "required": False,
-                "visible_when": {"chunking_mode": ["standard"]},
+                "visible_when": {"chunking_mode": ["standard", "by_section"]},
                 "ui_hint": "slider",
-                "help_text": "Larger chunks preserve more context but may exceed LLM token limits."
+                "help_text": "Maximum target size. Indivisible Markdown lines may exceed this size."
             },
             "chunk_overlap": {
                 "type": "integer",
@@ -823,148 +824,147 @@ class MarkItDownPlusPlugin(IngestPlugin):
         
         return chunks, metadata, True
     
-    def _chunk_by_section(self, content: str, split_level: int = 2, 
-                          sections_per_chunk: int = 1) -> Tuple[List[str], List[Dict], bool]:
-        """Split content by heading structure with hierarchical context preservation.
-        
-        This implements smart section chunking where:
-        - Chunks are created at the specified heading level
-        - Parent headings (titles only) are preserved for context
-        - Sections from different parents are never mixed
-        - Intro text before first heading goes to first chunk only
-        
-        Args:
-            content: Markdown content
-            split_level: Heading level to split on (1-6)
-            sections_per_chunk: Number of sections at that level per chunk
-            
-        Returns:
-            Tuple of (chunks, metadata list, success flag)
-        """
-        lines = content.split('\n')
-        
-        # Parse document into a tree structure
-        # Each node: {level: int, title: str, content: [], children: [], parent: node}
-        root = {'level': 0, 'title': '', 'content': [], 'children': [], 'parent': None}
-        current_node = root
-        heading_pattern = re.compile(r'^(#{1,6})\s+(.+)$')
-        
-        for line in lines:
-            match = heading_pattern.match(line)
-            if match:
-                level = len(match.group(1))
-                title = line
-                
-                # Find the right parent for this heading
-                while current_node['level'] >= level and current_node['parent']:
-                    current_node = current_node['parent']
-                
-                # Create new node
-                new_node = {
-                    'level': level,
-                    'title': title,
-                    'content': [],
-                    'children': [],
-                    'parent': current_node
+    @staticmethod
+    def _section_markers(content: str, *, plain_text: bool = False):
+        """Find Markdown headings and numbered page markers at source offsets."""
+        heading = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+|$)")
+        fence_marker = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+        page_marker = re.compile(r"^\s*(?:<!-- (?:Page|Slide) (\d+) -->|\[Page (\d+)\])\s*$")
+        headings, pages = [], []
+        fence = None
+        offset = 0
+        for raw in content.splitlines(keepends=True):
+            start, offset = offset, offset + len(raw)
+            line = raw.rstrip("\r\n")
+            if not plain_text:
+                marker = fence_marker.match(line)
+                if fence is not None:
+                    if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
+                        fence = None
+                    continue
+                if marker and (marker[1][0] == "~" or "`" not in marker[2]):
+                    fence = marker[1]
+                    continue
+                match = heading.match(line)
+                if match:
+                    headings.append((start, len(match[1]), line.strip()))
+            page = page_marker.match(line)
+            if page:
+                pages.append((start, page[1] or page[2]))
+        return headings, pages
+
+    @staticmethod
+    def _section_slice_end(text: str, start: int, stop: int, max_chars: int) -> int:
+        """Prefer whole lines; split oversized prose without dropping source text."""
+        limit = min(stop, start + max_chars)
+        if limit == stop:
+            return stop
+
+        newline = text.rfind("\n", start, limit)
+        if newline >= start:
+            return newline + 1
+
+        newline = text.find("\n", limit, stop)
+        line_end = stop if newline == -1 else newline + 1
+        # Keep image links, table rows, and literal code lines intact.
+        if text.find("![", start, line_end) >= 0 or text.startswith(
+            (" ", "\t", "|", "```", "~~~"), start
+        ):
+            return line_end
+
+        spaces = list(re.finditer(r"\s+", text[start:limit]))
+        if spaces and spaces[-1].start() > 0:
+            return start + spaces[-1].end()
+        match = re.search(r"\s", text[limit:line_end])
+        return limit + match.end() if match else line_end
+
+    def _emit_section_chunks(self, content, ranges, pages, max_chars):
+        """Emit contiguous source slices and carry page and heading context."""
+        if max_chars < 1:
+            raise ValueError("chunk_size must be positive")
+        chunks, metadata = [], []
+        page_index = 0
+        page = None
+        for start, end, parents, headings, intro in ranges:
+            position = start
+            heading_offsets = [offset for offset, _ in headings]
+            while position < end:
+                while page_index < len(pages) and pages[page_index][0] <= position:
+                    page = pages[page_index][1]
+                    page_index += 1
+                page_end = pages[page_index][0] if page_index < len(pages) else end
+                stop = min(end, page_end)
+                section_index = bisect_left(heading_offsets, position)
+                current_section = headings[section_index - 1][1] if section_index else intro
+                previous_section = section_index > 0 and (
+                    section_index == len(headings) or heading_offsets[section_index] != position
+                )
+                context = parents[:]
+                if current_section and position != start and (previous_section or intro):
+                    context.append(current_section)
+                while context and len("\n".join(context)) + 2 >= max_chars // 2:
+                    context.pop(0)
+                prefix = "\n".join(context) + "\n\n" if context else ""
+                finish = self._section_slice_end(content, position, stop, max_chars - len(prefix))
+                piece = content[position:finish]
+                position = finish
+                if not piece.strip():
+                    continue
+
+                chunks.append(prefix + piece.strip("\r\n"))
+                first = section_index - 1 if previous_section else section_index
+                last = bisect_left(heading_offsets, finish)
+                titles = [title for _, title in headings[first:last]]
+                details = {
+                    "section_count": len(titles),
+                    "parent_path": " > ".join(parents),
                 }
-                current_node['children'].append(new_node)
-                current_node = new_node
-            else:
-                current_node['content'].append(line)
-        
-        # Collect all nodes at the target level
-        def collect_nodes_at_level(node, target_level, path=[]):
-            """Collect nodes at target level with their parent path."""
-            results = []
-            
-            new_path = path + [node] if node['level'] > 0 else path
-            
-            if node['level'] == target_level:
-                results.append({
-                    'node': node,
-                    'path': new_path[:-1],  # Parents only (exclude self)
-                    'parent_key': tuple(n['title'] for n in new_path[:-1])  # For grouping
-                })
-            
-            for child in node['children']:
-                results.extend(collect_nodes_at_level(child, target_level, new_path))
-            
-            return results
-        
-        target_nodes = collect_nodes_at_level(root, split_level)
-        
-        # If no nodes at target level, fall back
-        if not target_nodes:
-            logger.warning(f"[markitdown_plus] No H{split_level} headings found, falling back to standard")
+                if titles:
+                    details["section_titles"] = titles
+                if page is not None:
+                    details["page_range"] = page
+                metadata.append(details)
+        return chunks, metadata
+
+    def _chunk_by_section(
+        self, content: str, split_level: int = 2, sections_per_chunk: int = 1,
+        *, max_chars: int = 1000
+    ) -> Tuple[List[str], List[Dict], bool]:
+        """Split all source ranges in order, not just matching heading nodes."""
+        headings, pages = self._section_markers(content)
+        if not any(level == split_level for _, level, _ in headings):
             return [], [], False
-        
-        # Group nodes by parent (never mix sections from different parents)
-        from collections import defaultdict
-        groups = defaultdict(list)
-        for item in target_nodes:
-            groups[item['parent_key']].append(item)
-        
-        # Build chunks
-        chunks = []
-        metadata = []
-        
-        def node_to_text(node, include_children=True):
-            """Convert a node to text."""
-            lines = []
-            if node['title']:
-                lines.append(node['title'])
-            lines.extend(node['content'])
-            if include_children:
-                for child in node['children']:
-                    lines.extend(node_to_text(child, include_children=True).split('\n'))
-            return '\n'.join(lines)
-        
-        def get_context_headers(path, include_intro=False):
-            """Get parent headers as context (titles only)."""
-            context = []
-            for i, node in enumerate(path):
-                if node['title']:
-                    context.append(node['title'])
-                # Include intro text only for first chunk of first parent
-                if include_intro and i == 0 and node['content']:
-                    # Only include if this is actual intro content
-                    intro = '\n'.join(node['content']).strip()
-                    if intro:
-                        context.append(intro)
-            return context
-        
-        first_chunk = True
-        for parent_key, items in groups.items():
-            # Process sections in this parent group
-            for i in range(0, len(items), sections_per_chunk):
-                batch = items[i:i + sections_per_chunk]
-                
-                chunk_lines = []
-                section_titles = []
-                
-                # Add context headers (parent titles)
-                # Only include intro text in the very first chunk
-                context = get_context_headers(batch[0]['path'], include_intro=first_chunk)
-                chunk_lines.extend(context)
-                first_chunk = False
-                
-                # Add the actual sections
-                for item in batch:
-                    section_text = node_to_text(item['node'])
-                    chunk_lines.append(section_text)
-                    section_titles.append(item['node']['title'])
-                
-                chunk_text = '\n\n'.join(chunk_lines).strip()
-                if chunk_text:
-                    chunks.append(chunk_text)
-                    metadata.append({
-                        'section_titles': section_titles,
-                        'section_count': len(batch),
-                        'parent_path': ' > '.join(n['title'] for n in batch[0]['path'] if n['title'])
-                    })
-        
+
+        boundaries = [(start, level, title) for start, level, title in headings if level <= split_level]
+        # A start offset is a parent identity even when two parents have the same title.
+        parent_stack = []
+        ranges = []
+        group_key = None
+        if boundaries[0][0]:
+            ranges.append((0, boundaries[0][0], [], [], None))
+
+        for index, (start, level, title) in enumerate(boundaries):
+            end = boundaries[index + 1][0] if index + 1 < len(boundaries) else len(content)
+            while parent_stack and parent_stack[-1][1] >= level:
+                parent_stack.pop()
+            parents = [entry[2] for entry in parent_stack]
+            if level < split_level:
+                ranges.append((start, end, parents, [], title))
+                parent_stack.append((start, level, title))
+                group_key = None
+                continue
+
+            key = tuple(entry[0] for entry in parent_stack)
+            if key == group_key and len(ranges[-1][3]) < sections_per_chunk:
+                group_start, _, _, sections, _ = ranges[-1]
+                ranges[-1] = (group_start, end, parents, [*sections, (start, title)], None)
+            else:
+                ranges.append((start, end, parents, [(start, title)], None))
+            group_key = key
+
+        chunks, metadata = self._emit_section_chunks(content, ranges, pages, max_chars)
         return chunks, metadata, True
-    
+
     def _save_markdown(self, file_path: Path, content: str) -> str:
         """Save the processed markdown content."""
         md_output_path = file_path.with_suffix('.md')
@@ -1177,21 +1177,42 @@ class MarkItDownPlusPlugin(IngestPlugin):
                 logger.warning("[markitdown_plus] No page markers, falling back to standard")
                 chunking_mode = "standard"
         
+        section_fallback = None
         if chunking_mode == "by_section":
-            chunks, chunk_metadata_list, success = self._chunk_by_section(
-                content, split_on_heading, headings_per_chunk
-            )
+            # The PyMuPDF extractor provides plain page text, not heading roles.
+            if use_pymupdf_for_pdf:
+                success = False
+                section_fallback = "PDF text has no verified heading structure"
+            else:
+                chunks, chunk_metadata_list, success = self._chunk_by_section(
+                    content, split_on_heading, headings_per_chunk, max_chars=chunk_size
+                )
             if success:
                 strategy_metadata = {
                     "chunking_strategy": "by_section",
                     "split_on_heading": split_on_heading,
-                    "headings_per_chunk": headings_per_chunk
+                    "headings_per_chunk": headings_per_chunk,
+                    "chunk_size": chunk_size,
                 }
                 stats.chunking_strategy = "by_section"
             else:
-                logger.warning("[markitdown_plus] No headings found, falling back to standard")
-                chunking_mode = "standard"
-        
+                section_fallback = section_fallback or f"No structural H{split_on_heading} headings found"
+                logger.warning("[markitdown_plus] %s; splitting the complete document", section_fallback)
+                self.report_progress(kwargs, 3, 5, f"{section_fallback}; splitting the complete document")
+                _, pages = self._section_markers(content, plain_text=use_pymupdf_for_pdf)
+                if pages:
+                    chunks, chunk_metadata_list = self._emit_section_chunks(
+                        content, [(0, len(content), [], [], None)], pages, chunk_size
+                    )
+                    chunking_mode = "page_aware_fallback"
+                    stats.chunking_strategy = chunking_mode
+                    strategy_metadata = {
+                        "chunking_strategy": chunking_mode,
+                        "chunk_size": chunk_size,
+                    }
+                else:
+                    chunking_mode = "standard"
+
         if chunking_mode == "standard" and not chunks:
             chunks = self._chunk_standard(content, chunk_size=chunk_size, 
                                           chunk_overlap=chunk_overlap, splitter_type=splitter_type)
@@ -1203,6 +1224,9 @@ class MarkItDownPlusPlugin(IngestPlugin):
             }
             stats.chunking_strategy = f"standard_{splitter_type.lower()}"
         
+        if section_fallback:
+            strategy_metadata["chunking_fallback"] = section_fallback
+
         # Calculate chunk statistics
         stats.calculate_chunk_stats(chunks)
         stats.end_stage(f"{len(chunks)} chunks ({chunking_mode})")
