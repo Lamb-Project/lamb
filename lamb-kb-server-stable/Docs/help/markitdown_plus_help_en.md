@@ -127,7 +127,7 @@ Your document needs to be divided into smaller pieces for the AI to search effec
 - Split on heading: **2**
 - Sections per chunk: **1**
 
-**Why:** Respects the paper's structure (Abstract, Introduction, Methods, etc.), keeps figures accessible.
+**Why:** When the converter supplies structured headings, this keeps headings and figures together. PDF extraction that only supplies page text instead splits all text by page, retaining page numbers and extracted figures.
 
 ---
 
@@ -149,7 +149,9 @@ Your document needs to be divided into smaller pieces for the AI to search effec
 
 ### Q: What happens if I choose "By Section" but my document has no headings?
 
-The system automatically falls back to "Standard" mode. You'll get evenly-sized chunks instead.
+By Section keeps introductions and branches without a matching heading. It uses the chunk-size setting for large sections, preserving indivisible Markdown lines such as image links. If there is no matching structural heading, it falls back to a complete split: Standard for ordinary text, or page-aware chunks when numbered page markers are available. The reason is recorded in the chunk metadata.
+
+If an earlier By Section import omitted content, re-upload the original file using the corrected importer to rebuild its chunks. Verify the new import before removing the old source and its embeddings; existing chunks are not updated automatically.
 
 ### Q: How do I know which chunk size to use?
 
