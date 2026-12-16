@@ -250,11 +250,20 @@
     let templatesTotalItems = $state(0);
 
     // --- Functions --- 
+    // A detail read can still finish after a teacher has started a new draft.
+    // Leaving the detail view supersedes the request just like selecting another ID.
+    let detailFetchSeq = 0;
+    function leaveDetail() {
+        detailFetchSeq++;
+        lastAttemptedId = null;
+        selectedAssistantData = null;
+        loadingDetail = false;
+    }
+
     /** Sets the view to the assistant creation form */
     function showCreateForm() {
         console.log("Navigating to create form");
-        selectedAssistantData = null; // Clear any selected data
-        lastAttemptedId = null; // Reset guard to allow re-fetching same assistant later
+        leaveDetail();
         currentView = 'create';
         startEditMode = false; // Ensure not starting in edit for create
         // Navigate to assistants path with query param
@@ -264,6 +273,7 @@
     /** Sets the view back to the list */
     function showList() {
         console.log("Navigating back to list view (assistants base path)");
+        leaveDetail();
         currentView = 'list';
         startEditMode = false; // Ensure not starting in edit for list
         // Navigate to assistants base path without query params
@@ -273,8 +283,7 @@
     /** Sets the view to shared assistants */
     function showSharedAssistants() {
         console.log("Navigating to shared assistants view");
-        selectedAssistantData = null; // Clear any selected data
-        lastAttemptedId = null; // Reset guard to allow re-fetching same assistant later
+        leaveDetail();
         currentView = 'shared';
         startEditMode = false;
         // Navigate to assistants path with shared view query param
@@ -284,24 +293,18 @@
     /** Sets the view to templates */
     function showTemplates() {
         console.log("Navigating to templates view");
-        selectedAssistantData = null; // Clear any selected data
-        lastAttemptedId = null; // Reset guard to allow re-fetching same assistant later
+        leaveDetail();
         currentView = 'templates';
         startEditMode = false;
         // Navigate to assistants path with templates view query param
         goto(`${base}/assistants?view=templates`, { replaceState: true });
     }
 
-    /** Fetches assistant details */
     /**
+     * Only the latest request for the active view may navigate (#352, M12).
      * @param {number} id
      * @param {boolean} forceRefresh - Force refresh even if ID is the same (used after updates)
      */
-    // Tag every fetchAssistantDetail call so a slow earlier request that
-    // resolves AFTER a newer one cannot overwrite the now-current selection
-    // with stale data. (#352, M12)
-    let detailFetchSeq = 0;
-
     async function fetchAssistantDetail(id, forceRefresh = false) {
         if (lastAttemptedId === id && !forceRefresh) return; // Skip if same ID unless forcing refresh
         lastAttemptedId = id;
@@ -448,6 +451,7 @@
     });
 
     onDestroy(() => {
+        detailFetchSeq++;
         if (browser) window.removeEventListener('focus', refreshPublicationUsage);
         console.log("Assistants page unmounting");
         if (unsubscribePage) {
