@@ -1,5 +1,7 @@
 <script>
+    import { tick } from 'svelte';
     import { _, locale } from '$lib/i18n';
+    import { captureFocus, restoreFocus, trapFocus } from '$lib/utils/modalA11y.js';
 
     // --- Props ---
     let {
@@ -54,6 +56,35 @@
     let displayConfirmText = $derived(confirmText || (localeLoaded ? $_('common.confirm', { default: 'Confirm' }) : 'Confirm'));
     let displayCancelText = $derived(cancelText || (localeLoaded ? $_('common.cancel', { default: 'Cancel' }) : 'Cancel'));
 
+    // --- Focus management ---
+    /** @type {HTMLElement|null} */
+    let previousFocus = null;
+    /** @type {{ destroy: () => void }|null} */
+    let focusTrapHandle = null;
+    /** @type {HTMLElement|undefined} */
+    let dialogPanel = $state();
+    let wasOpen = false;
+
+    $effect(() => {
+        if (isOpen && !wasOpen) {
+            wasOpen = true;
+            previousFocus = captureFocus();
+            tick().then(() => {
+                if (!isOpen || !dialogPanel) return;
+                focusTrapHandle?.destroy();
+                focusTrapHandle = trapFocus(dialogPanel);
+                const first = dialogPanel.querySelector('button:not([disabled])');
+                if (first instanceof HTMLElement) first.focus();
+            });
+        } else if (!isOpen && wasOpen) {
+            wasOpen = false;
+            focusTrapHandle?.destroy();
+            focusTrapHandle = null;
+            restoreFocus(previousFocus);
+            previousFocus = null;
+        }
+    });
+
     // --- Functions ---
     function handleConfirm() {
         if (isLoading) return;
@@ -93,10 +124,12 @@
     <!-- Modal Panel -->
     <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
         <div 
+            bind:this={dialogPanel}
             class="relative bg-white rounded-lg shadow-xl overflow-hidden max-w-md w-full border border-gray-300 mx-2" 
             role="dialog" 
             aria-modal="true" 
             aria-labelledby="modal-title-confirm"
+            tabindex="-1"
         >
             <!-- Modal Header -->
             <div class="px-4 py-3 sm:px-6 border-b flex items-center {styles.headerBg} {styles.headerBorder}">
