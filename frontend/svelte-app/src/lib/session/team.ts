@@ -16,13 +16,16 @@ export type TeamSession = {
     team: Team & { display_name: string; kind: 'instructor' | 'student' | 'creator' };
     email: string;
     personal: boolean;
+    support?: true;
     expires_at: number;
 };
 
 const key = 'lamb-team-v1';
 
 function valid(value: TeamSession | null): value is TeamSession {
-    return !!value && /^lwt_[\w-]{43}$/.test(value.token) && !!value.team?.team_id
+    if (!value) return false;
+    const pattern = value.support === true ? /^lwt_[\w-]{43}\.[a-f0-9]{32}$/ : /^lwt_[\w-]{43}$/;
+    return pattern.test(value.token) && !!value.team?.team_id
         && !!value.team.member_id && typeof value.personal === 'boolean'
         && Number.isSafeInteger(value.expires_at) && !!value.email?.endsWith('@lamb-team.invalid');
 }
@@ -83,7 +86,7 @@ export function leaveTeam() {
     void fetch(getApiUrl('/teams/session'), {
         method: 'DELETE', headers: { Authorization: 'Bearer ' + workspace.token }, keepalive: true
     }).catch(() => {});
-    window.location.replace(base + (workspace.personal ? '/teams' : '/teams?closed=1'));
+    window.location.replace(base + (workspace.support ? '/assistants' : workspace.personal ? '/teams' : '/teams?closed=1'));
 }
 
 export async function checkTeam() {
@@ -95,7 +98,8 @@ export async function checkTeam() {
         if (response.ok) {
             const profile: TeamSession = await response.json();
             if (profile.team.member_id === workspace.team.member_id && profile.team.team_id === workspace.team.team_id
-                && profile.team.role === workspace.team.role && profile.email === workspace.email) return true;
+                && profile.team.role === workspace.team.role && profile.email === workspace.email
+                && profile.support === workspace.support) return true;
         } else if (response.status >= 500) throw Error('Team service unavailable');
     }
     leaveTeam();

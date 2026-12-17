@@ -52,7 +52,7 @@ def level(auth, assistant_id: int) -> str:
     or 'none'."""
     from lamb.database_manager import LambDatabaseManager
     access = auth.can_access_assistant(assistant_id)
-    if access == "owner" or auth.is_system_admin:
+    if access == "owner" or (access == "org_admin" and auth.is_system_admin):
         return "full"
     if teaches(LambDatabaseManager(), auth, assistant_id):
         return "activity"

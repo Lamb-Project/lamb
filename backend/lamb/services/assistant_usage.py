@@ -2,6 +2,8 @@
 from contextlib import closing
 import sqlite3
 
+from lamb.teams import PERSONAL_ASSISTANT, team_owner
+
 
 def assistant_usage(db, organization_id, *, owner=None, all_organizations=False):
     """One read for a verified admin scope. Never infer global access from a missing ID.
@@ -32,7 +34,7 @@ def assistant_usage(db, organization_id, *, owner=None, all_organizations=False)
             SELECT a.id, a.name, a.description, a.owner, a.created_at, a.organization_id,
                    org.slug AS organization
             FROM {p}assistants a JOIN {p}organizations org ON org.id=a.organization_id
-            WHERE {where}
+            WHERE {where} AND {PERSONAL_ASSISTANT}
         ), chats AS (
             SELECT c.assistant_id, 'activity:' || c.user_id AS participant,
                    c.updated_at, {messages} AS message_count
@@ -74,6 +76,11 @@ def assistant_usage(db, organization_id, *, owner=None, all_organizations=False)
 
 def add_profile_usage(db, profile):
     """Enrich an authorized administrator's view, leaving the personal profile alone."""
+    # The recipient can open an explicit share. Viewing that person's profile
+    # as an administrator is a different operation.
+    for section in profile.get("shared_with_me", {}).values():
+        visible = [item for item in section["items"] if not team_owner(item.get("owner_email"))]
+        section.update(items=visible, total=len(visible))
     organization_id = (profile.get("organization") or {}).get("id")
     owner = profile["user"].get("email")
     resource = profile["owned"]["assistants"]

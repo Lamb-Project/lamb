@@ -11,6 +11,7 @@ import time
 from fastapi import HTTPException
 
 from lamb import lti_access
+from lamb.teams import TEAM_SUFFIX
 
 
 @dataclass(frozen=True)
@@ -160,7 +161,7 @@ def create(db, actor, name):
         org = own["organization_id"]
         stamp = now()
         # A non-login owner for the existing resource APIs. No password, role grant or LMS link.
-        email = f"team-{secrets.token_hex(16)}@lamb-team.invalid"
+        email = f"team-{secrets.token_hex(16)}{TEAM_SUFFIX}"
         team_id = c.execute(f"""INSERT INTO {p}Creator_users
             (organization_id,user_email,user_name,user_type,user_config,created_at,updated_at,enabled,auth_provider,role)
             VALUES (?,?,?,'creator','{{}}',?,?,0,'team','user')""", (org, email, "Team · " + name, stamp, stamp)).lastrowid

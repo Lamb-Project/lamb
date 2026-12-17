@@ -1,12 +1,14 @@
-"""Manage Team membership from a personal Creator session."""
-from typing import Annotated
+"""Team management for individual Creators and a separate, read-only administrator directory."""
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from lamb.auth_context import AuthContext, get_auth_context
 from lamb.database_manager import LambDatabaseManager
-from lamb.teams import service as teams, workspace
+from lamb.teams import directory, service as teams, workspace
+
+from .list_page import ListPage
 
 
 def private(response: Response):
@@ -51,6 +53,32 @@ def set_creation(auth: Caller, body: Creation, org: str | None = None):
     target = organization(auth, org)
     teams.set_enabled(db, target["id"], body.enabled)
     return {"enabled": body.enabled}
+
+
+class TeamSummary(BaseModel):
+    team_id: int
+    name: str
+    member_count: int
+
+
+class MemberSummary(BaseModel):
+    display_name: str
+    role: Literal["owner", "member"]
+
+
+@router.get("/admin/org-admin/teams", response_model=ListPage[TeamSummary])
+def organization_teams(auth: Caller, org: str | None = None, search: str | None = Query(None, max_length=100),
+                       limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0, lt=2**63)):
+    """List Teams hosted here, including when creation is disabled. Counts include the owner."""
+    return directory.list_teams(db, organization(auth, org)["id"], search=search, limit=limit, offset=offset)
+
+
+@router.get("/admin/org-admin/teams/{team_id}/members", response_model=ListPage[MemberSummary])
+def organization_team_members(auth: Caller, team_id: Annotated[int, Path(ge=1, lt=2**63)],
+                              org: str | None = None, limit: int = Query(20, ge=1, le=100),
+                              offset: int = Query(0, ge=0, lt=2**63)):
+    """Current display names and roles only. The owner is listed first."""
+    return directory.list_members(db, organization(auth, org)["id"], team_id, limit=limit, offset=offset)
 
 
 @router.get("/teams")

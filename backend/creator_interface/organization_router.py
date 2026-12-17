@@ -8,6 +8,7 @@ import sqlite3
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response
 from lamb.services.assistant_usage import add_profile_usage, assistant_usage
+from lamb.teams import team_owner
 from lamb.moodle.connection import public_user_config
 from fastapi import APIRouter, HTTPException, Depends, Query, Request
 from fastapi.security import HTTPBearer
@@ -4067,7 +4068,7 @@ class AssistantUsageList(BaseModel):
     tags=["Organization Admin - Assistant Management"],
     summary="List assistant metadata and aggregate usage",
     response_model=AssistantUsageList,
-    description="""One row per assistant with saved Creator chats and chats in active
+    description="""One row per personal assistant with saved Creator chats and chats in active
     activities. Includes archived conversations. Message counts cover all saved history
     entries and are null for unreadable histories. Participants are distinct Creator or
     activity accounts, not verified people across courses. Last activity is the most
@@ -4856,8 +4857,8 @@ async def update_lti_activity(activity_id: int, request: Request, auth: AuthCont
 @router.get(
     "/cost-overview",
     tags=["Organization Management"],
-    summary="Get cost and token usage overview for all assistants (Admin Only)",
-    description="Returns all assistants with their aggregate token counts, estimated USD cost, and quota config. System admin only.",
+    summary="Get costs for personal assistants and aggregate Team usage (Admin Only)",
+    description="System administrators see personal assistants and a single combined cost and token total for Teams.",
     dependencies=[Depends(security)],
     responses={
         401: {"description": "Invalid authentication"},
@@ -4865,14 +4866,19 @@ async def update_lti_activity(activity_id: int, request: Request, auth: AuthCont
     }
 )
 async def get_cost_overview(request: Request):
-    """Return cost and usage summary for every assistant. System admin only."""
+    """Keep Team consumption in the totals without identifying private resources."""
     try:
         await verify_admin_access(request)
 
         rows = db_manager.get_all_assistants_with_usage()
 
         result = []
+        team_totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0}
         for row in rows:
+            if team_owner(row.get("owner")):
+                for key in team_totals:
+                    team_totals[key] += row[key] or 0
+                continue
             # Parse quota fields from api_callback JSON
             raw_meta = row.get("api_callback") or "{}"
             try:
@@ -4938,7 +4944,8 @@ async def get_cost_overview(request: Request):
                 "quota_exceeded": quota_exceeded,
             })
 
-        return {"assistants": result, "count": len(result)}
+        team_totals["cost_usd"] = round(team_totals["cost_usd"], 6)
+        return {"assistants": result, "count": len(result), "team_totals": team_totals}
     except HTTPException:
         raise
     except Exception as e:
@@ -4970,7 +4977,7 @@ async def update_assistant_quota(assistant_id: int, body: QuotaUpdate, request: 
 
         # Verify assistant exists
         assistant_data = db_manager.get_assistant_by_id_with_publication(assistant_id)
-        if not assistant_data:
+        if not assistant_data or team_owner(assistant_data.get("owner")):
             raise HTTPException(status_code=404, detail="Assistant not found")
 
         success = db_manager.update_assistant_quota(

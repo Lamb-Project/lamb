@@ -21,6 +21,13 @@ export async function enterTeam(id: number) {
     openTeam(session);
 }
 
+// Preserve the administrator's return path if support ends during the request.
+export function supportView(id: number, token: string): Promise<TeamSession> {
+    return apiJson('/teams/' + id + '/session', {
+        method: 'POST', skipAuth: true, headers: { Authorization: 'Bearer ' + token }, cache: 'no-store'
+    });
+}
+
 export function createTeam(name: string): Promise<Team> {
     return apiJson('/teams', { method: 'POST', body: JSON.stringify({ name }) });
 }
@@ -48,4 +55,26 @@ export function removeMember(id: number, member: number): Promise<null> {
 export function teamSettings(org: string, enabled?: boolean): Promise<{ enabled: boolean }> {
     return apiJson('/admin/org-admin/settings/teams?org=' + encodeURIComponent(org),
         enabled === undefined ? {} : { method: 'PUT', body: JSON.stringify({ enabled }) });
+}
+
+export type DirectoryTeam = { team_id: number; name: string; member_count: number };
+type DirectoryMember = { display_name: string; role: 'owner' | 'member' };
+export type DirectoryPage = { rows: (DirectoryTeam | DirectoryMember)[]; total: number };
+
+export async function directoryPage(org: string, token: string, team: number | undefined,
+    search: string, offset: number, limit: number, signal: AbortSignal): Promise<DirectoryPage> {
+    const params = new URLSearchParams({ org, limit: String(limit), offset: String(offset) });
+    if (!team && search) params.set('search', search);
+    const path = '/admin/org-admin/teams' + (team ? '/' + team + '/members' : '');
+    const response = await apiJson(path + '?' + params, { token, signal, cache: 'no-store' });
+    const page = response?.pagination, rows = response?.data;
+    if (!Number.isSafeInteger(page?.total) || page.total < 0 || page.offset !== offset || page.limit !== limit
+        || !Array.isArray(rows) || rows.length !== Math.max(0, Math.min(limit, page.total - offset))
+        || !rows.every(row => team
+            ? typeof row?.display_name === 'string' && ['owner', 'member'].includes(row.role)
+            : typeof row?.name === 'string' && Number.isSafeInteger(row.team_id) && row.team_id > 0
+                && Number.isSafeInteger(row.member_count) && row.member_count >= 0)) {
+        throw new Error('Invalid Team directory response');
+    }
+    return { rows, total: page.total };
 }

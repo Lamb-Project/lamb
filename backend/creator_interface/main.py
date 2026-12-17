@@ -35,6 +35,7 @@ from .takeover_router import router as takeover_router
 from .knowledges_router import router as knowledges_router
 from creator_interface.request_data import bulk_user_ids, positive_id, read_object
 from lamb.auth_context import AuthContext, get_auth_context
+from lamb.teams import team_owner
 import json
 from pydantic import BaseModel, EmailStr
 from pydantic import StrictInt
@@ -2464,8 +2465,10 @@ async def get_assistant_shares_endpoint(request: Request, assistant_id: int, aut
 
         # Check authorization: owner, system admin, or org admin
         is_owner = assistant.owner == user_email
-        if not is_owner and not auth.is_system_admin and not (
-                auth.is_org_admin and auth.organization.get("id") == assistant.organization_id):
+        can_administer = not team_owner(assistant.owner) and (
+            auth.is_system_admin or (auth.is_org_admin and auth.organization.get("id") == assistant.organization_id)
+        )
+        if not is_owner and not can_administer:
             logger.warning(f"User {user_email} denied access to shares for assistant {assistant_id}")
             raise HTTPException(
                 status_code=403,
@@ -2556,8 +2559,10 @@ async def update_assistant_shares_endpoint(
 
         # Check authorization: owner, system admin, or org admin
         is_owner = assistant.owner == user_email
-        if not is_owner and not auth.is_system_admin and not (
-                auth.is_org_admin and auth.organization.get("id") == assistant.organization_id):
+        can_administer = not team_owner(assistant.owner) and (
+            auth.is_system_admin or (auth.is_org_admin and auth.organization.get("id") == assistant.organization_id)
+        )
+        if not is_owner and not can_administer:
             logger.warning(f"User {user_email} denied update shares for assistant {assistant_id}")
             raise HTTPException(
                 status_code=403,

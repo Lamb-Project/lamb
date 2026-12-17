@@ -11,6 +11,7 @@
   import { isKbBasedRag } from '$lib/utils/ragProcessorHelpers.js';
   
   // Import new components and utilities
+  import { workspace } from '$lib/session/team';
   import AssistantAvailability from './AssistantAvailability.svelte';
   import Pagination from './common/Pagination.svelte';
   import FilterBar from './common/FilterBar.svelte';
@@ -501,7 +502,7 @@
                                 </button>
                                 <!-- Status badges -->
                                 <div class="mt-1 flex flex-wrap gap-1">
-                                    <AssistantAvailability {assistant} editable={!showShared} onsaved={() => loadAllAssistants()} />
+                                    <AssistantAvailability {assistant} editable={!workspace?.support && !showShared} onsaved={() => loadAllAssistants()} />
                                     {#if assistant.published}
                                         <span class="inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800 px-2 py-0.5">{localeLoaded ? $_('assistants.status.published', { default: 'Published' }) : 'Published'}</span>
                                     {:else}
@@ -559,7 +560,7 @@
                                         {@html IconExport}
                                     </button>
                                     <!-- Delete Button (Only show if not published - published assistants must be unpublished from detail view first) -->
-                                    {#if !assistant.published}
+                                    {#if !workspace?.support && !assistant.published}
                                         <button 
                                             onclick={() => handleDelete(assistant)}
                                             title={localeLoaded ? $_('assistants.actions.delete', { default: 'Delete' }) : 'Delete'} 

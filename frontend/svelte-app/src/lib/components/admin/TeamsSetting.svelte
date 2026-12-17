@@ -3,6 +3,8 @@
     import { locale } from '$lib/i18n';
     import { teamSettings } from '$lib/services/teams';
     import { teamText } from '$lib/utils/teams';
+    import { user } from '$lib/stores/userStore';
+    import TeamDirectory from './TeamDirectory.svelte';
 
     let { org }: { org: string } = $props();
     let t = $derived(teamText($locale));
@@ -38,5 +40,12 @@
     {#if saved}<p role="status" class="mt-2 text-sm text-emerald-700">{t.saved}</p>{/if}
     {#if error}
         <p role="alert" class="mt-2 text-sm text-red-700">{t.error} <button type="button" class="underline" onclick={() => update()}>{t.retry}</button></p>
+    {/if}
+    {#if $user.token}
+        {#key org}
+            {#key $user.token}
+                <TeamDirectory {org} token={$user.token} />
+            {/key}
+        {/key}
     {/if}
 </section>

@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional, Set
 
 from lamb.logging_config import get_logger
+from lamb.teams import PERSONAL_ASSISTANT
 
 logger = get_logger(__name__, component="ACCESS")
 
@@ -305,6 +306,7 @@ def assistant_ids(db, key: Key) -> Set[int]:
             return named & usable
         published = {r[0] for r in c.execute(f"""SELECT a.id FROM {p}assistants a JOIN {p}assistant_publish ap ON ap.assistant_id=a.id
             WHERE ap.oauth_consumer_name IS NOT NULL AND ap.oauth_consumer_name != 'null' AND a.owner != ?
+            AND {PERSONAL_ASSISTANT}
             {"AND a.organization_id = ?" if key.origin == "org_admin" else ""}""",
             (DELETED_OWNER, key.organization_id) if key.origin == "org_admin" else (DELETED_OWNER,))}
         return named & published
@@ -348,7 +350,12 @@ def describe(db, key_id: int) -> Optional[dict]:
             created_at, created_by, expires_at, last_used_at, revoked_at FROM {p}access_keys WHERE id=?""", (key_id,)).fetchone()
         if not row:
             return None
-        named = [r[0] for r in c.execute(f"SELECT assistant_id FROM {p}access_key_assistants WHERE key_id=? ORDER BY 1", (key_id,))]
+        if row["origin"] in ("org_admin", "system_admin"):
+            named = [r[0] for r in c.execute(f"""SELECT ak.assistant_id FROM {p}access_key_assistants ak
+                JOIN {p}assistants a ON a.id=ak.assistant_id
+                WHERE ak.key_id=? AND {PERSONAL_ASSISTANT} ORDER BY 1""", (key_id,))]
+        else:
+            named = [r[0] for r in c.execute(f"SELECT assistant_id FROM {p}access_key_assistants WHERE key_id=? ORDER BY 1", (key_id,))]
     return {**dict(row), "assistant_ids": named}
 
 
@@ -358,6 +365,7 @@ def organization_published(db, organization_id: int) -> list:
     with closing(_connect(db)) as c:
         rows = c.execute(f"""SELECT DISTINCT a.id, a.name FROM {p}assistants a JOIN {p}assistant_publish ap ON ap.assistant_id=a.id
             WHERE a.organization_id=? AND a.owner != ? AND ap.oauth_consumer_name IS NOT NULL AND ap.oauth_consumer_name != 'null'
+                AND {PERSONAL_ASSISTANT}
             ORDER BY a.name, a.id""", (organization_id, DELETED_OWNER)).fetchall()
     return [{"id": r[0], "name": r[1]} for r in rows]
 

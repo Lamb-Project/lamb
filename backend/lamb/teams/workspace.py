@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 from lamb.auth_context import AuthContext
 from lamb.lti_onboarding import ACTIVITY_SESSION_SECONDS
-from lamb.teams import service as teams
+from lamb.teams import service as teams, support
 
 PREFIX = "lwt_"
 
@@ -19,12 +19,14 @@ class Workspace(AuthContext):
     expires_at: int
     creator_user_id: int | None
     created_id: str | None = None
+    support_id: str | None = None
 
     def profile(self):
         return {"team": {**teams._public(self.team), "display_name": self.team["display_name"],
                          "kind": self.team["kind"]},
                 "email": self.user["email"], "expires_at": self.expires_at,
-                "personal": self.creator_user_id is not None}
+                "personal": self.creator_user_id is not None,
+                **({"support": True} if self.support_id else {})}
 
 
 def created(auth, resource_id):
@@ -37,25 +39,35 @@ def expired():
     return HTTPException(401, "Please open the Team again", headers={"WWW-Authenticate": "Bearer"})
 
 
-def open_workspace(db, actor, team_id, *, until):
+def open_workspace(db, actor, team_id, *, until, support_id=None):
     stamp = teams.now()
     expires = min(int(until), stamp + ACTIVITY_SESSION_SECONDS)
     if expires <= stamp:
         raise expired()
     token = PREFIX + secrets.token_urlsafe(32)
+    if support_id:
+        # Store only a digest of the *whole* handle. Removing or substituting
+        # the parent reference cannot turn this into a normal Team session.
+        token += "." + support_id
     with teams.connection(db, write=True) as (c, p):
         member = teams.membership(db, c, p, actor, team_id)
+        if support_id and member["creator_user_id"] != actor.user_id:
+            raise expired()
         c.execute(f"DELETE FROM {p}team_sessions WHERE expires_at<=?", (stamp,))
         c.execute(f"""INSERT INTO {p}team_sessions
             (digest,member_id,creator_user_id,lms_instance,issued_at,expires_at) VALUES (?,?,?,?,?,?)""",
             (teams.digest(token), member["member_id"], actor.user_id, actor.instance, stamp, expires))
-        teams.event(c, p, member, "team.enter")
+        teams.event(c, p, member, "support.enter" if support_id else "team.enter")
     return {"token": token, **resolve(db, token).profile()}
 
 
 def enter(db, auth, team_id):
-    actor = teams.person(auth)
     until = auth.token_payload.get("exp") or 0
+    claim = auth.token_payload.get("takeover")
+    if claim is not None:
+        actor = support.member(db, auth, team_id)
+        return open_workspace(db, actor, team_id, until=min(until, claim["expires_at"]), support_id=claim["id"])
+    actor = teams.person(auth)
     if actor.instance is not None:
         launched = auth.token_payload["lti_identity"].get("launched_at") or 0
         until = min(until, launched + ACTIVITY_SESSION_SECONDS)
@@ -63,7 +75,8 @@ def enter(db, auth, team_id):
 
 
 def resolve(db, token):
-    if not token.startswith(PREFIX) or len(token) != 47:
+    handle, separator, support_id = token.partition(".")
+    if not handle.startswith(PREFIX) or len(handle) != 47 or (separator and len(support_id) != 32):
         raise expired()
     fingerprint = teams.digest(token)
     with teams.connection(db) as (c, p):
@@ -77,10 +90,17 @@ def resolve(db, token):
             raise expired()
         actor = teams.Actor(session["actor_key"], session["display_name"], session["kind"],
                             session["creator_user_id"], session["lms_instance"], session["activity_id"])
+        # Revalidate support first so a disabled target also ends the parent.
+        if support_id and not support.active(db, support_id, actor):
+            c.execute(f"DELETE FROM {p}team_sessions WHERE digest=?", (fingerprint,))
+            c.commit()
+            raise expired()
         try:
             member = teams.membership(db, c, p, actor, session["team_id"])
         except HTTPException as exc:
             raise expired() from exc
+    if support_id and member["creator_user_id"] != actor.user_id:
+        raise expired()
     org = db.get_organization_by_id(member["organization_id"])
     user = db.get_creator_user_by_email(session["user_email"])
     if (not user or user["enabled"] or user["auth_provider"] != "team" or not org
@@ -90,13 +110,13 @@ def resolve(db, token):
     return Workspace(user=user, token_payload={}, organization=org, organization_role="member",
                      features=(org.get("config") or {}).get("features") or {},
                      team=dict(member), session_digest=fingerprint, expires_at=session["expires_at"],
-                     creator_user_id=actor.user_id)
+                     creator_user_id=actor.user_id, support_id=support_id or None)
 
 
 def leave(db, auth):
     with teams.connection(db, write=True) as (c, p):
         c.execute(f"DELETE FROM {p}team_sessions WHERE digest=?", (auth.session_digest,))
-        teams.event(c, p, auth.team, "team.leave")
+        teams.event(c, p, auth.team, "support.leave" if auth.support_id else "team.leave")
 
 
 def delete_draft(db, auth, assistant_id):
