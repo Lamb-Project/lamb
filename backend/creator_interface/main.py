@@ -14,6 +14,7 @@ from .organization_router import router as organization_router
 from .publication_quotas_router import router as publication_quotas_router
 from .teams_router import router as teams_router
 from .team_access import team_request
+from lamb.teams import team_owner
 from lamb.publication_quotas import profile as publication_profile
 from .lti_onboarding_router import router as lti_onboarding_router
 from fastapi import APIRouter, Query, Request, Form, HTTPException, File, UploadFile, Depends, BackgroundTasks
@@ -35,7 +36,6 @@ from .takeover_router import router as takeover_router
 from .knowledges_router import router as knowledges_router
 from creator_interface.request_data import bulk_user_ids, positive_id, read_object
 from lamb.auth_context import AuthContext, get_auth_context
-from lamb.teams import team_owner
 import json
 from pydantic import BaseModel, EmailStr
 from pydantic import StrictInt

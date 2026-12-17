@@ -127,6 +127,28 @@ def test_publication_for_learners_does_not_grant_an_administrative_application_k
     assert next(item for item in listed if item["id"] == row["id"])["assistant_ids"] == [ordinary]
 
 
+@pytest.mark.parametrize("empty", [True, False])
+def test_no_team_usage_preserves_the_cost_response(place, monkeypatch, empty):
+    from creator_interface import organization_router
+
+    if empty:
+        monkeypatch.setattr(organization_router.db_manager, "get_all_assistants_with_usage", lambda: [])
+    else:
+        # Even with an assistant, a Team without usage contributes no visible cost data.
+        _, _, visiting = work.pair(place)
+        work.create(place, visiting)
+    headers = place["people"]["system"][1]
+    result = place["client"].get(ADMIN + "/cost-overview", headers=headers)
+    assert result.status_code == 200
+    data = result.json()
+    assert set(data) == {"assistants", "count"}
+    assert data["count"] == len(data["assistants"])
+    if empty:
+        assert data["count"] == 0
+    else:
+        assert place["assistants"]["published"] in {row["id"] for row in data["assistants"]}
+
+
 def test_school_costs_include_team_usage_without_assistant_rows(place, lesson):
     _, _, _, aid = lesson
     client, db = place["client"], place["db"]

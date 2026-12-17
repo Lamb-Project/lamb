@@ -4858,7 +4858,7 @@ async def update_lti_activity(activity_id: int, request: Request, auth: AuthCont
     "/cost-overview",
     tags=["Organization Management"],
     summary="Get costs for personal assistants and aggregate Team usage (Admin Only)",
-    description="System administrators see personal assistants and a single combined cost and token total for Teams.",
+    description="Shows personal assistants. If Teams have usage, adds their combined costs and tokens to team_totals.",
     dependencies=[Depends(security)],
     responses={
         401: {"description": "Invalid authentication"},
@@ -4945,7 +4945,10 @@ async def get_cost_overview(request: Request):
             })
 
         team_totals["cost_usd"] = round(team_totals["cost_usd"], 6)
-        return {"assistants": result, "count": len(result), "team_totals": team_totals}
+        overview = {"assistants": result, "count": len(result)}
+        if any(team_totals.values()):
+            overview["team_totals"] = team_totals
+        return overview
     except HTTPException:
         raise
     except Exception as e:
