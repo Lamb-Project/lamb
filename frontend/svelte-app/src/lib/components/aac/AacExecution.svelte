@@ -1,4 +1,5 @@
 <script>
+    import { _ } from 'svelte-i18n';
     import { analysisText } from '$lib/utils/activityAnalysisText';
     import { apiJson } from '$lib/services/apiClient';
     import { openSavedResult, openTaskResult } from '$lib/services/frontendManage';
@@ -24,7 +25,8 @@
     async function show() {
         error = '';
         const result = report ? await openSavedResult(sessionId, report.id) : await openTaskResult(execution.result.destination);
-        if (result.status !== 'opened') error = result.reason || 'Unable to open the result';
+        if (result.status === 'blocked') error = $_('legatusPanel.unsavedResult');
+        else if (result.status !== 'opened') error = result.reason || $_('legatusPanel.openFailed');
     }
     async function history() {
         error = '';

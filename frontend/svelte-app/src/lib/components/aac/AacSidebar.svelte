@@ -3,7 +3,7 @@
     let { hideFloatingLauncher = false } = $props();
     import { get } from 'svelte/store';
     import { user } from '$lib/stores/userStore';
-    import { locale } from '$lib/i18n';
+    import { locale, _ } from '$lib/i18n';
     import { sidebarOpen, sidebarWidth, sidebarMobile, frontendDestination, sidebarBusy, activeTabId, startupSessions, showSession, resetSidebar } from '$lib/stores/aacStore.svelte';
     import { createSession, getSessions } from '$lib/services/aacService';
     import { sidebarSize } from '$lib/utils/aacLayout';
@@ -74,7 +74,7 @@
     function hide() {
         sidebarOpen.set(false);
         void tick().then(() => {
-            const target = opener?.isConnected && opener !== document.body && !panel?.contains(opener) ? opener : document.querySelector('[aria-label="Open LAMB LEGATUS"]');
+            const target = opener?.isConnected && opener !== document.body && !panel?.contains(opener) ? opener : document.querySelector('[data-legatus-launcher]');
             target?.focus();
         });
     }
@@ -138,17 +138,17 @@
 <aside bind:this={panel} class="aac-sidebar" class:hidden={!$sidebarOpen} style:width={$sidebarWidth + 'px'} aria-label="LAMB LEGATUS" onkeydown={panelKeys}>
     {#if !$sidebarMobile}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions (An adjustable ARIA separator is keyboard operable) -->
-    <div class="divider" class:dragging role="separator" aria-label="Resize LAMB LEGATUS" aria-orientation="vertical" aria-valuemin={Math.round(limits.min)} aria-valuemax={Math.round(limits.max)} aria-valuenow={Math.round($sidebarWidth)} tabindex="0" onpointerdown={startDrag} onpointermove={moveDrag} onpointerup={endDrag} onlostpointercapture={endDrag} onkeydown={resizeKeys}></div>
+    <div class="divider" class:dragging role="separator" aria-label={$_('legatusPanel.resize')} aria-orientation="vertical" aria-valuemin={Math.round(limits.min)} aria-valuemax={Math.round(limits.max)} aria-valuenow={Math.round($sidebarWidth)} tabindex="0" onpointerdown={startDrag} onpointermove={moveDrag} onpointerup={endDrag} onlostpointercapture={endDrag} onkeydown={resizeKeys}></div>
     {/if}
     <header>
         <strong>LAMB LEGATUS</strong>
-        <button onclick={chooseConversation} disabled={$sidebarBusy || creating}>New conversation</button>
-        <button onclick={showHistory} disabled={$sidebarBusy || creating}>History</button>
+        <button onclick={chooseConversation} disabled={$sidebarBusy || creating}>{$_('legatusPanel.newConversation')}</button>
+        <button onclick={showHistory} disabled={$sidebarBusy || creating}>{$_('legatusPanel.history')}</button>
         <button onclick={()=>openScenarios()} disabled={creating}>{scenarioLabels.plural}</button>
-        <button bind:this={backButton} class="close-panel" onclick={hide} aria-label={$sidebarMobile ? "Back to LAMB" : "Hide LAMB LEGATUS"} title={$sidebarMobile ? "Back to LAMB" : "Close panel"}>{$sidebarMobile ? "Back to LAMB" : "✕"}</button>
+        <button bind:this={backButton} class="close-panel" onclick={hide} aria-label={$sidebarMobile ? $_('legatusPanel.backToLamb') : $_('legatusPanel.hide')} title={$sidebarMobile ? $_('legatusPanel.backToLamb') : $_('legatusPanel.close')}>{$sidebarMobile ? $_('legatusPanel.backToLamb') : "✕"}</button>
     </header>
     {#if $sidebarMobile && $frontendDestination}
-    <button class="destination" onclick={hide}>{#if $frontendDestination.resource === 'learning-scenario'}{scenarioLabels.singular}: {selection?.scenario?.title || ''}{:else}Open in LAMB: {$frontendDestination.resource} {$frontendDestination.id} {$frontendDestination.tab}{/if}</button>
+    <button class="destination" onclick={hide}>{#if $frontendDestination.resource === 'learning-scenario'}{scenarioLabels.singular}: {selection?.scenario?.title || ''}{:else}{$_('legatusPanel.openInLamb')}: {$frontendDestination.resource} {$frontendDestination.id} {$frontendDestination.tab}{/if}</button>
     {/if}
     <AacAdminReminder />
     {#if error}<p role="alert" class="error">{error}</p>{/if}
@@ -164,13 +164,13 @@
         <button class="scenario-cancel" disabled={creating} onclick={()=>scenarioPicker=false}>{scenarioLabels.cancel}</button></div></section>
     {:else if history}
     <section class="history">
-        <div class="history-heading"><h2>Conversation history</h2><button onclick={() => history = false}>Back</button></div>
-        <input aria-label="Search conversations" placeholder="Search conversations" bind:value={filter} />
-        {#if historyLoading}<p role="status">Loading conversations…</p>{/if}
+        <div class="history-heading"><h2>{$_('legatusPanel.historyTitle')}</h2><button onclick={() => history = false}>{$_('legatusPanel.back')}</button></div>
+        <input aria-label={$_('legatusPanel.search')} placeholder={$_('legatusPanel.search')} bind:value={filter} />
+        {#if historyLoading}<p role="status">{$_('legatusPanel.loadingHistory')}</p>{/if}
         {#each sessions.filter(s => `${s.display_title || s.title || ''} ${s.summary || ''}`.toLowerCase().includes(filter.toLowerCase())) as s}
-            <button class="history-item" onclick={() => resume(s)}><strong>{s.display_title || s.title || 'Conversation'}</strong>{#if s.summary}<span class="summary">{s.summary}</span>{/if}<small>{s.updated_at?.slice(0, 16).replace('T', ' ')}</small></button>
+            <button class="history-item" onclick={() => resume(s)}><strong>{s.display_title || s.title || $_('legatusPanel.untitled')}</strong>{#if s.summary}<span class="summary">{s.summary}</span>{/if}<small>{s.updated_at?.slice(0, 16).replace('T', ' ')}</small></button>
         {/each}
-        {#if !historyLoading && !sessions.length}<p>No saved conversations yet.</p>{/if}
+        {#if !historyLoading && !sessions.length}<p>{$_('legatusPanel.empty')}</p>{/if}
     </section>
     {/if}
     <div class="terminal" class:hidden={history || scenarioPicker}>
@@ -179,7 +179,12 @@
                 <AacTerminal sessionId={$activeTabId} resumed={!$startupSessions.has($activeTabId)} skillStartup={$startupSessions.has($activeTabId)} />
             {/key}
         {:else}
-            <div class="welcome"><h2>Work with LAMB LEGATUS</h2><p>Create, inspect and test assistants alongside your workspace.</p><button onclick={chooseConversation} disabled={creating}>Start a conversation</button><button onclick={showHistory}>Open history</button></div>
+            <div class="welcome">
+                <h2>{$_('legatusPanel.welcome')}</h2>
+                <p>{$_('legatusPanel.intro')}</p>
+                <button onclick={chooseConversation} disabled={creating}>{$_('legatusPanel.start')}</button>
+                <button onclick={showHistory}>{$_('legatusPanel.openHistory')}</button>
+            </div>
         {/if}
     </div>
 </aside>

@@ -45,7 +45,7 @@
 >
 	{#if launching}
 		<span class="animate-spin">⏳</span>
-		<span>Starting...</span>
+		<span>{$_('legatusPanel.starting')}</span>
 	{:else}
 		<span>{icon}</span>
 		<span>{label || skill}</span>

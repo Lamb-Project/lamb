@@ -1,3 +1,9 @@
+import { addMessages, init, locale } from 'svelte-i18n';
+import ca from '$lib/locales/ca.json';
+addMessages('ca', ca);
+import en from '$lib/locales/en.json';
+addMessages('en', en);
+init({ initialLocale: 'en', fallbackLocale: 'en' });
 import {describe,it,expect,vi,beforeEach} from 'vitest';
 import {render,screen,fireEvent,waitFor} from '@testing-library/svelte';
 import {get} from 'svelte/store';
@@ -45,5 +51,8 @@ it('edits and displays the structured Moodle course link',async()=>{
  await fireEvent.input(screen.getByRole('spinbutton'),{target:{value:'20'}});
  await fireEvent.click(screen.getByRole('button',{name:'Save',exact:true}));
  await screen.findByText('Moodle course ID: 20');
+ await locale.set('ca');
+ await screen.findByText(ca.legatusPanel.moodleCourse + ': 20');
+ await locale.set('en');
  expect(updateScenario.mock.calls[0][0].links).toEqual({moodle_course_id:20});
 });

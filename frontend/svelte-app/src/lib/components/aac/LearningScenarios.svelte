@@ -1,7 +1,7 @@
 <script>
     import { beforeNavigate } from '$app/navigation';
     import { onMount, onDestroy } from 'svelte';
-    import { locale } from '$lib/i18n';
+    import { locale, _ } from '$lib/i18n';
     import { scenarioText } from '$lib/utils/learningScenarioText';
     import { listScenarios, getScenario, createScenario, updateScenario, removeScenario, duplicateScenario, defaultScenario, selectedScenario } from '$lib/services/learningScenarios';
     import { createSession } from '$lib/services/aacService';
@@ -75,13 +75,13 @@
         <form bind:this={form} onsubmit={save} oninput={markWorkspaceDirty} onchange={markWorkspaceDirty}>
             <label>{t.title}<input required maxlength="200" bind:value={item.title} /></label>
             <label>{t.content}<textarea rows="14" maxlength="20000" bind:value={item.content}></textarea></label>
-            <label>Moodle course ID (optional)<input type="number" min="1" step="1" value={item.links?.moodle_course_id ?? ''} oninput={event => item.links = event.currentTarget.value ? {moodle_course_id:Number(event.currentTarget.value)} : {}} /></label>
+            <label>{$_('legatusPanel.moodleOptional')}<input type="number" min="1" step="1" value={item.links?.moodle_course_id ?? ''} oninput={event => item.links = event.currentTarget.value ? {moodle_course_id:Number(event.currentTarget.value)} : {}} /></label>
             <button disabled={busy} type="submit">{t.save}</button>
             <button disabled={busy} type="button" onclick={()=> { if(discard()) { item=JSON.parse(original); editing=false; clearDraft(); if(!item.id) item=null; } }}>{t.cancel}</button>
         </form>
         {:else}
             <h3>{item.title}</h3><div class="content">{item.content}</div>
-            {#if item.links?.moodle_course_id}<p>Moodle course ID: {item.links.moodle_course_id}</p>{/if}
+            {#if item.links?.moodle_course_id}<p>{$_('legatusPanel.moodleCourse')}: {item.links.moodle_course_id}</p>{/if}
             <button disabled={busy} onclick={()=>{ original=JSON.stringify(item); editing=true; }}>{t.edit}</button>
             <button disabled={busy} onclick={()=>action(async()=>{item=await duplicateScenario(item.id, `${item.title.slice(0,180)} (${t.copy})`); loadedId=item.id; await load();})}>{t.duplicate}</button>
             <button disabled={busy} onclick={()=>action(async()=>{await defaultScenario(data.default_id===item.id ? null:item.id); await load();})}>{data.default_id===item.id ? t.clearDefault:t.setDefault}</button>

@@ -1,6 +1,6 @@
 <script>
     import { page } from '$app/stores';
-    import { locale } from 'svelte-i18n';
+    import { locale, _ } from 'svelte-i18n';
     import { apiJson } from '$lib/services/apiClient';
     import { renderMarkdownWithMath } from '$lib/utils/renderMarkdown';
     import { openReportTests } from '$lib/services/frontendManage';
@@ -18,7 +18,8 @@
     });
     async function tests() {
         const result = await openReportTests(report);
-        if (result.status !== 'opened') error = result.reason || 'Unable to open test results';
+        if (result.status === 'blocked') error = $_('legatusPanel.unsavedResult');
+        else if (result.status !== 'opened') error = result.reason || $_('legatusPanel.openTestsFailed');
     }
 </script>
 

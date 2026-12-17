@@ -1,3 +1,9 @@
+import { addMessages, init, locale } from 'svelte-i18n';
+import eu from '$lib/locales/eu.json';
+addMessages('eu', eu);
+import en from '$lib/locales/en.json';
+addMessages('en', en);
+init({ initialLocale: 'en', fallbackLocale: 'en' });
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/svelte';
 import '@testing-library/jest-dom/vitest';
@@ -26,6 +32,14 @@ describe('LEGATUS organization reminder', () => {
         await fireEvent(window, new CustomEvent('lamb-lti-access-changed'));
         await waitFor(() => expect(screen.queryByRole('link')).not.toBeInTheDocument());
         expect(request.mock.calls.every(([path]) => path === '/aac/admin-reminders')).toBe(true);
+    });
+
+    it('names the reminder in the selected language', async () => {
+        await locale.set('eu');
+        request.mockResolvedValue(pending);
+        render(Reminder);
+        expect(await screen.findByRole('region', {name:eu.legatusPanel.reminder})).toBeVisible();
+        await locale.set('en');
     });
 
     it('does not show a reminder for ordinary members or configured organizations', async () => {

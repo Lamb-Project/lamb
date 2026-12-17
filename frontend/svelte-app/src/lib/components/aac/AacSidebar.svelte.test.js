@@ -7,6 +7,11 @@ import { sidebarOpen, sidebarBusy, activeTabId, resetSidebar, showSession } from
 vi.mock('$lib/services/learningScenarios', () => ({ listScenarios:vi.fn().mockResolvedValue({scenarios:[],default_id:null}), selectedScenario:vi.fn().mockResolvedValue({scenario:null}) }));
 import { listScenarios } from '$lib/services/learningScenarios';
 import Sidebar from './AacSidebar.svelte';
+import { addMessages, init } from 'svelte-i18n';
+import en from '$lib/locales/en.json';
+
+addMessages('en', en);
+init({ fallbackLocale: 'en', initialLocale: 'en' });
 
 describe('persistent AAC sidebar', () => {
     beforeEach(() => { resetSidebar(); vi.clearAllMocks(); });
@@ -104,7 +109,7 @@ describe('persistent AAC sidebar', () => {
         await waitFor(()=>expect(screen.getByText('Tool reported a problem: Reading assistant config')).not.toBeNull());
         expect(screen.getByRole('status').textContent).toContain('Reviewing the tool result');
         progress({status:'tool_done',command:'Updating assistant',success:true,awaiting_user_confirmation:true});
-        await waitFor(()=>expect(screen.getByText('Awaiting your approval; not executed: Updating assistant')).not.toBeNull());
+        await waitFor(()=>expect(screen.getByText('Awaiting your approval. The action has not run. Updating assistant')).not.toBeNull());
         expect(screen.queryByText('Tool completed: Updating assistant')).toBeNull();
         finish();
         await waitFor(()=>expect(screen.getByRole('button',{name:'Send'})).not.toBeNull());
