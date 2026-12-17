@@ -37,9 +37,9 @@ from .takeover_router import router as takeover_router
 from .knowledges_router import router as knowledges_router
 from creator_interface.request_data import bulk_user_ids, positive_id, read_object
 from lamb.auth_context import AuthContext, get_auth_context
-import json
-from pydantic import BaseModel, EmailStr
-from pydantic import StrictInt
+
+from pydantic import BaseModel, EmailStr, StrictInt
+
 from lamb.services.assistant_share_store import SharingConflict
 from lamb.logging_config import get_logger
 import time
