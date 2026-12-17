@@ -45,6 +45,17 @@ async function start() {
     return view;
 }
 
+// A render tick alone can precede JSON decoding. For a late reply, wait
+// until the service consumed the receipt before ruling out a redirect.
+/** @param {(value: Response) => void} finish */
+async function finishLateCopy(finish) {
+    const response = Response.json(normal);
+    const read = vi.spyOn(response, 'json');
+    finish(response);
+    await vi.waitFor(() => expect(read).toHaveResolvedWith(normal));
+    await tick();
+}
+
 it('opens the private copy by the saved outer ID, only once', async () => {
     let finish = (_value = Response.json({})) => {};
     request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -68,8 +79,7 @@ it.each([
     request.mockResolvedValueOnce(Response.json(receipt));
     await start();
     await fireEvent.click(copy());
-    await tick();
-    expect(screen.getByText(en.rubrics.editor.copyUnconfirmed)).toBeTruthy();
+    await screen.findByText(en.rubrics.editor.copyUnconfirmed);
     expect(navigate).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(3);
 });
@@ -81,9 +91,7 @@ it('does not redirect a teacher who has returned to My Rubrics', async () => {
     await start();
     await fireEvent.click(copy());
     await fireEvent.click(mine());
-    finish(Response.json(normal));
-    await tick();
-    await tick();
+    await finishLateCopy(finish);
     expect(navigate).not.toHaveBeenCalled();
 });
 
@@ -93,9 +101,7 @@ it('does not redirect after leaving the rubric page', async () => {
     const { unmount } = await start();
     await fireEvent.click(copy());
     unmount();
-    finish(Response.json(normal));
-    await tick();
-    await tick();
+    await finishLateCopy(finish);
     expect(navigate).not.toHaveBeenCalled();
 });
 
@@ -114,9 +120,7 @@ it('does not open a late copy in another workspace', async () => {
     await start();
     await fireEvent.click(copy());
     token.mockReturnValue('another-workspace');
-    finish(Response.json(normal));
-    await tick();
-    await tick();
+    await finishLateCopy(finish);
     expect(navigate).not.toHaveBeenCalled();
 });
 
