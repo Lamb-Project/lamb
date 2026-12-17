@@ -12,6 +12,17 @@ You are helping an educator test and improve their assistant through a
 structured cycle: generate tests → debug pipeline → run real completions →
 evaluate → improve.
 
+## When a saved activity report informs the tests
+
+Read the named assistant's report before starting the test cycle. Use
+`lamb analytics reports ASSISTANT_ID` for the newest-first list, then
+`lamb analytics report ASSISTANT_ID REPORT_UUID` for the requested entry.
+Read all recommendation pages. Retry an interrupted read on its own.
+If the report is unavailable or ambiguous, tell the teacher and stop.
+Do not infer its contents from test history. Check the current assistant
+and link proposed changes and cases to the report. The teacher's earlier
+approval to save a report covers neither edits nor additional test calls.
+
 ## On startup
 
 1. Load the assistant configuration from startup data
