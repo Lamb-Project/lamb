@@ -12,6 +12,7 @@ import { activeToken } from '$lib/session/team';
     fetchShowcaseRubrics,
     createRubric,
     duplicateRubric,
+    savedRubricId,
     deleteRubric,
     exportRubricJSON,
     exportRubricMarkdown,
@@ -268,19 +269,40 @@ import { activeToken } from '$lib/session/team';
     }
   }
 
+  let copying = $state(false);
+  let copyUnconfirmed = $state(false);
+  let galleryVisit = 0;
+  onDestroy(() => { galleryVisit++; });
+
+  /** @param {{rubric_id: string}} rubric */
   async function handleCreateCopy(rubric) {
+    if (copying) return;
+    const visit = galleryVisit;
+    const token = activeToken();
+    copying = true;
+    copyUnconfirmed = false;
     try {
-      const newRubric = await duplicateRubric(rubric.rubric_id);
-      // Navigate to the new rubric for editing
-      goto(`/evaluaitor/${newRubric.rubric.rubricId}?edit=true`);
-    } catch (error) {
-      console.error('Error creating copy:', error);
-      // You could show a toast notification here
+      const result = await duplicateRubric(rubric.rubric_id);
+      if (visit !== galleryVisit || token !== activeToken()) return;
+      // The editor uses the saved row ID. A duplicate's embedded JSON may
+      // contain a different ID from the one assigned when saving the copy.
+      const id = savedRubricId(result);
+      if (typeof id !== 'string' || !id.trim() || id === rubric.rubric_id) {
+        copyUnconfirmed = true;
+        return;
+      }
+      await goto(`/evaluaitor/${encodeURIComponent(id)}?edit=true`);
+    } catch {
+      if (visit === galleryVisit && token === activeToken()) copyUnconfirmed = true;
+    } finally {
+      copying = false;
     }
   }
 
   function switchTab(tab) {
     if (tab !== activeTab) {
+      galleryVisit++;
+      copyUnconfirmed = false;
       activeTab = tab;
       searchTerm = ''; // Reset search on tab switch
       currentPage = 1;
@@ -336,6 +358,10 @@ import { activeToken } from '$lib/session/team';
             </button>
         </nav>
     </div>
+
+    {#if copyUnconfirmed}
+        <p role="alert" class="mx-4 mb-4 text-red-700">{$_('rubrics.editor.copyUnconfirmed')}</p>
+    {/if}
 
     <!-- Info message for templates tab -->
     {#if activeTab === 'templates'}
@@ -533,6 +559,7 @@ import { activeToken } from '$lib/session/team';
                                             {@html IconExport}
                                         </button>
                                         <button
+                                            disabled={copying}
                                             onclick={() => handleCreateCopy(rubric)}
                                             title={localeLoaded ? $_('rubrics.actions.createCopy', { default: 'Create Copy' }) : 'Create Copy'}
                                             class="text-purple-600 hover:text-purple-900 p-1 rounded hover:bg-purple-100 transition-colors duration-150"

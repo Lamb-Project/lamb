@@ -432,7 +432,7 @@ export async function deleteRubric(rubricId) {
 /**
  * Duplicate a rubric
  * @param {string} rubricId - The rubric ID to duplicate
- * @returns {Promise<Rubric>} The new duplicated rubric
+ * @returns {Promise<RubricReceipt>} The saved copy and its row ID
  * @throws {Error} If not authenticated or duplication fails
  */
 export async function duplicateRubric(rubricId) {
