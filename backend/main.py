@@ -19,7 +19,7 @@ from lamb.completions.main import run_lamb_assistant
 import config
 
 
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import os
 import time
@@ -117,10 +117,28 @@ async def lifespan(app: FastAPI):
     # Module HTTP routers are registered on lamb.main:app (see lamb/main.py) so they
     # are reachable under /lamb/v1/modules/{name}/...
 
-    await start_news_cache_refresh_loop()
-    logger.info("News cache refresh loop started")
+    # Each successful start installs its own cleanup before the next step can
+    # fail. An exception through yield must not leave jobs on the server loop.
+    from lamb.storage_lifecycle import cleanup_loop
+    async with AsyncExitStack() as shutdown:
+        await start_news_cache_refresh_loop()
+        shutdown.push_async_callback(stop_news_cache_refresh_loop)
 
-    # --- DB maintenance background tasks (asyncio-based, no external deps) ---
+        maintenance = []
+        app.state.db_maintenance_tasks = maintenance
+        shutdown.push_async_callback(_stop_database_maintenance, app, maintenance)
+        _start_database_maintenance(maintenance)
+
+        storage_cleanup = asyncio.create_task(cleanup_loop(private_data_root), name='private_storage_cleanup')
+        try:
+            yield
+        finally:
+            logger.info("Shutting down LAMB application")
+            storage_cleanup.cancel()
+            await asyncio.gather(storage_cleanup, return_exceptions=True)
+
+
+def _start_database_maintenance(tasks):
     try:
         # DB maintenance is OFF by default to avoid duplicate background jobs when using --reload in dev.
         db_scheduler_enabled = os.getenv('DB_MAINTENANCE_ENABLED', 'false').lower() == 'true'
@@ -201,63 +219,29 @@ async def lifespan(app: FastAPI):
                     logger.info("DB weekly vacuum loop cancelled")
                     return
 
-            # start background tasks and keep references for shutdown
-            tasks = [
-                asyncio.create_task(_checkpoint_loop(), name='db_checkpoint_loop'),
-                asyncio.create_task(_daily_optimize_loop(), name='db_daily_optimize_loop'),
-                asyncio.create_task(_weekly_vacuum_loop(), name='db_weekly_vacuum_loop'),
-            ]
-            app.state.db_maintenance_tasks = tasks
+            tasks.append(asyncio.create_task(_checkpoint_loop(), name='db_checkpoint_loop'))
+            tasks.append(asyncio.create_task(_daily_optimize_loop(), name='db_daily_optimize_loop'))
+            tasks.append(asyncio.create_task(_weekly_vacuum_loop(), name='db_weekly_vacuum_loop'))
             logger.info(f"DB maintenance tasks started (checkpoint every {checkpoint_minutes} min; daily-optimize: {optimize_hour}:{optimize_minute}; weekly-vacuum: {vacuum_day} {vacuum_hour}:{vacuum_minute})")
         else:
             logger.info("DB maintenance disabled by env var DB_MAINTENANCE_ENABLED")
     except Exception as e:
         logger.error(f"Failed to start DB maintenance tasks: {e}")
-    # --- end background-tasks setup ---
 
-    from lamb.storage_lifecycle import cleanup_loop
-    storage_cleanup = asyncio.create_task(cleanup_loop(private_data_root), name='private_storage_cleanup')
-    try:
-        yield
-    finally:
-        storage_cleanup.cancel()
-        await asyncio.gather(storage_cleanup, return_exceptions=True)
+async def _stop_database_maintenance(app: FastAPI, tasks):
+    # Older app instances may have an APScheduler in addition to asyncio jobs.
+    scheduler = getattr(app.state, "db_maintenance_scheduler", None)
+    if scheduler:
+        try:
+            scheduler.shutdown(wait=False)
+        except Exception:
+            logger.exception("Error stopping legacy DB scheduler")
 
-    # Shutdown
-    logger.info("Shutting down LAMB application")
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
 
-    # Stop DB maintenance scheduler / cancel asyncio background tasks if running
-    try:
-        # APScheduler instance of earlier versions; current code never sets it
-        scheduler = getattr(app.state, 'db_maintenance_scheduler', None)
-        if scheduler:
-            logger.info("Shutting down DB maintenance scheduler (legacy)")
-            try:
-                scheduler.shutdown(wait=False)
-            except Exception:
-                logger.exception("Error stopping legacy DB scheduler")
-
-        # Cancel asyncio background tasks created by our lifespan
-        tasks = getattr(app.state, 'db_maintenance_tasks', None)
-        if tasks:
-            logger.info("Cancelling DB maintenance background tasks")
-            for t in tasks:
-                try:
-                    t.cancel()
-                except Exception:
-                    logger.exception("Failed to cancel DB maintenance task")
-
-            # Give tasks a short moment to finish cancellation
-            try:
-                await asyncio.gather(*tasks, return_exceptions=True)
-            except Exception:
-                logger.debug("Exception while awaiting DB maintenance tasks cancellation")
-
-    except Exception as e:
-        logger.error(f"Error shutting down DB scheduler/tasks: {e}")
-
-    await stop_news_cache_refresh_loop()
-    logger.info("News cache refresh loop stopped")
 
 app = FastAPI(
     title="LAMB",

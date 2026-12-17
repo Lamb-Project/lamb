@@ -60,6 +60,10 @@ def test_unknown_fields_fail_before_lookup(endpoint, route, field):
     ({"content": [{"type": "image_url", "image_url": {"url": "https://example.test/a.jpg", "x": 1}}]},
      "content[0].image_url.x"),
     ({"content": [{"type": "image_url", "image_url": {}}]}, "content[0].image_url.url"),
+    ({"content": [{"type": "text", "text": None}]}, "content[0].text"),
+    ({"content": [{"type": "image_url", "image_url": {"url": " "}}]}, "content[0].image_url.url"),
+    ({"content": [{"type": "image_url", "image_url": {"url": "https://example.test/a.jpg", "detail": "medium"}}]},
+     "content[0].image_url.detail"),
     ({"content": [{}]}, "content[0].type"),
     ({"content": [None]}, "content[0]"),
     ({"content": None}, "content"),
@@ -72,11 +76,17 @@ def test_message_fields_are_named_with_their_path(endpoint, extra, field):
 @pytest.mark.parametrize("payload,field", [
     ([], "body"), ({"model": 7}, "model"), ({**BODY, "stream": "false"}, "stream"),
     ({**BODY, "return_prompt_context": 1}, "return_prompt_context"),
+    ({**BODY, "conversation_id": ""}, "conversation_id"),
+    ({**BODY, "conversation_id": "a" * 129}, "conversation_id"),
+    ({**BODY, "conversation_id": "lesson", "return_prompt_context": True}, "conversation_id"),
+    ({**BODY, "conversation_id": "lesson", "prompt_context": {}}, "conversation_id"),
     ({**BODY, "stream_options": {"include_usage": True}}, "stream_options"),
     ({**BODY, "stream": True, "stream_options": {"future": False}}, "stream_options.future"),
     ({**BODY, "stream": True, "stream_options": {"include_usage": "no"}}, "stream_options.include_usage"),
     ({**BODY, "prompt": "secret-submission"}, "prompt"),
     ({"model": MODEL, "params": {"prompt": "OK", "temperature": 0.1}}, "params.temperature"),
+    ({"model": MODEL, "params": {"prompt": []}}, "params.prompt"),
+    ({"model": MODEL, "prompt": 4}, "prompt"),
     ({"model": MODEL, "messages": []}, "messages"),
     ({"model": MODEL, "messages": ["private"]}, "messages[0]"),
     ({"model": MODEL, "messages": [{"role": "user"}]}, "messages[0].content"),
@@ -145,6 +155,8 @@ def test_multipart_applies_all_uploaded_images_without_losing_text(endpoint, par
 
 
 @pytest.mark.parametrize("parts,field", [
+    ([("model", ("model.txt", MODEL, "text/plain"))], "model"),
+    ([("stream", ("stream.txt", "true", "text/plain"))], "stream"),
     ([("data", (None, json.dumps({**BODY, "tools": []})))], "tools"),
     ([("data", (None, json.dumps(BODY))), ("temperature", (None, "0.5"))], "temperature"),
     ([("data", (None, json.dumps(BODY))), ("stream", (None, "false"))], "stream"),
@@ -154,6 +166,27 @@ def test_multipart_applies_all_uploaded_images_without_losing_text(endpoint, par
 ])
 def test_multipart_does_not_hide_unsupported_fields(endpoint, parts, field):
     rejected(endpoint, endpoint[0].post(ROUTES[1], files=parts), field)
+
+
+@pytest.mark.parametrize("field", ["data", "messages"])
+@pytest.mark.parametrize("file_name", [None, "request.json"])
+def test_multipart_json_size_limit(endpoint, monkeypatch, field, file_name):
+    from lamb.completions import facade_request
+
+    raw = json.dumps(BODY)
+    monkeypatch.setattr(facade_request, "MAX_UPLOAD_LIMIT", len(raw) - 1)
+    parts = {field: (file_name, raw, "application/json")}
+    rejected(endpoint, endpoint[0].post(ROUTES[0], files=parts), field)
+
+
+def test_multipart_json_at_the_size_limit_is_accepted(endpoint, monkeypatch):
+    from lamb.completions import facade_request
+
+    raw = json.dumps(BODY)
+    monkeypatch.setattr(facade_request, "MAX_UPLOAD_LIMIT", len(raw))
+    result = endpoint[0].post(ROUTES[0], files={"data": ("request.json", raw, "application/json")})
+    assert result.status_code == 200
+    assert endpoint[2].await_args.kwargs["request"]["messages"] == BODY["messages"]
 
 
 def test_image_limit_is_applied_to_the_whole_upload(endpoint, monkeypatch):
