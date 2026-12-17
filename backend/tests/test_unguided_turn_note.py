@@ -27,7 +27,7 @@ class PackRouting:
 
 
 def beta():
-    return load_pack(version='2.1-beta.1')
+    return load_pack({'pack_line': 'beta', 'pack_dev_mode': True})
 
 
 def prepared(pack, messages, skill_id=None):

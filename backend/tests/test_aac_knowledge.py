@@ -52,6 +52,33 @@ class KnowledgeTests(unittest.IsolatedAsyncioTestCase):
                         self.assertFalse(result.success)
                         self.assertIn('outside your role', result.error)
 
+    async def test_december_beta_session_resumes_with_or_without_a_pending_edit(self):
+        # A beta session saved on the native dev build. A changed guide needs
+        # its own version, even if the stable and legacy packs are unchanged.
+        version = '2.1-beta.1'
+        digest = '9f799ec0580664a11af302d2e030d2f146c568a0ed77e327bbd8eb28c1d25b4b'
+        pack = load_pack({'pack_line': 'beta', 'pack_dev_mode': True})
+        brief = session_brief(self.auth(), 'en', CAPABILITIES, {}, pack)
+        brief.update(pack_version=version, pack_hash=digest)
+        saved = {'brief': brief, 'pack_version': version, 'pack_hash': digest,
+                 'policy_version': POLICY_VERSION, 'system_prompt': 'Previous instructions.'}
+        action = {'command': 'lamb assistant update 7 --description exact'}
+        for pending in (None, action):
+            with self.subTest(pending=bool(pending)):
+                agent = N(pack=pack, system_prompt='')
+                state = copy.deepcopy(saved)
+                session = {'pending_action': copy.deepcopy(pending)}
+                notice = refresh_guidance(agent, state, session, None)
+                if pending:
+                    self.assertIsNone(notice)
+                    self.assertEqual(state, saved)
+                    self.assertEqual(session['pending_action'], action)
+                    notice = refresh_guidance(agent, state, {}, None)
+                self.assertEqual(bool(notice), pack.version != version)
+                self.assertEqual(state['pack_hash'], pack.fingerprint)
+                self.assertEqual(state['brief']['pack_version'], pack.version)
+                self.assertIsNone(refresh_guidance(agent, state, {}, None))
+
     async def test_pending_approval_survives_a_retired_pack_then_refreshes_on_next_turn_once(self):
         """LAMB 0.7 shipped pack 1.11.17, and after an upgrade the conversations pinned to it answered
         "pack 1.11.17 is not installed". Only the packs of the lines are installed now, so a pending
