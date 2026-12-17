@@ -1,4 +1,5 @@
 <script>
+    import { _ } from '$lib/i18n';
     import { getCreatorSettings, saveCreatorSettings, deleteCreatorSettings } from '$lib/services/ltiCreatorSettings';
 
     /** @type {{org?: string|null, slug?: string|null}} */
@@ -9,7 +10,8 @@
     let draft = $state(emptyDraft());
     let loading = $state(true);
     let saving = $state(false);
-    let error = $state('');
+    /** @type {{key: string} | {message: string} | null} */
+    let error = $state(null);
     let notice = $state('');
     let revealed = $state(false);
     const dirty = $derived.by(() => {
@@ -36,7 +38,7 @@
     /** @param {string|null} target @param {number} id @param {AbortSignal} [signal] */
     async function load(target, id, signal) {
         loading = true;
-        error = '';
+        error = null;
         try {
             const settings = await getCreatorSettings(target, signal);
             if (requestId !== id) return false;
@@ -47,7 +49,7 @@
         } catch (problem) {
             if (requestId === id) {
                 current = null;
-                error = problem instanceof Error ? problem.message : 'Could not load LTI settings.';
+                error = problem instanceof Error ? { message: problem.message } : { key: 'ltiCreatorSettings.loadError' };
             }
             return false;
         } finally {
@@ -60,9 +62,9 @@
         if (saving || loading || !current) return;
         const target = org, id = requestId;
         notice = '';
-        error = '';
+        error = null;
         if (action === 'save' && !current.has_key && (!draft.oauth_consumer_key || !draft.oauth_consumer_secret)) {
-            error = 'Enter both a consumer key and a consumer secret to create a new LTI key.';
+            error = { key: 'ltiCreatorSettings.required' };
             return;
         }
         saving = true;
@@ -73,10 +75,10 @@
             draft.oauth_consumer_secret = '';
             revealed = false;
             if (await load(target, id) && requestId === id) {
-                notice = action === 'save' ? 'LTI creator settings saved successfully.' : 'LTI key deleted.';
+                notice = action === 'save' ? 'ltiCreatorSettings.saved' : 'ltiCreatorSettings.deleted';
             }
         } catch (problem) {
-            if (requestId === id) error = problem instanceof Error ? problem.message : 'Could not update LTI settings.';
+            if (requestId === id) error = problem instanceof Error ? { message: problem.message } : { key: 'ltiCreatorSettings.saveError' };
         } finally {
             if (requestId === id) saving = false;
         }
@@ -85,54 +87,53 @@
 
 <div class="bg-white overflow-hidden shadow rounded-lg">
     <div class="px-4 py-5 sm:p-6">
-        <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">LTI Creator Access</h3>
+        <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">{$_('ltiCreatorSettings.title')}</h3>
         <p class="text-sm text-gray-600 mb-4">
-            Configure LTI-based login for the Creator Interface. This allows educators to access LAMB
-            directly from their LMS (e.g., Moodle) without needing separate credentials.
+            {$_('ltiCreatorSettings.intro')}
         </p>
 
         <!-- Loading State -->
         {#if loading}
             <div class="flex items-center justify-center py-8">
                 <div class="inline-block animate-spin rounded-full h-6 w-6 border-b-2 border-brand mr-3"></div>
-                <span class="text-gray-500">Loading LTI settings...</span>
+                <span class="text-gray-500">{$_('ltiCreatorSettings.loading')}</span>
             </div>
         {:else}
             <!-- Error Message -->
             {#if error}
                 <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
-                    <span class="block sm:inline">{error}</span>
+                    <span class="block sm:inline">{'message' in error ? error.message : $_(error.key)}</span>
                 </div>
             {/if}
 
             <!-- Success Message -->
             {#if notice}
-                <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="status">{notice}</div>
+                <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="status">{$_(notice)}</div>
             {/if}
 
             {#if !current}
                 <button type="button" class="font-medium text-brand underline"
-                    onclick={() => load(org, requestId)}>Retry</button>
+                    onclick={() => load(org, requestId)}>{$_('ltiCreatorSettings.retry')}</button>
             {:else}
-            <fieldset class="min-w-0" disabled={saving} oninput={() => { notice = ''; error = ''; }}>
+            <fieldset class="min-w-0" disabled={saving} oninput={() => { notice = ''; error = null; }}>
                 <div class="mb-6 p-4 bg-gray-50 rounded-lg">
-                    <h4 class="text-sm font-medium text-gray-700 mb-2">Current Status</h4>
+                    <h4 class="text-sm font-medium text-gray-700 mb-2">{$_('ltiCreatorSettings.status')}</h4>
                     {#if current.has_key}
                         <div class="flex items-center mb-2">
                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {current.enabled ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
-                                {current.enabled ? 'Enabled' : 'Disabled'}
+                                {current.enabled ? $_('ltiCreatorSettings.enabled') : $_('ltiCreatorSettings.disabled')}
                             </span>
                         </div>
                         <p class="text-sm text-gray-600">
-                            <strong>Consumer Key</strong> <code class="bg-gray-100 px-1 rounded">{current.oauth_consumer_key}</code>
+                            <strong>{$_('ltiCreatorSettings.key')}</strong> <code class="bg-gray-100 px-1 rounded">{current.oauth_consumer_key}</code>
                         </p>
                         {#if current.launch_url}
                             <p class="text-sm text-gray-600 mt-1">
-                                <strong>Launch URL</strong> <code class="bg-gray-100 px-1 rounded text-xs">{current.launch_url}</code>
+                                <strong>{$_('ltiCreatorSettings.launch')}</strong> <code class="bg-gray-100 px-1 rounded text-xs">{current.launch_url}</code>
                             </p>
                         {/if}
                     {:else}
-                        <p class="text-sm text-gray-500">No LTI creator key configured yet.</p>
+                        <p class="text-sm text-gray-500">{$_('ltiCreatorSettings.empty')}</p>
                     {/if}
                 </div>
 
@@ -146,32 +147,32 @@
                             class="h-4 w-4 text-brand focus:ring-brand border-gray-300 rounded"
                         >
                         <label for="lti-creator-enabled" class="ml-2 block text-sm text-gray-700">
-                            Enable LTI Creator Access
+                            {$_('ltiCreatorSettings.enable')}
                         </label>
                     </div>
 
                     <!-- Consumer Key -->
                     <div>
                         <label for="lti-consumer-key" class="block text-sm font-medium text-gray-700">
-                            OAuth Consumer Key
+                            {$_('ltiCreatorSettings.keyLabel')}
                         </label>
                         <input
                             id="lti-consumer-key"
                             type="text"
                             autocomplete="off"
                             bind:value={draft.oauth_consumer_key}
-                            placeholder="e.g., myorg_creator"
+                            placeholder={$_('ltiCreatorSettings.example')}
                             class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-brand focus:border-brand sm:text-sm"
                         >
                         <p class="mt-1 text-xs text-gray-500">
-                            Use a key unique to this organization, such as <code>{org || slug || 'orgslug'}_creator</code>.
+                            {$_('ltiCreatorSettings.unique')} <code>{org || slug || 'orgslug'}_creator</code>.
                         </p>
                     </div>
 
                     <!-- Consumer Secret -->
                     <div>
                         <label for="lti-consumer-secret" class="block text-sm font-medium text-gray-700">
-                            OAuth Consumer Secret
+                            {$_('ltiCreatorSettings.secretLabel')}
                         </label>
                         <div class="relative mt-1">
                             <input
@@ -179,13 +180,13 @@
                                 type={revealed && draft.oauth_consumer_secret ? 'text' : 'password'}
                                 autocomplete="new-password"
                                 bind:value={draft.oauth_consumer_secret}
-                                placeholder={current.has_key ? '••••••••  (leave blank to keep current)' : 'Enter a strong secret key'}
+                                placeholder={current.has_key ? $_('ltiCreatorSettings.keep') : $_('ltiCreatorSettings.enter')}
                                 class="block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 {draft.oauth_consumer_secret ? 'pr-10' : ''} focus:outline-none focus:ring-brand focus:border-brand sm:text-sm"
                             >
                             {#if draft.oauth_consumer_secret}
                                 <button
                                     type="button"
-                                    aria-label={revealed ? 'Hide consumer secret' : 'Show consumer secret'}
+                                    aria-label={revealed ? $_('ltiCreatorSettings.hide') : $_('ltiCreatorSettings.show')}
                                     onclick={() => revealed = !revealed}
                                     class="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600"
                                 >
@@ -203,19 +204,19 @@
                             {/if}
                         </div>
                         <p class="mt-1 text-xs text-gray-500">
-                            Use a secure, random string. This will be used to sign LTI requests.
+                            {$_('ltiCreatorSettings.hint')}
                         </p>
                     </div>
 
                     <!-- LTI Information Box -->
                     <div class="mt-4 p-4 bg-blue-50 border-l-4 border-blue-400 rounded">
-                        <h4 class="text-sm font-medium text-blue-800 mb-2">Setting up LTI in your LMS</h4>
-                        <ul class="text-xs text-blue-700 space-y-1">
-                            <li>1. In your LMS, create a new External Tool (LTI 1.1)</li>
-                            <li>2. Set the <strong>Launch URL</strong> to <code class="bg-blue-100 px-1 rounded">{current.launch_url || '/lamb/v1/lti_creator/launch'}</code></li>
-                            <li>3. Enter the <strong>Consumer Key</strong> and <strong>Consumer Secret</strong> from above</li>
-                            <li>4. Users who access via LTI will automatically get creator accounts</li>
-                        </ul>
+                        <h4 class="text-sm font-medium text-blue-800 mb-2">{$_('ltiCreatorSettings.setup')}</h4>
+                        <ol class="text-xs text-blue-700 space-y-1 list-decimal pl-4">
+                            <li>{$_('ltiCreatorSettings.addTool')}</li>
+                            <li>{$_('ltiCreatorSettings.setUrl')} <code class="bg-blue-100 px-1 rounded">{current.launch_url || '/lamb/v1/lti_creator/launch'}</code></li>
+                            <li>{$_('ltiCreatorSettings.copy')}</li>
+                            <li>{$_('ltiCreatorSettings.automatic')}</li>
+                        </ol>
                     </div>
 
                     <!-- Action Buttons -->
@@ -226,7 +227,7 @@
                             onclick={() => change('save')}
                             disabled={!dirty || saving}
                         >
-                            {current.has_key ? 'Update LTI Settings' : 'Create LTI Key'}
+                            {current.has_key ? $_('ltiCreatorSettings.update') : $_('ltiCreatorSettings.create')}
                         </button>
                         {#if current.has_key}
                             <button
@@ -234,7 +235,7 @@
                                 type="button"
                                 onclick={() => change('delete')}
                             >
-                                Delete LTI Key
+                                {$_('ltiCreatorSettings.remove')}
                             </button>
                         {/if}
                     </div>
@@ -242,8 +243,7 @@
                     <!-- Security Note -->
                     <div class="mt-4 p-3 bg-yellow-50 border-l-4 border-yellow-400 rounded">
                         <p class="text-xs text-yellow-700">
-                            Educators who sign in with LTI use their LMS account. A system administrator can
-                            grant them organization admin rights.
+                            {$_('ltiCreatorSettings.rights')}
                         </p>
                     </div>
                 </div>

@@ -471,7 +471,7 @@
                                 {localeLoaded ? $_('assistants.table.createdUpdated', { default: 'Created / Updated' }) : 'Created / Updated'}
                                 {#if sortBy === 'created_at' || sortBy === 'updated_at'}
                                     <span class="text-xs text-gray-500 ml-1">
-                                        ({sortBy === 'created_at' ? 'Created' : 'Updated'})
+                                        ({sortBy === 'created_at' ? $_('assistants.detail.created') : $_('assistants.detail.updated')})
                                     </span>
                                     {#if sortOrder === 'asc'}
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -533,11 +533,11 @@
                             <td class="px-6 py-4 text-sm text-gray-500 align-top">
                                 <div class="flex flex-col gap-1">
                                     <div>
-                                        <span class="text-xs text-gray-400 font-medium">Created:</span>
+                                        <span class="text-xs text-gray-400 font-medium">{$_('assistants.detail.created')}:</span>
                                         <div class="text-xs">{formatDateForTable(assistant.created_at)}</div>
                                     </div>
                                     <div>
-                                        <span class="text-xs text-gray-400 font-medium">Updated:</span>
+                                        <span class="text-xs text-gray-400 font-medium">{$_('assistants.detail.updated')}:</span>
                                         <div class="text-xs">{formatDateForTable(assistant.updated_at)}</div>
                                     </div>
                                 </div>

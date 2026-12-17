@@ -1020,7 +1020,7 @@
                 class="py-2 px-4 text-sm font-medium rounded-t-md {detailSubView === 'tests' ? 'bg-gray-100 border border-b-0 border-gray-300 text-brand' : 'text-gray-600 hover:text-gray-800'}"
                 onclick={() => detailSubView = 'tests'}
             >
-                Tests
+                {$_('assistants.detail.testsTab')}
             </button>
         {/if}
 

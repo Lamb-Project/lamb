@@ -5,6 +5,11 @@ vi.mock('$lib/services/frontendManage',()=>({clearWorkspaceDirty:vi.fn()}));
 import {getMoodleSettings,configureMoodle} from '$lib/services/moodleService';
 import {clearWorkspaceDirty} from '$lib/services/frontendManage';
 import Settings from './MoodleSettings.svelte';
+import { addMessages, init } from 'svelte-i18n';
+import en from '$lib/locales/en.json';
+
+addMessages('en', en);
+init({ initialLocale: 'en', fallbackLocale: 'en' });
 beforeEach(()=>{cleanup();vi.resetAllMocks();vi.mocked(getMoodleSettings).mockResolvedValue({settings:{enabled:false,base_url:'',mode:'readonly',write_groups:[],allow_grade_write:false},privacy_notice:'Privacy'});vi.mocked(configureMoodle).mockResolvedValue({});});
 it('saves selected organization policy and refreshes navigation after success',async()=>{
  const changed=vi.fn();window.addEventListener('moodle-settings-changed',changed);
