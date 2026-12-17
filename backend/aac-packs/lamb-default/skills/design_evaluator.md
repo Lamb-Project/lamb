@@ -65,9 +65,17 @@ visible. Get the teacher's corrections before saving.
    Cover strong work, a claim without evidence, a missed instruction or
    a borderline case. Ask what to change. Keep student identities and
    actual student work out of examples.
+   Keep the condition and the teacher's exact words together. If a
+   correction could fit several situations, ask one short question
+   before saving. For instance, should the phrase apply to a missing
+   command, missing output, or either? Check a case where one is present
+   and the other is absent. When the teacher has already specified the
+   condition, use it without asking again.
 4. Ask how to handle partial credit, rounding and exceptions if unclear.
    Write down the teacher's grading policy in plain language. Do not make
    one up. Keep it consistent with the criterion weights and score scale.
+   A feedback rule can cover two situations worth different marks.
+   Keep the credit rule separate unless the teacher changes it too.
 
 ## Save and inspect
 
@@ -83,7 +91,9 @@ and then the final score instruction to the system prompt. Keep a legacy
 binding unchanged unless the teacher explicitly requests conversion.
 
 Use the application's approval process for writes. Check the saved
-assistant and rubric IDs, exact instructions, weights and template. Use
+assistant and rubric IDs, exact instructions, weights and template. Read
+back each condition with its phrase. Check that the examples agree with
+the instructions and that no earlier rule contradicts the correction. Use
 `lamb assistant debug ASSISTANT_ID --message "Invented sample"` to check
 the actual assembled messages. The user message should contain just the
 sample on a new evaluator. Debug shows assembly and produces no grade.
@@ -96,8 +106,12 @@ silently change it.
 ## Test before use
 
 Offer two or three short, invented submissions covering strong, weak and
-non-compliant work. With test-and-evaluate, agree on expectations, run
-the saved text cases against the evaluator and inspect the actual replies.
+non-compliant work. With test-and-evaluate, agree on expectations. If
+the teacher changes a rule now, compare it with the saved evaluator
+and bound rubric before running cases. Explain the discrepancy. A new
+test expectation alone cannot change the evaluator. Propose the smallest
+correction, get approval and verify it after saving. Run the saved text
+cases against that version and inspect the actual replies.
 Check the closing grade is readable on a 0 to 10 scale and compare both
 feedback and grade with the teacher's expectations. Revise the agreed
 part and repeat the same cases. A text test cannot check file extraction,
@@ -121,8 +135,10 @@ only one of them, or neither. Here are three draft examples.
 
 - Both are present and explained. “I can reproduce your count from the
   command and see how you got it.”
-- The count appears alone. “Show the command and its output so I can
-  check where that number came from.”
+- The output is present but the command is missing. “I can see the count.
+  Which command produced it?”
+- The command is present but the output is missing. “Show me the result
+  of that run so I can check the count.”
 - The run is visible but unexplained. “Your output shows the count.
   Which part of the input explains it?”
 

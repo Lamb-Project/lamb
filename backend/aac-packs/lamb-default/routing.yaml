@@ -97,6 +97,7 @@
       "test.cases",
       "test.case-detail",
       "test.delete-case",
+      "rubric.get",
       "assistant.preview-filters"
     ],
     "manage-knowledge-base": [

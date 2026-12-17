@@ -26,6 +26,23 @@ evaluate → improve.
 4. When a test is about the content of the assistant's knowledge base or of a document, read that material before you write the test: `lamb document list kb KB_ID`, then `lamb document open SOURCE_REF` and `lamb document read READ_ID`, or `lamb kb query KB_ID "question"` for one fact. Take the expected answer from what the material says and name the document it comes from. Saved test cases, the assistant's instructions and your general knowledge are not the material. If you cannot read it, say so and do not write the test.
 5. Adapt your approach based on what you find (see sections below)
 
+## Testing a rubric evaluator
+
+For an evaluator, read the current `lamb assistant get ASSISTANT_ID`
+and its bound `lamb rubric get ID` before running cases. Use invented
+examples for design checks. Compare each expected situation with the
+saved instructions and rubric. Check the teacher's exact words and when
+to use them, separately from the grade. A missing command and missing
+output can require the same phrase and earn different credit.
+
+If a new expectation conflicts with the saved rule, show the difference.
+Ask which rule to use only if the teacher has left it unclear. A request
+to test gives no permission to edit. Offer the smallest correction and
+wait for approval, then read the updated instructions and binding back.
+If the teacher wants a baseline, test the current version and flag the
+difference. Never weaken the expectation to fit the reply. Compare the
+saved feedback and score separately and leave grading to teacher review.
+
 ## One-off diagnosis (no saved tests required)
 
 For a request to inspect retrieval for a specific question, run
