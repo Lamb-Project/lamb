@@ -60,36 +60,36 @@ Resolve the current account and organization on the server. Require the document
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE admin/users/{user_id}` | `path user_id string` | [`delete_user_admin`](../backend/creator_interface/main.py#L1865) |
-| `DELETE files/delete/{path}` | `path path string` | [`delete_file`](../backend/creator_interface/main.py#L1446) |
-| `GET admin/users/list` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`role? admin / user or null`<br>`user_type? creator / end_user or null`<br>`enabled? boolean or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`auth_provider? non_lti / lti_creator or null`<br>`sort_by? name / email / created_at / organization / id = "id"`<br>`sort_order? asc / desc = "asc"` | [`paged_admin_users`](../backend/creator_interface/main.py#L618)<br>`require_system_admin` |
-| `GET admin/users/{user_id}/dependencies` | `path user_id string` | [`check_user_dependencies_admin`](../backend/creator_interface/main.py#L1956)<br>`check_user_dependencies` |
-| `GET config/ingestion` | No declared inputs | [`get_ingestion_config`](../backend/creator_interface/main.py#L175) |
-| `GET files/list` | No declared inputs | [`list_user_files`](../backend/creator_interface/main.py#L1371) |
-| `GET lamb/assistant-sharing/check-permission` | No declared inputs | [`check_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2282)<br>`check_sharing_permission`, `require_share_permission` |
-| `GET lamb/assistant-sharing/organization-users` | No declared inputs | [`get_organization_users_endpoint`](../backend/creator_interface/main.py#L2356)<br>`check_sharing_permission` |
-| `GET lamb/assistant-sharing/shared-with-me` | No declared inputs | [`get_shared_assistants`](../backend/creator_interface/main.py#L2211) |
-| `GET lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer` | [`get_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2419) |
-| `GET me` | No declared inputs | [`get_current_user`](../backend/creator_interface/main.py#L551) |
-| `GET news/{lang}` | `path lang string` | [`get_news`](../backend/creator_interface/main.py#L2113) |
-| `GET user/current` | No declared inputs | [`get_current_user`](../backend/creator_interface/main.py#L2026) |
-| `GET user/profile` | No declared inputs | [`get_own_profile`](../backend/creator_interface/main.py#L2071) |
-| `GET users` | No declared inputs | [`list_users`](../backend/creator_interface/main.py#L647) |
-| `POST admin/users/create` | Form `email string`, `name string`, `password string`, `role? string = "user"`, `organization_id? integer`, `user_type? string = "creator"` | [`create_user_admin`](../backend/creator_interface/main.py#L881) |
-| `POST admin/users/disable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs, then remove the actor.<br>The operation refuses a selection that contains only the administrator. | [`disable_users_bulk`](../backend/creator_interface/main.py#L1199)<br>`bulk_user_ids` |
-| `POST admin/users/enable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs. | [`enable_users_bulk`](../backend/creator_interface/main.py#L1293)<br>`bulk_user_ids` |
-| `POST admin/users/update-password` | Form `email string`, `new_password string` | [`update_user_password_admin`](../backend/creator_interface/main.py#L968) |
-| `POST files/upload` | Multipart `file string binary` | [`upload_file`](../backend/creator_interface/main.py#L1409) |
-| `POST login` | Form `email string`, `password string` | [`login`](../backend/creator_interface/main.py#L473)<br>`verify_user` |
-| `POST lti/switch-organization` | JSON creator_user_id. Select a positive ID from the same signed LMS identity. | [`switch_lti_organization`](../backend/creator_interface/main.py#L595)<br>`positive_id`, `read_object` |
-| `POST signup` | Form `email string`, `name string`, `password string`, `secret_key string` | [`signup`](../backend/creator_interface/main.py#L770) |
-| `PUT admin/users/update-role-by-email` | JSON `EmailRoleUpdate` | [`update_user_role_by_email`](../backend/creator_interface/main.py#L1496) |
-| `PUT admin/users/{user_id}/disable` | `path user_id integer`<br>No body | [`disable_user`](../backend/creator_interface/main.py#L1044) |
-| `PUT admin/users/{user_id}/enable` | `path user_id integer`<br>No body | [`enable_user`](../backend/creator_interface/main.py#L1127) |
-| `PUT admin/users/{user_id}/status` | `path user_id string`<br>JSON enabled must be boolean. | [`update_user_status_admin`](../backend/creator_interface/main.py#L1759)<br>`read_object` |
-| `PUT admin/users/{user_id}/update-role` | `path user_id string`<br>JSON role must be admin or user. | [`update_user_role_admin`](../backend/creator_interface/main.py#L1575)<br>`read_object` |
-| `PUT lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer`<br>JSON `UpdateSharesRequest` | [`update_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2493)<br>`check_sharing_permission` |
-| `PUT lamb/assistant-sharing/user-permission/{user_id}` | `path user_id integer`<br>`can_share boolean`<br>No body | [`update_user_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2604) |
+| `DELETE admin/users/{user_id}` | `path user_id string` | [`delete_user_admin`](../backend/creator_interface/main.py#L1761) |
+| `DELETE files/delete/{path}` | `path path string` | [`delete_file`](../backend/creator_interface/main.py#L1448) |
+| `GET admin/users/list` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`role? admin / user or null`<br>`user_type? creator / end_user or null`<br>`enabled? boolean or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`auth_provider? non_lti / lti_creator or null`<br>`sort_by? name / email / created_at / organization / id = "id"`<br>`sort_order? asc / desc = "asc"` | [`paged_admin_users`](../backend/creator_interface/main.py#L621)<br>`require_system_admin` |
+| `GET admin/users/{user_id}/dependencies` | `path user_id string` | [`check_user_dependencies_admin`](../backend/creator_interface/main.py#L1852)<br>`check_user_dependencies` |
+| `GET config/ingestion` | No declared inputs | [`get_ingestion_config`](../backend/creator_interface/main.py#L177) |
+| `GET files/list` | No declared inputs | [`list_user_files`](../backend/creator_interface/main.py#L1373) |
+| `GET lamb/assistant-sharing/check-permission` | No declared inputs | [`check_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2175)<br>`check_sharing_permission`, `require_share_permission` |
+| `GET lamb/assistant-sharing/organization-users` | No declared inputs | [`get_organization_users_endpoint`](../backend/creator_interface/main.py#L2249)<br>`check_sharing_permission` |
+| `GET lamb/assistant-sharing/shared-with-me` | No declared inputs | [`get_shared_assistants`](../backend/creator_interface/main.py#L2104) |
+| `GET lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer` | [`get_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2312) |
+| `GET me` | No declared inputs | [`get_current_profile`](../backend/creator_interface/main.py#L553) |
+| `GET news/{lang}` | `path lang string` | [`get_news`](../backend/creator_interface/main.py#L2009) |
+| `GET user/current` | No declared inputs | [`get_current_user`](../backend/creator_interface/main.py#L1922) |
+| `GET user/profile` | No declared inputs | [`get_own_profile`](../backend/creator_interface/main.py#L1967) |
+| `GET users` | No declared inputs | [`list_users`](../backend/creator_interface/main.py#L650) |
+| `POST admin/users/create` | Form `email string`, `name string`, `password string`, `role? string = "user"`, `organization_id? integer`, `user_type? string = "creator"` | [`create_user_admin`](../backend/creator_interface/main.py#L883) |
+| `POST admin/users/disable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs, then remove the actor.<br>The operation refuses a selection that contains only the administrator. | [`disable_users_bulk`](../backend/creator_interface/main.py#L1201)<br>`bulk_user_ids` |
+| `POST admin/users/enable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs. | [`enable_users_bulk`](../backend/creator_interface/main.py#L1295)<br>`bulk_user_ids` |
+| `POST admin/users/update-password` | Form `email string`, `new_password string` | [`update_user_password_admin`](../backend/creator_interface/main.py#L970) |
+| `POST files/upload` | Multipart `file string binary` | [`upload_file`](../backend/creator_interface/main.py#L1411) |
+| `POST login` | Form `email string`, `password string` | [`login`](../backend/creator_interface/main.py#L475)<br>`verify_user` |
+| `POST lti/switch-organization` | JSON creator_user_id. Select a positive ID from the same signed LMS identity. | [`switch_lti_organization`](../backend/creator_interface/main.py#L598)<br>`positive_id`, `read_object` |
+| `POST signup` | Form `email string`, `name string`, `password string`, `secret_key string` | [`signup`](../backend/creator_interface/main.py#L772) |
+| `PUT admin/users/update-role-by-email` | JSON `EmailRoleUpdate` | [`update_user_role_by_email`](../backend/creator_interface/main.py#L1498) |
+| `PUT admin/users/{user_id}/disable` | `path user_id integer`<br>No body | [`disable_user`](../backend/creator_interface/main.py#L1046) |
+| `PUT admin/users/{user_id}/enable` | `path user_id integer`<br>No body | [`enable_user`](../backend/creator_interface/main.py#L1129) |
+| `PUT admin/users/{user_id}/status` | `path user_id string`<br>JSON enabled must be boolean. | [`update_user_status_admin`](../backend/creator_interface/main.py#L1656)<br>`read_object` |
+| `PUT admin/users/{user_id}/update-role` | `path user_id string`<br>JSON role must be admin or user. | [`update_user_role_admin`](../backend/creator_interface/main.py#L1577)<br>`positive_id`, `read_object` |
+| `PUT lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer`<br>JSON `UpdateSharesRequest` | [`update_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2386)<br>`check_sharing_permission` |
+| `PUT lamb/assistant-sharing/user-permission/{user_id}` | `path user_id integer`<br>`can_share boolean`<br>No body | [`update_user_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2497) |
 
 ## Analytics and reports
 
