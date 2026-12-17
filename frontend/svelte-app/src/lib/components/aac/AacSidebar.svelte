@@ -16,9 +16,11 @@
     let scenarioLabels = $derived(scenarioText($locale));
     let scenarioPicker = $state(false);
     let scenarioData = $state({scenarios:[], default_id:null}); let choice = $state('');
+    /** @type {{scenario?: {id?: string, title: string} | null, unavailable?: boolean} | null} */
     let selection = $state(null);
     async function refreshSelection() { const id=$activeTabId; if(!id) { selection=null; return; } try { const result=await selectedScenario(id); if(id===$activeTabId) selection=result; } catch (_) { selection=null; } }
     $effect(()=>{ const id=$activeTabId; selection=null; if(id) void refreshSelection(); });
+    /** @param {string | null} [id] */
     async function openScenarios(id = null) {
         error='';
         try {
@@ -40,11 +42,15 @@
     let creating = $state(false);
     let filter = $state('');
     let owner = null;
-    let panel; let backButton;
+    /** @type {HTMLElement | undefined} */
+    let panel;
+    /** @type {HTMLButtonElement | undefined} */
+    let backButton;
     let ratio = $state(.35); let viewport = $state(1500);
     let limits = $derived(sidebarSize(viewport, ratio));
     let dragging = $state(false);
-    let opener;
+    /** @type {HTMLElement | null} */
+    let opener = null;
     function resize() {
         viewport = window.innerWidth;
         const size = sidebarSize(viewport, ratio);
@@ -75,21 +81,21 @@
         sidebarOpen.set(false);
         void tick().then(() => {
             const target = opener?.isConnected && opener !== document.body && !panel?.contains(opener) ? opener : document.querySelector('[data-legatus-launcher]');
-            target?.focus();
+            if (target instanceof HTMLElement) target.focus();
         });
     }
     function panelKeys(event) {
         if (panel?.querySelector('dialog[open]')) return;
         if (event.key === 'Escape') { event.preventDefault(); hide(); }
-        if (!$sidebarMobile || event.key !== 'Tab') return;
-        const nodes = [...panel.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')].filter(el => el.getClientRects().length);
+        if (!panel || !$sidebarMobile || event.key !== 'Tab') return;
+        const nodes = [...panel.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')].filter(el => el instanceof HTMLElement && el.getClientRects().length);
         const first = nodes[0], last = nodes.at(-1);
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-        if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+        if (event.shiftKey && document.activeElement === first && last instanceof HTMLElement) { event.preventDefault(); last.focus(); }
+        if (!event.shiftKey && document.activeElement === last && first instanceof HTMLElement) { event.preventDefault(); first.focus(); }
     }
     $effect(() => {
         if (!$sidebarOpen || !$sidebarMobile) return;
-        opener = document.activeElement;
+        opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         const overflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
         void tick().then(() => { if ($sidebarOpen && $sidebarMobile) backButton?.focus(); });

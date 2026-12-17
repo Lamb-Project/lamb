@@ -10,7 +10,9 @@
     let { initialId = '', initialTab = 'view', onclose = null, onchange = () => {} } = $props();
     let t = $derived(scenarioText($locale));
     let data = $state({scenarios:[], default_id:null});
-    let item = $state(null); let editing = $state(false); let busy = $state(false); let error = $state(''); let form = $state();
+    /** @type {{id?: string, title: string, content: string, revision?: number, links?: {moodle_course_id?: number}} | null} */
+    let item = $state(null);
+    let editing = $state(false); let busy = $state(false); let error = $state(''); let form = $state();
     let remoteChanged = $state(false);
     let original = ''; let loadedId = $state('');
     function clearDraft() { if(form) clearWorkspaceDirty(form); }
@@ -21,7 +23,33 @@
     async function action(fn) { busy=true; error=''; try { await fn(); } catch(e) { error=e.message; } finally { busy=false; } }
     async function open(id, edit=false) { if (!discard()) return; await action(async()=> { item=await getScenario(id); original=JSON.stringify(item); editing=edit; loadedId=id; remoteChanged=false; }); }
     function fresh() { if (!discard()) return; item={title:'',content:''}; original=JSON.stringify(item); loadedId=''; editing=true; }
-    async function save(event) { event.preventDefault(); await action(async()=> { item=item.id ? await updateScenario(item) : await createScenario(item.title,item.content,item.links); original=JSON.stringify(item); remoteChanged=false; loadedId=item.id; editing=false; clearDraft(); await load(); }); }
+    /** @param {SubmitEvent} event */
+    async function save(event) {
+        event.preventDefault();
+        const draft = item;
+        if (!draft) return;
+        await action(async () => {
+            const saved = draft.id ? await updateScenario(draft)
+                : await createScenario(draft.title, draft.content, draft.links);
+            item = saved;
+            original = JSON.stringify(saved);
+            remoteChanged = false;
+            loadedId = saved.id;
+            editing = false;
+            clearDraft();
+            await load();
+        });
+    }
+    function duplicate() {
+        const source = item;
+        if (!source?.id) return;
+        return action(async () => {
+            const copy = await duplicateScenario(source.id, `${source.title.slice(0,180)} (${t.copy})`);
+            item = copy;
+            loadedId = copy.id;
+            await load();
+        });
+    }
     function back() { if (!discard()) return; clearDraft(); editing=false; item=null; loadedId=''; }
     function close() { if (discard()) { clearDraft(); onclose?.(); } }
     async function refreshFromServer() {
@@ -62,7 +90,16 @@
         return sidebarBusy.subscribe(value=> { if(wasBusy && !value) void refreshFromServer(); wasBusy=value; });
     });
     onDestroy(()=>clearDraft());
-    onMount(()=>action(async()=> { await load(); if(initialId) { item=await getScenario(initialId); original=JSON.stringify(item); loadedId=item.id; editing=initialTab==='edit'; } }));
+    onMount(() => action(async () => {
+        await load();
+        if (initialId) {
+            const initial = await getScenario(initialId);
+            item = initial;
+            original = JSON.stringify(initial);
+            loadedId = initial.id;
+            editing = initialTab === 'edit';
+        }
+    }));
 </script>
 <section class="scenarios" data-aac-resource={loadedId ? 'learning-scenario' : 'learning-scenarios'} data-aac-id={loadedId} data-aac-tab={loadedId ? (editing ? 'edit':'view') : ''}>
     <header><h2>{t.plural}</h2>{#if onclose}<button onclick={close}>{t.close}</button>{/if}</header>
@@ -75,7 +112,9 @@
         <form bind:this={form} onsubmit={save} oninput={markWorkspaceDirty} onchange={markWorkspaceDirty}>
             <label>{t.title}<input required maxlength="200" bind:value={item.title} /></label>
             <label>{t.content}<textarea rows="14" maxlength="20000" bind:value={item.content}></textarea></label>
-            <label>{$_('legatusPanel.moodleOptional')}<input type="number" min="1" step="1" value={item.links?.moodle_course_id ?? ''} oninput={event => item.links = event.currentTarget.value ? {moodle_course_id:Number(event.currentTarget.value)} : {}} /></label>
+            <label>{$_('legatusPanel.moodleOptional')}<input type="number" min="1" step="1" value={item.links?.moodle_course_id ?? ''} oninput={event => {
+                if (item) item.links = event.currentTarget.value ? {moodle_course_id:Number(event.currentTarget.value)} : {};
+            }} /></label>
             <button disabled={busy} type="submit">{t.save}</button>
             <button disabled={busy} type="button" onclick={()=> { if(discard()) { item=JSON.parse(original); editing=false; clearDraft(); if(!item.id) item=null; } }}>{t.cancel}</button>
         </form>
@@ -83,7 +122,7 @@
             <h3>{item.title}</h3><div class="content">{item.content}</div>
             {#if item.links?.moodle_course_id}<p>{$_('legatusPanel.moodleCourse')}: {item.links.moodle_course_id}</p>{/if}
             <button disabled={busy} onclick={()=>{ original=JSON.stringify(item); editing=true; }}>{t.edit}</button>
-            <button disabled={busy} onclick={()=>action(async()=>{item=await duplicateScenario(item.id, `${item.title.slice(0,180)} (${t.copy})`); loadedId=item.id; await load();})}>{t.duplicate}</button>
+            <button disabled={busy} onclick={duplicate}>{t.duplicate}</button>
             <button disabled={busy} onclick={()=>action(async()=>{await defaultScenario(data.default_id===item.id ? null:item.id); await load();})}>{data.default_id===item.id ? t.clearDefault:t.setDefault}</button>
             <button disabled={busy} onclick={()=>{if(window.confirm(t.confirmRemove)) action(async()=>{await removeScenario(item); item=null; loadedId=''; await load();});}}>{t.remove}</button>
         {/if}

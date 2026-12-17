@@ -193,16 +193,22 @@
 	/** @type {HTMLTextAreaElement|null} */
 	let inputEl = null;
 
-	/** @type {Object|null} */
+	/** @type {{model?: string, tool_calls?: number, tool_errors?: number, total_tool_time_ms?: number, turns?: number}|null} */
 	let lastStats = $state(null);
 
 	/** @type {boolean} */
 	let showStats = $state(false);
 
 	// Derive the latest canvas from the transcript, never mutate state while rendering.
+	/** @type {string|null} */
 	let dismissedCanvas = $state(null);
+    /** @type {HTMLDialogElement|null} */
     let canvasDialog = $state(null);
-    function expandCanvas() { canvasDialog?.showModal(); canvasDialog?.querySelector("[data-canvas-back]")?.focus(); }
+    function expandCanvas() {
+        canvasDialog?.showModal();
+        const back = canvasDialog?.querySelector("[data-canvas-back]");
+        if (back instanceof HTMLElement) back.focus();
+    }
 	let latestCanvas = $derived(canvasFromMessages(messages, loading));
 	let canvasData = $derived(latestCanvas?.key === dismissedCanvas ? null : latestCanvas);
 
@@ -245,7 +251,7 @@
 			} catch (e) {
 				if (!isMounted) return;
 				if (e instanceof Error && e.message.startsWith('Session expired')) return;
-				messages = [{ role: 'system', content: `${$_('legatusPanel.loadError')} ${e.message}` }];
+				messages = [{ role: 'system', content: `${$_('legatusPanel.loadError')} ${e instanceof Error ? e.message : String(e)}` }];
 			} finally {
 				if (isMounted) historyLoading = false;
 			}
@@ -556,7 +562,7 @@
     <div class="canvas-heading">
         <h2>{canvasData.title || $_('legatusPanel.canvas')}</h2>
         {#if loading}<button onclick={stopResponse}>{$_('legatusPanel.stopResponse')}</button>{/if}
-        <button onclick={() => canvasDialog.close()} data-canvas-back>{$_('legatusPanel.returnConversation')}</button>
+        <button onclick={() => canvasDialog?.close()} data-canvas-back>{$_('legatusPanel.returnConversation')}</button>
     </div>
     <p class="canvas-caption">{$_('legatusPanel.agentCanvas')}</p>
     <div class="canvas-body aac-md">{@html renderMarkdown(canvasData.content)}</div>
