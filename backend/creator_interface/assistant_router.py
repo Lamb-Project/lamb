@@ -503,6 +503,11 @@ def _merge_partial_metadata(stored_raw, incoming_raw):
     required = ("prompt_processor", "rag_processor", "model_role") if "model_role" in incoming else REQUIRED_PLUGIN_METADATA_KEYS
     if all(isinstance(incoming.get(k), str) and incoming[k].strip() for k in required):
         return json.dumps(incoming) if isinstance(incoming_raw, str) else incoming
+    # Match the CLI and LEGATUS when a client changes just one flag.
+    # An explicit empty object or null still clears the capability settings.
+    flags = incoming.get("capabilities")
+    if isinstance(flags, dict) and flags and isinstance(stored.get("capabilities"), dict):
+        incoming["capabilities"] = {**stored["capabilities"], **flags}
     merged = stored
     if "model_role" in incoming:
         merged.pop("connector", None)
