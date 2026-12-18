@@ -1,11 +1,18 @@
 <script lang="ts">
+    import { _, locale } from '$lib/i18n';
     import type { Usage, Counts } from './usageCsv.js';
     import { downloadUsage } from './usageCsv.js';
 
     let { usage }: {usage:Usage} = $props();
     let downloadFailed = $state(false);
-    const fmt = (n:number) => Number(n).toLocaleString('en-US');
-    const dollars = (n:string|null) => n == null ? 'Unavailable' : '$' + n;
+    const formatter = $derived(new Intl.NumberFormat($locale || 'en'));
+    const fmt = (n: number) => formatter.format(n);
+    const decimal = $derived(formatter.formatToParts(0.5).find(part => part.type === 'decimal')?.value || '.');
+    function dollars(n: string | null) {
+        if (n == null) return $_('modelAccess.report.unavailable');
+        // Keep all digits from the server. Currency formatting would round the smallest charges.
+        return $_('modelAccess.report.money', { values: { value: n.replace('.', decimal) } });
+    }
     function download() {
         downloadFailed = false;
         try {
@@ -24,55 +31,60 @@
 
 {#snippet labels(name:string)}
     <tr>
-        <th scope="col">{name}</th><th scope="col">Successful</th><th scope="col">Failed</th>
-        <th scope="col">Input</th><th scope="col">Output</th>
-        <th scope="col">Total tokens</th><th scope="col">Estimated USD</th>
+        <th scope="col">{name}</th><th scope="col">{$_('modelAccess.report.successful')}</th><th scope="col">{$_('modelAccess.report.failed')}</th>
+        <th scope="col">{$_('modelAccess.report.input')}</th><th scope="col">{$_('modelAccess.report.output')}</th>
+        <th scope="col">{$_('modelAccess.report.totalTokens')}</th><th scope="col">{$_('modelAccess.report.estimated')}</th>
     </tr>
 {/snippet}
 
 <section aria-labelledby="usage-heading">
-    <h3 id="usage-heading">LLM access usage</h3>
-    <p>All recorded activities, including archived ones. The allowance table below covers active activities.</p>
-    <p>Cost estimates use the current input and output rates for this organization's model names. They omit discounts and other provider charges. An estimate is unavailable if any tokens lack a rate or a model.</p>
+    <h3 id="usage-heading">{$_('modelAccess.report.title')}</h3>
+    <p>{$_('modelAccess.report.range')}</p>
+    <p>{$_('modelAccess.report.rates')}</p>
     {#if usage.pending}
-        <p role="status">{fmt(usage.pending)} tokens from retired keys are included in totals and still await a detailed log. They have no model or cost estimate yet.</p>
+        <p role="status">{$_('modelAccess.report.pending', { values: { count: usage.pending } })}</p>
     {/if}
-    <button onclick={download} type="button">Download usage by course, activity and model (CSV)</button>
-    {#if downloadFailed}<p role="alert">Could not create the usage file. Try the download again.</p>{/if}
+    <button onclick={download} type="button">{$_('modelAccess.report.download')}</button>
+    {#if downloadFailed}<p role="alert">{$_('modelAccess.report.downloadError')}</p>{/if}
     <div class="scroll">
-        <table aria-label="All models in this organization">
-            <thead>{@render labels('Model')}</thead>
+        <table aria-label={$_('modelAccess.report.organization')}>
+            <thead>{@render labels($_('modelAccess.report.model'))}</thead>
             <tbody>
                 {#each usage.models as model}
-                    <tr><th scope="row">{model.name || 'Unknown model'}</th>{@render numbers(model)}</tr>
+                    <tr><th scope="row">{model.name || $_('modelAccess.report.unknown')}</th>{@render numbers(model)}</tr>
                 {/each}
             </tbody>
-            <tfoot><tr><th scope="row">All activities</th>{@render numbers(usage)}</tr></tfoot>
+            <tfoot><tr><th scope="row">{$_('modelAccess.report.all')}</th>{@render numbers(usage)}</tr></tfoot>
         </table>
     </div>
-    <h4>Courses</h4>
-    <p>Each course reference is its first activity number. An activity without verified course information appears separately.</p>
+    <h4>{$_('modelAccess.report.courses')}</h4>
+    <p>{$_('modelAccess.report.courseHint')}</p>
     {#each usage.courses as course}
         <details>
-            <summary>{course.name || 'Course unavailable'} (#{course.ref}){course.grouped ? '' : ' · separate activity'} · {fmt(course.used)} tokens · {dollars(course.estimated_usd)}</summary>
+            <summary>
+                {course.name || $_('modelAccess.report.courseUnavailable')} (#{course.ref})
+                {#if !course.grouped} · {$_('modelAccess.report.separate')}{/if}
+                · {$_('modelAccess.report.tokens', { values: { count: course.used } })}
+                · {dollars(course.estimated_usd)}
+            </summary>
             <div class="scroll">
-                <table aria-label={'Activities in course #' + course.ref}>
-                    <thead>{@render labels('Activity and model')}</thead>
+                <table aria-label={$_('modelAccess.report.activityTable', { values: { ref: course.ref } })}>
+                    <thead>{@render labels($_('modelAccess.report.activity'))}</thead>
                     <tbody>
                         {#each course.activities as activity}
                             <tr class="activity">
-                                <th scope="row">{activity.name} (#{activity.id}){activity.status === 'archived' ? ' · archived' : ''}</th>
+                                <th scope="row">{activity.name} (#{activity.id}){#if activity.status === 'archived'} · {$_('modelAccess.report.archived')}{/if}</th>
                                 {@render numbers(activity)}
                             </tr>
                             {#each activity.models as model}
-                                <tr><th scope="row" class="model">{model.name || 'Unknown model'}</th>{@render numbers(model)}</tr>
+                                <tr><th scope="row" class="model">{model.name || $_('modelAccess.report.unknown')}</th>{@render numbers(model)}</tr>
                             {/each}
                             {#if activity.pending}
-                                <tr><td colspan="7">{fmt(activity.pending)} tokens awaiting a detailed log</td></tr>
+                                <tr><td colspan="7">{$_('modelAccess.report.waiting', { values: { count: activity.pending } })}</td></tr>
                             {/if}
                         {/each}
                     </tbody>
-                    <tfoot><tr><th scope="row">Course total</th>{@render numbers(course)}</tr></tfoot>
+                    <tfoot><tr><th scope="row">{$_('modelAccess.report.courseTotal')}</th>{@render numbers(course)}</tr></tfoot>
                 </table>
             </div>
         </details>
@@ -83,7 +95,7 @@
     h3,h4 {font-weight:600; margin:1.2rem 0 .4rem}
     h3 {font-size:1.15rem}
     p {color:#475569; font-size:.9rem; margin:.6rem 0}
-    button {background:#173f64; color:white; padding:.6rem 1rem; border-radius:.35rem; min-height:44px}
+    button {background:#173f64; color:white; padding:.6rem 1rem; border-radius:.35rem; min-height:44px; max-width:100%; overflow-wrap:anywhere}
     details {border-block-end:1px solid #cbd5e1}
     summary {cursor:pointer; padding:.8rem 0; overflow-wrap:anywhere}
     .scroll {overflow-x:auto}
