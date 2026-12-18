@@ -30,6 +30,8 @@ In student chat, a standalone Markdown link or image pointing to a direct MP4, W
 
 ## JAP teacher cases
 
+The teacher must open every transcript listed in the small test class. A read counts when the requested conversation ID, returned ID and number of messages agree. A premature report in JSON mode returns the remaining tasks to the teacher. Both runner modes check all reads again when the exercise ends. The evidence checks run offline with `python -m unittest discover -s testing/native-chat -p test_jap_evidence.py`.
+
 Add `--jap --jap-output NEW_DIRECTORY` to the browser command. The independent model calls the same read-only analytics commands available to LEGATUS through LiteShell. Each command runs with the selected synthetic teacher’s own authenticated account. The model reviews the results and reports discrepancies. The harness compares its tool receipts with known fixture data. The optional JSON action loop lets a configured local `llm` model select the same tools when its CLI adapter lacks function calling.
 
 ```sh
