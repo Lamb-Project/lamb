@@ -325,10 +325,25 @@ export async function getSystemCapabilities() {
 	return await response.json();
 }
 
+// A lost acknowledgment can still mean the server wrote the record. Never
+// replay such a write automatically or dismiss the teacher's editor.
+const SAVE_TIMEOUT_MS = 30_000;
+export class UnconfirmedAssistantSave extends Error {}
+
+/** @param {unknown} data @param {number} [expectedId] */
+function confirmedSave(data, expectedId) {
+	if (!data || typeof data !== 'object' || !('assistant_id' in data) ||
+		typeof data.assistant_id !== 'number' || !Number.isSafeInteger(data.assistant_id) ||
+		data.assistant_id < 1 || (expectedId !== undefined && data.assistant_id !== expectedId)) {
+		throw new UnconfirmedAssistantSave();
+	}
+	return { ...data, assistant_id: data.assistant_id };
+}
+
 /**
  * Creates a new assistant.
  * @param {object} assistantData - The data for the new assistant.
- * @returns {Promise<{assistant_id: number, name: string, description?: string, owner: string, publish_status?: any}>} The created assistant data from the API.
+ * @returns {Promise<{assistant_id: number}>} The confirmed ID of the new assistant.
  * @throws {Error} If the request fails, including specific name conflict errors.
  */
 export async function createAssistant(assistantData) {
@@ -344,21 +359,24 @@ export async function createAssistant(assistantData) {
 
 	try {
 		const response = await axios.post(url, assistantData, {
+			timeout: SAVE_TIMEOUT_MS,
 			headers: {
 				Authorization: `Bearer ${token}`,
 				'Content-Type': 'application/json'
 			}
 		});
 
-		return response.data;
+		return confirmedSave(response.data);
 	} catch (error) {
+		if (error instanceof UnconfirmedAssistantSave) throw error;
+		if (isAxiosError(error) && !error.response) throw new UnconfirmedAssistantSave();
 		let errorMessage = 'Failed to create assistant.';
 
 		if (isAxiosError(error) && error.response) {
 			const errorData = error.response.data;
 
 			// Check for specific name conflict error detail
-			if (errorData?.detail?.includes('already exists for this owner')) {
+			if (typeof errorData?.detail === 'string' && errorData.detail.includes('already exists for this owner')) {
 				const match = errorData.detail.match(/named '([^']+)' already exists/);
 				const existingName = match ? match[1] : 'this name';
 				errorMessage = `An assistant named '${existingName}' already exists. Please choose a different name.`;
@@ -442,8 +460,8 @@ export async function downloadAssistant(assistantId) {
 /**
  * Update an existing assistant.
  * @param {number} assistantId - The ID of the assistant to update.
- * @param {Partial<Assistant>} assistantData - The data to update.
- * @returns {Promise<ApiAssistant>} The updated assistant details.
+ * @param {Partial<ApiAssistant>} assistantData - The data to update.
+ * @returns {Promise<{assistant_id: number}>} The confirmed ID of the updated assistant.
  * @throws {Error} If not authenticated or update fails.
  */
 export async function updateAssistant(assistantId, assistantData) {
@@ -466,54 +484,37 @@ export async function updateAssistant(assistantId, assistantData) {
 		'RAG_collections',
 		'metadata'
 	];
-	const filteredData = Object.keys(assistantData)
-		.filter((key) => allowedFields.includes(key))
-		.reduce((obj, key) => {
-			/** @type {Partial<Assistant>} */
-			const typedObj = obj; // Cast obj to the correct type
-			// Only include non-null/non-undefined values, except for description which can be empty string
-			if (assistantData[key] !== null && assistantData[key] !== undefined) {
-				typedObj[key] = assistantData[key];
-			} else if (key === 'description') {
-				typedObj[key] = ''; // Allow empty description
-			}
-			return typedObj;
-		}, /** @type {Partial<Assistant>} */ ({}));
+	// A cleared description is a deliberate edit. Omit other unset fields.
+	const filteredData = Object.fromEntries(
+		Object.entries(assistantData)
+			.filter(([key, value]) => allowedFields.includes(key) && (value != null || key === 'description'))
+			.map(([key, value]) => [key, value ?? ''])
+	);
 
 	const url = getApiUrl(`/assistant/update_assistant/${assistantId}`);
 
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), SAVE_TIMEOUT_MS);
 	try {
 		const response = await fetch(url, {
 			method: 'PUT',
+			signal: controller.signal,
 			headers: {
 				Authorization: `Bearer ${token}`,
 				'Content-Type': 'application/json'
 			},
 			body: JSON.stringify(filteredData)
-		});
+		}).catch(() => { throw new UnconfirmedAssistantSave(); });
 
 		if (!response.ok) {
-			let errorDetail = `Failed to update assistant with ID ${assistantId}`;
-			try {
-				const error = await response.json();
-				errorDetail = error?.detail || errorDetail;
-			} catch (e) {
-				/* Ignore */
-			}
-			console.error('API error response status:', response.status, 'Detail:', errorDetail);
-			throw new Error(errorDetail);
+			const error = await response.json().catch(() => null);
+			throw new Error(error?.detail || `Failed to update assistant with ID ${assistantId}`);
 		}
 
-		return await response.json();
-	} catch (error) {
-		console.error('Error updating assistant:', error);
-		let errorMessage = 'Failed to update assistant.';
-
-		if (error instanceof Error) {
-			errorMessage = error.message;
-		}
-
-		throw new Error(errorMessage);
+		const result = await response.json().catch(() => null);
+		return confirmedSave(result, Number(assistantId));
+	} finally {
+		clearTimeout(timer);
 	}
 }
 

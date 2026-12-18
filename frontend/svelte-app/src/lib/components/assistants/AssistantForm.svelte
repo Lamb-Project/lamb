@@ -5,7 +5,7 @@
 	import { promptStarter, followsPluginDefault } from './logic/promptStarters.js';
 	import { assistantConfigStore } from '$lib/stores/assistantConfigStore';
 	import { get } from 'svelte/store';
-	import { createAssistant, updateAssistant, validatePromptFilters } from '$lib/services/assistantService';
+	import { createAssistant, updateAssistant, validatePromptFilters, UnconfirmedAssistantSave } from '$lib/services/assistantService';
 	import { modelChoices, providerChoices, savedChoice } from './logic/modelChoice.js';
 	import { extractModelsFromConnectorData } from './logic/assistantFormUtils.svelte.js';
 	import { isKbBasedRag, isSingleFileRag, isRubricRag } from '$lib/utils/ragProcessorHelpers.js';
@@ -24,6 +24,9 @@
 	// Track mount status so async fetches that resolve after the user
 	// navigates away don't write state to a destroyed component. (#352, M13)
 	let isMounted = true;
+	// One editor can be reused for another assistant before a save returns.
+	let editorVersion = 0;
+	let unconfirmedSave = $state(false);
 	$effect(() => {
 		return () => { isMounted = false; };
 	});
@@ -143,6 +146,9 @@
 		}
 
 		if (assistantIdChanged || assistantNullStatusChanged || assistantDataChanged) {
+			editorVersion++;
+			unconfirmedSave = false;
+			form.formLoading = false;
 			if (assistant) {
 				keepTemplate();
 				form.initialAssistantData = { ...assistant };
@@ -254,29 +260,30 @@
 	 */
 	async function handleSubmit(event) {
 		event.preventDefault();
-        const submittedForm = event.currentTarget;
+		if (!isMounted || form.formLoading) return;
+		const submittedForm = event.currentTarget;
+		const version = editorVersion;
+		const isCurrent = () => isMounted && version === editorVersion;
+		unconfirmedSave = false;
 		form.formError = '';
 		form.successMessage = '';
 		form.formLoading = true;
 
-		const validationError = form.modelRole === 'named' && (!form.selectedConnector || !form.selectedLlm)
-			? $_('modelChoice.select') : validateSubmission(form);
-		if (validationError) {
-			form.formError = validationError;
-			form.formLoading = false;
-			return;
-		}
-
-		// Model availability is resolved at completion time. Provider outages must
-		// not prevent editing assistant content or silently rewrite preferences.
-
-		const assistantDataPayload = buildAssistantPayload(form);
-
 		try {
+			const validationError = form.modelRole === 'named' && (!form.selectedConnector || !form.selectedLlm)
+				? $_('modelChoice.select') : validateSubmission(form);
+			if (validationError) {
+				form.formError = validationError;
+				return;
+			}
+
+			// Resolve model availability at completion time so an outage cannot block editing.
+			const assistantDataPayload = buildAssistantPayload(form);
 			if (form.formState === 'edit' && form.initialAssistantData?.id) {
-				await updateAssistant(form.initialAssistantData.id.toString(), assistantDataPayload);
+				await updateAssistant(form.initialAssistantData.id, assistantDataPayload);
+				if (!isCurrent()) return;
 				form.successMessage = 'Assistant updated successfully!';
-                clearWorkspaceDirty(submittedForm);
+				clearWorkspaceDirty(submittedForm);
 				form.formDirty = false;
 
 				form.initialAssistantData = {
@@ -288,11 +295,9 @@
 				onFormSuccess({ assistantId: form.initialAssistantData.id });
 			} else if (form.formState === 'create') {
 				const createResponse = await createAssistant(assistantDataPayload);
-				if (!createResponse?.assistant_id) {
-					throw new Error('Create assistant response did not include an assistant_id.');
-				}
+				if (!isCurrent()) return;
 				form.successMessage = 'Assistant created successfully!';
-                clearWorkspaceDirty(submittedForm);
+				clearWorkspaceDirty(submittedForm);
 				form.formDirty = false;
 
 				onFormSuccess({ assistantId: createResponse.assistant_id });
@@ -300,11 +305,14 @@
 				throw new Error('Invalid form state for submission.');
 			}
 		} catch (error) {
-			console.error(`Error ${form.formState === 'edit' ? 'updating' : 'creating'} assistant:`, error);
-			form.formError = error instanceof Error ? error.message : `Failed to ${form.formState === 'edit' ? 'update' : 'create'} assistant`;
+			if (!isCurrent()) return;
+			unconfirmedSave = error instanceof UnconfirmedAssistantSave;
+			if (!unconfirmedSave) {
+				form.formError = error instanceof Error ? error.message : $_('assistants.form.saveFailed');
+			}
 			form.successMessage = '';
 		} finally {
-			form.formLoading = false;
+			if (isCurrent()) form.formLoading = false;
 		}
 	}
 
@@ -425,7 +433,7 @@
 
 </script>
 
-	<div class="p-4 md:p-6 border rounded-md shadow-sm bg-white">
+<fieldset disabled={form.formLoading} aria-busy={form.formLoading} class="min-w-0 p-4 md:p-6 border rounded-md shadow-sm bg-white">
 
 	<AssistantFormHeader
 		formState={form.formState}
@@ -549,13 +557,11 @@
 			<FormActions
 				formState={form.formState}
 				formLoading={form.formLoading}
-				formError={form.formError}
+				formError={unconfirmedSave ? $_('assistants.form.unconfirmedSave') : form.formError}
 				successMessage={form.successMessage}
 				oncancel={switchToViewMode}
 			/>
 
 		</form>
 	{/if}
-
-
-</div>
+</fieldset>

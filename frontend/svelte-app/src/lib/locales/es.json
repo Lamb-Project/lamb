@@ -225,6 +225,8 @@
       },
       "advancedMode": "Modo Avanzado",
       "insert_placeholder": "Insertar marcador",
+      "unconfirmedSave": "No hemos podido confirmar que se hayan guardado los cambios. Conservas el borrador. Antes de volver a intentarlo, consulta Mis Asistentes en otra pestaña.",
+      "saveFailed": "No se ha podido guardar el asistente. Conservas el borrador.",
       "titleCreate": "Crear Nuevo Asistente",
       "titleViewEdit": "Detalles del Asistente",
       "name": {

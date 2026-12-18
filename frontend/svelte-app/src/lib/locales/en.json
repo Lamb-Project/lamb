@@ -405,6 +405,8 @@
       },
       "advancedMode": "Advanced Mode",
       "insert_placeholder": "Insert placeholder",
+      "unconfirmedSave": "We could not confirm the save. Your draft is still here. Check My Assistants in another tab before trying again.",
+      "saveFailed": "Could not save this assistant. Your draft is still here.",
       "titleCreate": "Create New Assistant",
       "titleViewEdit": "Assistant Details",
       "name": {

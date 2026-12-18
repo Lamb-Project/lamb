@@ -225,6 +225,8 @@
       },
       "advancedMode": "Mode Avançat",
       "insert_placeholder": "Inserir marcador",
+      "unconfirmedSave": "No hem pogut confirmar que s’hagin desat els canvis. Conserves l’esborrany. Abans de tornar-ho a provar, consulta Els Meus Assistents en una altra pestanya.",
+      "saveFailed": "No s’ha pogut desar l’assistent. Conserves l’esborrany.",
       "titleCreate": "Crear Nou Assistent",
       "titleViewEdit": "Detalls de l'Assistent",
       "name": {
