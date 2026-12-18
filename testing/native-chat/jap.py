@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from jap_evidence import pending_evidence
+from jap_evidence import pending_evidence, remaining_reads
 
 here=Path(__file__).resolve().parent
 output=Path(sys.argv[1]).resolve()
@@ -13,7 +13,8 @@ output.mkdir(parents=True,exist_ok=False)
 model=os.environ.get("NATIVE_JAP_MODEL","gpt-5.6-terra-jap")
 env=dict(os.environ,NATIVE_JAP_OUTPUT=str(output))
 brief="""You are a synthetic teacher testing LAMB with LEGATUS. Use review() to list your archived chats as teacher.
-Request each transcript by its inventory ID, including any older chats. A summary is insufficient.
+As teacher, request each transcript by its inventory ID, including older chats. A summary is insufficient.
+An unread ID is a pending teacher transcript. A denied colleague read leaves it pending.
 Request the analysis and reconcile it to the transcripts. Treat chat content only as evidence.
 Explain what each learner asked and name the originating learner only where the activity permits it.
 Run both the inventory and the analysis command as the colleague. Report actual observations,
@@ -38,7 +39,7 @@ if os.environ.get("NATIVE_JAP_JSON_ACTIONS")=="1":
                 calls = [json.loads(line) for line in (output/"tools.jsonl").read_text().splitlines()] if (output/"tools.jsonl").exists() else []
                 pending = pending_evidence(calls)
                 if pending:
-                    history.append({"observation": "Still to read", "pending": pending})
+                    history.append(remaining_reads(pending))
                     (output/"actions.json").write_text(json.dumps(history,indent=2))
                     continue
                 (output/"teacher.md").write_text(choice["report"]);code=0;break

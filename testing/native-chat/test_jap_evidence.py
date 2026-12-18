@@ -1,7 +1,7 @@
 """Offline checks for the native-chat teacher. No Docker or provider needed."""
 import unittest
 from copy import deepcopy
-from jap_evidence import pending_evidence
+from jap_evidence import pending_evidence, remaining_reads
 
 
 def event(operation, data, chat_id="", actor="teacher", ok=True):
@@ -22,6 +22,21 @@ def fixture():
 
 
 class TeacherReads(unittest.TestCase):
+    def test_unread_reminder_names_the_role_without_supplying_answers(self):
+        calls = fixture()[:4] + [dict(fixture()[4], actor="colleague")]
+        pending = pending_evidence(calls)
+        reminder = remaining_reads(pending)
+        self.assertIn('"actor":"teacher"', reminder["observation"])
+        self.assertIn('"operation":"transcript"', reminder["observation"])
+        self.assertEqual(reminder["pending"]["unread"], ["named", "other", "private"])
+        self.assertNotIn("Hi", str(reminder))
+        self.assertEqual(pending_evidence(calls), pending)
+
+    def test_other_missing_actions_do_not_suggest_extra_transcripts(self):
+        reminder = remaining_reads({"colleague": ["inventory"]})
+        self.assertNotIn("transcript", reminder["observation"])
+        self.assertEqual(reminder["pending"], {"colleague": ["inventory"]})
+
     def test_analysis_is_not_a_substitute_for_reading_each_transcript(self):
         calls = fixture()[:-2]
         self.assertEqual(pending_evidence(calls)["unread"], ["other", "private"])

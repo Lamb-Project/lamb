@@ -50,3 +50,15 @@ def pending_evidence(calls):
     if unread:
         pending["unread"] = unread
     return pending
+
+
+def remaining_reads(pending):
+    """Tell the actor which role owes a read. Never supply transcript content."""
+    message = "A report is premature. Make one of the pending reads next."
+    if pending.get("unread"):
+        message += (
+            ' Each unread ID requires its own transcript in the teacher role.'
+            ' Use {"actor":"teacher","operation":"transcript","chat_id":"<one unread ID>"}.'
+            ' A colleague refusal or a combined analysis cannot replace a teacher read.'
+        )
+    return {"observation": message, "pending": pending}
