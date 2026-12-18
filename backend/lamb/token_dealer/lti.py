@@ -25,7 +25,7 @@ from .proxy_client import ProxyError
 from .service import AllocationError, KeyExists, is_revoking
 from .examples import public_endpoint, setup_examples
 from .settings import NOTICE_VERSION as NOTICE_VERSION, SettingsError
-from .store import KeyChanged
+from .store import RESTORED, KeyChanged, needs_restoration
 
 logger = get_logger(__name__, component="TOKEN_DEALER")
 router = APIRouter()
@@ -110,11 +110,12 @@ def _state(a, now=None, slot_minutes=10):
     return {'open': is_open, 'next_change': when, 'timezone': tz}
 
 
-def _usage(store, activity_id, slot_minutes):
+def _usage(store, activity_id, slot_minutes, *, keys=None):
     led = wiring.ledger()
     slot_start = int(time.time()) // (slot_minutes * 60) * (slot_minutes * 60)
     # Keep the student row continuous across changes of secret. Never combine activities.
-    keys = store.list_keys(activity_id=activity_id, statuses=('active', 'blocked', 'revoked'))
+    if keys is None:
+        keys = store.list_keys(activity_id=activity_id, statuses=('active', 'blocked', 'revoked'))
     totals, recent = usage_totals(led, activity_id, keys, slot_start, slot_start + slot_minutes * 60)
 
     def by_student(usage):
@@ -228,8 +229,13 @@ def _manage(request, token, details=False):
     context = management_context(data, a)
     s = wiring.settings_for(a['organization_id'])
     minutes = a.get('slot_minutes') or s.slot_minutes
-    totals, this_slot = _usage(svc.store, a['id'], minutes)
-    keys = svc.store.list_keys(activity_id=a['id'], statuses=('active', 'blocked'))
+    history = svc.store.list_keys(activity_id=a['id'], statuses=('active', 'blocked', 'revoked'))
+    totals, this_slot = _usage(svc.store, a['id'], minutes, keys=history)
+    # list_keys orders by increasing id. Keep one row per learner, including
+    # a teacher's decision while the learner has no current key.
+    latest = {k['lms_user_id']: k for k in history}
+    keys = [k for k in latest.values()
+            if k['status'] != 'revoked' or needs_restoration(k) or k['status_reason'] == RESTORED]
     pending = svc.store.pending_policies(a['id'])
     rows = [_limit_flags({**k, 'pending': k['id'] in pending}, a, this_slot.get(k['lms_user_id'], {}),
                          totals.get(k['lms_user_id'], {})) for k in keys]
@@ -238,11 +244,15 @@ def _manage(request, token, details=False):
         for row in rows:
             row['last_use'] = _last_use_label(last_used.get(row['id']))
             row['revoking'] = is_revoking(row)
+            row['can_restore'] = needs_restoration(row)
     used = sum(v.get('tokens', 0) for v in totals.values())
     logged = sum(v.get('prompt_tokens', 0) + v.get('completion_tokens', 0) for v in totals.values())
     return _page('llm_access_manage.html', {
-        'activity_context': context, 'details': details, 'student_count': len(rows),
-        'near_limit': sum(bool(r['flags']) for r in rows), 'pending_count': len(pending),
+        'activity_context': context, 'details': details,
+        'student_count': sum(r['status'] != 'revoked' for r in rows),
+        'restore_count': sum(needs_restoration(r) for r in rows),
+        'near_limit': sum(bool(r['flags']) and r['status'] != 'revoked' for r in rows),
+        'pending_count': len(pending),
         'rows': sorted(rows, key=lambda r: not r['flags']) if details else [],
         'in_slot': sum(v.get('tokens', 0) for v in this_slot.values()),
         'recent_days': wiring.ledger().days(a['organization_id'], a['id'], limit=14),
@@ -306,14 +316,19 @@ async def student_action(request: Request):
     except (TypeError, ValueError):
         raise HTTPException(400, 'Invalid student key') from None
     k = svc.store.get_key(key_id)
-    if not k or k['activity_id'] != data['activity_id'] or k['status'] == 'revoked':
+    if not k or k['activity_id'] != data['activity_id']:
         return HTMLResponse('<h2>Error</h2><p>Unknown student key.</p>', status_code=404)
     action = form.get('action')
-    if action not in ('block', 'unblock', 'revoke'):
+    if action == 'restore':
+        if not await run_in_threadpool(svc.restore_access, data['activity_id'], key_id):
+            raise HTTPException(409, 'Access cannot be restored for this key. Reopen this activity to check.')
+    elif k['status'] == 'revoked':
+        raise HTTPException(404, 'Unknown student key.')
+    elif action not in ('block', 'unblock', 'revoke'):
         raise HTTPException(400, 'Invalid key action')
-    if is_revoking(k) and action != 'revoke':
+    elif is_revoking(k) and action != 'revoke':
         raise HTTPException(409, 'Revocation is pending. Reopen this activity to check.')
-    if action == 'block':
+    elif action == 'block':
         await run_in_threadpool(svc.block_student, k['id'])
     elif action == 'unblock':
         await run_in_threadpool(svc.unblock_student, k['id'])
@@ -323,20 +338,24 @@ async def student_action(request: Request):
 
 
 # ── student ────────────────────────────────────────────────────────────
-def _student_context(request, token, data, secret=None, error=None):
+def _student_context(request, token, data, issued=None, error=None):
     svc = wiring.service()
     a = svc.store.get_activity(data['activity_id'])
     _linked_activity(svc.store.db, a)
     s = wiring.settings_for(a['organization_id'])
-    key = svc.store.get_current_key(a['id'], data['lms_user_id'])
+    latest = svc.store.get_latest_key(a['id'], data['lms_user_id'])
+    key = latest if latest and latest['status'] != 'revoked' else None
+    secret = (issued['secret'] if issued and key and key['id'] == issued['key_id']
+              and key['status'] == 'active' else None)
     minutes = a.get('slot_minutes') or s.slot_minutes
     usage = None
-    if key:
+    if latest:
         totals, this_slot = _usage(svc.store, a['id'], minutes)
-        usage = {'total': totals.get(key['lms_user_id'], {}).get('tokens', 0),
-                 'slot': this_slot.get(key['lms_user_id'], {}).get('tokens', 0)}
-        latest = wiring.ledger().last_use(a['organization_id'], a['id'], key_id=key['id'])
-        usage['last_use'] = _last_use_label(latest.get(key['id']))
+        usage = {'total': totals.get(latest['lms_user_id'], {}).get('tokens', 0),
+                 'slot': this_slot.get(latest['lms_user_id'], {}).get('tokens', 0)}
+        if key:
+            last_use = wiring.ledger().last_use(a['organization_id'], a['id'], key_id=key['id'])
+            usage['last_use'] = _last_use_label(last_use.get(key['id']))
         for scope in ('slot', 'total'):
             limit = a[scope + '_tokens']
             if limit:
@@ -347,6 +366,8 @@ def _student_context(request, token, data, secret=None, error=None):
     return _page('llm_access_student.html', {
         'request': request, 'token': token, 'a': a, 'state': _state(a, slot_minutes=minutes), 'key': key, 'secret': secret, 'usage': usage,
         'revoking': is_revoking(key),
+        'access_revoked': needs_restoration(latest),
+        'restored': bool(latest and latest['status_reason'] == RESTORED),
         'pending': bool(key and key['id'] in svc.store.pending_policies(a['id'])),
         'endpoint': endpoint, 'examples': setup_examples(endpoint, a['models']) if key else [],
         'notice_version': s.notice_version, 'slot_minutes': minutes,
@@ -387,4 +408,4 @@ async def issue(request: Request):
     except ProxyError as e:
         logger.error(f'proxy refused key issuance: {e}')
         return _student_context(request, token, data, error='The LLM gateway is not reachable. Try again later.')
-    return _student_context(request, token, data, secret=issued['secret'])
+    return _student_context(request, token, data, issued=issued)

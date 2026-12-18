@@ -15,10 +15,16 @@ ACTIVITY_FIELDS = ('resource_link_id', 'organization_id', 'context_id', 'context
                    'owner_email', 'owner_name', 'models_json', 'pool_tokens', 'slot_tokens', 'total_tokens',
                    'schedule_json', 'override', 'status', 'proxy_team_id')
 KEY_STATUSES = ('active', 'blocked', 'revoked')
+RESTORED = 'instructor:restored'
 
 
 class KeyChanged(ValueError):
     """The student or teacher changed this key while a replacement was being prepared."""
+
+
+def needs_restoration(key):
+    """Only the latest key for a student in one activity determines access."""
+    return bool(key and key['status'] == 'revoked' and key['status_reason'] == 'instructor')
 
 
 class TokenDealerStore:
@@ -156,7 +162,8 @@ class TokenDealerStore:
         return activities, keys, courses, prices
 
     def create_key(self, activity_id, organization_id, lms_user_id, user_ref, key_prefix, proxy_token,
-                   user_email=None, user_name=None, expires_at=None, notice_version=None, *, replaces=None, applied=None, slot_state=None):
+                   user_email=None, user_name=None, expires_at=None, notice_version=None, *, replaces=None,
+                   applied=None, slot_state=None, expected_latest_id=None):
         now = int(time.time())
         with closing(self._conn()) as c, c:
             # Swap the rows in a single transaction. A concurrent block, revoke or
@@ -171,6 +178,14 @@ class TokenDealerStore:
                     raise KeyChanged('The key has changed. Open this activity again.')
                 c.execute(f"INSERT OR REPLACE INTO {self.tp}token_dealer_sync_state (object, desired, applied, applied_at) "
                           f"VALUES (?, 'deleted', 'closed', ?)", (f'key:{replaces}', now))
+            else:
+                # The gateway call happens outside this transaction. A different request
+                # could have issued and retired a key since we checked the allowance.
+                c.execute('BEGIN IMMEDIATE')
+                latest = self._latest_key(c, activity_id, lms_user_id)
+                latest_id = latest['id'] if latest else 0
+                if needs_restoration(latest) or (expected_latest_id is not None and latest_id != expected_latest_id):
+                    raise KeyChanged('Access has changed. Open this activity again.')
             cur = c.execute(
                 f"INSERT INTO {self.tp}token_dealer_keys (activity_id, organization_id, lms_user_id, user_ref, "
                 f"user_email, user_name, key_prefix, proxy_token, status, created_at, expires_at, "
@@ -196,6 +211,27 @@ class TokenDealerStore:
             r = c.execute(f"SELECT * FROM {self.tp}token_dealer_keys WHERE activity_id = ? AND lms_user_id = ? "
                           f"AND status != 'revoked' ORDER BY id DESC LIMIT 1", (activity_id, lms_user_id)).fetchone()
             return dict(r) if r else None
+
+    def _latest_key(self, c, activity_id, lms_user_id):
+        row = c.execute(f"SELECT * FROM {self.tp}token_dealer_keys WHERE activity_id=? AND lms_user_id=? "
+                        "ORDER BY id DESC LIMIT 1", (activity_id, lms_user_id)).fetchone()
+        return dict(row) if row else None
+
+    def get_latest_key(self, activity_id, lms_user_id):
+        """Include a retired key so a teacher's decision survives gateway deletion."""
+        with closing(self._conn()) as c:
+            return self._latest_key(c, activity_id, lms_user_id)
+
+    def restore_access(self, activity_id, key_id):
+        """Permit a new request only for this revocation. Never reactivate an old key."""
+        with closing(self._conn()) as c, c:
+            changed = c.execute(
+                f"UPDATE {self.tp}token_dealer_keys AS k SET status_reason=? "
+                "WHERE k.id=? AND k.activity_id=? AND k.status='revoked' AND k.status_reason='instructor' "
+                f"AND NOT EXISTS (SELECT 1 FROM {self.tp}token_dealer_keys newer "
+                "WHERE newer.activity_id=k.activity_id AND newer.lms_user_id=k.lms_user_id AND newer.id>k.id)",
+                (RESTORED, key_id, activity_id))
+            return changed.rowcount == 1
 
     def list_keys(self, activity_id=None, statuses=('active', 'blocked')):
         q, args = f"SELECT * FROM {self.tp}token_dealer_keys WHERE status IN ({', '.join('?' for _ in statuses)})", list(statuses)
