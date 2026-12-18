@@ -160,8 +160,8 @@
     "creator_interface.teams_router": [
       "Teams",
       "lib/services/teams.ts",
-      "Creator distinguishes the personal session from an active Team and uses the selected Team ID for entry, invitation and membership changes.",
-      "Check the live organization policy, role, membership and invitation binding. Members may edit resources. Publishing, sharing outside the Team and managing members require the owner."
+      "Creator distinguishes personal and Team sessions. Organization administrators can browse hosted Teams and their current members in Settings.",
+      "The administrator directory returns Team names, counts, display names and roles only. Check the host on both lists. Entering a Team requires membership. Only the owner can publish, share externally and manage members."
     ],
     "creator_interface.transcription_router": [
       "Transcription",

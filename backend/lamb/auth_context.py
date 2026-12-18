@@ -33,6 +33,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
+from lamb.teams import team_owner
 
 logger = get_logger(__name__, component="AUTH_CTX")
 
@@ -97,7 +98,12 @@ class AuthContext:
         if assistant.get("owner") == self.user.get("email"):
             return "owner"
 
-        # System admin can access anything
+        # A Team can deliberately share with a person who is also an admin.
+        # That grant remains read-only. Administration alone confers no rights.
+        if team_owner(assistant.get("owner")):
+            uid = self.user.get("id")
+            return "shared" if uid and _db.is_assistant_shared_with_user(assistant_id, uid) else "none"
+
         if self.is_system_admin:
             return "org_admin"
 
@@ -113,7 +119,7 @@ class AuthContext:
         # Same organization (for usage/chat, not modification)
         if assistant.get("organization_id") == self.organization.get("id"):
             # A Team is a closed workspace. Publication and explicit sharing still have their own rules.
-            if self.user.get("auth_provider") == "team" or str(assistant.get("owner") or "").endswith("@lamb-team.invalid"):
+            if self.user.get("auth_provider") == "team":
                 return "none"
             return "shared"
 
@@ -122,7 +128,7 @@ class AuthContext:
     def can_modify_assistant(self, assistant_id: int) -> bool:
         """True if the user is the assistant owner or a system admin."""
         level = self.can_access_assistant(assistant_id)
-        return level in ("owner",) or self.is_system_admin
+        return level == "owner" or (level == "org_admin" and self.is_system_admin)
 
     def can_delete_assistant(self, assistant_id: int) -> bool:
         """True if the user is the assistant owner or a system admin."""
@@ -142,9 +148,10 @@ class AuthContext:
         if can_access:
             return access_type
 
-        # System admin override
         if self.is_system_admin:
-            return "owner"
+            entry = _db.get_kb_registry_entry(kb_id)
+            if entry and not team_owner(entry.get("owner_email")):
+                return "owner"
 
         return "none"
 
@@ -189,7 +196,7 @@ class AuthContext:
             # Use 404 to avoid leaking existence information
             raise HTTPException(status_code=404, detail="Assistant not found")
 
-        if level == "owner" and access != "owner" and not self.is_system_admin:
+        if level == "owner" and access != "owner" and not (self.is_system_admin and access == "org_admin"):
             raise HTTPException(status_code=403, detail="Only the assistant owner can perform this action")
 
         if level == "owner_or_admin" and access not in ("owner", "org_admin"):
@@ -231,12 +238,10 @@ class AuthContext:
         if can_access:
             return access_type
 
-        if self.is_system_admin:
-            return "owner"
-
-        if self.is_org_admin:
+        if self.is_system_admin or self.is_org_admin:
             entry = _db.get_library(library_id)
-            if entry and entry['organization_id'] == self.organization.get('id'):
+            if entry and not team_owner(entry.get("owner_email")) and (
+                    self.is_system_admin or entry["organization_id"] == self.organization.get("id")):
                 return "owner"
 
         return "none"

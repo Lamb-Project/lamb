@@ -30,6 +30,7 @@
     import { beginTakeover } from '$lib/session/takeover';
     import { takeoverText, fill } from '$lib/utils/takeoverText';
     import { locale as takeoverLocale } from 'svelte-i18n';
+    import { teamText } from '$lib/utils/teams';
     import OrgForm from '$lib/components/admin/OrgForm.svelte';
     import Lti13Settings from '$lib/components/admin/Lti13Settings.svelte';
 
@@ -186,6 +187,8 @@
     // --- Cost Management State ---
     /** @type {Array<any>} */
     let costData = $state([]);
+    const emptyTeamCosts = { cost_usd: 0, total_tokens: 0, prompt_tokens: 0, completion_tokens: 0 };
+    let teamCosts = $state(emptyTeamCosts);
     let isLoadingCostData = $state(false);
     /** @type {string | null} */
     let costDataError = $state(null);
@@ -203,10 +206,10 @@
     }));
 
     let costTotals = $derived({
-        total_cost: costData.reduce((s, a) => s + (a.cost_usd || 0), 0),
-        total_tokens: costData.reduce((s, a) => s + (a.total_tokens || 0), 0),
-        prompt_tokens: costData.reduce((s, a) => s + (a.prompt_tokens || 0), 0),
-        completion_tokens: costData.reduce((s, a) => s + (a.completion_tokens || 0), 0),
+        total_cost: costData.reduce((s, a) => s + (a.cost_usd || 0), teamCosts.cost_usd),
+        total_tokens: costData.reduce((s, a) => s + (a.total_tokens || 0), teamCosts.total_tokens),
+        prompt_tokens: costData.reduce((s, a) => s + (a.prompt_tokens || 0), teamCosts.prompt_tokens),
+        completion_tokens: costData.reduce((s, a) => s + (a.completion_tokens || 0), teamCosts.completion_tokens),
     });
 
     // --- Quota Edit Modal State ---
@@ -346,6 +349,7 @@
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             costData = response.data?.assistants || [];
+            teamCosts = response.data?.team_totals ?? emptyTeamCosts;
         } catch (err) {
             if (axios.isAxiosError(err) && err.response?.data?.detail) {
                 costDataError = err.response.data.detail;
@@ -355,6 +359,7 @@
                 costDataError = 'Failed to load cost data.';
             }
             costData = [];
+            teamCosts = emptyTeamCosts;
         } finally {
             isLoadingCostData = false;
         }
@@ -2404,12 +2409,15 @@
                     <p class="text-xs text-gray-400 mt-0.5">Prompt: {costTotals.prompt_tokens.toLocaleString()} · Completion: {costTotals.completion_tokens.toLocaleString()}</p>
                 </div>
                 <div class="bg-white rounded-lg shadow p-4">
-                    <p class="text-xs text-gray-500 uppercase tracking-wide mb-1">Assistants</p>
+                    <p class="text-xs text-gray-500 uppercase tracking-wide mb-1">{teamText($takeoverLocale).personalAssistants}</p>
                     <p class="text-2xl font-bold text-gray-800">{costData.length}</p>
                     <p class="text-xs text-gray-400 mt-0.5">{costData.filter(a => a.quota_exceeded).length} quota exceeded</p>
                 </div>
             </div>
 
+            {#if teamCosts.total_tokens || teamCosts.cost_usd}
+                <p class="mb-4 text-sm text-gray-600" data-team-cost-hint>{teamText($takeoverLocale).costHint}</p>
+            {/if}
             <!-- Search filter -->
             <div class="mb-4">
                 <input

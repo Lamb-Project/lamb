@@ -381,7 +381,7 @@
         <div class="flex flex-col items-end gap-0.5">
           {#if workspace}
             <button data-leave-team type="button" onclick={leaveTeam} class="rounded bg-[#173f64] px-3 py-1.5 text-sm font-medium text-white">
-              {workspace.personal ? labels.mine : labels.exit}
+              {workspace.support ? labels.returnToUser : workspace.personal ? labels.mine : labels.exit}
             </button>
           {:else if $user.isLoggedIn}
             <button
@@ -399,8 +399,11 @@
     </div>
   </div>
   {#if workspace}
-    <div data-team-banner class="bg-[#173f64] text-white">
+    <div data-team-banner class="text-white {workspace.support ? 'bg-[#7c2d12]' : 'bg-[#173f64]'}">
       <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-5 py-2">
+        {#if workspace.support}
+          <strong data-team-support-banner>{labels.supportBanner}</strong>
+        {/if}
         <strong class="break-words">{workspace.team.organization_name} › {workspace.team.name}</strong>
         <span class="text-xs">{workspace.team.display_name} · {workspace.team.role === 'owner' ? labels.owner : labels.member}</span>
       </div>

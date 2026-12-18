@@ -16,6 +16,7 @@ from .organization_router import router as organization_router
 from .publication_quotas_router import router as publication_quotas_router
 from .teams_router import router as teams_router
 from .team_access import team_request
+from lamb.teams import team_owner
 from lamb.publication_quotas import profile as publication_profile
 from .lti_onboarding_router import router as lti_onboarding_router
 from fastapi import APIRouter, Query, Request, Form, HTTPException, File, UploadFile, Depends, BackgroundTasks
@@ -2357,8 +2358,10 @@ async def get_assistant_shares_endpoint(request: Request, assistant_id: int, aut
 
         # Check authorization: owner, system admin, or org admin
         is_owner = assistant.owner == user_email
-        if not is_owner and not auth.is_system_admin and not (
-                auth.is_org_admin and auth.organization.get("id") == assistant.organization_id):
+        can_administer = not team_owner(assistant.owner) and (
+            auth.is_system_admin or (auth.is_org_admin and auth.organization.get("id") == assistant.organization_id)
+        )
+        if not is_owner and not can_administer:
             logger.warning(f"User {user_email} denied access to shares for assistant {assistant_id}")
             raise HTTPException(
                 status_code=403,
@@ -2449,8 +2452,10 @@ async def update_assistant_shares_endpoint(
 
         # Check authorization: owner, system admin, or org admin
         is_owner = assistant.owner == user_email
-        if not is_owner and not auth.is_system_admin and not (
-                auth.is_org_admin and auth.organization.get("id") == assistant.organization_id):
+        can_administer = not team_owner(assistant.owner) and (
+            auth.is_system_admin or (auth.is_org_admin and auth.organization.get("id") == assistant.organization_id)
+        )
+        if not is_owner and not can_administer:
             logger.warning(f"User {user_email} denied update shares for assistant {assistant_id}")
             raise HTTPException(
                 status_code=403,

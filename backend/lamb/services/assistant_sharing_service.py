@@ -8,6 +8,7 @@ The Creator editor replaces a complete recipient list in a single transaction.
 from typing import List, Dict, Any
 from lamb.database_manager import LambDatabaseManager
 from lamb.services import assistant_share_store
+from lamb.teams import team_owner
 from lamb.logging_config import get_logger
 
 logger = get_logger(__name__, component="SERVICE")
@@ -110,6 +111,8 @@ class AssistantSharingService:
         is_admin = self.db_manager.is_system_admin(current_user['user_email'])
 
         is_owner = assistant.owner == current_user['user_email']
+        if not is_owner and team_owner(assistant.owner):
+            raise PermissionError("Only the Team owner may manage sharing")
         
         # Check if user is org admin for the assistant's organization
         is_org_admin = False

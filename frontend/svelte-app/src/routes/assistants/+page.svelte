@@ -55,7 +55,7 @@
 
     // --- Detail View Sub-Tab State ---
     /** @type {'properties' | 'chat' | 'edit' | 'share' | 'analytics' | 'analysis' | 'tests' | 'aac'} */
-    let detailSubView = $state($page.url.searchParams.get('startInEdit') === 'true' ? 'edit' : 'properties');
+    let detailSubView = $state(!workspace?.support && $page.url.searchParams.get('startInEdit') === 'true' ? 'edit' : 'properties');
 
     // --- AAC Agent State ---
     /** @type {string|null} */
@@ -211,7 +211,7 @@
     
     // Can manage sharing: owner, system admin (read_only on any), or org admin (read_only in org)
     let canManageSharing = $derived.by(() => {
-        return isOwner || accessLevel === 'read_only';
+        return !workspace?.support && (isOwner || accessLevel === 'read_only');
     });
     
     // Can view analytics: owner (full), system admin (full), org admin (aggregate stats/timeline only)
@@ -392,16 +392,16 @@
             const viewParam = currentPage.url.searchParams.get('view');
             const idParam = currentPage.url.searchParams.get('id');
             const requested = currentPage.url.searchParams.get("aacTab");
-            const requestedAacTab = assistantTab(requested, !!workspace);
+            const requestedAacTab = workspace?.support ? null : assistantTab(requested, !!workspace);
             const aacRequest = currentPage.url.searchParams.get("aacRequest") || "";
             if (requestedAacTab) detailSubView = requestedAacTab;
             const startInEditParam = currentPage.url.searchParams.get('startInEdit');
             console.log(`[+page.svelte] URL Params: view=${viewParam}, id=${idParam}, startInEdit=${startInEditParam}`);
             
-            const requestedStartEdit = startInEditParam === 'true';
+            const requestedStartEdit = !workspace?.support && startInEditParam === 'true';
             console.log(`[+page.svelte] requestedStartEdit evaluated to: ${requestedStartEdit}`);
 
-            if (viewParam === 'create') {
+            if (!workspace?.support && viewParam === 'create') {
                 if (currentView !== 'create') {
                     console.log("URL indicates 'create' view.");
                     showCreateForm();
@@ -898,6 +898,7 @@
 <!-- Tabs/View Navigation -->
 <div class="mb-6 border-b border-gray-200">
     <nav class="-mb-px flex space-x-4" aria-label="Tabs">
+        {#if !workspace?.support}
         <!-- Create View Button - Primary CTA, placed first -->
         <button
             class="whitespace-nowrap py-2.5 px-4 font-medium text-sm rounded-lg transition-all duration-150 inline-flex items-center gap-1.5 {currentView === 'create' ? 'bg-brand text-white shadow-md' : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm hover:shadow-md'}"
@@ -912,6 +913,7 @@
         </button>
         <!-- Separator -->
         <div class="h-6 w-px bg-gray-300 mx-1"></div>
+        {/if}
         <!-- List View Button (Acts like a tab) -->
         <button
             class="whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm rounded-t-md transition-colors duration-150 {currentView === 'list' ? 'bg-brand text-white border-brand' : 'border-transparent text-gray-800 hover:text-gray-900 hover:border-gray-400'}"
@@ -997,6 +999,7 @@
             <button type="button" class="px-3 py-2 text-sm text-brand underline"
                 onclick={() => permissionRetry += 1}>{$_('assistants.sharing.retryPermission')}</button>
         {/if}
+        {#if !workspace?.support}
         <button
             class="py-2 px-4 text-sm font-medium rounded-t-md {detailSubView === 'chat' ? 'bg-gray-100 border border-b-0 border-gray-300 text-brand' : 'text-gray-600 hover:text-gray-800'}"
             onclick={() => detailSubView = 'chat'}
@@ -1006,6 +1009,7 @@
                 {currentLocale ? $_('assistants.detail.chatWith', { default: 'with' }) : 'with'} {selectedAssistantData.name.replace(/^\d+_/, '')}
             {/if}
         </button>
+        {/if}
         {#if !workspace && canViewAnalytics}
             <button
                 class="py-2 px-4 text-sm font-medium rounded-t-md {detailSubView === 'analytics' ? 'bg-gray-100 border border-b-0 border-gray-300 text-brand' : 'text-gray-600 hover:text-gray-800'}"
@@ -1067,7 +1071,7 @@
             {#key selectedAssistantData?.id}
             
             <!-- Read-only banner for admin/org-admin viewing other user's assistant -->
-            {#if !isOwner && accessLevel === 'read_only'}
+            {#if !workspace?.support && !isOwner && accessLevel === 'read_only'}
                 <div class="bg-amber-50 border-b border-amber-200 px-6 py-2 flex items-center gap-2">
                     <svg class="w-4 h-4 text-amber-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -1085,7 +1089,7 @@
                 <div class="flex space-x-2">
                     {#key selectedAssistantData.id}
                         <AssistantAvailability assistant={selectedAssistantData}
-                            editable={isOwner || accessLevel === 'read_only'}
+                            editable={!workspace?.support && (isOwner || accessLevel === 'read_only')}
                             onsaved={(enabled) => selectedAssistantData = { ...selectedAssistantData, enabled }} />
                     {/key}
                     {#if isOwner}
@@ -1238,7 +1242,7 @@
                 {#if selectedAssistantData}
                     <div class="md:w-1/3 mt-6 md:mt-0 space-y-4"> 
                         <!-- LTI Publish Details (Conditional) -->
-                        {#if !teamMember && selectedAssistantData.published}
+                        {#if !workspace?.support && !teamMember && selectedAssistantData.published}
                             <div class="p-4 border border-blue-200 rounded bg-blue-50">
                                 <h3 class="text-lg font-semibold text-blue-800 mb-2">
                                     {currentLocale ? $_('assistants.detail.ltiTitle', { default: 'LTI Publish Details' }) : 'LTI Publish Details'}

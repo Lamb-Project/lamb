@@ -1,11 +1,13 @@
 """Administrators acting as a creator for support (#523)."""
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 from lamb.auth_context import AuthContext, get_auth_context
+from lamb.database_manager import LambDatabaseManager
 from lamb.services import takeover
+from lamb.teams import support
 
 router = APIRouter()
 
@@ -29,12 +31,13 @@ async def start_takeover(user_id: int, auth: AuthContext = Depends(get_auth_cont
 
 
 @router.get("/takeover/current", tags=["Takeover"], summary="The takeover this session belongs to, if any")
-async def current_takeover(auth: AuthContext = Depends(get_auth_context)):
+def current_takeover(response: Response, auth: AuthContext = Depends(get_auth_context)):
+    response.headers["Cache-Control"] = "private, no-store"
     claim = _claim(auth)
     if not claim:
         return {"active": False}
     return {"active": True, "takeover_id": claim.get("id"), "expires_at": claim.get("expires_at"),
-            "actor": claim.get("actor"),
+            "actor": claim.get("actor"), "teams": support.choices(LambDatabaseManager(), auth),
             "user": {"id": auth.user.get("id"), "name": auth.user.get("name"), "email": auth.user.get("email")}}
 
 

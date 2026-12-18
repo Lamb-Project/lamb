@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.concurrency import run_in_threadpool
 
 from lamb.database_manager import LambDatabaseManager
+from lamb.services import takeover
 from lamb.teams import service as teams
 from lamb.teams.workspace import PREFIX, expired, resolve
 
@@ -143,6 +144,9 @@ def require_share_permission(db, workspace):
 
 def authorize(db, token, endpoint, params):
     auth = resolve(db, token)
+    if auth.support_id and endpoint != "DELETE /teams/session":
+        if not endpoint.startswith("GET ") or endpoint not in MEMBER:
+            raise HTTPException(403, "Team support is read-only")
     owner = auth.team["role"] == "owner"
     if endpoint in OWNER:
         if not owner:
@@ -203,6 +207,11 @@ async def team_request(request: Request, response: Response):
     db = LambDatabaseManager()
     params = request.path_params
     auth = await run_in_threadpool(authorize, db, token, endpoint, params)
+    if auth.support_id:
+        # Audit the administrator against the support record. Store the route
+        # template so filenames, question text and request bodies stay out.
+        path = f"/creator/teams/{auth.team['team_id']}" + route.path.removeprefix("/creator")
+        await run_in_threadpool(takeover.audit_request, {"id": auth.support_id}, request.method, path)
     request.state.team_auth = auth
     response.headers["Cache-Control"] = "private, no-store"
     status = 500
