@@ -1,8 +1,21 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import '@testing-library/jest-dom/vitest';
 import UsageReport from './UsageReport.svelte';
+import { addMessages, init, locale } from 'svelte-i18n';
+import { tick } from 'svelte';
+import en from '$lib/locales/en.json';
+import ca from '$lib/locales/ca.json';
+import es from '$lib/locales/es.json';
+import eu from '$lib/locales/eu.json';
 import { usageCsv } from './usageCsv.js';
+
+for (const [code, messages] of Object.entries({ en, ca, es, eu })) addMessages(code, messages);
+init({ fallbackLocale: 'en', initialLocale: 'en' });
+afterEach(async () => {
+    await locale.set('en');
+    vi.clearAllMocks();
+});
 
 function example() {
     const model = { name:'  =fixture', ok:2, failed:1, input:10, output:20, used:30, estimated_usd:'0.000123' };
@@ -55,4 +68,22 @@ it('reports a download error without losing the visible report', async () => {
     } finally {
         vi.unstubAllGlobals();
     }
+});
+
+it.each([
+    ['es', 'Total del curso', 'archivada', 'No disponible'],
+    ['ca', 'Total del curs', 'arxivada', 'No disponible'],
+    ['eu', 'Ikastaroa guztira', 'artxibatuta', 'Ez dago eskuragarri'],
+])('preserves the small charge and export precision when switching to %s', async (code, total, archive, missing) => {
+    const usage = example();
+    const before = usageCsv(usage.courses);
+    render(UsageReport, { usage });
+    await fireEvent.click(screen.getByText(/\+Course/));
+    await locale.set(code);
+    await tick();
+    expect(screen.getByText(total)).toBeVisible();
+    expect(screen.getByText(new RegExp('part two.*' + archive))).toBeVisible();
+    expect(screen.getAllByText('0,000123 USD')).toHaveLength(2);
+    expect(screen.getAllByText(missing).length).toBeGreaterThan(1);
+    expect(usageCsv(usage.courses)).toEqual(before);
 });
