@@ -19,6 +19,7 @@ Created: December 27, 2025
 from fastapi import APIRouter, HTTPException, Request, Query, Depends, Response
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
+import sqlite3
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timedelta
 import json
@@ -183,7 +184,11 @@ def require_analysis_access(auth, assistant_id):
 
 def require_report_activity_access(auth, assistant_id, report):
     service = analytics_service.for_auth(auth)
-    if any(not service.get_chat_detail(ref['chat_id'], assistant_id) for ref in report.get('evidence', [])):
+    try:
+        visible = service.can_read_references(assistant_id, report.get('evidence'))
+    except sqlite3.Error:
+        raise HTTPException(503, 'Unable to verify report sources. Try again later.') from None
+    if not visible:
         raise HTTPException(403, 'This report includes conversations you can no longer access')
 
 

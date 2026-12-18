@@ -96,11 +96,15 @@ async def test_legatus_report_rechecks_activity_evidence_after_the_owner_removes
     summary = {'id': 'analysis', 'kind': 'activity-analysis', 'assistant_id': 7,
                'destination': {'resource': 'assistant', 'id': '7', 'tab': 'analysis'}}
     session['skill_info']['execution']['reports'].append(summary)
-    current = {'chat': {'messages': []}}
-    record = {**summary, 'content': 'One observation', 'evidence': [{'chat_id': 'chat'}]}
+    current = {(7, 'activity', 'chat')}
+    record = {**summary, 'content': 'One observation', 'evidence': [{'chat_id': 'chat', 'source': 'activity'}]}
     monkeypatch.setattr(analytics_router, 'check_assistant_access_for_analytics', lambda *args: 'full')
+    def can_read(assistant_id, refs):
+        assert refs == record['evidence']
+        return all((assistant_id, r['source'], r['chat_id']) in current for r in refs)
+
     monkeypatch.setattr(analytics_router.analytics_service, 'for_auth',
-        lambda auth: N(get_chat_detail=lambda chat, aid: current.get(chat)))
+                        lambda auth: N(can_read_references=can_read))
     monkeypatch.setattr(activity_analysis, 'AnalysisStore', lambda: N(get=lambda *args, **kwargs: record))
     assert await api.read_report('session_1', 'analysis', Response(), Auth()) == record
     current.clear()
