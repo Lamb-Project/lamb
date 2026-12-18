@@ -13,7 +13,7 @@
 </script>
 
 {#if formError}
-	<p class="text-sm text-red-600 mt-4 p-2 border border-red-200 bg-red-50 rounded">Error: {formError}</p>
+	<p role="alert" class="text-sm text-red-600 mt-4 p-2 border border-red-200 bg-red-50 rounded">{$_('assistants.errorTitle')} {formError}</p>
 {/if}
 {#if successMessage && formState !== 'edit'}
 	<p class="text-sm text-green-600 mt-4 p-2 border border-green-200 bg-green-50 rounded">{successMessage}</p>

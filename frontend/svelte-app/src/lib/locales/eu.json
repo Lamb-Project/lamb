@@ -406,6 +406,8 @@
       },
       "advancedMode": "Modu Aurreratua",
       "insert_placeholder": "Txertatu markatzailea",
+      "unconfirmedSave": "Ezin izan dugu egiaztatu aldaketak gorde diren. Zirriborroa hemen duzu oraindik. Berriro saiatu aurretik, begiratu Nire Laguntzaileak beste fitxa batean.",
+      "saveFailed": "Ezin izan da laguntzailea gorde. Zirriborroa hemen duzu oraindik.",
       "titleCreate": "Laguntzaile Berria Sortu",
       "titleViewEdit": "Laguntzailearen Xehetasunak",
       "name": {
