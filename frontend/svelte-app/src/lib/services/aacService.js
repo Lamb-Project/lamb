@@ -12,7 +12,7 @@ import { apiFetch, apiJson } from '$lib/services/apiClient';
  * @property {string} skill
  * @property {string} created_at
  * @property {string} updated_at
- * @property {Array} conversation
+ * @property {Array<{role:string, content:string, tool_calls?:unknown}>} conversation
  * @property {string} [display_title]
  * @property {{ui_language?:string, response_language_policy?:{effective_language:string,requested_language:string,fallback_applied:boolean}, size_recovery?:string, continuation?:{source_id:string,references:SavedReference[]}}} [skill_info]
  * @property {string} [first_message]
@@ -49,7 +49,14 @@ export async function getSessions() {
  * @returns {Promise<AacSession>}
  */
 export async function getSession(sessionId) {
-	return apiJson(`/aac/sessions/${sessionId}`);
+	const session = await apiJson('/aac/sessions/' + encodeURIComponent(sessionId));
+	// A genuine empty conversation is usable. A partial reply should never
+	// become a welcome message for an existing conversation.
+	if (!sessionId || session?.id !== sessionId || !Array.isArray(session.conversation) ||
+		!session.conversation.every((/** @type {any} */ row) =>
+			typeof row?.role === 'string' && typeof row.content === 'string'
+		)) throw new TypeError('Invalid LEGATUS conversation');
+	return session;
 }
 
 /** @typedef {{result_id:string, read_command:string, expires_at:number}} SavedReference */
