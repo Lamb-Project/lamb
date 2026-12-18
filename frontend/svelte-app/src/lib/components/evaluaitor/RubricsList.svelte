@@ -22,7 +22,6 @@ import { activeToken } from '$lib/session/team';
   // Import filtering/pagination components
   import Pagination from '../common/Pagination.svelte';
   import FilterBar from '../common/FilterBar.svelte';
-  import { processListData } from '$lib/utils/listHelpers';
 
   // Default text for when i18n isn't loaded yet
   let localeLoaded = $state(!!$locale);
@@ -31,10 +30,10 @@ import { activeToken } from '$lib/session/team';
   const dispatch = createEventDispatcher();
 
   // State
-  let allRubrics = $state([]);
+  /** @type {Awaited<ReturnType<typeof fetchRubrics>>['rubrics']} */
   let displayRubrics = $state([]);
   let loading = $state(true);
-  let error = $state(null);
+  let error = $state(false);
   let activeTab = $state('my-rubrics'); // 'my-rubrics' | 'templates'
   
   // Filter/sort state
@@ -48,96 +47,86 @@ import { activeToken } from '$lib/session/team';
   let totalPages = $state(1);
   let totalItems = $state(0);
 
-  // Tag every load so a slow earlier fetch (e.g. 'my-rubrics') resolving
-  // after a tab switch can't overwrite the now-current 'templates' list.
-  // Also gate writes behind isMounted so unmount mid-fetch is safe. (#353, M3)
-  let isMounted = true;
-  let loadSeq = 0;
-  onDestroy(() => { isMounted = false; });
+  // A new keystroke invalidates the previous request immediately, including
+  // during the debounce before we start the next request.
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let searchTimer;
+  /** @type {AbortController | undefined} */
+  let activeRequest;
+  function cancelLoad() {
+    clearTimeout(searchTimer);
+    activeRequest?.abort();
+  }
+  onDestroy(cancelLoad);
 
-  // Load all rubrics based on active tab
   async function loadRubrics() {
-    const mySeq = ++loadSeq;
+    cancelLoad();
+    activeRequest = new AbortController();
+    const { signal } = activeRequest;
+    const read = activeTab === 'my-rubrics' ? fetchRubrics : fetchPublicRubrics;
+    const filters = { search: searchTerm.trim(), sort_by: sortBy, sort_order: sortOrder };
+    const limit = itemsPerPage;
+    const getPage = () => read(limit, (currentPage - 1) * limit, filters, signal);
     loading = true;
-    error = null;
+    error = false;
 
     try {
-      // Fetch all rubrics (backend max is 100 items)
-      let response;
-      const tabAtRequest = activeTab;
-      if (tabAtRequest === 'my-rubrics') {
-        response = await fetchRubrics(100, 0, {});
-      } else {
-        response = await fetchPublicRubrics(100, 0, {});
+      let result = await getPage();
+      if (signal.aborted) return;
+      // Another edit may have removed the last row while we were paging.
+      const last = Math.max(1, Math.ceil(result.total / limit));
+      if (currentPage > last) {
+        currentPage = last;
+        if (result.total) result = await getPage();
+        if (signal.aborted) return;
+        if (result.total && !result.rubrics.length) throw new Error('Rubric list changed');
       }
-
-      if (!isMounted || mySeq !== loadSeq) return;
-      // The active tab might have changed AGAIN while we awaited; only commit
-      // if the request matches the current tab.
-      if (tabAtRequest !== activeTab) return;
-
-      allRubrics = response.rubrics || [];
-      applyFiltersAndPagination();
-    } catch (err) {
-      if (!isMounted || mySeq !== loadSeq) return;
-      if (err instanceof Error && err.message.startsWith('Session expired')) return;
-      error = err.message || `Failed to load ${activeTab === 'my-rubrics' ? 'rubrics' : 'templates'}`;
-      console.error(`Error loading ${activeTab}:`, err);
-      allRubrics = [];
+      displayRubrics = result.rubrics;
+      totalItems = result.total;
+      totalPages = Math.max(1, Math.ceil(totalItems / limit));
+      if (!totalItems) currentPage = 1;
+    } catch {
+      if (signal.aborted) return;
+      error = true;
       displayRubrics = [];
     } finally {
-      if (isMounted && mySeq === loadSeq) loading = false;
+      if (!signal.aborted) loading = false;
     }
   }
-  
-  // Apply filters, sorting, and pagination
-  function applyFiltersAndPagination() {
-    const result = processListData(allRubrics, {
-      search: searchTerm,
-      searchFields: ['title', 'description'],
-      filters: {},
-      sortBy,
-      sortOrder,
-      page: currentPage,
-      itemsPerPage
-    });
-    
-    displayRubrics = result.items;
-    totalItems = result.filteredCount;
-    totalPages = result.totalPages;
-    currentPage = result.currentPage;
-  }
-  
-  // Filter/Sort/Pagination event handlers
+
   function handleSearchChange(event) {
+    cancelLoad();
     searchTerm = event.detail.value;
     currentPage = 1;
-    applyFiltersAndPagination();
+    loading = true;
+    error = false;
+    searchTimer = setTimeout(loadRubrics, 250);
   }
-  
+
   function handleSortChange(event) {
     sortBy = event.detail.sortBy;
     sortOrder = event.detail.sortOrder;
-    applyFiltersAndPagination();
+    currentPage = 1;
+    loadRubrics();
   }
-  
+
   function handlePageChange(event) {
     currentPage = event.detail.page;
-    applyFiltersAndPagination();
+    loadRubrics();
   }
-  
+
   function handleItemsPerPageChange(event) {
     itemsPerPage = event.detail.itemsPerPage;
     currentPage = 1;
-    applyFiltersAndPagination();
+    loadRubrics();
   }
-  
+
   function handleClearFilters() {
     searchTerm = '';
     sortBy = 'updated_at';
     sortOrder = 'desc';
     currentPage = 1;
-    applyFiltersAndPagination();
+    loadRubrics();
   }
 
   // Handle rubric actions
@@ -348,49 +337,46 @@ import { activeToken } from '$lib/session/team';
                 </div>
                 <div class="ml-3">
                     <p class="text-sm text-blue-700">
-                        {localeLoaded ? $_('rubrics.templatesTabInfo', { default: 'Note: Rubrics you own will not appear in this list, even if they are public. Your own public rubrics can be found in the "My Rubrics" tab.' }) : 'Note: Rubrics you own will not appear in this list, even if they are public. Your own public rubrics can be found in the "My Rubrics" tab.'}
+                        {$_('rubrics.templatesTabInfo')}
                     </p>
                 </div>
             </div>
         </div>
     {/if}
 
+    <!-- Filter Bar -->
+    <FilterBar
+        searchPlaceholder={localeLoaded ? $_('rubrics.searchPlaceholder', { default: 'Search rubrics by title, description...' }) : 'Search rubrics by title, description...'}
+        searchValue={searchTerm}
+        filters={[]}
+        filterValues={{}}
+        sortOptions={[
+            { value: 'name', label: localeLoaded ? $_('common.sortByName', { default: 'Title' }) : 'Title' },
+            { value: 'updated_at', label: localeLoaded ? $_('common.sortByUpdated', { default: 'Last Modified' }) : 'Last Modified' },
+            { value: 'created_at', label: localeLoaded ? $_('common.sortByCreated', { default: 'Created Date' }) : 'Created Date' }
+        ]}
+        {sortBy}
+        {sortOrder}
+        on:searchChange={handleSearchChange}
+        on:sortChange={handleSortChange}
+        on:clearFilters={handleClearFilters}
+    />
+
     {#if loading}
-        <p class="text-center text-gray-500 py-4">{localeLoaded ? $_('rubrics.loading', { default: 'Loading rubrics...' }) : 'Loading rubrics...'}</p>
+        <p role="status" class="text-center text-gray-500 py-4">{$_('rubrics.loading')}</p>
     {:else if error}
-        <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
-            <strong class="font-bold">{localeLoaded ? $_('rubrics.errorTitle', { default: 'Error:' }) : 'Error:'}</strong>
-            <span class="block sm:inline">{error}</span>
+        <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded" role="alert">
+            <strong>{$_('assistants.form.rubric.error')}</strong>
+            <button type="button" class="underline ml-2" onclick={handleRefresh}>{$_('common.retry')}</button>
         </div>
     {:else}
-        <!-- Filter Bar -->
-        <FilterBar
-            searchPlaceholder={localeLoaded ? $_('rubrics.searchPlaceholder', { default: 'Search rubrics by title, description...' }) : 'Search rubrics by title, description...'}
-            searchValue={searchTerm}
-            filters={[]}
-            filterValues={{}}
-            sortOptions={[
-                { value: 'title', label: localeLoaded ? $_('common.sortByName', { default: 'Title' }) : 'Title' },
-                { value: 'updated_at', label: localeLoaded ? $_('common.sortByUpdated', { default: 'Last Modified' }) : 'Last Modified' },
-                { value: 'created_at', label: localeLoaded ? $_('common.sortByCreated', { default: 'Created Date' }) : 'Created Date' }
-            ]}
-            {sortBy}
-            {sortOrder}
-            on:searchChange={handleSearchChange}
-            on:sortChange={handleSortChange}
-            on:clearFilters={handleClearFilters}
-        />
-        
-        <!-- Results count and refresh button -->
         <div class="flex justify-between items-center mb-4 px-4">
-            <div class="text-sm text-gray-600">
-                {#if searchTerm}
-                    Showing <span class="font-medium">{totalItems}</span> of <span class="font-medium">{allRubrics.length}</span> rubrics
-                {:else}
-                    <span class="font-medium">{totalItems}</span> rubrics
-                {/if}
+            <div class="text-sm text-gray-600" role="status">
+                {$_('assistants.form.rubric.page', {
+                    values: { page: currentPage, count: totalPages, total: totalItems }
+                })}
             </div>
-            
+
             <!-- Refresh button -->
             <button 
                 onclick={handleRefresh} 
@@ -403,7 +389,7 @@ import { activeToken } from '$lib/session/team';
         </div>
 
         {#if displayRubrics.length === 0}
-            {#if allRubrics.length === 0}
+            {#if !searchTerm.trim()}
                 <!-- No rubrics at all -->
                 <div class="text-center py-12 bg-white border border-gray-200 rounded-lg">
                     <p class="text-gray-500">{localeLoaded ? $_('rubrics.noRubrics', { default: 'No rubrics found.' }) : 'No rubrics found.'}</p>
@@ -477,12 +463,12 @@ import { activeToken } from '$lib/session/team';
 
                             <!-- Subject -->
                             <td class="px-6 py-4 align-top">
-                                <div class="text-sm text-gray-500">{rubric.subject || (localeLoaded ? $_('common.notSpecified', { default: 'Not specified' }) : 'Not specified')}</div>
+                                <div class="text-sm text-gray-500">{rubric.rubric_data?.metadata?.subject || rubric.subject || (localeLoaded ? $_('common.notSpecified', { default: 'Not specified' }) : 'Not specified')}</div>
                             </td>
 
                             <!-- Grade Level -->
                             <td class="px-6 py-4 align-top">
-                                <div class="text-sm text-gray-500">{rubric.gradeLevel || (localeLoaded ? $_('common.notSpecified', { default: 'Not specified' }) : 'Not specified')}</div>
+                                <div class="text-sm text-gray-500">{rubric.rubric_data?.metadata?.gradeLevel || rubric.gradeLevel || (localeLoaded ? $_('common.notSpecified', { default: 'Not specified' }) : 'Not specified')}</div>
                             </td>
 
                             <!-- Actions -->
