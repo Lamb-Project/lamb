@@ -25,11 +25,15 @@ RUN pip install --no-cache-dir /wheels/* && rm -rf /wheels
 
 COPY backend/ .
 
+# COPY preserves host modes, including 0600 files from a private checkout.
+# Give the service group read access to the code. Only its data is writable.
 RUN useradd -r -s /bin/false appuser && \
+    chgrp -R appuser /app && chmod -R g=rX,o-w /app && \
     mkdir -p /app/data/content && \
     chown -R appuser:appuser /app/data
 
 USER appuser
+RUN test -r /app/main.py && test ! -w /app/main.py && test -w /app/data/content
 
 ARG LAMB_BUILD_REVISION=unknown
 LABEL org.opencontainers.image.revision=$LAMB_BUILD_REVISION
