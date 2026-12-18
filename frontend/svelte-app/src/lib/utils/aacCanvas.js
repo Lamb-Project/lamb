@@ -17,6 +17,10 @@ export function splitCanvasContent(text = '', finished = false) {
  clean = clean.replace(/<<<CANVAS[\s\S]*$/, '').trim();
  return {text: clean, events};
 }
+/**
+ * @param {{role: string, content: string}[]} messages
+ * @returns {{title: string, content: string, offset: number, key: string} | null}
+ */
 export function canvasFromMessages(messages, streaming = false) {
  let canvas = null;
  messages.forEach((message, index) => {

@@ -1,10 +1,16 @@
+import { addMessages, init, locale } from 'svelte-i18n';
+import ca from '$lib/locales/ca.json';
+addMessages('ca', ca);
+import en from '$lib/locales/en.json';
+addMessages('en', en);
+init({ initialLocale: 'en', fallbackLocale: 'en' });
 import {describe,it,expect,vi,beforeEach} from 'vitest';
 import {render,screen,fireEvent,waitFor} from '@testing-library/svelte';
 import {get} from 'svelte/store';
 vi.mock('$app/navigation',()=>({beforeNavigate:vi.fn()}));
 vi.mock('$lib/services/learningScenarios',()=>({listScenarios:vi.fn(),getScenario:vi.fn(),selectedScenario:vi.fn(),createScenario:vi.fn(),updateScenario:vi.fn(),removeScenario:vi.fn(),duplicateScenario:vi.fn(),defaultScenario:vi.fn()}));
 vi.mock('$lib/services/aacService',()=>({createSession:vi.fn()}));
-import {listScenarios,getScenario,selectedScenario,updateScenario} from '$lib/services/learningScenarios';
+import {listScenarios,getScenario,selectedScenario,updateScenario,duplicateScenario} from '$lib/services/learningScenarios';
 import {createSession} from '$lib/services/aacService';
 import {sidebarBusy,activeTabId,resetSidebar,showSession} from '$lib/stores/aacStore.svelte';
 import Editor from './LearningScenarios.svelte';
@@ -45,5 +51,25 @@ it('edits and displays the structured Moodle course link',async()=>{
  await fireEvent.input(screen.getByRole('spinbutton'),{target:{value:'20'}});
  await fireEvent.click(screen.getByRole('button',{name:'Save',exact:true}));
  await screen.findByText('Moodle course ID: 20');
+ await locale.set('ca');
+ await screen.findByText(ca.legatusPanel.moodleCourse + ': 20');
+ await locale.set('en');
  expect(updateScenario.mock.calls[0][0].links).toEqual({moodle_course_id:20});
+});
+
+it('opens the returned scenario and keeps its course link when changing the language', async () => {
+    const copy = { ...item, id:'copy', title:'New scenario', links:{ moodle_course_id:42 } };
+    vi.mocked(duplicateScenario).mockResolvedValueOnce(copy);
+    const { container } = render(Editor, { initialId:'owned' });
+    await fireEvent.click(await screen.findByRole('button', { name:'Duplicate' }));
+    await screen.findByText('New scenario');
+    expect(container.querySelector('.scenarios')?.getAttribute('data-aac-id')).toBe('copy');
+    try {
+        await locale.set('ca');
+        await screen.findByText(ca.legatusPanel.moodleCourse + ': 42');
+        expect(duplicateScenario).toHaveBeenCalledTimes(1);
+        expect(duplicateScenario).toHaveBeenCalledWith(item.id, expect.stringContaining(item.title));
+    } finally {
+        await locale.set('en');
+    }
 });

@@ -304,7 +304,7 @@
             {#if canManageTeams}
               <a data-nav-teams href={base + '/teams'} class="text-sm font-semibold text-[#173f64] hover:underline" aria-current={$page.url.pathname === base + '/teams' ? 'page' : undefined}>{labels.teams}</a>
             {/if}
-            <button class="rounded bg-[#173f64] text-white px-3 py-2 text-xs font-semibold whitespace-nowrap" onclick={() => sidebarOpen.set(true)} aria-label="Open LAMB LEGATUS">LAMB LEGATUS</button>
+            <button class="rounded bg-[#173f64] text-white px-3 py-2 text-xs font-semibold whitespace-nowrap" onclick={() => sidebarOpen.set(true)} data-legatus-launcher aria-label={localeLoaded ? $_('legatusPanel.open') : 'LAMB LEGATUS'}>LAMB LEGATUS</button>
           {/if}
           <!-- Username, and under it the organization of this session (#562) -->
           <div class="{organizationName ? 'flex' : 'hidden sm:flex'} flex-col items-end min-w-0">

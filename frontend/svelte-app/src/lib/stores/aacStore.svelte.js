@@ -132,6 +132,7 @@ export function isTabsVisible() {
 export const sidebarOpen = writable(false);
 export const sidebarWidth = writable(440);
 export const sidebarMobile = writable(false);
+/** @type {import('svelte/store').Writable<{route: string, resource?: string, id?: string, tab?: string} | null>} */
 export const frontendDestination = writable(null);
 export const sidebarBusy = writable(false);
 export const startupSessions = writable(new Set());

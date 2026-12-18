@@ -4,6 +4,11 @@ import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { resetSidebar, sidebarBusy } from '$lib/stores/aacStore.svelte';
 import Terminal from './AacTerminal.svelte';
+import { addMessages, init } from 'svelte-i18n';
+import en from '$lib/locales/en.json';
+
+addMessages('en', en);
+init({ fallbackLocale: 'en', initialLocale: 'en' });
 
 const { send, session } = vi.hoisted(() => ({ send: vi.fn(), session: vi.fn() }));
 vi.mock('$lib/services/aacService', () => ({ getSession: session, sendMessageStream: send, sendMessage: vi.fn() }));
