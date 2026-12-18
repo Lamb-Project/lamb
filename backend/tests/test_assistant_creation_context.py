@@ -23,6 +23,37 @@ class CreationContext(unittest.TestCase):
         body=self.prepare('no_rag')
         self.assertEqual(body['prompt_template'],'')
         self.assertEqual(prompt_processor({'messages':[{'role':'user','content':'Original'}]},N(**body))[-1]['content'],'Original')
+    def test_blank_template_preserves_the_original_question(self):
+        for template in ('', ' ', ' \n\t  ', '\u00a0'):
+            with self.subTest(template=template):
+                body = self.prepare('no_rag', prompt_template=template, system_prompt='Teach.')
+                history = [{'role': 'user', 'content': 'One'}, {'role': 'assistant', 'content': 'Two'}]
+                question = {'role': 'user', 'content': '  What does {context} mean?  '}
+                out = prompt_processor({'messages': [*history, question]}, N(**body))
+                self.assertEqual(out, [{'role': 'system', 'content': 'Teach.'}, *history, question])
+                self.assertEqual(body['prompt_template'], template)
+
+    def test_whitespace_around_authored_instructions_is_significant(self):
+        body = self.prepare('no_rag', prompt_template='  Compare:\n{user_input}\n  ')
+        out = prompt_processor({'messages': [{'role': 'user', 'content': '{user_input}'}]}, N(**body))
+        self.assertEqual(out[-1]['content'], '  Compare:\n\n\n{user_input}\n\n\n  ')
+
+    def test_blank_vision_template_keeps_question_and_image_together(self):
+        assistant = N(system_prompt='', prompt_template='\n ', metadata='{"capabilities":{"vision":true}}')
+        question = {'role': 'user', 'content': [{'type': 'text', 'text': 'What is this?'},
+                    {'type': 'image_url', 'image_url': {'url': 'https://example.invalid/diagram'}}]}
+        self.assertEqual(prompt_processor({'messages': [question]}, assistant), [question])
+
+    def test_blank_template_for_text_only_tutor_keeps_text_without_the_image(self):
+        for template in ('', ' \n '):
+            assistant = N(system_prompt='', prompt_template=template, metadata='{"capabilities":{"vision":false}}')
+            question = {'role': 'user', 'content': [{'type': 'text', 'text': 'First'},
+                        {'type': 'image_url', 'image_url': {'url': 'https://example.invalid/diagram'}},
+                        {'type': 'text', 'text': 'Second'}]}
+            out = prompt_processor({'messages': [question]}, assistant)
+            self.assertEqual(out, [{'role': 'user', 'content': 'First Second'}])
+            self.assertEqual(question['content'][1]['type'], 'image_url')
+
     def test_custom_processor_does_not_receive_assumed_template(self):
         body=self.prepare('simple_rag',metadata={'rag_processor':'simple_rag','prompt_processor':'custom'})
         self.assertEqual(body['prompt_template'],'')
