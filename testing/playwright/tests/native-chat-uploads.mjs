@@ -79,11 +79,24 @@ export async function checkStudentFiles(browser, base, launch) {
         await page.locator('button.new').click();
         await page.getByLabel('Assistant',{exact:true}).selectOption({label:'Unavailable tutor'});
         await box.fill('Question without a reply');
-        await box.press('Enter');
-        await page.locator('footer [role=alert]').filter({hasText:'Your question was saved'}).waitFor();
+        // The refreshed transcript must replace the streaming preview even while
+        // the conversation list is still loading.
+        let releaseHistory;
+        const holdHistory = new Promise(resolve => { releaseHistory = resolve; });
+        await page.route('**/history', async route => {
+            await holdHistory;
+            await route.continue();
+        }, {times:1});
+        try {
+            await Promise.all([page.waitForRequest('**/history'), box.press('Enter')]);
+            await page.locator('footer [role=alert]').filter({hasText:'Your question was saved'}).waitFor();
+            assert.equal(await page.locator('article.mine').count(), 1);
+            assert.equal(await page.locator('article:not(.mine)').count(), 0);
+            assert.equal(await box.inputValue(), '');
+        } finally { releaseHistory(); }
+        await ready();
         assert.equal(await page.locator('article.mine').count(), 1);
         assert.equal(await page.locator('article:not(.mine)').count(), 0);
-        assert.equal(await box.inputValue(), '');
         console.log('The correct file, failure feedback, early stop and UUID fallback passed.');
     } finally { await ctx.close(); }
 }

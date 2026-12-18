@@ -27,6 +27,7 @@ import jwt
 import config
 import threading
 from lamb.logging_config import get_logger
+from lamb.teams import PERSONAL_ASSISTANT
 
 
 # Set up logger for database operations
@@ -3897,7 +3898,7 @@ class LambDatabaseManager:
     def get_assistants_by_owner_paginated(
         self, owner: Optional[str], limit: int, offset: int, *, organization_id: Optional[int] = None,
         search: Optional[str] = None, status: Optional[str] = None, sort_by: str = "id",
-        sort_order: str = "desc",
+        sort_order: str = "desc", admin_scope: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
         """One count and one page within the same authorized scope and read snapshot."""
         from contextlib import closing
@@ -3911,6 +3912,8 @@ class LambDatabaseManager:
         published = "(pub.oauth_consumer_name IS NOT NULL AND pub.oauth_consumer_name!='null')"
         base = f"FROM {p}assistants a LEFT JOIN {p}assistant_publish pub ON pub.assistant_id=a.id"
         conditions, args = [], []
+        if admin_scope:
+            conditions.append(PERSONAL_ASSISTANT)
         if owner:
             conditions.append("a.owner=?")
             args.append(owner)
@@ -3940,7 +3943,7 @@ class LambDatabaseManager:
 
     def get_assistants_by_organization(self, organization_id: int) -> List[Dict[str, Any]]:
         """
-        Get all assistants in an organization with publication status
+        Administrative listing of personal assistants in an organization with publication status
 
         Args:
             organization_id: ID of the organization
@@ -3973,7 +3976,7 @@ class LambDatabaseManager:
                         END as published
                     FROM {assistants_table} a
                     LEFT JOIN {published_table} p ON a.id = p.assistant_id
-                    WHERE a.organization_id = ?
+                    WHERE a.organization_id = ? AND {PERSONAL_ASSISTANT}
                     ORDER BY a.created_at DESC
                 """
                 cursor.execute(query, (organization_id,))
@@ -8121,7 +8124,7 @@ class LambDatabaseManager:
                     LEFT JOIN {self.table_prefix}organizations o ON u.organization_id = o.id
                     LEFT JOIN {self.table_prefix}organization_roles r 
                         ON r.user_id = u.id AND r.organization_id = u.organization_id
-                    WHERE u.id = ?
+                    WHERE u.id = ? AND COALESCE(u.auth_provider, 'password') != 'team'
                 """, (user_id,))
 
                 row = cursor.fetchone()

@@ -1,5 +1,5 @@
 {
-  "version": "0.7.0-r1",
+  "version": "0.9.0-r1",
   "topics": {
     "assistants": {
       "anchors": [
@@ -246,27 +246,27 @@
       "total_sections": 86
     },
     "es": {
-      "translated_sections": 5,
+      "translated_sections": 17,
       "total_sections": 86
     },
     "ca": {
-      "translated_sections": 5,
+      "translated_sections": 17,
       "total_sections": 86
     },
     "eu": {
-      "translated_sections": 0,
+      "translated_sections": 13,
       "total_sections": 86
     }
   },
   "document_hashes": {
     "en/assistants.md": "12fb69b5d234f28c418044570ddec97c395d723adbb82a5737c64c789eececf6",
     "en/collaboration.md": "0572f7589da6b4cecb33518613aa5b186d77361a52cf753f89e737acf5457891",
-    "en/getting-started.md": "380b1fa9331b1ff19dac1107fbb93948b192b252772a7059c11b027b07af52b1",
+    "en/getting-started.md": "3baab248dd49d608e29d64a96cbba3fbc998a1b32693defe4b605d1045352099",
     "en/glossary.md": "1f14bd53f5dae6825237e6f96d4a880f9a9e19f855ba737ad9fb7bd19a276cae",
     "en/index.md": "a5feed276769badfdcc2454cdcde2b331879535d12f13b05bd100cbb8c79ee6b",
     "en/knowledge-bases.md": "def3c92ba4d2b4a4b01697c8b9e3688baa57837bfe03f13f5db4706e2b335156",
     "en/prompt-templates.md": "29e5b707646c3a7541f08e1615088be4733bef900f980b72cd7b43ba63fa5ecf",
-    "en/publishing.md": "fabc9f6072f5ce445e39b3ed01a505aa7c23ee304e26b80c9ce33e5593632d3d",
+    "en/publishing.md": "6c7f8cb9c5a49759a1f3b96fc630817e416320117cdf082ba7c356f00d83313b",
     "en/rubrics.md": "1d3605683b4ed2cc2881cfffcc1b46069fc50db6f53f5dd3c631cfc7830c9b28",
     "en/testing.md": "bec99e08b836b0169e92c5ccb3c4ff3de83cdbfea313c17701af07755a08adfd",
     "en/troubleshooting.md": "d6604a2d5f1e1dc802fb262df26679f0cbb32944f50a9ea36bf0a7f67430a427",
@@ -281,12 +281,12 @@
     "en/design-publishing.md": "647e89e253c7a0384b58bccaf644e2517a207f19e1d48f178c8643dcde30f788",
     "es/assistants.md": "17bc40075bfc7390181238b5b3c82d9fe8ad4d528115feb143a61d9b3df0798e",
     "es/collaboration.md": "7ff4ed3ed5fb3028df9fce221f732ae59047fcc8451f8ad82a0e46e333078853",
-    "es/getting-started.md": "5486095701898c2fe2e8fb01361efd1456e498c5486e44c41ef284ccdb2ba066",
+    "es/getting-started.md": "2f6e46efe9df1d3e479551c91825a049d7a3194f037d814c6880b9731a251c6c",
     "es/glossary.md": "460dbea31b0ddf6990e22c3efe94835a30cbdeb77fd23cda2fdcc70909b80d40",
     "es/index.md": "64537fec7fd846e8068a1a1751a617b7f9d5992f4dce526ab69aca47645ba009",
     "es/knowledge-bases.md": "81eec96a2cddff3ea47ee8fc5f9049f4c8eb5e86290e67f61e79c6a50d4b6f01",
     "es/prompt-templates.md": "41ee6beef00f23eb8d9a2c7ab2f3d305406b98536522f05c5d5cea42c2f94acd",
-    "es/publishing.md": "7eb770133dc834763bae2f94bad900c8f6fefa9a4ecdfcdba0649344df07863e",
+    "es/publishing.md": "04aa0517c8c9c214cdccfc0bf3de0f43be5085c5cda2b6858820a6b276901f87",
     "es/rubrics.md": "39b71408484a8d5e1a2b30461ee79a2ed94ee0966c4ccb219e918a0050f57b89",
     "es/testing.md": "9a594f8dcf37e6c853f43c32da2f4fac768c83d2dd11fe7cc7fa641cdd22dde9",
     "es/troubleshooting.md": "534ab17df3a8d9ce4357d25f2800d708e304a0825de6d971a85d6b47b736dc70",
@@ -301,12 +301,12 @@
     "es/design-publishing.md": "e40820edd788b41a6941d8bef2ebbb80c171cf3459ece0a69d7b4e88f96c2194",
     "ca/assistants.md": "17bc40075bfc7390181238b5b3c82d9fe8ad4d528115feb143a61d9b3df0798e",
     "ca/collaboration.md": "7ff4ed3ed5fb3028df9fce221f732ae59047fcc8451f8ad82a0e46e333078853",
-    "ca/getting-started.md": "5486095701898c2fe2e8fb01361efd1456e498c5486e44c41ef284ccdb2ba066",
+    "ca/getting-started.md": "b0d8e7ecaf369fcd62cd97775edd06003ef56d312d99c645519de1f2f50b14f1",
     "ca/glossary.md": "460dbea31b0ddf6990e22c3efe94835a30cbdeb77fd23cda2fdcc70909b80d40",
     "ca/index.md": "64537fec7fd846e8068a1a1751a617b7f9d5992f4dce526ab69aca47645ba009",
     "ca/knowledge-bases.md": "81eec96a2cddff3ea47ee8fc5f9049f4c8eb5e86290e67f61e79c6a50d4b6f01",
     "ca/prompt-templates.md": "41ee6beef00f23eb8d9a2c7ab2f3d305406b98536522f05c5d5cea42c2f94acd",
-    "ca/publishing.md": "7eb770133dc834763bae2f94bad900c8f6fefa9a4ecdfcdba0649344df07863e",
+    "ca/publishing.md": "5faa7789aacf1a1db849f97c90336e48ece8eadd79e5d27cea828d3970da957a",
     "ca/rubrics.md": "39b71408484a8d5e1a2b30461ee79a2ed94ee0966c4ccb219e918a0050f57b89",
     "ca/testing.md": "9a594f8dcf37e6c853f43c32da2f4fac768c83d2dd11fe7cc7fa641cdd22dde9",
     "ca/troubleshooting.md": "534ab17df3a8d9ce4357d25f2800d708e304a0825de6d971a85d6b47b736dc70",
@@ -321,12 +321,12 @@
     "ca/design-publishing.md": "f8382783bab9971a840bd1283ce642681ae7556aba1da1822ed4d2b807be3a3f",
     "eu/assistants.md": "17bc40075bfc7390181238b5b3c82d9fe8ad4d528115feb143a61d9b3df0798e",
     "eu/collaboration.md": "7ff4ed3ed5fb3028df9fce221f732ae59047fcc8451f8ad82a0e46e333078853",
-    "eu/getting-started.md": "5486095701898c2fe2e8fb01361efd1456e498c5486e44c41ef284ccdb2ba066",
+    "eu/getting-started.md": "a9ba5850f6a95d2905a6bbae9b6a08d813fc42f7391a55bf46d7fadb93c471c0",
     "eu/glossary.md": "460dbea31b0ddf6990e22c3efe94835a30cbdeb77fd23cda2fdcc70909b80d40",
     "eu/index.md": "64537fec7fd846e8068a1a1751a617b7f9d5992f4dce526ab69aca47645ba009",
     "eu/knowledge-bases.md": "81eec96a2cddff3ea47ee8fc5f9049f4c8eb5e86290e67f61e79c6a50d4b6f01",
     "eu/prompt-templates.md": "41ee6beef00f23eb8d9a2c7ab2f3d305406b98536522f05c5d5cea42c2f94acd",
-    "eu/publishing.md": "7eb770133dc834763bae2f94bad900c8f6fefa9a4ecdfcdba0649344df07863e",
+    "eu/publishing.md": "9e3789dc2afd4b7cbac3a6f1b2245e1200b133e224dc5ee99555c2e3fa8f517a",
     "eu/rubrics.md": "39b71408484a8d5e1a2b30461ee79a2ed94ee0966c4ccb219e918a0050f57b89",
     "eu/testing.md": "9a594f8dcf37e6c853f43c32da2f4fac768c83d2dd11fe7cc7fa641cdd22dde9",
     "eu/troubleshooting.md": "534ab17df3a8d9ce4357d25f2800d708e304a0825de6d971a85d6b47b736dc70",
@@ -338,7 +338,7 @@
     "eu/design-prompts.md": "4e42d8ced1481b51c852ed8710231f6bb6025c6ea197d35e42ec2e2e84da8067",
     "eu/design-testing.md": "bf2208896d3cb0c9b9c4640aede0b342203b6efd067dd194647b92d5f995b366",
     "eu/design-rubrics.md": "ec95daab787b10e1ac8416fd6a302a5874c322eea6e9ff22d56a0c65e6d2c31b",
-    "eu/design-publishing.md": "46edd753561f973b75cb8628487ae5b1a4ad0e6839f1dc62302af0a039e630fa"
+    "eu/design-publishing.md": "6445c8dc59d71c6891f8e79c8d2c5afb0d8196c4a8fd5193058f66527fe0d85b"
   },
-  "revision": "c8beb71094106fb98f974b0417a6a3e9d40bea69e5d6b396e02566bf8df42361"
+  "revision": "7a52fea87c509f052ce8466c5caec1ea6566ae0f951c812d6c06ee99945a2cfc"
 }

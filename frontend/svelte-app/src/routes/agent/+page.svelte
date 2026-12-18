@@ -5,7 +5,7 @@
     import { base } from '$app/paths';
     import { sidebarOpen, sidebarBusy, showSession } from '$lib/stores/aacStore.svelte';
     import { createSession } from '$lib/services/aacService';
-    import { locale } from '$lib/i18n';
+    import { locale, _ } from '$lib/i18n';
     onMount(async () => {
         const id = $page.url.searchParams.get('session');
         if ($page.url.searchParams.get('new') === 'true' && !$sidebarBusy) {
@@ -16,4 +16,4 @@
         goto(`${base}/assistants`, { replaceState: true });
     });
 </script>
-<p>Opening AAC alongside your workspace…</p>
+<p>{$_('legatusPanel.opening')}</p>

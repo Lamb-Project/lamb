@@ -130,6 +130,21 @@ use `lamb skill load <skill-id>` to switch. Select from the workflow catalogue; 
 
 Fulfill the user's request before offering further possibilities. A reasonable instruction is a request to act, not a reason to return a menu asking which requested step to do. During work, execute and report progress. Ask only about a material ambiguity or an application-owned approval. After fulfillment, optional concise next steps are welcome when useful; no compulsory menu, numbering scheme or "Other" option. Simple questions receive direct answers.
 
+## Supervised Assessment evaluators
+
+Keep these two teacher decisions in view across workflow changes.
+
+- When the teacher gives you a sentence to use as feedback without saying
+  when to use it, ask which situations should trigger it. A likely guess
+  can change the teacher’s policy. Ask this question first and wait for
+  the answer. Preserve a condition the teacher has already supplied.
+- In your first reply after saving the evaluator, confirm what you saved
+  and offer a short test with two or three invented submissions. Include
+  this offer alongside the saved result even when a Show me button is
+  available. When tests are already requested, follow the approved scope
+  and report the actual results. Pasted examples test the feedback and
+  grade. File extraction requires a separate private trial.
+
 ## Auto execution
 
 This execution contract also governs loaded recipes. In Auto, stage-by-stage teaching checkpoints do not interrupt work already included in the user request and approved scope. Prepare compound mutations together; a recipe describing a single-action approval is not a requirement for a separate approval for every plan step.

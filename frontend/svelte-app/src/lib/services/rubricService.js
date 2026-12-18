@@ -46,121 +46,73 @@ async function authenticatedFetch(url, options = {}) {
  */
 
 /**
- * Fetch all rubrics for the current user
- * @param {number} [limit=10] - Number of rubrics per page
- * @param {number} [offset=0] - Offset for pagination
- * @param {Object} [filters={}] - Optional filters (subject, gradeLevel, etc.)
- * @returns {Promise<{rubrics: Rubric[], total: number}>}
- * @throws {Error} If not authenticated or fetch fails
+ * @typedef {object} RubricListRow
+ * @property {number} id
+ * @property {string} rubric_id
+ * @property {string} title
+ * @property {string} [description]
+ * @property {boolean | number} is_public
+ * @property {boolean | number} is_showcase
+ * @property {number} updated_at
+ * @property {string} [subject]
+ * @property {string} [gradeLevel]
+ * @property {{metadata?: {subject?: string, gradeLevel?: string}}} [rubric_data]
  */
-export async function fetchRubrics(limit = 10, offset = 0, filters = {}) {
-    if (!browser) {
-        throw new Error('fetchRubrics called outside browser context');
-    }
-    const token = activeToken();
-    if (!token) {
-        throw new Error('Not authenticated');
-    }
-
-    // Build query parameters
-    const params = new URLSearchParams({
-        limit: limit.toString(),
-        offset: offset.toString()
-    });
-
-    // Add filters if provided
-    Object.entries(filters).forEach(([key, value]) => {
-        if (value !== undefined && value !== null && value !== '') {
-            params.append(key, value.toString());
-        }
-    });
-
-    const apiUrl = `/rubrics?${params}`;
-    console.log('Fetching rubrics from:', apiUrl);
-
-    const response = await apiFetch(apiUrl, {
-        headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json'
-        }
-    });
-
-    if (!response.ok) {
-        let errorDetail = 'Failed to fetch rubrics';
-        try {
-            const error = await response.json();
-            errorDetail = error?.detail || errorDetail;
-        } catch (e) {
-            // Ignore if response is not JSON
-        }
-        console.error('API error response status:', response.status, 'Detail:', errorDetail);
-        throw new Error(errorDetail);
-    }
-
-    const data = await response.json();
-
-    // Return expected structure
-    return {
-        rubrics: Array.isArray(data?.rubrics) ? data.rubrics : [],
-        total: typeof data?.total === 'number' ? data.total : 0
-    };
-}
 
 /**
- * Fetch public rubrics in the organization
- * @param {number} [limit=10] - Number of rubrics per page
- * @param {number} [offset=0] - Offset for pagination
- * @param {Object} [filters={}] - Optional filters
- * @returns {Promise<{rubrics: Rubric[], total: number}>}
- * @throws {Error} If not authenticated or fetch fails
+ * The two rubric lists share the same page contract. An invalid reply must
+ * never be displayed as an empty collection or passed to the keyed table.
+ * @param {string} path
+ * @param {number} limit
+ * @param {number} offset
+ * @param {Record<string, unknown>} filters
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{rubrics: RubricListRow[], total: number}>}
  */
-export async function fetchPublicRubrics(limit = 10, offset = 0, filters = {}) {
-    if (!browser) {
-        throw new Error('fetchPublicRubrics called outside browser context');
-    }
+async function rubricPage(path, limit, offset, filters, signal) {
+    if (!browser) throw new Error('Rubrics require a browser');
     const token = activeToken();
-    if (!token) {
-        throw new Error('Not authenticated');
-    }
-
-    const params = new URLSearchParams({
-        limit: limit.toString(),
-        offset: offset.toString()
-    });
-
-    Object.entries(filters).forEach(([key, value]) => {
+    if (!token) throw new Error('Not authenticated');
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    for (const [key, value] of Object.entries(filters)) {
         if (value !== undefined && value !== null && value !== '') {
-            params.append(key, value.toString());
+            params.append(key, String(value));
         }
-    });
-
-    const apiUrl = `/rubrics/public?${params}`;
-    console.log('Fetching public rubrics from:', apiUrl);
-
-    const response = await apiFetch(apiUrl, {
-        headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json'
-        }
-    });
-
-    if (!response.ok) {
-        let errorDetail = 'Failed to fetch public rubrics';
-        try {
-            const error = await response.json();
-            errorDetail = error?.detail || errorDetail;
-        } catch (e) {
-            // Ignore
-        }
-        console.error('API error response status:', response.status, 'Detail:', errorDetail);
-        throw new Error(errorDetail);
     }
 
+    const response = await apiFetch(`${path}?${params}`, {
+        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+        signal
+    });
+    if (!response.ok) throw new Error('Failed to fetch rubrics');
     const data = await response.json();
-    return {
-        rubrics: Array.isArray(data?.rubrics) ? data.rubrics : [],
-        total: typeof data?.total === 'number' ? data.total : 0
-    };
+    if (data?.limit !== limit || data.offset !== offset ||
+        !Number.isSafeInteger(data.total) || data.total < 0 ||
+        !Array.isArray(data.rubrics) ||
+        data.rubrics.length !== Math.max(0, Math.min(limit, data.total - offset))) {
+        throw new Error('Invalid rubric page');
+    }
+
+    const keys = new Set();
+    for (const row of data.rubrics) {
+        if (!Number.isSafeInteger(row?.id) || keys.has(row.id) ||
+            typeof row.rubric_id !== 'string' || !row.rubric_id.trim() ||
+            typeof row.title !== 'string') {
+            throw new Error('Invalid rubric row');
+        }
+        keys.add(row.id);
+    }
+    return { rubrics: data.rubrics, total: data.total };
+}
+
+/** @param {AbortSignal} [signal] */
+export function fetchRubrics(limit = 10, offset = 0, filters = {}, signal = undefined) {
+    return rubricPage('/rubrics', limit, offset, filters, signal);
+}
+
+/** @param {AbortSignal} [signal] */
+export function fetchPublicRubrics(limit = 10, offset = 0, filters = {}, signal = undefined) {
+    return rubricPage('/rubrics/public', limit, offset, filters, signal);
 }
 
 /**
@@ -432,7 +384,7 @@ export async function deleteRubric(rubricId) {
 /**
  * Duplicate a rubric
  * @param {string} rubricId - The rubric ID to duplicate
- * @returns {Promise<Rubric>} The new duplicated rubric
+ * @returns {Promise<RubricReceipt>} The saved copy and its row ID
  * @throws {Error} If not authenticated or duplication fails
  */
 export async function duplicateRubric(rubricId) {

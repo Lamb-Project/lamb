@@ -4,13 +4,14 @@
   import { goto } from '$app/navigation';
   import { createEventDispatcher } from 'svelte';
   import { user } from '$lib/stores/userStore';
-  import { getAssistants, getSharedAssistants, deleteAssistant, downloadAssistant } from '$lib/services/assistantService';
+  import { InvalidAssistantListError, getAssistants, getSharedAssistants, deleteAssistant, downloadAssistant } from '$lib/services/assistantService';
   import { base } from '$app/paths';
   import { browser } from '$app/environment';
   import { _, locale } from '$lib/i18n';
   import { isKbBasedRag } from '$lib/utils/ragProcessorHelpers.js';
   
   // Import new components and utilities
+  import { workspace } from '$lib/session/team';
   import AssistantAvailability from './AssistantAvailability.svelte';
   import Pagination from './common/Pagination.svelte';
   import FilterBar from './common/FilterBar.svelte';
@@ -196,7 +197,9 @@
         if (sequence === requestNumber && isMounted) await loadAllAssistants(true);
         return;
       }
-      error = err instanceof Error ? err.message : String(err);
+      error = err instanceof InvalidAssistantListError
+        ? $_('assistants.errorLoading', { default: 'Error loading assistants' })
+        : err instanceof Error ? err.message : String(err);
       allAssistants = [];
       displayAssistants = [];
       totalItems = 0;
@@ -471,7 +474,7 @@
                                 {localeLoaded ? $_('assistants.table.createdUpdated', { default: 'Created / Updated' }) : 'Created / Updated'}
                                 {#if sortBy === 'created_at' || sortBy === 'updated_at'}
                                     <span class="text-xs text-gray-500 ml-1">
-                                        ({sortBy === 'created_at' ? 'Created' : 'Updated'})
+                                        ({sortBy === 'created_at' ? $_('assistants.detail.created') : $_('assistants.detail.updated')})
                                     </span>
                                     {#if sortOrder === 'asc'}
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -501,7 +504,7 @@
                                 </button>
                                 <!-- Status badges -->
                                 <div class="mt-1 flex flex-wrap gap-1">
-                                    <AssistantAvailability {assistant} editable={!showShared} onsaved={() => loadAllAssistants()} />
+                                    <AssistantAvailability {assistant} editable={!workspace?.support && !showShared} onsaved={() => loadAllAssistants()} />
                                     {#if assistant.published}
                                         <span class="inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800 px-2 py-0.5">{localeLoaded ? $_('assistants.status.published', { default: 'Published' }) : 'Published'}</span>
                                     {:else}
@@ -533,11 +536,11 @@
                             <td class="px-6 py-4 text-sm text-gray-500 align-top">
                                 <div class="flex flex-col gap-1">
                                     <div>
-                                        <span class="text-xs text-gray-400 font-medium">Created:</span>
+                                        <span class="text-xs text-gray-400 font-medium">{$_('assistants.detail.created')}:</span>
                                         <div class="text-xs">{formatDateForTable(assistant.created_at)}</div>
                                     </div>
                                     <div>
-                                        <span class="text-xs text-gray-400 font-medium">Updated:</span>
+                                        <span class="text-xs text-gray-400 font-medium">{$_('assistants.detail.updated')}:</span>
                                         <div class="text-xs">{formatDateForTable(assistant.updated_at)}</div>
                                     </div>
                                 </div>
@@ -559,7 +562,7 @@
                                         {@html IconExport}
                                     </button>
                                     <!-- Delete Button (Only show if not published - published assistants must be unpublished from detail view first) -->
-                                    {#if !assistant.published}
+                                    {#if !workspace?.support && !assistant.published}
                                         <button 
                                             onclick={() => handleDelete(assistant)}
                                             title={localeLoaded ? $_('assistants.actions.delete', { default: 'Delete' }) : 'Delete'} 

@@ -4,6 +4,11 @@ import { tick } from 'svelte';
 import '@testing-library/jest-dom/vitest';
 import { apiJson } from '$lib/services/apiClient';
 import LtiCreatorSettings from './LtiCreatorSettings.svelte';
+import { addMessages, init } from 'svelte-i18n';
+import en from '$lib/locales/en.json';
+
+addMessages('en', en);
+init({ initialLocale: 'en', fallbackLocale: 'en' });
 
 vi.mock('$lib/services/apiClient', () => ({ apiJson: vi.fn() }));
 

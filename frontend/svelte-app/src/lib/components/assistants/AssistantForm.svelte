@@ -1,11 +1,12 @@
 <!-- src/lib/components/assistants/AssistantForm.svelte -->
 <script>
- import { clearWorkspaceDirty } from '$lib/services/frontendManage';
+	import { onDestroy } from 'svelte';
+	import { clearWorkspaceDirty } from '$lib/services/frontendManage';
 	import { _, locale } from '$lib/i18n';
 	import { promptStarter, followsPluginDefault } from './logic/promptStarters.js';
 	import { assistantConfigStore } from '$lib/stores/assistantConfigStore';
 	import { get } from 'svelte/store';
-	import { createAssistant, updateAssistant, validatePromptFilters } from '$lib/services/assistantService';
+	import { createAssistant, updateAssistant, validatePromptFilters, UnconfirmedAssistantSave } from '$lib/services/assistantService';
 	import { modelChoices, providerChoices, savedChoice } from './logic/modelChoice.js';
 	import { extractModelsFromConnectorData } from './logic/assistantFormUtils.svelte.js';
 	import { isKbBasedRag, isSingleFileRag, isRubricRag } from '$lib/utils/ragProcessorHelpers.js';
@@ -21,11 +22,13 @@
 	import ConfigurationPanel from './components/ConfigurationPanel.svelte';
 	import FormActions from './components/FormActions.svelte';
 
-	// Track mount status so async fetches that resolve after the user
-	// navigates away don't write state to a destroyed component. (#352, M13)
-	let isMounted = true;
-	$effect(() => {
-		return () => { isMounted = false; };
+	// Ignore results that arrive after leaving the assistant editor (#352).
+	const editor = new AbortController();
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let importMessageTimer;
+	onDestroy(() => {
+		editor.abort();
+		clearTimeout(importMessageTimer);
 	});
 
 	// --- Props ---
@@ -38,6 +41,11 @@
 
 	// --- Reactive form state (extracted to hook) ---
 	const form = createAssistantFormState();
+
+	// One editor can be reused for another assistant before a save returns.
+	let editorVersion = 0;
+	let unconfirmedSave = $state(false);
+	onDestroy(() => { editorVersion++; });
 
 	// --- Derived values (component-level, depend on store) ---
 	let availableModels = $derived(modelChoices($assistantConfigStore?.systemCapabilities, form.selectedConnector));
@@ -95,20 +103,18 @@
 		}
 	});
 
-	// --- Fetcher wrappers (bind state + isMounted guard) ---
+	// --- Fetcher wrappers ---
 	async function doFetchKnowledgeBases() {
-		if (!isMounted) return;
-		await fetchKnowledgeBases(form);
+		await fetchKnowledgeBases(form, editor.signal);
 	}
 
 	async function doFetchUserFiles(force = false) {
-		if (!isMounted) return;
-		await fetchUserFiles(form, { force, assistant });
+		await fetchUserFiles(form, { force, assistant, signal: editor.signal });
 	}
 
 	/** @param {Parameters<typeof fetchRubricsList>[1]} page */
 	async function doFetchRubricsList(page) {
-		if (!isMounted || page?.signal?.aborted) return;
+		if (editor.signal.aborted || page?.signal?.aborted) return;
 		return fetchRubricsList(form, page);
 	}
 
@@ -143,6 +149,9 @@
 		}
 
 		if (assistantIdChanged || assistantNullStatusChanged || assistantDataChanged) {
+			editorVersion++;
+			unconfirmedSave = false;
+			form.formLoading = false;
 			if (assistant) {
 				keepTemplate();
 				form.initialAssistantData = { ...assistant };
@@ -254,29 +263,30 @@
 	 */
 	async function handleSubmit(event) {
 		event.preventDefault();
-        const submittedForm = event.currentTarget;
+		if (form.formLoading) return;
+		const submittedForm = event.currentTarget;
+		const version = editorVersion;
+		const isCurrent = () => version === editorVersion;
+		unconfirmedSave = false;
 		form.formError = '';
 		form.successMessage = '';
 		form.formLoading = true;
 
-		const validationError = form.modelRole === 'named' && (!form.selectedConnector || !form.selectedLlm)
-			? $_('modelChoice.select') : validateSubmission(form);
-		if (validationError) {
-			form.formError = validationError;
-			form.formLoading = false;
-			return;
-		}
-
-		// Model availability is resolved at completion time. Provider outages must
-		// not prevent editing assistant content or silently rewrite preferences.
-
-		const assistantDataPayload = buildAssistantPayload(form);
-
 		try {
+			const validationError = form.modelRole === 'named' && (!form.selectedConnector || !form.selectedLlm)
+				? $_('modelChoice.select') : validateSubmission(form);
+			if (validationError) {
+				form.formError = validationError;
+				return;
+			}
+
+			// Resolve model availability at completion time so an outage cannot block editing.
+			const assistantDataPayload = buildAssistantPayload(form);
 			if (form.formState === 'edit' && form.initialAssistantData?.id) {
-				await updateAssistant(form.initialAssistantData.id.toString(), assistantDataPayload);
+				await updateAssistant(form.initialAssistantData.id, assistantDataPayload);
+				if (!isCurrent()) return;
 				form.successMessage = 'Assistant updated successfully!';
-                clearWorkspaceDirty(submittedForm);
+				clearWorkspaceDirty(submittedForm);
 				form.formDirty = false;
 
 				form.initialAssistantData = {
@@ -288,11 +298,9 @@
 				onFormSuccess({ assistantId: form.initialAssistantData.id });
 			} else if (form.formState === 'create') {
 				const createResponse = await createAssistant(assistantDataPayload);
-				if (!createResponse?.assistant_id) {
-					throw new Error('Create assistant response did not include an assistant_id.');
-				}
+				if (!isCurrent()) return;
 				form.successMessage = 'Assistant created successfully!';
-                clearWorkspaceDirty(submittedForm);
+				clearWorkspaceDirty(submittedForm);
 				form.formDirty = false;
 
 				onFormSuccess({ assistantId: createResponse.assistant_id });
@@ -300,11 +308,14 @@
 				throw new Error('Invalid form state for submission.');
 			}
 		} catch (error) {
-			console.error(`Error ${form.formState === 'edit' ? 'updating' : 'creating'} assistant:`, error);
-			form.formError = error instanceof Error ? error.message : `Failed to ${form.formState === 'edit' ? 'update' : 'create'} assistant`;
+			if (!isCurrent()) return;
+			unconfirmedSave = error instanceof UnconfirmedAssistantSave;
+			if (!unconfirmedSave) {
+				form.formError = error instanceof Error ? error.message : $_('assistants.form.saveFailed');
+			}
 			form.successMessage = '';
 		} finally {
-			form.formLoading = false;
+			if (isCurrent()) form.formLoading = false;
 		}
 	}
 
@@ -333,6 +344,7 @@
 			const reader = new FileReader();
 
 			reader.onload = async (e) => {
+				if (editor.signal.aborted) return;
 				const content = e.target?.result;
 				if (typeof content === 'string') {
 
@@ -348,6 +360,7 @@
 						try {
 							if (callbackData.prompt_filters != null) {
 								await validatePromptFilters(parsedData.system_prompt || '', callbackData);
+								if (editor.signal.aborted) return;
 							}
 							validationLog.push('ℹ️ Populating form fields...');
 
@@ -375,7 +388,8 @@
 							form.selectedFilePath = ''; // Clear file path if switching to simple RAG, context_aware_rag, or hierarchical_rag
 							// Fetch KBs BEFORE setting selections
 							if (!form.kbFetchAttempted) {
-								await doFetchKnowledgeBases(); // ✅ WAIT for KBs to load
+								await doFetchKnowledgeBases();
+								if (editor.signal.aborted) return;
 							}
 							// NOW set selections when KB list is ready
 							form.selectedKnowledgeBases = parsedData.RAG_collections?.split(',').filter(Boolean) || [];
@@ -383,7 +397,8 @@
 							form.selectedKnowledgeBases = []; // Clear KBs if switching to single file RAG
 							// Fetch files BEFORE setting selection
 							if (!form.filesFetchAttempted) {
-								await doFetchUserFiles(); // ✅ WAIT for files to load
+								await doFetchUserFiles();
+								if (editor.signal.aborted) return;
 							}
 							// NOW set selection when file list is ready
 							form.selectedFilePath = callbackData.file_path || '';
@@ -395,8 +410,10 @@
 							form.importError = ''; // Clear any previous error
 							// Show success message briefly
 							form.successMessage = $_('assistants.form.import.success', { default: 'Assistant data imported successfully! Please review and save.' });
-							setTimeout(() => { form.successMessage = ''; }, 5000); // Clear success after 5 seconds
+							clearTimeout(importMessageTimer);
+							importMessageTimer = setTimeout(() => { form.successMessage = ''; }, 5000);
 						} catch (populationError) {
+							if (editor.signal.aborted) return;
 							validationLog.push(`❌ Error populating form: ${populationError instanceof Error ? populationError.message : 'Unknown population error'}`);
 							form.importError = $_('assistants.form.import.populationError', { default: 'Error populating form from imported data. Check console.' });
 						}
@@ -411,6 +428,7 @@
 			};
 
 			reader.onerror = (e) => {
+				if (editor.signal.aborted) return;
 				console.error('Error reading file:', e);
 				form.importError = $_('assistants.form.import.fileReadError', { default: 'Error reading the selected file.' });
 				validationLog.push(`❌ ${form.importError}`);
@@ -425,7 +443,7 @@
 
 </script>
 
-	<div class="p-4 md:p-6 border rounded-md shadow-sm bg-white">
+<fieldset disabled={form.formLoading} aria-busy={form.formLoading} class="min-w-0 p-4 md:p-6 border rounded-md shadow-sm bg-white">
 
 	<AssistantFormHeader
 		formState={form.formState}
@@ -549,13 +567,11 @@
 			<FormActions
 				formState={form.formState}
 				formLoading={form.formLoading}
-				formError={form.formError}
+				formError={unconfirmedSave ? $_('assistants.form.unconfirmedSave') : form.formError}
 				successMessage={form.successMessage}
 				oncancel={switchToViewMode}
 			/>
 
 		</form>
 	{/if}
-
-
-</div>
+</fieldset>

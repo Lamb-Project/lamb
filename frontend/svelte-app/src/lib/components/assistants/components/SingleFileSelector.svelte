@@ -1,5 +1,6 @@
 <!-- src/lib/components/assistants/SingleFileSelector.svelte -->
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { _ } from '$lib/i18n';
 	import { apiFetch } from '$lib/services/apiClient';
 
@@ -26,6 +27,12 @@
 
 	let fileUploadLoading = $state(false);
 	let fileUploadError = $state('');
+	const controller = new AbortController();
+	const { signal } = controller;
+	onDestroy(() => controller.abort());
+	// A choice made after the upload started takes precedence, even if the
+	// teacher changed their mind twice and returned to the original file.
+	let choiceRevision = 0;
 
 	async function handleFileUpload(event:Event) {
 		const input = event.target;
@@ -43,6 +50,7 @@
 			input.value = '';
 			return;
 		}
+		const started = choiceRevision;
 		fileUploadLoading = true;
 		fileUploadError = '';
 		const formData = new FormData();
@@ -50,23 +58,28 @@
 		try {
 			const response = await apiFetch('/files/upload', {
 				method: 'POST',
-				body: formData
+				body: formData,
+				signal
 			});
+			if (signal.aborted) return;
 			if (!response.ok) {
 				fileUploadError = ({409:'duplicate',413:'tooLarge',415:'invalid',422:'noText'} as Record<number,string>)[response.status] || 'failed';
 				return;
 			}
 			const data = await response.json();
+			if (signal.aborted) return;
 			await onFilesChanged?.();
-			if (data.path) {
+			if (!signal.aborted && started === choiceRevision && data.path) {
 				selectedFilePath = data.path;
 			}
 		} catch (err) {
-			if (err instanceof Error && err.message.startsWith('Session expired')) return;
+			if (signal.aborted || (err instanceof Error && err.message.startsWith('Session expired'))) return;
 			fileUploadError = 'failed';
 		} finally {
-			input.value = '';
-			fileUploadLoading = false;
+			if (!signal.aborted) {
+				input.value = '';
+				fileUploadLoading = false;
+			}
 		}
 	}
 </script>
@@ -84,7 +97,7 @@
 				accept={'.txt,.json,.md,.pdf,.docx' + (visionEnabled ? ',.png,.jpg,.jpeg,.gif,.webp' : '')}
 				class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-gray-50 file:text-gray-700 hover:file:bg-gray-100 disabled:cursor-not-allowed"
 				onchange={handleFileUpload}
-				disabled={fileUploadLoading}
+				disabled={loading || fileUploadLoading}
 			/>
 			{#if fileUploadLoading}
 				<span class="ml-2 text-sm text-gray-500">{$_('assistants.form.singleFile.uploading', { default: 'Uploading...' })}</span>
@@ -109,6 +122,7 @@
 			{#each userFiles as file (file.path)}
 				<label class="flex items-center space-x-2 p-1 cursor-pointer {selectedFilePath === file.path ? 'bg-blue-50' : 'hover:bg-gray-50'}">
 					<input type="radio" name="file-selector" value={file.path} bind:group={selectedFilePath}
+						onchange={() => { choiceRevision++; }}
 						disabled={!visionEnabled && picture(file.name)}
 						class="h-4 w-4 text-brand rounded focus:ring-brand" />
 					<span class="text-sm text-gray-700">{file.name}</span>

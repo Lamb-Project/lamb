@@ -91,8 +91,8 @@ class OwnerStorage:
             result['removed_records'] += 1
             result['reclaimed_bytes'] += size
 
-        def temporaries(folder):
-            for pattern in ('.pending-*', '.checkpoint.tmp', '.write-*'):
+        def temporaries(folder, patterns=('.pending-*', '.checkpoint.tmp', '.write-*')):
+            for pattern in patterns:
                 for path in files(folder, pattern):
                     if path.stat().st_mtime + TEMP_TTL <= now:
                         remove(path)
@@ -145,6 +145,15 @@ class OwnerStorage:
                     result['compacted_reviews'] += 1
             for cat in CATEGORIES:
                 temporaries(store.root / cat)
+
+        # CourseCache.update and ChartStore.save can leave a private staging
+        # file after a crash. Only their own writer prefix expires. Saved
+        # snapshots, deletion markers and the course cache have no such TTL.
+        charts = self.moodle / 'charts' / str(self.org) / str(self.owner)
+        for folder, pattern in ((self.tasks / 'course-cache', '.write-*'), (charts, '.pending-*')):
+            if folder.exists():
+                with file_lock(folder, blocking=False):
+                    temporaries(folder, (pattern,))
         return result
 
     @staticmethod
@@ -224,7 +233,7 @@ class OwnerStorage:
 
 def owners(root):
     """Streaming discovery; never follow links or walk arbitrary document trees."""
-    for base in (root / 'aac_results', root / 'moodle', root / 'moodle' / 'imports'):
+    for base in (root / 'aac_results', root / 'moodle', root / 'moodle' / 'imports', root / 'moodle' / 'charts'):
         if not base.exists():
             continue
         if base.is_symlink():

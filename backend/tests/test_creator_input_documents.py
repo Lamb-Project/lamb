@@ -68,6 +68,43 @@ def test_partial_edit_honors_aliases_and_preserves_service_fields(api, key):
     assert json.loads(saved.api_callback) == {**REQUIRED, "llm": "different", "extension": {"a": 42}}
 
 
+@pytest.mark.parametrize("key", ["metadata", "api_callback"])
+@pytest.mark.parametrize("as_string", [True, False])
+@pytest.mark.parametrize("config", [
+    REQUIRED,
+    {"model_role": "default", "prompt_processor": "simple_augment", "rag_processor": "no_rag"},
+])
+@pytest.mark.parametrize("change", [{"vision": True}, {"image_generation": False}])
+def test_partial_capability_edit_preserves_unmentioned_settings(api, key, as_string, config, change):
+    cli, _, service = api
+    current = service.get_assistant_by_id.return_value
+    settings = {"vision": False, "image_generation": True, "extension": {"provider_option": 7}}
+    prior = {**config, "capabilities": settings, "temperature": "standard"}
+    current.api_callback = json.dumps(prior)
+    patch = {"capabilities": change}
+    response = cli.put(UPDATE, json={key: json.dumps(patch) if as_string else patch})
+    assert response.status_code == 200, response.text
+    saved = service.update_assistant.call_args.args[1]
+    assert json.loads(saved.api_callback) == {**prior, "capabilities": {**settings, **change}}
+
+
+@pytest.mark.parametrize("incoming,expected", [
+    ({"capabilities": {}}, {}),
+    ({"capabilities": None}, None),
+    ({**REQUIRED, "capabilities": {"vision": False}}, {"vision": False}),
+    ({"model_role": "default", "prompt_processor": "simple_augment", "rag_processor": "no_rag",
+      "capabilities": {"vision": False}}, {"vision": False}),
+])
+def test_explicit_clear_and_complete_form_still_replace_capabilities(api, incoming, expected):
+    cli, _, service = api
+    current = service.get_assistant_by_id.return_value
+    current.api_callback = json.dumps({**REQUIRED, "capabilities": {"vision": True, "image_generation": True}})
+    response = cli.put(UPDATE, json={"metadata": incoming})
+    assert response.status_code == 200, response.text
+    saved = service.update_assistant.call_args.args[1]
+    assert json.loads(saved.api_callback)["capabilities"] == expected
+
+
 def test_current_values_win_over_legacy_spellings(api):
     cli, db, service = api
     response = cli.put(UPDATE, json={"system_prompt": "", "instructions": "ignored",

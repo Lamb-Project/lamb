@@ -21,9 +21,9 @@
     const lineLabels = {stable:'aacSettings.stable', 'legacy-1':'aacSettings.legacy1', 'legacy-2':'aacSettings.legacy2', rc:'aacSettings.rc', beta:'aacSettings.beta'};
     /** @typedef {{requested_line:string, effective_line:string|null, effective_version:string|null, fallback_reason:string|null}} PackResolution */
     let packResolution = $state(/** @type {PackResolution|null} */ (null));
-    // Keep an empty legacy choice visible while the organization follows it.
-    let visibleLines = $derived(packLines.filter(row => row.development ? settings.pack_dev_mode :
-        (row.line === 'stable' || row.line === settings.pack_line || row.version)));
+    // An empty previous line is relevant only while this organization follows it.
+    let visibleLines = $derived(packLines.filter(row => row.line === 'stable' ||
+        (settings.pack_dev_mode && (!row.line.startsWith('legacy-') || row.version || row.line === settings.pack_line))));
     let fallbackVersion = $derived(packResolution?.requested_line === settings.pack_line &&
         packResolution?.fallback_reason === 'empty_line' && packResolution?.effective_line === 'stable'
         ? packResolution.effective_version : null);
@@ -81,7 +81,7 @@
     }
     /** @param {boolean} on */
     function setDevelopmentMode(on) {
-        const line = !on && packLines.find(row => row.line === settings.pack_line)?.development ? 'stable' : settings.pack_line;
+        const line = on ? settings.pack_line : 'stable';
         settings={...settings,pack_dev_mode:on,pack_line:line};saved=false;
     }
     async function save() {

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { _, locale } from '$lib/i18n';
     import type { Usage } from './usageCsv.js';
     type Policy = {
         enabled: boolean; policy: string; teacher_allowance_tokens: number | null;
@@ -20,16 +21,19 @@
     let form = $state<Form>({enabled:false, policy:'per_student', teacher_allowance_tokens:undefined, notice_retention:'', notice_contact:'', models:[], slot_minutes:10, timezone:'UTC'});
     let exceptions = $state<{email:string, tokens:number}[]>([]);
     let infra = $state({proxy_url:'', public_url:'', proxy_admin_key:''});
-    let busy = $state(false), error = $state(''), notice = $state('');
-    const POLICIES = [
-        {value:'pool', label:'Shared pool per activity', help:'The teacher gives each activity one pot of tokens that all its students share.'},
-        {value:'per_student', label:'Allowance per student', help:'Each student gets their own limit per time slot and/or in total. No shared pot.'},
-        {value:'both', label:'Both', help:'A shared pool caps the activity, and each student also has a personal limit, so a few heavy users cannot drain the pool.'}
-    ];
+    let busy = $state(false);
+    let error = $state<{ action: 'load' | 'save'; message?: string } | null>(null);
+    let notice = $state<{ count: number; pinned: boolean } | null>(null);
+    const POLICIES = $derived([
+        {value: 'pool', label: $_('modelAccess.access.pool'), help: $_('modelAccess.access.poolHelp')},
+        {value: 'per_student', label: $_('modelAccess.access.personal'), help: $_('modelAccess.access.personalHelp')},
+        {value: 'both', label: $_('modelAccess.access.both'), help: $_('modelAccess.access.bothHelp')}
+    ]);
     // Existing activities keep their own models, slot window and time zone; the policy is checked
     // on their next save (Marc, 2026-10-16: fine, but the org admin is told).
     let existingActivities = $derived((usage?.teachers || []).reduce((n, t) => n + t.activities.length, 0));
-    const fmt = (n:number|null) => (n === null || n === undefined) ? 'no limit' : Number(n).toLocaleString('en-US');
+    const formatter = $derived(new Intl.NumberFormat($locale || 'en'));
+    const fmt = (n: number | null) => n == null ? $_('modelAccess.access.unlimited') : formatter.format(n);
     function fill(s:View) {
         status = s;
         const v = s.settings;
@@ -55,7 +59,11 @@
         fill(await getTokenDealerSettings(org));
         await loadUsage();
     }
-    onMount(() => {load().catch(e => error = e.message);});
+    onMount(() => {
+        load().catch(e => {
+            error = { action: 'load', message: e instanceof Error ? e.message : undefined };
+        });
+    });
     let modelChoices = $derived([...new Set([...(status?.proxy_models || []), ...form.models])].sort());
     function toggleModel(m:string) {
         form.models = form.models.includes(m) ? form.models.filter(x => x !== m) : [...form.models, m];
@@ -63,7 +71,7 @@
     async function save(event:SubmitEvent) {
         event.preventDefault();
         if (!status || busy) return;
-        busy = true; error = ''; notice = '';
+        busy = true; error = null; notice = null;
         const body = {...form, teacher_allowance_tokens: form.teacher_allowance_tokens ?? null,
             slot_minutes:Number(form.slot_minutes),
             teacher_allowances:Object.fromEntries(exceptions.filter(x => x.email.trim()).map(x => [x.email.trim(), Number(x.tokens)]))};
@@ -73,93 +81,132 @@
                 Object.entries(status.settings.infrastructure_from_environment || {}).some(([k, fromEnv]) => fromEnv && (k === 'proxy_url' || k === 'public_url') && infra[k]);
             fill(await saveTokenDealerSettings(body, org));
             await loadUsage();
-            notice = 'LLM access settings saved.' +
-                (existingActivities ? ` New activities follow them at once. The ${existingActivities} existing ${existingActivities === 1 ? 'activity keeps its' : 'activities keep their'} models, slot length and time zone, and ${existingActivities === 1 ? 'is' : 'are'} checked against the new policy, only when ${existingActivities === 1 ? 'its' : 'their'} teacher saves ${existingActivities === 1 ? 'it' : 'them'} again.` : '') +
-                (pinned ? ' The proxy addresses are now stored in this organization: it no longer follows the deployment\'s defaults. Clear a field and save to go back to the default.' : '');
-        } catch (e) { error = e instanceof Error ? e.message : 'Could not save LLM access settings.'; } finally { busy = false; }
+            notice = { count: existingActivities, pinned };
+        } catch (e) {
+            error = { action: 'save', message: e instanceof Error ? e.message : undefined };
+        } finally {
+            busy = false;
+        }
     }
 </script>
-<section aria-label="Organization LLM access settings" data-testid="token-dealer-settings">
-    {#if error}<p role="alert" class="error">{error}</p>{/if}
-    {#if notice}<p role="status" class="notice">{notice}</p>{/if}
+<section aria-label={$_('modelAccess.access.region')} data-testid="token-dealer-settings">
+    {#if error}
+        <p role="alert" class="error">
+            {error.message || (error.action === 'load' ? $_('modelAccess.access.loadError') : $_('modelAccess.access.saveError'))}
+        </p>
+    {/if}
+    {#if notice}
+        <p role="status" class="notice">
+            {$_('modelAccess.access.saved')}
+            {#if notice.count}{$_('modelAccess.access.existing', { values: { count: notice.count } })}{/if}
+            {#if notice.pinned}{$_('modelAccess.access.pinned')}{/if}
+        </p>
+    {/if}
     {#if status}
         <div class="card">
-            <h2>LLM access</h2>
-            <p>Teachers can add an <strong>LLM access</strong> activity to their course. Each student of that activity gets a personal API key for the organization's models, with token limits and a timetable set by the teacher inside the rules below.</p>
+            <h2>{$_('modelAccess.access.title')}</h2>
+            <p>{$_('modelAccess.access.intro')}</p>
             <dl class="facts">
-                <dt>Proxy</dt><dd data-testid="proxy-status">{status.settings.proxy_configured ? `connected, ${status.proxy_status}` : 'not connected (ask the system administrator)'}</dd>
-                <dt>Address for students</dt><dd>{status.settings.public_url || 'not set'}{#if status.settings.public_url} <span class="help">({status.settings.public_url_from_environment ? "the deployment's default" : "this organization's own setting, set by the system administrator"})</span>{/if}</dd>
-                <dt>Models the proxy serves</dt><dd>{status.proxy_models ? status.proxy_models.join(', ') || 'none' : 'unknown'}</dd>
+                <dt>{$_('modelAccess.access.proxy')}</dt>
+                <dd data-testid="proxy-status">
+                    {#if !status.settings.proxy_configured || status.proxy_status === 'not connected'}
+                        {$_('modelAccess.access.disconnected')}
+                    {:else if status.proxy_status === 'reachable'}
+                        {$_('modelAccess.access.connected')}
+                    {:else if status.proxy_status === 'unreachable'}
+                        {$_('modelAccess.access.unreachable')}
+                    {:else}
+                        {status.proxy_status || $_('modelAccess.access.unknown')}
+                    {/if}
+                </dd>
+                <dt>{$_('modelAccess.access.address')}</dt><dd>{status.settings.public_url || $_('modelAccess.access.unset')}{#if status.settings.public_url} <span class="help">({status.settings.public_url_from_environment ? $_('modelAccess.access.defaultAddress') : $_('modelAccess.access.orgAddress')})</span>{/if}</dd>
+                <dt>{$_('modelAccess.access.served')}</dt><dd>{status.proxy_models ? status.proxy_models.join(', ') || $_('modelAccess.access.none') : $_('modelAccess.access.unknown')}</dd>
             </dl>
         </div>
         <form class="card" onsubmit={save}>
             {#if status.settings.can_edit_infrastructure}
-                <h3>Proxy connection <span class="tag">system administrator</span></h3>
-                <p class="help">Where LAMB creates the students' keys. Leave a field empty to use the deployment's default. The fields show the addresses in effect; saving stores what they hold in this organization, which then stops following the deployment's defaults. To keep a default, clear its field before saving.</p>
-                <label>Proxy admin URL<input name="proxy_url" bind:value={infra.proxy_url} placeholder="http://litellm:4000" disabled={busy} /></label>
-                <label>Public URL for students<input name="public_url" bind:value={infra.public_url} placeholder="https://llm.example.edu/v1" disabled={busy} /></label>
-                <label>Proxy admin key<input name="proxy_admin_key" type="password" autocomplete="new-password" bind:value={infra.proxy_admin_key}
-                    placeholder={status.settings.proxy_admin_key_set ? 'set; leave empty to keep it' : 'not set'} disabled={busy} /></label>
+                <h3>{$_('modelAccess.access.connection')} <span class="tag">{$_('modelAccess.access.admin')}</span></h3>
+                <p class="help">{$_('modelAccess.access.where')}</p>
+                <label>{$_('modelAccess.access.proxyUrl')}<input name="proxy_url" bind:value={infra.proxy_url} placeholder="http://litellm:4000" disabled={busy} /></label>
+                <label>{$_('modelAccess.access.publicUrl')}<input name="public_url" bind:value={infra.public_url} placeholder="https://llm.example.edu/v1" disabled={busy} /></label>
+                <label>{$_('modelAccess.access.key')}<input name="proxy_admin_key" type="password" autocomplete="new-password" bind:value={infra.proxy_admin_key}
+                    placeholder={status.settings.proxy_admin_key_set ? $_('modelAccess.access.keySet') : $_('modelAccess.access.unset')} disabled={busy} /></label>
             {/if}
-            <h3>Student data-use notice</h3>
-            <p class="help">Use your institution's approved wording. These fields describe policy. They do not schedule deletions. A change requires a fresh acknowledgement the next time a student gets or replaces a key.</p>
-            <label>How long usage records are kept
+            <h3>{$_('modelAccess.access.notice')}</h3>
+            <p class="help">{$_('modelAccess.access.noticeHelp')}</p>
+            <label>{$_('modelAccess.access.retention')}
                 <textarea rows="3" maxlength="600" bind:value={form.notice_retention} disabled={busy}></textarea>
-                <span class="help">If empty, students see that LAMB keeps usage records until the institution removes them.</span>
+                <span class="help">{$_('modelAccess.access.retentionHint')}</span>
             </label>
-            <label>Contact for data questions
+            <label>{$_('modelAccess.access.contact')}
                 <input type="text" maxlength="200" bind:value={form.notice_contact} disabled={busy} />
-                <span class="help">If empty, students are directed to their instructor.</span>
+                <span class="help">{$_('modelAccess.access.contactHint')}</span>
             </label>
-            <h3>Policy</h3>
-            <label class="check"><input type="checkbox" name="enabled" bind:checked={form.enabled} disabled={busy} /> Teachers may create LLM access activities</label>
-            <fieldset><legend>How tokens are limited</legend>
+            <h3>{$_('modelAccess.access.policy')}</h3>
+            <label class="check"><input type="checkbox" name="enabled" bind:checked={form.enabled} disabled={busy} /> {$_('modelAccess.access.enable')}</label>
+            <fieldset><legend>{$_('modelAccess.access.limits')}</legend>
                 {#each POLICIES as p}
                     <label class="check option"><input type="radio" name="policy" value={p.value} bind:group={form.policy} disabled={busy} />
                         <span><strong>{p.label}</strong><br /><span class="help">{p.help}</span></span></label>
                 {/each}
             </fieldset>
-            <label>Default allowance per teacher (tokens)
-                <input name="teacher_allowance_tokens" type="number" min="0" step="1000" bind:value={form.teacher_allowance_tokens} placeholder="empty = no limit" disabled={busy} />
-                <span class="help">What one teacher may hand out across all their activities: pools, plus each student's total.</span></label>
-            <div class="exceptions"><span class="label">Exceptions for individual teachers</span>
-                <p class="help">An email exception applies only when the activity uses that address. If the LMS omits it, check the teacher account listed under usage.</p>
+            <label>{$_('modelAccess.access.limit')}
+                <input name="teacher_allowance_tokens" type="number" min="0" step="1000" bind:value={form.teacher_allowance_tokens} placeholder={$_('modelAccess.access.emptyLimit')} disabled={busy} />
+                <span class="help">{$_('modelAccess.access.limitHelp')}</span></label>
+            <div class="exceptions"><span class="label">{$_('modelAccess.access.exceptions')}</span>
+                <p class="help">{$_('modelAccess.access.exceptionHelp')}</p>
                 {#each exceptions as row, i}
-                    <div class="row"><input aria-label="Teacher email" type="email" bind:value={row.email} placeholder="teacher@example.edu" disabled={busy} />
-                        <input aria-label="Tokens" type="number" min="0" step="1000" bind:value={row.tokens} disabled={busy} />
-                        <button type="button" class="secondary" onclick={() => exceptions = exceptions.filter((_, j) => j !== i)}>Remove</button></div>
+                    <div class="row"><input aria-label={$_('modelAccess.access.email')} type="email" bind:value={row.email} placeholder="teacher@example.edu" disabled={busy} />
+                        <input aria-label={$_('modelAccess.access.tokens')} type="number" min="0" step="1000" bind:value={row.tokens} disabled={busy} />
+                        <button type="button" class="secondary" onclick={() => exceptions = exceptions.filter((_, j) => j !== i)}>{$_('modelAccess.access.remove')}</button></div>
                 {/each}
-                <button type="button" class="secondary" onclick={() => exceptions = [...exceptions, {email:'', tokens:0}]} disabled={busy}>Add exception</button>
+                <button type="button" class="secondary" onclick={() => exceptions = [...exceptions, {email:'', tokens:0}]} disabled={busy}>{$_('modelAccess.access.add')}</button>
             </div>
-            <fieldset><legend>Models teachers may offer</legend>
+            <fieldset><legend>{$_('modelAccess.access.models')}</legend>
                 {#each modelChoices as m}
                     <label class="check"><input type="checkbox" checked={form.models.includes(m)} onchange={() => toggleModel(m)} disabled={busy} /> {m}</label>
-                {:else}<p class="help">The proxy lists no models yet.</p>{/each}
+                {:else}<p class="help">{$_('modelAccess.access.emptyModels')}</p>{/each}
             </fieldset>
             <div class="two">
-                <label>Time slot<select name="slot_minutes" bind:value={form.slot_minutes} disabled={busy}>
-                    {#each [5, 10, 15, 20, 30, 60] as m}<option value={m}>{m} minutes</option>{/each}</select>
-                    <span class="help">Per-student slot limits refill at the start of each slot.</span></label>
-                <label>Time zone of timetables<input name="timezone" bind:value={form.timezone} placeholder="Europe/Madrid" disabled={busy} /></label>
+                <label>{$_('modelAccess.access.slot')}<select name="slot_minutes" bind:value={form.slot_minutes} disabled={busy}>
+                    {#each [5, 10, 15, 20, 30, 60] as m}<option value={m}>{$_('modelAccess.access.minutes', { values: { count: m } })}</option>{/each}</select>
+                    <span class="help">{$_('modelAccess.access.refill')}</span></label>
+                <label>{$_('modelAccess.access.timezone')}<input name="timezone" bind:value={form.timezone} placeholder="Europe/Madrid" disabled={busy} /></label>
             </div>
-            {#if existingActivities}<p class="help" data-testid="existing-activities-note">Changes apply to new activities at once. The {existingActivities} existing {existingActivities === 1 ? 'activity keeps its' : 'activities keep their'} models, slot length and time zone until {existingActivities === 1 ? 'its' : 'their'} teacher saves {existingActivities === 1 ? 'it' : 'them'} again; the new policy is checked at that save.</p>{/if}
-            <button disabled={busy}>Save LLM access settings</button>
+            {#if existingActivities}
+                <p class="help" data-testid="existing-activities-note">
+                    {$_('modelAccess.access.existing', { values: { count: existingActivities } })}
+                </p>
+            {/if}
+            <button disabled={busy}>{$_('modelAccess.access.save')}</button>
         </form>
-        <button type="button" class="secondary" disabled={loadingUsage || busy} onclick={loadUsage}>{loadingUsage ? 'Loading usage…' : 'Refresh usage'}</button>
+        <button type="button" class="secondary" disabled={loadingUsage || busy} onclick={loadUsage}>{loadingUsage ? $_('modelAccess.access.loading') : $_('modelAccess.access.refresh')}</button>
         {#if usageError}
-            <p class="error" role="alert">Could not load current usage. {usage ? 'Showing the last successful report. ' : ''}Try refreshing usage.</p>
+            <p class="error" role="alert">{usage ? $_('modelAccess.access.staleUsage') : $_('modelAccess.access.loadUsageError')}</p>
         {/if}
         {#if usage}
             <div class="card" data-testid="token-dealer-usage">
                 {#if usage.courses?.length}<UsageReport {usage} />{/if}
-                <h3>Use by teacher</h3>
-                {#if usage.teachers.length === 0}<p class="help">No active LLM access activities.</p>{:else}
-                <table><thead><tr><th>Teacher</th><th>Allowance</th><th>Committed</th><th>Used</th><th>Activities</th></tr></thead>
+                <h3>{$_('modelAccess.access.byTeacher')}</h3>
+                {#if usage.teachers.length === 0}<p class="help">{$_('modelAccess.access.empty')}</p>{:else}
+                <div class="scroll"><table><thead><tr><th>{$_('modelAccess.access.teacher')}</th><th>{$_('modelAccess.access.allowance')}</th><th>{$_('modelAccess.access.allocated')}</th><th>{$_('modelAccess.access.used')}</th><th>{$_('modelAccess.access.activities')}</th></tr></thead>
                     <tbody>{#each usage.teachers as t}
                         <tr><td>{t.name}<br /><span class="help">{t.email}</span></td><td>{fmt(t.allowance)}</td><td>{fmt(t.allocated)}</td><td>{fmt(t.used)}</td>
-                            <td>{#each t.activities as a}<div>{a.name}{a.course ? ` · ${a.course}` : ''}: {a.students} students, {fmt(a.used)} used{a.refused ? `, ${a.refused} failed` : ''}{a.override !== 'auto' ? ` (${a.override})` : ''}</div>{/each}</td></tr>
-                    {/each}</tbody></table>
-                <p class="help">Failed counts unsuccessful requests logged by the gateway, including provider errors. Committed = pools plus each student's total allowance. Use Refresh usage to read the latest totals. Log processing can take longer during an outage.</p>
+                            <td>
+                        {#each t.activities as a}
+                            <div>
+                                {a.name}{a.course ? ` · ${a.course}` : ''} ·
+                                {$_('modelAccess.access.students', { values: { count: a.students } })} ·
+                                {$_('modelAccess.access.consumed', { values: { count: a.used } })}
+                                {#if a.refused} · {$_('modelAccess.access.failed', { values: { count: a.refused } })}{/if}
+                                {#if a.override === 'open'} ({$_('modelAccess.access.open')})
+                                {:else if a.override === 'closed'} ({$_('modelAccess.access.closed')}){/if}
+                            </div>
+                        {/each}
+                    </td>
+                </tr>
+                    {/each}</tbody></table></div>
+                <p class="help">{$_('modelAccess.access.totals')}</p>
                 {/if}
             </div>
         {/if}
@@ -178,5 +225,13 @@
     .exceptions .row{display:grid;grid-template-columns:2fr 1fr auto;gap:.5rem;align-items:center;margin:.4rem 0}.label{font-weight:500}
     .two{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
     table{width:100%;border-collapse:collapse;margin-top:.6rem}th,td{text-align:left;padding:.5rem;border-bottom:1px solid #e2e8f0;vertical-align:top}
+    .card {min-width:0; overflow-wrap:anywhere}
+    .scroll {overflow-x:auto}
+    .facts dd, .row input, .two label, select {min-width:0}
+    @media (max-width:640px) {
+        .facts, .two, .exceptions .row {grid-template-columns: minmax(0, 1fr)}
+        .facts dt {margin-top:.5rem}
+        button {max-width:100%}
+    }
     .error{color:#991b1b;background:#fee2e2;padding:1rem}.notice{color:#166534;background:#dcfce7;padding:1rem}
 </style>

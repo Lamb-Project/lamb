@@ -163,24 +163,24 @@
 
 	function getScenarioTitle(scenarioId) {
 		const s = scenarios.find(s => s.id === scenarioId);
-		return s ? s.title : scenarioId?.slice(0, 8) || 'Ad-hoc';
+		return s ? s.title : scenarioId?.slice(0, 8) || $_('assistantTestCases.adhoc');
 	}
 
 	function toggleRunDetail(runId) {
 		expandedRunId = expandedRunId === runId ? null : runId;
 	}
 
-	const TYPE_BADGES = {
-		single_turn: { label: 'Normal', color: 'bg-blue-100 text-blue-700' },
-		multi_turn: { label: 'Multi', color: 'bg-purple-100 text-purple-700' },
-		adversarial: { label: 'Adversarial', color: 'bg-red-100 text-red-700' },
-	};
+	const TYPE_BADGES = $derived({
+		single_turn: { label: $_('assistantTestCases.normal'), color: 'bg-blue-100 text-blue-700' },
+		multi_turn: { label: $_('assistantTestCases.multi'), color: 'bg-purple-100 text-purple-700' },
+		adversarial: { label: $_('assistantTestCases.adversarial'), color: 'bg-red-100 text-red-700' },
+	});
 
-	const VERDICT_BADGES = {
-		good: { label: '👍 Good', color: 'bg-green-100 text-green-700' },
-		bad: { label: '👎 Bad', color: 'bg-red-100 text-red-700' },
-		mixed: { label: '🤔 Mixed', color: 'bg-yellow-100 text-yellow-700' },
-	};
+	const VERDICT_BADGES = $derived({
+		good: { label: '👍 ' + $_('assistantTestCases.good'), color: 'bg-green-100 text-green-700' },
+		bad: { label: '👎 ' + $_('assistantTestCases.bad'), color: 'bg-red-100 text-red-700' },
+		mixed: { label: '🤔 ' + $_('assistantTestCases.mixed'), color: 'bg-yellow-100 text-yellow-700' },
+	});
 </script>
 {#if !loading && !error}<span hidden data-aac-resource="assistant" data-aac-id={assistantId} data-aac-tab="tests"></span>{/if}
 
@@ -189,12 +189,12 @@
 	{#if error}
 		<div class="bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded text-sm">
 			{error}
-			<button class="ml-2 underline" onclick={() => error = ''}>dismiss</button>
+			<button class="ml-2 underline" onclick={() => error = ''}>{$_('assistantTestCases.dismiss')}</button>
 		</div>
 	{/if}
 
 	{#if loading}
-		<p class="text-gray-500">Loading tests...</p>
+		<p class="text-gray-500">{$_('assistantTestCases.loading')}</p>
 	{:else}
 		<!-- Scenarios Section -->
 		<div>
@@ -214,27 +214,27 @@
 
 			{#if showAddForm}
 				<div data-aac-edit-form class="bg-gray-50 border rounded-lg p-4 mb-4 space-y-3">
-					<input bind:value={newTitle} placeholder="Title (e.g., 'Basic question about topic')"
+					<input bind:value={newTitle} aria-label={$_('assistantTestCases.caseTitle')} placeholder={$_('assistantTestCases.titlePrompt')}
 						class="w-full px-3 py-2 border rounded text-sm" />
-					<textarea bind:value={newMessage} placeholder="Student message / test prompt"
+					<textarea bind:value={newMessage} aria-label={$_('assistantTestCases.caseMessage')} placeholder={$_('assistantTestCases.messagePrompt')}
 						rows="2" class="w-full px-3 py-2 border rounded text-sm"></textarea>
 					<div class="flex gap-3">
-						<select bind:value={newType} class="px-3 py-2 border rounded text-sm">
-							<option value="single_turn">Normal</option>
-							<option value="multi_turn">Multi-turn</option>
-							<option value="adversarial">Adversarial</option>
+						<select bind:value={newType} aria-label={$_('assistantTestCases.caseType')} class="px-3 py-2 border rounded text-sm">
+							<option value="single_turn">{$_('assistantTestCases.normal')}</option>
+							<option value="multi_turn">{$_('assistantTestCases.multi')}</option>
+							<option value="adversarial">{$_('assistantTestCases.adversarial')}</option>
 						</select>
-						<input bind:value={newExpected} placeholder="Expected behavior (optional)"
+						<input bind:value={newExpected} aria-label={$_('assistantTestCases.expected')} placeholder={$_('assistantTestCases.expected')}
 							class="flex-1 px-3 py-2 border rounded text-sm" />
 					</div>
 					<div class="flex gap-2">
 						<button onclick={handleAddScenario}
 							class="px-3 py-1.5 text-sm rounded bg-blue-600 text-white hover:bg-blue-700">
-							Add
+							{$_('assistantTestCases.saveCase')}
 						</button>
 						<button onclick={() => showAddForm = false}
 							class="px-3 py-1.5 text-sm rounded bg-gray-200 hover:bg-gray-300">
-							Cancel
+							{$_('common.cancel')}
 						</button>
 					</div>
 				</div>
@@ -247,10 +247,10 @@
 					<table class="w-full text-sm">
 						<thead class="bg-gray-50">
 							<tr>
-								<th class="px-4 py-2 text-left text-gray-600 font-medium">Title</th>
-								<th class="px-4 py-2 text-left text-gray-600 font-medium">Type</th>
-								<th class="px-4 py-2 text-left text-gray-600 font-medium">Message</th>
-								<th class="px-4 py-2 text-right text-gray-600 font-medium">Actions</th>
+								<th class="px-4 py-2 text-left text-gray-600 font-medium">{$_('assistantTestCases.caseTitle')}</th>
+								<th class="px-4 py-2 text-left text-gray-600 font-medium">{$_('assistantTestCases.caseType')}</th>
+								<th class="px-4 py-2 text-left text-gray-600 font-medium">{$_('assistantTestCases.caseMessage')}</th>
+								<th class="px-4 py-2 text-right text-gray-600 font-medium">{$_('assistantTestCases.actions')}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -267,12 +267,12 @@
 										<button onclick={() => handleRunSingle(s.id, false)}
 											disabled={running}
 											class="text-xs text-blue-600 hover:underline disabled:opacity-50 mr-2"
-											title="Run with real LLM">▶ Run</button>
+											title={$_('assistantTestCases.runTitle')}>▶ {$_('assistantTestCases.run')}</button>
 										<button onclick={() => handleRunSingle(s.id, true)}
 											disabled={running}
 											class="text-xs text-purple-600 hover:underline disabled:opacity-50 mr-2"
-											title="Debug bypass (zero tokens)">🔍 Debug</button>
-										<button onclick={() => handleDeleteScenario(s.id)}
+											title={$_('assistantTestCases.debugTitle')}>🔍 {$_('assistantTestCases.debug')}</button>
+										<button onclick={() => handleDeleteScenario(s.id)} aria-label={$_('assistantTestCases.delete') + ' ' + s.title}
 											class="text-xs text-red-500 hover:underline">✕</button>
 									</td>
 								</tr>
@@ -285,16 +285,16 @@
 					<button onclick={() => handleRunAll(false)}
 						disabled={running || scenarios.length === 0}
 						class="px-3 py-1.5 text-sm font-medium rounded-md bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 disabled:opacity-50">
-						{running ? '⏳ Running...' : '▶ Run All'}
+						{running ? '⏳ ' + $_('assistantTestCases.running') : '▶ ' + $_('assistantTestCases.runAll')}
 					</button>
 					<button onclick={() => handleRunAll(true)}
 						disabled={running || scenarios.length === 0}
 						class="px-3 py-1.5 text-sm font-medium rounded-md bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 disabled:opacity-50">
-						{running ? '⏳ Running...' : '🔍 Debug All (bypass)'}
+						{running ? '⏳ ' + $_('assistantTestCases.running') : '🔍 ' + $_('assistantTestCases.debugAll')}
 					</button>
 					{#if !workspace}<button onclick={() => onLaunchSkill('test-and-evaluate')}
 						class="px-3 py-1.5 text-sm font-medium rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200">
-						🤖 Test & Evaluate with Agent
+						🤖 {$_('assistantTestCases.withAgent')}
 					</button>{/if}
 				</div>
 			{/if}
@@ -304,7 +304,7 @@
 		{#if runs.length > 0}
 			<div>
 				<h3 class="text-lg font-semibold text-gray-800 mb-3">
-					Test Runs ({runs.length})
+					{$_('assistantTestCases.runs')} ({runs.length})
 				</h3>
 				<div class="space-y-2">
 					{#each runs as run}
@@ -317,7 +317,7 @@
 								<div class="flex items-center gap-3 text-sm">
 									<span class="font-medium">{getScenarioTitle(run.scenario_id)}</span>
 									<span class="text-gray-400">{run.model_used}</span>
-									<span class="text-gray-400">{run.token_usage?.total_tokens || 0} tok</span>
+									<span class="text-gray-400">{$_('assistantTestCases.tokens', {values:{count:run.token_usage?.total_tokens || 0}})}</span>
 									<span class="text-gray-400">{Math.round(run.elapsed_ms || 0)}ms</span>
 									{#if evalResult}
 										{@const vb = VERDICT_BADGES[evalResult.verdict] || {}}
@@ -329,7 +329,7 @@
 									{#if !evalResult}
 										<button onclick={(e) => { e.stopPropagation(); evaluatingRunId = run.id; }}
 											class="text-xs text-blue-600 hover:underline">
-											Evaluate
+											{$_('assistantTestCases.evaluate')}
 										</button>
 									{/if}
 									<span class="text-gray-400 text-xs">{expandedRunId === run.id ? '▼' : '▶'}</span>
@@ -339,20 +339,20 @@
 							{#if expandedRunId === run.id}
 								<div class="px-4 py-3 text-sm border-t bg-white space-y-2">
 									<div>
-										<span class="font-medium text-gray-600">Input:</span>
+										<span class="font-medium text-gray-600">{$_('assistantTestCases.input')}:</span>
 										<div class="mt-1 p-2 bg-blue-50 rounded text-gray-700 font-mono text-xs whitespace-pre-wrap">
 											{run.input_messages?.map(m => `[${m.role}] ${m.content}`).join('\n') || ''}
 										</div>
 									</div>
 									<div>
-										<span class="font-medium text-gray-600">Response:</span>
+										<span class="font-medium text-gray-600">{$_('assistantTestCases.response')}:</span>
 										<div class="mt-1 p-2 bg-green-50 rounded text-gray-700 text-xs whitespace-pre-wrap max-h-[300px] overflow-y-auto">
-											{run.response || '(no response)'}
+											{run.response || $_('assistantTestCases.noResponse')}
 										</div>
 									</div>
 									{#if evalResult?.notes}
 										<div class="text-xs text-gray-500">
-											Notes: {evalResult.notes}
+											{$_('assistantTestCases.notes')}: {evalResult.notes}
 										</div>
 									{/if}
 								</div>
@@ -369,7 +369,7 @@
 				<div class="fixed inset-0 bg-black/30 flex items-center justify-center">
 					<form method="dialog" class="bg-white rounded-lg p-6 w-96 shadow-xl space-y-3"
 						onsubmit={(e) => { e.preventDefault(); handleEvaluate(); }}>
-						<h3 class="text-lg font-semibold">Evaluate Test Run</h3>
+						<h3 class="text-lg font-semibold">{$_('assistantTestCases.evaluationTitle')}</h3>
 						<div class="flex gap-2">
 							{#each ['good', 'bad', 'mixed'] as v}
 								{@const vb = VERDICT_BADGES[v]}
@@ -380,14 +380,14 @@
 								</button>
 							{/each}
 						</div>
-						<textarea bind:value={evalNotes} placeholder="Notes (optional)"
+						<textarea bind:value={evalNotes} aria-label={$_('assistantTestCases.notes')} placeholder={$_('assistantTestCases.notesPlaceholder')}
 							rows="2" class="w-full px-3 py-2 border rounded text-sm"></textarea>
 						<div class="flex gap-2 justify-end">
 							<button type="button" onclick={() => { evaluatingRunId = null; evalVerdict = ''; evalNotes = ''; }}
-								class="px-3 py-1.5 text-sm rounded bg-gray-200 hover:bg-gray-300">Cancel</button>
+								class="px-3 py-1.5 text-sm rounded bg-gray-200 hover:bg-gray-300">{$_('common.cancel')}</button>
 							<button type="submit" disabled={!evalVerdict}
 								class="px-3 py-1.5 text-sm rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">
-								Submit
+								{$_('assistantTestCases.submit')}
 							</button>
 						</div>
 					</form>
@@ -402,7 +402,8 @@
     bind:isOpen={showDeleteScenarioModal}
     title={$_('assistantTestCases.delete')}
     message={$_('assistantTestCases.confirmDelete')}
-    confirmText="Delete"
+    confirmText={$_('common.delete')}
+    cancelText={$_('common.cancel')}
     variant="danger"
     onconfirm={confirmDeleteScenario}
     oncancel={() => { showDeleteScenarioModal = false; scenarioToDelete = null; }}

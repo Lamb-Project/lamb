@@ -503,6 +503,11 @@ def _merge_partial_metadata(stored_raw, incoming_raw):
     required = ("prompt_processor", "rag_processor", "model_role") if "model_role" in incoming else REQUIRED_PLUGIN_METADATA_KEYS
     if all(isinstance(incoming.get(k), str) and incoming[k].strip() for k in required):
         return json.dumps(incoming) if isinstance(incoming_raw, str) else incoming
+    # Match the CLI and LEGATUS when a client changes just one flag.
+    # An explicit empty object or null still clears the capability settings.
+    flags = incoming.get("capabilities")
+    if isinstance(flags, dict) and flags and isinstance(stored.get("capabilities"), dict):
+        incoming["capabilities"] = {**stored["capabilities"], **flags}
     merged = stored
     if "model_role" in incoming:
         merged.pop("connector", None)
@@ -929,8 +934,11 @@ async def get_assistant_proxy(assistant_id: int, request: Request, response: Res
             raise HTTPException(status_code=404, detail="Assistant not found")
 
         # Map AuthContext access levels to frontend access_level values
-        is_owner = auth_access == "owner"
-        if is_owner:
+        support = getattr(auth, "support_id", None)
+        is_owner = auth_access == "owner" and not support
+        if support:
+            access_level = "read_only"
+        elif is_owner:
             access_level = "full"
         elif auth_access == "org_admin":
             access_level = "read_only"
@@ -1097,7 +1105,8 @@ def get_assistants_proxy(
     """List the caller's assistants by default, or an explicitly authorized admin scope."""
     from lamb.list_query import page_data
     filters = {"search": search, "status": status, "owner": owner, "organization_id": organization_id}
-    if owner is not None or organization_id is not None:
+    admin_scope = owner is not None or organization_id is not None
+    if admin_scope:
         if not auth.is_system_admin:
             current_org = auth.organization.get("id")
             if not auth.is_org_admin or not current_org or organization_id not in (None, current_org):
@@ -1113,7 +1122,7 @@ def get_assistants_proxy(
     try:
         assistants, total = db_manager.get_assistants_by_owner_paginated(
             owner=owner_email, limit=limit, offset=offset, organization_id=organization_id,
-            search=search, status=status, sort_by=sort_by, sort_order=sort_order,
+            search=search, status=status, sort_by=sort_by, sort_order=sort_order, admin_scope=admin_scope,
         )
     except Exception as exc:
         logger.exception("Could not load assistants")

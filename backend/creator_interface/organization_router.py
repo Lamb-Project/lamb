@@ -8,6 +8,7 @@ import sqlite3
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response
 from lamb.services.assistant_usage import add_profile_usage, assistant_usage
+from lamb.teams import team_owner
 from lamb.moodle.connection import public_user_config
 from fastapi import APIRouter, HTTPException, Depends, Query, Request
 from fastapi.security import HTTPBearer
@@ -2876,6 +2877,35 @@ async def get_api_settings(request: Request, org: Optional[str] = None):
         logger.error(f"Error getting API settings: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
+
+def _apply_provider_models(config: dict, providers: dict, settings: OrgAdminApiSettings) -> None:
+    """Apply partial provider settings without replacing an omitted catalog."""
+    selections = settings.selected_models or {}
+    for name, models in selections.items():
+        providers.setdefault(name, {})["models"] = models
+        logger.info("Updated %s enabled models: %d models selected", name, len(models))
+
+    if settings.default_models is None:
+        return
+
+    for name, requested in settings.default_models.items():
+        provider = providers.setdefault(name, {})
+        # Use the saved selection when this request sets only a default. An
+        # explicit empty list has no choices. A missing list leaves discovery
+        # to the provider, as in get_api_settings.
+        enabled = provider.get("models")
+        if requested and enabled is not None and requested not in enabled:
+            requested = enabled[0] if enabled else ""
+        provider["default_model"] = requested
+
+    # Changing a provider default alone does not edit the assistant template.
+    defaults = config.get("assistant_defaults") or {}
+    enabled = selections.get(defaults.get("connector"))
+    current = defaults.get("llm")
+    if current and enabled is not None and current not in enabled:
+        defaults["llm"] = enabled[0] if enabled else ""
+
+
 @router.put(
     "/org-admin/settings/api",
     tags=["Organization Admin - Settings"],
@@ -2948,65 +2978,8 @@ async def update_api_settings(request: Request, settings: OrgAdminApiSettings, o
             providers['ollama']['base_url'] = settings.ollama_base_url.rstrip('/')
             logger.info(f"Updated Ollama base URL to: {settings.ollama_base_url}")
         
-        # Update selected models per provider
-        if settings.selected_models is not None:
-            for provider_name, model_list in settings.selected_models.items():
-                if provider_name not in providers:
-                    providers[provider_name] = {}
-                providers[provider_name]['models'] = model_list
-                logger.info(f"Updated {provider_name} enabled models: {len(model_list)} models selected")
+        _apply_provider_models(config, providers, settings)
 
-        # Update default models per provider
-        if settings.default_models is not None:
-            for provider_name, default_model in settings.default_models.items():
-                if provider_name not in providers:
-                    providers[provider_name] = {}
-                providers[provider_name]['default_model'] = default_model
-                logger.info(f"Updated {provider_name} default model: {default_model}")
-
-            # Auto-manage default models: ensure default model is in enabled models list
-            for provider_name, default_model in settings.default_models.items():
-                if default_model and provider_name in settings.selected_models:
-                    enabled_models = settings.selected_models[provider_name]
-                    if default_model not in enabled_models:
-                        if enabled_models:
-                            # Auto-select first enabled model as default
-                            new_default = enabled_models[0]
-                            providers[provider_name]['default_model'] = new_default
-                            settings.default_models[provider_name] = new_default
-                            logger.info(f"Auto-corrected {provider_name} default model from '{default_model}' to '{new_default}' (not in enabled models)")
-                        else:
-                            # No models enabled, clear default
-                            providers[provider_name]['default_model'] = ""
-                            settings.default_models[provider_name] = ""
-                            logger.info(f"Cleared {provider_name} default model (no models enabled)")
-
-            # Auto-update assistant_defaults if current default model is not in enabled list
-            if 'assistant_defaults' not in config:
-                config['assistant_defaults'] = {}
-
-            assistant_defaults = config['assistant_defaults']
-            current_connector = assistant_defaults.get('connector')
-            current_llm = assistant_defaults.get('llm')
-
-            # Check if current connector's default model is still valid
-            if current_connector and current_connector in settings.selected_models:
-                enabled_models_for_connector = settings.selected_models[current_connector]
-
-                # If current llm is not in the newly enabled models list
-                if current_llm and current_llm not in enabled_models_for_connector:
-                    if enabled_models_for_connector:  # If there are models enabled
-                        # Update to first enabled model
-                        new_default_llm = enabled_models_for_connector[0]
-                        assistant_defaults['llm'] = new_default_llm
-                        config['assistant_defaults'] = assistant_defaults
-                        logger.info(f"Auto-updated assistant_defaults.llm from '{current_llm}' to '{new_default_llm}' (not in enabled models for {current_connector})")
-                    else:
-                        # No models enabled for this connector - clear the default
-                        logger.warning(f"No models enabled for connector '{current_connector}', clearing assistant_defaults.llm")
-                        assistant_defaults['llm'] = ''
-                        config['assistant_defaults'] = assistant_defaults
-        
         # Legacy support: Update available models (deprecated)
         if settings.available_models is not None:
             if 'models' not in config:
@@ -4067,7 +4040,7 @@ class AssistantUsageList(BaseModel):
     tags=["Organization Admin - Assistant Management"],
     summary="List assistant metadata and aggregate usage",
     response_model=AssistantUsageList,
-    description="""One row per assistant with saved Creator chats and chats in active
+    description="""One row per personal assistant with saved Creator chats and chats in active
     activities. Includes archived conversations. Message counts cover all saved history
     entries and are null for unreadable histories. Participants are distinct Creator or
     activity accounts, not verified people across courses. Last activity is the most
@@ -4856,8 +4829,8 @@ async def update_lti_activity(activity_id: int, request: Request, auth: AuthCont
 @router.get(
     "/cost-overview",
     tags=["Organization Management"],
-    summary="Get cost and token usage overview for all assistants (Admin Only)",
-    description="Returns all assistants with their aggregate token counts, estimated USD cost, and quota config. System admin only.",
+    summary="Get costs for personal assistants and aggregate Team usage (Admin Only)",
+    description="Shows personal assistants. If Teams have usage, adds their combined costs and tokens to team_totals.",
     dependencies=[Depends(security)],
     responses={
         401: {"description": "Invalid authentication"},
@@ -4865,14 +4838,19 @@ async def update_lti_activity(activity_id: int, request: Request, auth: AuthCont
     }
 )
 async def get_cost_overview(request: Request):
-    """Return cost and usage summary for every assistant. System admin only."""
+    """Keep Team consumption in the totals without identifying private resources."""
     try:
         await verify_admin_access(request)
 
         rows = db_manager.get_all_assistants_with_usage()
 
         result = []
+        team_totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0}
         for row in rows:
+            if team_owner(row.get("owner")):
+                for key in team_totals:
+                    team_totals[key] += row[key] or 0
+                continue
             # Parse quota fields from api_callback JSON
             raw_meta = row.get("api_callback") or "{}"
             try:
@@ -4938,7 +4916,11 @@ async def get_cost_overview(request: Request):
                 "quota_exceeded": quota_exceeded,
             })
 
-        return {"assistants": result, "count": len(result)}
+        team_totals["cost_usd"] = round(team_totals["cost_usd"], 6)
+        overview = {"assistants": result, "count": len(result)}
+        if any(team_totals.values()):
+            overview["team_totals"] = team_totals
+        return overview
     except HTTPException:
         raise
     except Exception as e:
@@ -4970,7 +4952,7 @@ async def update_assistant_quota(assistant_id: int, body: QuotaUpdate, request: 
 
         # Verify assistant exists
         assistant_data = db_manager.get_assistant_by_id_with_publication(assistant_id)
-        if not assistant_data:
+        if not assistant_data or team_owner(assistant_data.get("owner")):
             raise HTTPException(status_code=404, detail="Assistant not found")
 
         success = db_manager.update_assistant_quota(

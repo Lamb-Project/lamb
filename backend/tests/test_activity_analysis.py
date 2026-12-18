@@ -29,6 +29,24 @@ def fixture(tmp_path):
     return store, auth, service
 
 
+@pytest.mark.parametrize("count", [6, 12])
+def test_last_report_is_the_newest_save_for_this_assistant(fixture, count):
+    store, auth, service = fixture
+    # Prepare in one order and save in the opposite order. The first
+    # entry is what LEGATUS needs for a follow-up in a different session.
+    receipts = [store.prepare(auth, 7, service) for _ in range(count)]
+    for index, receipt in enumerate(reversed(receipts)):
+        with patch("lamb.services.activity_analysis.time.time", return_value=1000 + index):
+            store.save_report(auth, 7, receipt["id"], "Review", f"Recommendation {index}", [])
+    store.prepare(auth, 7, service)  # newer draft
+    other = store.prepare(auth, 8, service)
+    store.save_report(auth, 8, other["id"], "Review", "Other assistant", [])
+    reopened = AnalysisStore(store.db)
+    visible = reopened.list(auth, 7)
+    assert [row["id"] for row in visible] == [receipt["id"] for receipt in receipts]
+    assert reopened.get(auth, 7, visible[0]["id"])["content"] == f"Recommendation {count - 1}"
+
+
 def test_receipt_and_report_survive_another_store(fixture):
     store, auth, service = fixture
     scenario = {'id': 'scenario', 'title': 'Physics', 'content': 'Audience: teachers', 'revision': 1}

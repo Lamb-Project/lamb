@@ -105,3 +105,80 @@ async def test_exact_assignment_and_only_one_dynamic_rubric_through_shell():
         assert messages[1] == {'role': 'user', 'content': sample}
     reply = "Evidence 3/4. The explanation is incomplete.\nFINAL SCORE: 7.5"
     assert EvaluatorClient._extract_score_and_feedback(reply)['score'] == 7.5
+
+
+def test_feedback_scope_and_trial_offer_survive_a_workflow_change(pack):
+    # Saving the new rubric and checking the assistant can switch workflows.
+    # These two teacher checkpoints must remain in the session instructions.
+    persona = " ".join(pack.text("persona.md").split())
+    design = " ".join(load_skill("design-evaluator", {"language": "English"}, pack.skills_dir)["prompt"].split())
+    assert "ask which situations" in persona and "after saving the evaluator" in persona
+    assert "offer a short test" in persona and "invented" in persona
+    assert "even if the wording suggests" in design
+    assert "before saving" in design and "first reply after saving" in design
+
+
+def test_feedback_conditions_travel_from_design_to_testing(pack):
+    context = {"assistant_id": "42", "language": "English"}
+    design = load_skill("design-evaluator", context.copy(), pack.skills_dir)["prompt"]
+    tests = load_skill("test-and-evaluate", context.copy(), pack.skills_dir)["prompt"]
+    for guide in (design, tests):
+        prompt = " ".join(guide.split())
+        assert "exact words" in prompt
+        assert "missing command" in prompt and "missing output" in prompt
+        assert "lamb rubric get" in prompt
+    assert "before saving" in " ".join(design.split())
+    assert "before running" in " ".join(tests.split())
+    assert "teacher review" in design
+
+
+@pytest.mark.asyncio
+async def test_bound_rubric_can_be_read_during_tests_without_interrupting_the_batch(pack):
+    from unittest.mock import call
+    from tests.test_aac_legacy import agent, message, tool, turn
+
+    commands = ["lamb assistant get 42", "lamb rubric get r1", "lamb test cases 42"]
+    a, _, shell = agent([
+        message(tools=[tool(command, ident=f"lookup-{i}") for i, command in enumerate(commands)]),
+        message("Here is what changed."),
+    ])
+    a.pack = pack
+    a.skill_state = {"context": {"assistant_id": 42, "language": "English"},
+                     "brief": {"layers": ["creator"], "glossary": pack.data("glossary/en.yaml")}}
+    instructions = a.activate_skill("test-and-evaluate")
+    a.conversation.append({"role": "user", "content": "[System: Workflow instructions]\n" + instructions})
+    await turn(a, False, "Compare the evaluator with my new examples before running them.")
+    assert shell.execute.await_args_list == [call(command) for command in commands]
+    assert a.skill_state["skill_id"] == "test-and-evaluate" and a.pending_action is None
+    caps = pack.data("routing.yaml")["CAPABILITIES"]["test-and-evaluate"]
+    assert not {"assistant.update", "rubric.update", "moodle.assign.grade"}.intersection(caps)
+    assert ActionAuthorizer().check("assistant.update") == "ask"
+
+
+@pytest.mark.anyio
+async def test_correcting_when_to_say_a_phrase_preserves_the_grade_rule_and_binding():
+    # The teacher used the same sentence for two situations. Changing
+    # a test expectation alone would leave the evaluator unchanged.
+    statement = "Include the command, output and an explanation of the count."
+    phrase = "Show me the real output so I can check the count."
+    policy = "Give no evidence credit without output. Keep decimals."
+    initial = f"{statement}\n{policy}\nWhen output is missing, say exactly “{phrase}”"
+    corrected = f"{statement}\n{policy}\nWhen the command or output is missing, say exactly “{phrase}”"
+    current = {"id": 42, "name": "Lab 3", "system_prompt": initial, "prompt_template": "{user_input}",
+               "metadata": json.dumps({"rag_processor": "rubric_rag", "rubric_id": "r1", "rubric_format": "markdown"})}
+    shell = LiteShell("", "", "teacher@example.test", organization_id=1, user_id=7)
+    shell._http_client = SimpleNamespace(get=AsyncMock(return_value=current), put=AsyncMock(return_value={"id": 42}))
+    result = await shell.execute("lamb assistant update 42 --system-prompt " + shlex.quote(corrected))
+    assert result.success, result.error
+    body = shell._http_client.put.call_args.kwargs["json"]
+    assert body["system_prompt"] == corrected and body["prompt_template"] == "{user_input}"
+    assert json.loads(body["metadata"]) == json.loads(current["metadata"])
+    evaluator = assistant(body["prompt_template"], body["system_prompt"])
+    evaluator.metadata = body["metadata"]
+    for sample in ("Run tokenize. Output 2. Two words.", "Output 2.", "I enjoyed the lab."):
+        messages, _ = assembled(evaluator, sample)
+        system = messages[0]["content"]
+        assert system.startswith(corrected) and initial not in system
+        assert system.count(statement) == system.count(phrase) == system.count(policy) == 1
+        assert system.count("Shows the output of the run") == system.count("FINAL SCORE: N") == 1
+        assert messages[1] == {"role": "user", "content": sample}

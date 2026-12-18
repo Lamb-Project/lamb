@@ -1,7 +1,7 @@
 <script>
     import { onMount } from 'svelte';
     import { base } from '$app/paths';
-    import { locale } from '$lib/i18n';
+    import { locale, _ } from '$lib/i18n';
     import { apiJson } from '$lib/services/apiClient';
     import { user } from '$lib/stores/userStore';
     import { sidebarOpen, sidebarMobile } from '$lib/stores/aacStore.svelte';
@@ -41,7 +41,7 @@
 
 <svelte:window onfocus={check} />
 {#if reminder}
-    <section class="reminder" aria-label="LAMB LEGATUS reminder" data-aac-reminder="lms-origin">
+    <section class="reminder" aria-label={$_('legatusPanel.reminder')} data-aac-reminder="lms-origin">
         <strong>{labels[0]}</strong>
         <p>{labels[1]}</p>
         <a href={`${base}${reminder.settings_path}`} data-sveltekit-reload onclick={() => { if ($sidebarMobile) sidebarOpen.set(false); }}>{labels[2]}</a>
