@@ -1,7 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { savedTurn, turnId, activityClient } from './studentChat.js';
+import { savedTurn, turnId, activityClient, messageTooLong } from './studentChat.js';
 
 describe('the chat request', () => {
+	it('counts the same characters as Turn.content without splitting emoji', () => {
+		for (const character of ['x', 'ç', '📐']) {
+			const draft = character.repeat(16000);
+			expect(messageTooLong(draft)).toBe(false);
+			expect(messageTooLong(draft + 'x')).toBe(true);
+		}
+		expect(messageTooLong('a'.repeat(15999) + '📐')).toBe(false);
+		expect(messageTooLong('📐' + 'a'.repeat(16000))).toBe(true);
+	});
 	it('supports a LAN browser with getRandomValues only', () => {
 		const id = turnId({getRandomValues: data => data});
 		expect(id).toBe('00000000-0000-4000-8000-000000000000');

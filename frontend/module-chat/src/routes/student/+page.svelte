@@ -1,7 +1,7 @@
 <script>
 	import { onMount, tick } from 'svelte';
 	import { _, locale, initI18n, waitLocale } from '$lib/i18n.js';
-	import { activityClient, savedTurn, turnId } from '$lib/studentChat.js';
+	import { activityClient, messageLimit, messageTooLong, savedTurn, turnId } from '$lib/studentChat.js';
 	import ChatMarkdown from '$lib/ChatMarkdown.svelte';
 	import { EditOutline, PlusOutline, ArchiveOutline, UndoOutline, OpenSidebarOutline, CloseOutline,
 		MessageDotsOutline, FileCopyOutline, ArrowUpOutline, StopSolid, PaperClipOutline } from 'flowbite-svelte-icons';
@@ -51,7 +51,8 @@
 	const visibleChats = $derived(chats.filter(c => Boolean(c.archived) === archived));
 	const assistantName = $derived(assistants.find(a => a.id === (chat?.assistant_id ?? assistant))?.name || '');
 	const pending = $derived((chat?.attachments || []).filter(f => !f.message_id));
-	const canSend = $derived(!locked && !failedFile && (!pending.length || uploads.enabled) && !chat?.archived && !chat?.read_only && assistants.some(a => a.id === (chat?.assistant_id ?? assistant)) && !!draft.trim());
+	const tooLong = $derived(messageTooLong(draft));
+	const canSend = $derived(!tooLong && !locked && !failedFile && (!pending.length || uploads.enabled) && !chat?.archived && !chat?.read_only && assistants.some(a => a.id === (chat?.assistant_id ?? assistant)) && !!draft.trim());
 	const knownErrors = ['invalidActivity','expired','unavailable','conflict','rate','failed','interrupted',
 		'uploadsOff','tooLarge','fileType','noPictures','imageRejected','noText','tooManyFiles','conversationFull'];
 	const selectedLimit = $derived(uploads.assistant_limits?.[String(chat?.assistant_id ?? assistant)] ?? uploads.limit_bytes);
@@ -319,6 +320,9 @@
 				}})}</p>
 			{/if}
 			{#if uploading}<p role="status">{t('uploading')}</p>{/if}
+			{#if tooLong}
+				<p id="message-limit" role="alert">{$_('studentChat.messageLimit', {values:{limit:messageLimit}})}</p>
+			{/if}
 			<form class="composer" onsubmit={e => { e.preventDefault(); send(); }}>
 				{#if uploads.enabled}
 					<input class="file-picker" type="file" disabled={chat?.read_only} bind:this={picker} onchange={attach} tabindex="-1" aria-hidden="true"
@@ -326,7 +330,8 @@
 					<button class="icon attach" type="button" title={t('attach')} aria-label={t('attach')} onclick={() => picker?.click()}
 						disabled={locked || !!failedFile || chat?.archived || chat?.read_only || !assistants.length || pending.length >= 5}><PaperClipOutline size="sm"/></button>
 				{/if}
-				<textarea bind:this={composer} bind:value={draft} aria-label={t('message')} placeholder={t('composerPlaceholder')} maxlength="16000" rows="1"
+				<textarea bind:this={composer} bind:value={draft} aria-label={t('message')} placeholder={t('composerPlaceholder')} rows="1"
+					aria-invalid={tooLong ? 'true' : undefined} aria-describedby={tooLong ? 'message-limit' : undefined}
 					disabled={busy || chat?.archived || chat?.read_only || !assistants.length}
 					onkeydown={e => { if(e.key==='Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }}></textarea>
 				{#if controller}<button class="send" type="button" title={t('stop')} aria-label={t('stop')} onclick={() => controller?.abort()}><StopSolid size="sm"/></button>

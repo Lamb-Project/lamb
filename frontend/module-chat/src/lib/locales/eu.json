@@ -192,6 +192,7 @@
     "expired": "Saioa iraungi da. Ireki berriro jarduera ikaskuntza-plataformatik.",
     "unavailable": "Elkarrizketa edo laguntzailea ez dago erabilgarri.",
     "conflict": "Elkarrizketa aldatu da. Berrikusi mezua berriro bidali aurretik.",
+    "messageLimit": "Bidali aurretik, laburtu mezua gehienez {limit} karaktere izan ditzan.",
     "rate": "Itxaron beste mezu bat bidali aurretik.",
     "failed": "Ezin izan da eskaera osatu.",
     "interrupted": "Erantzuna eten da. Berriro saia zaitezke."
