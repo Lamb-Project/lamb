@@ -29,6 +29,9 @@ def test_balance_retained_even_if_gateway_log_is_late(svc):
     assert service.revoke_key(kid) and proxy.names().count('delete_keys') == 1
     assert service.ledger.billed(aid) == {kid: 6500}
     assert service.store.get_key(kid)['status_reason'] == 'instructor'
+    with pytest.raises(SettingsError, match='restore access'):
+        service.issue_key(aid, 'student')
+    assert service.restore_access(aid, kid)
     service.issue_key(aid, 'student')
     assert [a[5] for name, a, _ in proxy.calls if name == 'generate_key'] == [.007,.0005]
     service.ledger.record([log('late', 'hash-1', p=6600, c=0)], service.store.key_index())
@@ -52,6 +55,7 @@ def test_retirement_retries_and_blocks_stale_controls(svc, monkeypatch, point):
         assert not service.revoke_key(kid)
         assert _worker(service).reconcile()['errors'] == 1
         assert service.store.get_key(kid)['status'] == 'blocked'
+        assert not service.restore_access(aid, kid)
         service.unblock_student(kid)
         service.block_student(kid)
         assert [x['id'] for x in service.store.pending_revocations()] == [kid]
@@ -66,6 +70,8 @@ def test_retirement_retries_and_blocks_stale_controls(svc, monkeypatch, point):
     assert service.ledger.billed(aid)[kid] == 6500
     assert not service.store.pending_revocations()
     assert service.store.get_key(kid)['status'] == 'revoked'
+    with pytest.raises(SettingsError, match='restore access'):
+        service.issue_key(aid, 'student')
     assert service.store.get_key(next_id)['status'] == 'active'
 
 
@@ -102,5 +108,6 @@ def test_outage_is_visible_and_cannot_be_cancelled_by_an_old_form(env,monkeypatc
     page=env.client.get(PREFIX+'/student', params={'token':student}).text
     assert 'requested removal' in page and 'Replace my key' not in page
     assert env.client.post(PREFIX+'/student-action',data={**form,'action':'unblock'}).status_code==409
+    assert env.client.post(PREFIX+'/student-action',data={**form,'action':'restore'}).status_code==409
     for invalid in ({'action':'wrong'},{'key_id':'abc'},{'key_id':'9'*50}):
         assert env.client.post(PREFIX+'/student-action',data={**form,**invalid}).status_code==400

@@ -14,6 +14,7 @@ from . import schedule as sched
 from .proxy_client import ProxyError
 from .interval import prior_in_slot, slot_limit, slot_state, slot_update
 from .settings import SettingsError, check_limits, pool_sizing_warning
+from .store import needs_restoration
 from .units import tokens_to_units, units_to_tokens
 
 
@@ -350,7 +351,10 @@ class TokenDealerService:
         a = self.store.get_activity(activity_id)
         if a is None or a['status'] != 'active':
             raise SettingsError('this activity is not active')
-        old = self.store.get_current_key(activity_id, lms_user_id)
+        latest = self.store.get_latest_key(activity_id, lms_user_id)
+        if needs_restoration(latest):
+            raise SettingsError('Your instructor revoked this key. Ask them to restore access to this activity.')
+        old = latest if latest and latest['status'] != 'revoked' else None
         if is_revoking(old):
             raise SettingsError('Your instructor requested removal of this key. Please wait for confirmation.')
         if old and old['status'] == 'blocked':
@@ -415,7 +419,8 @@ class TokenDealerService:
             key_id = self.store.create_key(
                 activity_id, a['organization_id'], lms_user_id, ref, k['key'][:7], k['token'],
                 user_email, user_name, expires_at, notice_version, replaces=old['id'] if old else None,
-                applied='open' if is_open else 'closed', slot_state=applied_slot)
+                applied='open' if is_open else 'closed', slot_state=applied_slot,
+                expected_latest_id=latest['id'] if latest else 0)
         except Exception:
             try:
                 client.delete_keys([k['token']])
@@ -434,6 +439,10 @@ class TokenDealerService:
     def revoke_key(self, key_id, reason='instructor'):
         key = self.store.begin_revocation(key_id, reason)
         return key is None or finish_revocation(self.store, self.ledger, self.client_for, key)
+
+    def restore_access(self, activity_id, key_id):
+        """The student must still accept the notice and qualify for a new key."""
+        return self.store.restore_access(activity_id, key_id)
 
     def block_student(self, key_id, reason='instructor', now=None):
         """Keep the key but refuse it, in the proxy at once."""

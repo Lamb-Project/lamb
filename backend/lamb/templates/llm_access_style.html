@@ -12,6 +12,7 @@
     button { background: #144974; color: #fff; padding: .5rem .85rem; border: 1px solid #144974; border-radius: .4rem; margin: .25rem 0; min-height: 2.75rem }
     button:hover { background: #0c3455; color: white }
     button[name="override"]:not(.chosen), button[data-copy], button[name="action"] { background: #fff; color: #144974 }
+    button[name="action"] { white-space: nowrap }
     button[value="revoke"] { color: #99201e; border-color: #99201e }
     :focus-visible { outline: 3px solid #b05b02; outline-offset: 3px }
     input:not([type="checkbox"]):not([type="radio"]) { border-radius: .35rem; padding: .45rem; border: 1px solid #758ca2; max-width: 100% }
@@ -32,6 +33,7 @@
     caption { font-weight: 600; text-align: left; padding-top: .8rem }
     .scroll, pre { overflow-x: auto }
     td, th { border-bottom: 1px solid #d5e0ea; padding: .5rem; font-variant-numeric: tabular-nums; min-width: 5rem }
+    .access-list td:nth-child(2), .access-list td:nth-child(3) { min-width: 8rem }
     code, pre { font-size: .94rem; font-family: ui-monospace, monospace; user-select: all }
     code { border-radius: .3rem; padding: .12rem .25rem }
     pre { padding: .7rem; margin: .3rem 0; white-space: pre-wrap; overflow-wrap: anywhere }

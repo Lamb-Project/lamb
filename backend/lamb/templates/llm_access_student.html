@@ -9,8 +9,19 @@
 <body>
 <main class="student">
     <h1>Your LLM access · {{ a.activity_name or a.context_title }}</h1>
-    <p><span class="badge {{ 'open' if state.open else 'closed' }}">
+    {% if access_revoked %}
+    <p role="status">Your instructor revoked your key. Ask them to restore access to this activity.
+        You can then request a new key with your remaining allowance.</p>
+    {% elif restored and usage.total_left == 0 %}
+    <p role="status">Your instructor restored access. You have used the total for this activity.</p>
+    {% elif restored %}
+    <p role="status">Your instructor restored access. Request a new key below to use your remaining allowance.
+        Your old key stays revoked.</p>
+    {% endif %}
+    {% if not access_revoked and not (key and key.status == 'blocked') %}
+    <p>Class schedule <span class="badge {{ 'open' if state.open else 'closed' }}">
         {{ 'Open now' if state.open else 'Closed now' }}{% if state.next_change %} · {{ 'closes' if state.open else 'opens' }} {{ state.next_change }} ({{ state.timezone }}){% endif %}</span></p>
+    {% endif %}
     {% if error %}<div role="alert">{{ error }}</div>{% endif %}
 
     {% if pending %}
@@ -28,10 +39,12 @@
         <p class="hint">Keep your key private. Save it in your tool's secret storage. Never paste it into a chat, a class submission or a shared file.</p>
     </section>
     {% endif %}
-    {% if key %}
+    {% if usage %}
     <dl>
+        {% if key %}
         <div><dt class="hint">Your key</dt><dd><code>{{ key.key_prefix }}…</code> · {{ key.status }}</dd></div>
         <div><dt class="hint">Last successful use of this key</dt><dd>{{ usage.last_use }}</dd></div>
+        {% endif %}
         <div><dt class="hint">Used in this {{ slot_minutes }}-minute slot</dt><dd>{{ '{:,}'.format(usage.slot) }}{% if a.slot_tokens %} of {{ '{:,}'.format(a.slot_tokens) }}{% endif %} tokens</dd></div>
         <div><dt class="hint">Used in total</dt><dd>{{ '{:,}'.format(usage.total) }}{% if a.total_tokens %} of {{ '{:,}'.format(a.total_tokens) }}{% endif %} tokens</dd></div>
         {% if usage.slot_left is defined %}<div><dt>Left this slot</dt><dd>{{ '{:,}'.format(usage.slot_left) }} tokens</dd></div>{% endif %}
@@ -106,7 +119,7 @@
     <p role="status">Your instructor requested removal of this key. The gateway has not yet confirmed removal. Reopen the activity to check.</p>
     {% elif key and key.status == 'blocked' %}
     <p role="status">Your instructor has blocked this key. Ask them to unblock it.</p>
-    {% elif not secret %}
+    {% elif not access_revoked and not secret and not (restored and usage.total_left == 0) %}
     <form method="POST" action="issue">
         <input type="hidden" name="token" value="{{ token }}">
         {% if key %}<input type="hidden" name="rotate" value="1">

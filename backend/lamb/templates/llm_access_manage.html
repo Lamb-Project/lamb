@@ -35,7 +35,8 @@
     </dl>
     <section aria-labelledby="usage-heading">
         <h2 id="usage-heading">Class usage for this activity</h2>
-        <p>{{ student_count }} current keys. {{ near_limit }} at or above 90% of a student limit.
+        <p>{{ student_count }} current {{ 'key' if student_count == 1 else 'keys' }}. {{ near_limit }} at or above 90% of a student limit.
+            {% if restore_count %}{{ restore_count }} {{ 'student' if restore_count == 1 else 'students' }} awaiting restoration.{% endif %}
             {% if a.pool_tokens and used * 10 >= a.pool_tokens * 9 %}
                 <strong>{{ 'Pool limit reached' if used >= a.pool_tokens else 'At least 90% of the pool used' }}.</strong>
             {% endif %}
@@ -115,32 +116,39 @@
     </form>
     {% else %}
     <h2>Individual usage for support and access management</h2>
+    <p class="hint">Block pauses a key. Unblock resumes it. Revoke permanently retires the key and stops the student
+        from requesting another in this activity until you restore access. A new key keeps the remaining allowance.</p>
     <div class="scroll">
-    <table>
-        <thead><tr class="hint"><th>Student</th><th>Key</th><th>Status</th><th>This slot</th><th>Total</th><th>Failed</th><th></th></tr></thead>
+    <table class="access-list">
+        <thead><tr class="hint"><th>Student and access</th><th>Status</th><th>Key</th><th>This slot</th><th>Total</th><th>Failed</th></tr></thead>
         <tbody>
         {% for r in rows %}
         <tr>
-            <td>{{ r.user_name or r.user_email or r.lms_user_id }}</td>
-            <td><code>{{ r.key_prefix }}…</code><br>Last use<br>{{ r.last_use }}</td>
-            <td>{% for flag in r.flags %}<strong class="warning">{{ flag }}</strong>{% endfor %}
-                {% if r.revoking %}Revocation pending
+            <td><strong>{{ r.user_name or r.user_email or r.lms_user_id }}</strong>
+                {% if r.can_restore or (not r.revoking and r.status != 'revoked') %}<form method="POST" action="student-action">
+                    <input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="key_id" value="{{ r.id }}">
+                    {% if r.can_restore %}
+                        <button name="action" value="restore">Restore access</button>
+                    {% else %}
+                        {% if r.status == 'active' %}<button name="action" value="block">Block</button>
+                        {% else %}<button name="action" value="unblock">Unblock</button>{% endif %}
+                        <button name="action" value="revoke">Revoke</button>
+                    {% endif %}
+                </form>{% endif %}
+            </td>
+            <td>{% if r.revoking %}Revocation pending
+                {% elif r.can_restore %}Access revoked
+                {% elif r.status == 'revoked' %}Access restored. Waiting for a new key.
                 {% else %}{{ r.status }}{% if r.status_reason %} ({{ r.status_reason }}){% endif %}{% endif %}
-                {% if r.pending %}<span class="warning">Awaiting gateway update</span>{% endif %}</td>
+                {% if r.pending %}<span class="warning">Awaiting gateway update</span>{% endif %}
+                {% for flag in r.flags if r.status != 'revoked' %}<br><strong class="warning">{{ flag }}</strong>{% endfor %}</td>
+            <td>{% if r.status == 'revoked' %}Retired{% else %}<code>{{ r.key_prefix }}…</code>{% endif %}<br>Last use<br>{{ r.last_use }}</td>
             <td>{{ '{:,}'.format(r.slot.get('tokens', 0)) }}</td>
             <td>{{ '{:,}'.format(r.total.get('tokens', 0)) }}</td>
             <td>{{ r.total.get('requests_refused', 0) }}</td>
-            <td>
-                {% if not r.revoking %}<form method="POST" action="student-action">
-                    <input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="key_id" value="{{ r.id }}">
-                    {% if r.status == 'active' %}<button name="action" value="block">Block</button>
-                    {% else %}<button name="action" value="unblock">Unblock</button>{% endif %}
-                    <button name="action" value="revoke">Revoke</button>
-                </form>{% endif %}
-            </td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="hint">No student has taken a key yet.</td></tr>
+        <tr><td colspan="6" class="hint">No student has taken a key yet.</td></tr>
         {% endfor %}
         </tbody>
     </table>
