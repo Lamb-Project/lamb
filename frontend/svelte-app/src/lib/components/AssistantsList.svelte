@@ -4,7 +4,7 @@
   import { goto } from '$app/navigation';
   import { createEventDispatcher } from 'svelte';
   import { user } from '$lib/stores/userStore';
-  import { getAssistants, getSharedAssistants, deleteAssistant, downloadAssistant } from '$lib/services/assistantService';
+  import { InvalidAssistantListError, getAssistants, getSharedAssistants, deleteAssistant, downloadAssistant } from '$lib/services/assistantService';
   import { base } from '$app/paths';
   import { browser } from '$app/environment';
   import { _, locale } from '$lib/i18n';
@@ -196,7 +196,9 @@
         if (sequence === requestNumber && isMounted) await loadAllAssistants(true);
         return;
       }
-      error = err instanceof Error ? err.message : String(err);
+      error = err instanceof InvalidAssistantListError
+        ? $_('assistants.errorLoading', { default: 'Error loading assistants' })
+        : err instanceof Error ? err.message : String(err);
       allAssistants = [];
       displayAssistants = [];
       totalItems = 0;
