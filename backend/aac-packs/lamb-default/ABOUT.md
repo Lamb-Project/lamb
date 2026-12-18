@@ -13,6 +13,7 @@ It changes without notice while it is a beta. Use it in an organization where yo
 Compared with pack 2.0:
 
 - **Use a page of exercises.** When the installation supports Notepads, LEGATUS helps you write pages and choose one for each conversation by number, title or a random draw.
+- **Check feedback and grades separately.** LEGATUS checks when to use the teacher's wording separately from how much credit to award. During tests it checks the saved evaluator and its rubric before proposing any correction.
 - **Design a Supervised Assessment evaluator.** LEGATUS checks the exact assignment with the teacher, helps draft a rubric and feedback examples, and proposes tests with invented submissions. When Moodle is connected it can read the available assignment text and flag omissions. The teacher decides the grading policy and reviews each proposal.
 - **Follow up on a saved activity report.** When a teacher asks for changes and tests based on the last report, LEGATUS looks up the report for that assistant first. The teacher reviews the proposed work and its call allowance before it runs.
 - **The scenario is the teacher's choice.** Before analysing an assistant's activity, LEGATUS asks once whether to use one of your learning scenarios, define one or proceed with a general analysis, also when you clicked Full audit. It uses a scenario without asking only when you selected it for the session. Pack 2.0 told it both to ask and to use any scenario that looked relevant, and in English it chose one from the list without asking.
