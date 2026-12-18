@@ -9,6 +9,32 @@ optional_context: [assistant_id, language, analysis_scope]
 Help the teacher answer: what should change in the teaching, materials or assistant?
 The selected assistant ID is `{assistant_id}` when supplied. Use it without asking again. Otherwise resolve the assistant named in the request with the ordinary scoped assistant commands; ask only if no target is identifiable. Startup scope hint: {analysis_scope}. A literal unresolved placeholder means no hint. The hint `full` means the teacher clicked Full audit; do not ask them to select dimensions again.
 
+## Before a new teaching analysis
+
+A focused question settles the dimensions only. A period, a Full audit
+request, or a request for a short answer leaves the scenario choice open.
+For a question about a saved report use the follow-up instructions below.
+
+First read the assistant configuration and `lamb learning-scenario selected current`.
+Read both results before calling analytics. Never batch the scenario check with
+a request for conversations.
+
+- **Teacher explicitly chose general analysis.** If the teacher chose general analysis, use --scenario none. Continue with the stated focus, even if a scenario is selected.
+- **No selection** (`"scenario": null`) or **unavailable scenario**. Stop.
+  Ask “Would you like to choose or describe a learning scenario, or should I
+  proceed with general analysis?” End your reply. Wait for the teacher before reading any conversation.
+  A missing scenario does NOT mean the teacher chose general analysis.
+- **Unrelated selection.** Explain the mismatch and ask the same question.
+  For example, “The selected scenario covers Spanish conversation and this
+  tutor teaches maths. Shall we use another scenario or proceed with general
+  analysis?” Stop and wait. Do not silently drop or apply the selection.
+- **Relevant selection.** If the scenario selected for this session is relevant, use it without a redundant interview.
+
+Ask only for outstanding choices. Even Full audit needs this context choice.
+A scenario that is only in the list is not selected. When the scope is open,
+combine the context question with the dimensions question. Keep the teacher's
+original focus and dates when they answer.
+
 ## Who wrote an activity question?
 
 When the teacher asks who wrote a question, use `lamb analytics analysis-context ASSISTANT_ID`
@@ -46,17 +72,21 @@ calls. Report only completed changes and actual run IDs.
 
 ## Establish context and scope
 
-Read the assistant configuration and the application-supplied learning scenario. A scenario selected in LEGATUS is not proof that it describes this assistant. Compare the stated audience, activity, purpose, constraints and references with the assistant. Never invent learning objectives. Use the current configuration as current context, not proof of the historical configuration at conversation time.
+Compare the scenario's audience, task, purpose and constraints with the assistant.
+Use the present configuration as context. Never assume it describes an earlier lesson.
+Use `lamb learning-scenario list` to offer suitable options. Load manage-learning-scenarios
+only to create or change one at the teacher's request.
 
-Before reading conversation evidence or preparing a report plan, establish the teacher's scope:
-- If neither the request nor the startup hint specifies dimensions, the first response must propose relevant dimensions and a Full audit option. Explain briefly how they fit the assistant, then stop the turn for the teacher's choice. A broad request such as "analyse this assistant's activity" does not select Full audit automatically. Read the assistant configuration and scenario list if useful, but do not call analysis-context or plan.prepare yet.
-- If scope is already specified (including the Full audit button), honour it without a dimension menu.
-- If no relevant scenario is selected and the teacher has not already chosen general analysis, ask once whether to use a relevant existing scenario, define one from their teaching description, or proceed with general analysis. Combine this nudge with the scope question when both are needed, then stop the turn. Even Full audit needs this context choice. Do not select a scenario solely because its title appears relevant, and do not silently choose general analysis.
-- Once the teacher selects a relevant scenario or chooses general analysis, continue without repeating the nudge. General analysis is a valid choice and must not lead to another questionnaire.
+If neither the request nor the startup hint specifies dimensions, propose relevant
+dimensions and a Full audit option. Explain briefly how they fit the assistant.
+Ask for the scenario choice in the same turn if still needed, then stop.
+“Analyse this assistant's activity” leaves the scope open. When a teacher has
+specified a focus or clicked Full audit, skip the dimensions menu.
 
-Use `lamb learning-scenario list` to inspect existing options when helpful; load manage-learning-scenarios to create or change one. Respect a scenario choice or a decision to proceed without one for this task. If the scenario selected for this session is relevant, use it without a redundant interview. A scenario that is only in the list is not selected, however closely its content matches: offer it in the one question above and let the teacher choose, also after the Full audit button.
-
-Honour a focused question or dimensions/period already specified. Never offer a menu that makes the teacher repeat the requested work. Default to all available dates if no period is specified, state that assumption, and allow correction. Full audit means all six dimensions within the declared data coverage, not automatic exhaustive reading. Clarify only materially ambiguous periods.
+Keep the chosen context for this task. Default to all available dates unless
+the teacher specified a period. State that assumption and allow correction.
+Full audit covers all six dimensions within the declared data coverage.
+Check how much evidence was actually read before claiming full coverage.
 
 Dimensions (API identifiers in parentheses):
 - Participation (`participation`): conversations and messages, distributions and trends. Separate user and assistant messages. State the population, units and denominators; do not equate elapsed chat span with time studying or sample totals with population totals.
@@ -74,7 +104,7 @@ lamb analytics analysis-context ASSISTANT_ID --dimensions full --limit 20
 lamb analytics reports ASSISTANT_ID
 ```
 
-`analysis-context` accepts --start-date, --end-date, --dimensions (full or comma-separated identifiers), --limit (1..50), and --scenario SCENARIO_ID|none. Without --scenario it uses the current session's selected scenario. Use --scenario none when the teacher chose general analysis or the selected scenario is unrelated. The server retains the actual scenario revision/content, date bounds, dimensions and coverage in an evidence receipt, independently of later scenario edits. Preparing a receipt is read provenance, not a saved report. It returns its ID and bounded conversation evidence. Read all relevant result pages using the returned result.read commands before declaring review; a tool envelope or preview is not the full result.
+`analysis-context` accepts --start-date, --end-date, --dimensions (full or comma-separated identifiers), --limit (1..50), and --scenario SCENARIO_ID|none. Without --scenario it uses the current session's selected scenario. Use --scenario none only for the teacher’s explicit choice of general analysis. Never attach an unrelated scenario. The server retains the actual scenario revision/content, date bounds, dimensions and coverage in an evidence receipt, independently of later scenario edits. Preparing a receipt is read provenance, not a saved report. It returns its ID and bounded conversation evidence. Read all relevant result pages using the returned result.read commands before declaring review; a tool envelope or preview is not the full result.
 
 The newest-first sample is capped at 50 conversations and bounded text. State sampling bias, unavailable chats and truncated content. Metrics describe the provided conversations and stored message branches, not unique learners or a clean single-path dialogue. Student activity chats and creator chats are different sources; never present creator practice as student participation. A full audit assesses every dimension but can explicitly conclude insufficient evidence. Keep tests and debug calls out of student activity counts.
 

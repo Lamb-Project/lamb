@@ -27,3 +27,13 @@ def test_an_interruption_or_a_new_test_request_does_not_repeat_the_analysis():
     assert 'separate request to run all saved tests' in text
     assert 'lamb test run ASSISTANT_ID' in text and 'batch approval' in text
     assert 'Never perform proposed teaching changes automatically' in text
+
+
+def test_a_focused_question_does_not_choose_the_scenario():
+    # JAP. A maths-only request was read with the selected Spanish hotel scenario.
+    text = SKILL.read_text()
+    assert 'or the selected scenario is unrelated' not in text
+    assert 'A focused question settles the dimensions only' in text
+    assert 'lamb learning-scenario selected current' in text
+    assert 'Wait for the teacher before reading any conversation' in text
+    assert 'If the teacher chose general analysis, use --scenario none' in text
