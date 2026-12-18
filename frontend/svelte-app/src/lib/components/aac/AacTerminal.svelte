@@ -32,6 +32,9 @@
 	let loading = $state(false);
 	// The sidebar keys this terminal by session. Only its initial state applies.
 	let historyLoading = $state(untrack(() => resumed && !firstMessage && !skillStartup));
+	let historyFailed = $state(false);
+	let inputBlocked = $derived(loading || historyLoading || historyFailed);
+	// A failed read must leave the sidebar free to open another conversation.
 	$effect(() => { sidebarBusy.set(loading || historyLoading); });
 
 	/** @type {string} */
@@ -229,45 +232,45 @@
 		} else if (firstMessage) {
 			messages = [{ role: 'assistant', content: firstMessage }];
 		} else if (resumed) {
-			// Resumed session — load history, hide internal [System:...] messages.
-			// Skip writes if the user navigated away while getSession was in flight
-			// (rapid tab switching destroys this component before resolution). (#352, H5)
-			try {
-				const session = await getSession(sessionId);
-				if (!isMounted) return;
-                responsePolicy=session.skill_info?.response_language_policy || null;
-            loadApproval(session);
-            savedTitle = session.display_title || session.title || '';
-				const conv = (session.conversation || []).filter(
-					m => (m.role === 'user' && !(m.content || '').startsWith('[System:') && !(m.content || '').startsWith('[Application workflow instructions]'))
-					  || (m.role === 'assistant' && m.content && !m.tool_calls)
-				).map(m => ({ role: m.role, content: m.content || '' }));
-				if (conv.length > 0) {
-					messages = conv;
-				} else {
-                    const language = session.skill_info?.response_language_policy?.effective_language || session.skill_info?.ui_language || 'en';
-                    messages = [{ role: 'assistant', content: agentWelcome(language) }];
-				}
-			} catch (e) {
-				if (!isMounted) return;
-				if (e instanceof Error && e.message.startsWith('Session expired')) return;
-				messages = [{ role: 'system', content: `${$_('legatusPanel.loadError')} ${e instanceof Error ? e.message : String(e)}` }];
-			} finally {
-				if (isMounted) historyLoading = false;
-			}
+			return loadConversation();
 		}
+		await focusComposer();
+	});
 
-		if (!isMounted) return;
+	async function loadConversation() {
+		historyLoading = true;
+		historyFailed = false;
+		try {
+			const session = await getSession(sessionId);
+			if (!isMounted) return;
+			responsePolicy = session.skill_info?.response_language_policy || null;
+			loadApproval(session);
+			savedTitle = session.display_title || session.title || '';
+			const conv = session.conversation.filter(
+				m => (m.role === 'user' && !m.content.startsWith('[System:') && !m.content.startsWith('[Application workflow instructions]'))
+				  || (m.role === 'assistant' && m.content && !m.tool_calls)
+			).map(m => ({ role: m.role, content: m.content }));
+			const language = responsePolicy?.effective_language || session.skill_info?.ui_language || 'en';
+			messages = conv.length ? conv : [{role: 'assistant', content: agentWelcome(language)}];
+		} catch {
+			if (isMounted) historyFailed = true;
+			return;
+		} finally {
+			if (isMounted) historyLoading = false;
+		}
+		await focusComposer();
+	}
+
+	async function focusComposer() {
 		await tick();
 		if (!isMounted) return;
 		scrollToBottom();
 		inputEl?.focus();
-	});
-
+	}
 
 	async function handleSend(decision = null, decisionText = null) {
 		const text = decisionText || inputText.trim();
-		if (!text || loading || historyLoading) return;
+		if (!text || inputBlocked) return;
 
         // DOM click events are not approval decisions.
         if (!decision?.action_id) decision = editingApproval ? {action_id: editingApproval.action_id, decision: 'edit'} : null;
@@ -456,6 +459,14 @@
 		bind:this={scrollContainer}
 		class="flex-1 overflow-y-auto px-4 py-3 space-y-3"
 	>
+		{#if historyFailed}
+			<div class="space-y-2">
+				<p role="alert">{$_('legatusPanel.loadError')}</p>
+				<button type="button" class="rounded border px-3 py-2" onclick={loadConversation}>
+					{$_('aacSettings.retryHistory')}
+				</button>
+			</div>
+		{/if}
 		{#each messages as msg, index}
 			{#if msg.role === 'user'}
 				<div class="my-3">
@@ -533,11 +544,11 @@
             bind:this={inputEl}
             bind:value={inputText}
             onkeydown={handleKeydown}
-            disabled={loading || historyLoading}
+            disabled={inputBlocked}
             rows="3"
             aria-label={$_('legatusPanel.input')}
             title={$_('legatusPanel.keyboard')}
-            placeholder={historyLoading ? $_('legatusPanel.loading') : loading ? $_('legatusPanel.waiting') : $_('legatusPanel.placeholder')}
+            placeholder={historyFailed ? '' : historyLoading ? $_('legatusPanel.loading') : loading ? $_('legatusPanel.waiting') : $_('legatusPanel.placeholder')}
             class="flex-1 min-w-0 resize-y min-h-[76px] max-h-[240px] bg-transparent outline-none placeholder:opacity-40"
         ></textarea>
         {#if loading}
@@ -545,10 +556,10 @@
         {:else}
 		<button
 			onclick={handleSend}
-			disabled={loading || historyLoading || !inputText.trim()}
+			disabled={inputBlocked || !inputText.trim()}
 			class="px-2 py-0.5 rounded text-xs transition-opacity"
-			class:opacity-60={loading || !inputText.trim()}
-			class:hover:opacity-100={!loading && inputText.trim()}
+			class:opacity-60={inputBlocked || !inputText.trim()}
+			class:hover:opacity-100={!inputBlocked && inputText.trim()}
 			class:bg-green-800={darkMode}
 			class:bg-blue-100={!darkMode}
 		>

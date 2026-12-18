@@ -58,6 +58,46 @@ describe('LEGATUS terminal lifetime', () => {
 		}
 	});
 
+	it('keeps sending disabled after a failed resume until the same conversation loads', async () => {
+		const retry = Promise.withResolvers();
+		session.mockRejectedValueOnce(new Error('private upstream details')).mockReturnValueOnce(retry.promise);
+		render(Terminal, { sessionId: 'lesson', resumed: true });
+		const input = screen.getByLabelText('Message LAMB LEGATUS');
+		expect((await screen.findByRole('alert')).textContent).toContain('Could not load the conversation.');
+		expect(screen.queryByText(/upstream/)).toBeNull();
+		expect(input.hasAttribute('disabled')).toBe(true);
+		// The panel navigation must remain available, including New and History.
+		expect(get(sidebarBusy)).toBe(false);
+		await fireEvent.input(input, {target: {value: 'Keep my question'}});
+		await fireEvent.keyDown(input, {key: 'Enter'});
+		expect(send).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole('button', {name:'Try again'}));
+		expect(get(sidebarBusy)).toBe(true);
+		expect(input.hasAttribute('disabled')).toBe(true);
+		expect(session.mock.calls.map(call => call[0])).toEqual(['lesson', 'lesson']);
+		retry.resolve({id:'lesson', conversation:[{role:'assistant',content:'Where we stopped'}]});
+		await screen.findByText('Where we stopped');
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(input.hasAttribute('disabled')).toBe(false);
+		expect(get(sidebarBusy)).toBe(false);
+		expect(send).not.toHaveBeenCalled();
+	});
+
+	it('ignores a retry that finishes after the teacher switches conversations', async () => {
+		const pending = Promise.withResolvers();
+		session.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(pending.promise);
+		const first = render(Terminal, { sessionId: 'first', resumed: true });
+		await fireEvent.click(await screen.findByRole('button', {name:'Try again'}));
+		first.unmount();
+		render(Terminal, { sessionId: 'next', firstMessage: 'Next class' });
+		pending.resolve({id:'first',conversation:[{role:'assistant',content:'Previous class'}]});
+		await tick();
+		expect(screen.getByText('Next class')).toBeTruthy();
+		expect(screen.queryByText('Previous class')).toBeNull();
+		expect(get(sidebarBusy)).toBe(false);
+		expect(send).not.toHaveBeenCalled();
+	});
+
 	it('unlocks on failure, accepts another message and refreshes once per turn', async () => {
 		session.mockResolvedValue({});
 		send.mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(async (_id, _msg, chunk, done) => {

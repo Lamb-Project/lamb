@@ -1,5 +1,5 @@
 <script>
-    import { onMount, onDestroy } from 'svelte';
+    import { onDestroy } from 'svelte';
     import { page } from '$app/stores';
     import { _ } from '$lib/i18n';
     import { getSession } from '$lib/services/aacService';
@@ -24,21 +24,26 @@
         return renderMarkdownWithMath(text);
     }
 
-    onMount(async () => {
-        const id = $page.params.id;
+    let loadId = 0;
+    $effect(() => { void loadSession($page.params.id); });
+
+    /** @param {string | undefined} id */
+    async function loadSession(id) {
+        const run = ++loadId;
+        loading = true;
+        loadError = false;
+        session = null;
+        showAudit = false;
         try {
             if (!id) { loadError = true; return; }
             const data = await getSession(id);
-            if (!isMounted) return;
-            session = data;
-        } catch (e) {
-            if (!isMounted) return;
-            if (e instanceof Error && e.message.startsWith('Session expired')) return;
-            loadError = true;
+            if (isMounted && run === loadId) session = data;
+        } catch {
+            if (isMounted && run === loadId) loadError = true;
         } finally {
-            if (isMounted) loading = false;
+            if (isMounted && run === loadId) loading = false;
         }
-    });
+    }
 
     function getVisibleMessages() {
         if (!session) return [];
@@ -73,6 +78,8 @@
     {:else if loadError}
         <div class="bg-red-50 border border-red-200 text-red-700 px-6 py-4 rounded-xl">
             <p class="font-medium" role="alert">{$_('agent.history.loadError')}</p>
+            <button type="button" class="mt-3 rounded border border-current px-3 py-2"
+                onclick={() => loadSession($page.params.id)}>{$_('aacSettings.retryHistory')}</button>
         </div>
     {:else if session}
         <!-- Header -->
