@@ -9,7 +9,7 @@ def test_only_a_selected_scenario_is_used_without_asking():
     text = SKILL.read_text()
     assert 'Even Full audit needs this context choice' in text
     assert 'If a scenario is already relevant, use it without a redundant interview' not in text
-    assert 'If the scenario selected for this session is relevant, use it without a redundant interview' in text
+    assert 'Use a relevant scenario selected for this session' in text
     assert 'only in the list is not selected' in text
 
 
@@ -37,3 +37,38 @@ def test_a_focused_question_does_not_choose_the_scenario():
     assert 'lamb learning-scenario selected current' in text
     assert 'Wait for the teacher before reading any conversation' in text
     assert 'If the teacher chose general analysis, use --scenario none' in text
+
+
+def test_selecting_a_scenario_does_not_authorize_a_full_audit():
+    # A maths scenario with a broad request was treated as a six-dimension audit.
+    text = SKILL.read_text()
+    before = text.split("## Before a new teaching analysis")[1].split("## Who wrote")[0]
+    assert "A selected scenario settles the context only" in before
+    assert "General analysis without a scenario also leaves the focus open" in before
+    assert "Which focus would help" in before and "Full audit" in before
+    assert "Wait for both choices" in before and "Never default to Full audit" in before
+    assert "without a redundant interview" not in before
+
+
+def test_working_without_a_scenario_does_not_open_scenario_management():
+    from lamb.aac.pack_loader import installed_lines, load_pack
+    from lamb.aac.skill_routing import select_workflow
+
+    pack = load_pack(version=installed_lines()["beta"])
+    state = {"skill_id": "inspect-activity", "active_snapshot": "current",
+             "context": {"assistant_id": "18", "language": "English"},
+             "brief": {"layers": ["creator"]}}
+    for reply in ("I choose general analysis without a scenario.",
+                  "Continue without the learning scenario.",
+                  "Prefiero seguir sin un escenario.",
+                  "Continuem sense escenari.",
+                  "Ikaskuntza-eszenatokirik gabe."):
+        assert select_workflow(reply, state, pack) is None, reply
+
+    for request in ("Create a scenario", "Edit my learning scenario",
+                    "Editar mi escenario", "Edita el meu escenari",
+                    "Ikaskuntza-eszenatokia sortu"):
+        assert select_workflow(request, state, pack)[0] == "manage-learning-scenarios", request
+    assert select_workflow("List test scenarios for assistant 18", state, pack)[0] == "test-and-evaluate"
+    free = {"context": {}, "brief": state["brief"]}
+    assert select_workflow("Analyse this activity without a scenario", free, pack)[0] == "inspect-activity"

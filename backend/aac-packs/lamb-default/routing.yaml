@@ -653,6 +653,7 @@
       "report_conflict": "\\b(?:gradebook|calificaciones|qualificacions|kalifikazioak)\\b|\\b(?:report|informe|txostena)\\.\\w+\\b|\\breport (?:about|on|from|for|of) (?:the )?(?:grades?|tests?|moodle)\\b|\\binforme de (?:notas|pruebas|proves|moodle)\\b",
       "assistant": "\\b(assistant|asistente|assistent)\\b",
       "scenario": "\\b(scenarios?|escenarios?|escenaris?|test cases?|casos? de prueba|casos? de prova)\\b",
+      "without_scenario": "\\b(?:without\\s+(?:(?:a|the|any|this|my)\\s+)?(?:learning\\s+)?scenarios?|sin\\s+(?:(?:un|el|ningun)\\s+)?escenarios?|sense\\s+(?:(?:un|cap)\\s+|l['’])?escenaris?|eszenatokirik\\s+gabe)\\b",
       "testing": "\\b(tests?|test-and-evaluate|casos? de prueba|casos? de prova|pruebas?|proves|prova|evaluate|evaluar)\\b"
     },
     "rules": [
@@ -675,7 +676,8 @@
         "pattern": "\\b(learning scenarios?|(?<!test )scenarios?(?! de prueba)|escenarios?(?! de prueba)|escenaris?(?! de prova)|ikaskuntza.eszenatoki\\w*)\\b",
         "priority": 2,
         "exclude_facts": [
-          "testing"
+          "testing",
+          "without_scenario"
         ]
       },
       {

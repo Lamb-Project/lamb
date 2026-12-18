@@ -1,6 +1,6 @@
 {
   "name": "lamb-default",
-  "version": "2.1-beta.7",
+  "version": "2.1-beta.8",
   "requires": "lamb >= 0.9.0",
   "compatibility": "knowledge-brief",
   "layers": {
@@ -35,7 +35,7 @@
     "methodology/design-rubrics.md": "4e856ceb14acf3ab8391b8fe0fef6eff3df57d486607b01cb304deae04af2205",
     "methodology/design-testing.md": "1f2c69f02a6a2515cf63f8f2b3f84128445432e711e4f7735f144a4e8b4db20f",
     "persona.md": "f438cfe1f54ce0c4f6a778577b52ba3dc2f42828df35d2b12ccaa718a6299be9",
-    "routing.yaml": "7f3f16a228e2483d54f3733afc2fd905181f441fca9a0f1b229977f57d7ab335",
+    "routing.yaml": "0ae46386807e5a3f1c4bd46fee79437ca1e54d002e0f680e1a7ce28fde214bec",
     "skills/about_lamb.md": "eac1abcae105e03445dd5bb2e31aa69fcc82ce9646a307ef8622efa8030b2013",
     "skills/chat_with_assistant.md": "5028e2434b4111f92a15f4116ef994fb55c22203e3682548cb14a4fb65202426",
     "skills/configure_agent.md": "7da8ccda54e24e038cc352eed410b91ca6bc8aec307dc5dd224adece85e16ab8",
@@ -43,7 +43,7 @@
     "skills/design_evaluator.md": "222ab8a589eb9db53c4d89ecaf9fbd79a908986a0a6606ebabd88faab707c824",
     "skills/explain_assistant.md": "4d76ff7e3ae05711c4b43cbc1905471ca32f96f87fe3ed62241e28ac299434ca",
     "skills/improve_assistant.md": "9f6285a83ad3af27676e32f103eee45fc0bf86a8b3ba93e63bdd6240d6d99a94",
-    "skills/inspect_activity.md": "69cafd412cdbbf85a17dbc47a26488fb3fbf7c1dc4cca4963d2c2ac281bee693",
+    "skills/inspect_activity.md": "b8ed0588b3ede2a77b4f87a1e86d0e66dc84d6fae49b0dc17d0e97677be8fd02",
     "skills/manage_knowledge_base.md": "947de25696530af38fcd7fa034296ea741fb69cc8c57082c584eaf100b39fe14",
     "skills/manage_learning_scenarios.md": "fabe8b31edbdcef52590317fd271e994756f4cad55f0b9adb24c13fbc3cf78a5",
     "skills/manage_notepads.md": "77446b8ad2fea59cf4feae9b8bfd721e9c72ad0968c4a5fd1c7e23a180228f84",
