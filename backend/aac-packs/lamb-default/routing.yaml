@@ -81,6 +81,8 @@
       "assistant.preview-filters"
     ],
     "test-and-evaluate": [
+      "analytics.reports",
+      "analytics.report",
       "assistant.chat",
       "assistant.debug",
       "assistant.get",
@@ -640,13 +642,14 @@
     "analytics.report": "inspect-activity"
   },
   "USER_ROUTING": {
-    "negative": "\\b(don't|do not|no|not|never|another|different|otro|otra|altre|altra)\\b",
+    "negative": "\\b(don't|do not|no|not|never|another|different|otro|otra|altre|altra|ez)\\b",
     "read_only_constraints": [
       "\\b(do not|never) (create|edit|upload|delete|change|modify)[^.]*[.]?",
       "\\b(no writes|no changes|sin cambios|sense canvis)\\b"
     ],
     "assistant_id": "\\b(?:assistant|asistente|assistent)\\s+(\\d+)\\b",
     "facts": {
+      "report_conflict": "\\b(?:gradebook|calificaciones|qualificacions|kalifikazioak)\\b|\\b(?:report|informe|txostena)\\.\\w+\\b|\\breport (?:about|on|from|for|of) (?:the )?(?:grades?|tests?|moodle)\\b|\\binforme de (?:notas|pruebas|proves|moodle)\\b",
       "assistant": "\\b(assistant|asistente|assistent)\\b",
       "scenario": "\\b(scenarios?|escenarios?|escenaris?|test cases?|casos? de prueba|casos? de prova)\\b",
       "testing": "\\b(tests?|test-and-evaluate|casos? de prueba|casos? de prova|pruebas?|proves|prova|evaluate|evaluar)\\b"
@@ -677,6 +680,17 @@
       {
         "skill": "manage-knowledge-base",
         "pattern": "\\b(?:(?:create|make|build|set up|need|want|delete|remove|rename|update|edit|share|unshare|query|search|inspect|check|verify|list|show|crea|crear|creame|haz|hazme|hacer|genera|generar|quiero|necesito|borra|borrar|elimina|eliminar|actualiza|actualizar|edita|editar|comparte|compartir|consulta|consultar|busca|buscar|revisa|revisar|comprueba|comprobar|lista|listar|muestra|mostrar|fes|fes-me|fer|vull|necessito|esborra|esborrar|actualitza|actualitzar|comparteix|cerca|cercar|comprova|comprovar|llista|llistar|mostra)\\s+(?:(?:me|us)\\s+)?(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:add|ingest|upload|import|anade|anadir|afegeix|afegir|sube|subir|puja|pujar|importa|importar)\\b[^.?!]{0,60}?\\b(?:to|into|in|a|al|en|dins)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:status|jobs?|ingestion|files?|documents?|estado|estat|ingesta|archivos|fitxers|documentos)\\s+(?:of|in|for|de|del|en)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:what(?:'s|’s|\\s+is)\\s+in|que\\s+hay\\s+en|que\\s+hi\\s+ha\\s+(?:a|en|dins))\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:ready|lista|llesta|preparada|a punt)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3})(?:knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement)\\b|\\b(?:knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement)(?:\\s+\\d+)?\\s+(?:(?:is|esta)\\s+)?(?:status|jobs?|ingestion|files?|documents?|estado|estat|ingesta|archivos|fitxers|documentos|ready|lista|llesta|preparada|a punt)\\b"
+      },
+      {
+        "skill": "inspect-activity",
+        "pattern": "\\b(?:(?:(?:last|latest|most recent|previous)(?: saved)?|saved) (?:(?:activity|activity analysis|analysis) )?report|(?:ultimo|ultim|anterior) informe|informe (?:guardado|desat) (?:de actividad|d['’]activitat)|(?:azken|aurreko|gordetako) (?:jarduera[- ])?txosten(?:a|aren|ean|etik|eko)?)\\b",
+        "all_facts": [
+          "linked_assistant"
+        ],
+        "priority": 1,
+        "exclude_facts": [
+          "report_conflict"
+        ]
       },
       {
         "skill": "inspect-activity",

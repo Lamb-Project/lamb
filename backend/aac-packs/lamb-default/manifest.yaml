@@ -1,6 +1,6 @@
 {
   "name": "lamb-default",
-  "version": "2.1-beta.1",
+  "version": "2.1-beta.2",
   "requires": "lamb >= 0.9.0",
   "compatibility": "knowledge-brief",
   "layers": {
@@ -35,7 +35,7 @@
     "methodology/design-rubrics.md": "4e856ceb14acf3ab8391b8fe0fef6eff3df57d486607b01cb304deae04af2205",
     "methodology/design-testing.md": "1f2c69f02a6a2515cf63f8f2b3f84128445432e711e4f7735f144a4e8b4db20f",
     "persona.md": "56a89718a1f2f37ca42c4dd31c27269e3a0436207d2f5ce9ecd106f05a0fe7b1",
-    "routing.yaml": "91ff487f3035304f1755f7cf6b3bd128af6c7c686d099b29d6edd8a8b970d752",
+    "routing.yaml": "34fc9fa10ce59f7e1d011315918f4e8f82fb23217ddafd2b0c40026e3b4a4758",
     "skills/about_lamb.md": "eac1abcae105e03445dd5bb2e31aa69fcc82ce9646a307ef8622efa8030b2013",
     "skills/chat_with_assistant.md": "5028e2434b4111f92a15f4116ef994fb55c22203e3682548cb14a4fb65202426",
     "skills/configure_agent.md": "7da8ccda54e24e038cc352eed410b91ca6bc8aec307dc5dd224adece85e16ab8",
@@ -43,7 +43,7 @@
     "skills/design_evaluator.md": "a4117b4fd20e65c1af9ce33fb7387646207b8d1168392e0bd7bfa4d93802ad1d",
     "skills/explain_assistant.md": "4d76ff7e3ae05711c4b43cbc1905471ca32f96f87fe3ed62241e28ac299434ca",
     "skills/improve_assistant.md": "9f6285a83ad3af27676e32f103eee45fc0bf86a8b3ba93e63bdd6240d6d99a94",
-    "skills/inspect_activity.md": "35cd46ad4bd3ba476ba1fc2254c3dc471fd80830e2c47e32b29af2ac38c3a0d9",
+    "skills/inspect_activity.md": "3605b2b7d19f5ed29333dcb34cb2dda0328a0741cdfa17cced6e6c1e1ae0298f",
     "skills/manage_knowledge_base.md": "947de25696530af38fcd7fa034296ea741fb69cc8c57082c584eaf100b39fe14",
     "skills/manage_learning_scenarios.md": "fabe8b31edbdcef52590317fd271e994756f4cad55f0b9adb24c13fbc3cf78a5",
     "skills/manage_notepads.md": "77446b8ad2fea59cf4feae9b8bfd721e9c72ad0968c4a5fd1c7e23a180228f84",
@@ -54,7 +54,7 @@
     "skills/moodle_forums.md": "d8180eb3edd95af944e1d0a925db5029b5b13d3c67375344cb4379ce70bdcb66",
     "skills/moodle_triage.md": "cd0c48c70ad810322127cbb50052d66c7557f12140438a224b9c3d3a1dc86edf",
     "skills/publish_assistant.md": "4d04076cc10252ebb91dd92223cbe23a09df1731e538fda62ef3129c77c13eda",
-    "skills/test_and_evaluate.md": "7a147ddfa7582d2f71c266593c51240c6abd014b9568a8b29d3ede37a95e9006",
+    "skills/test_and_evaluate.md": "b58cb2cd42ca852004764170fc04d356312e8d5881cb39df1ef5e26585dae374",
     "skills/test_lti_tools.md": "78fb349928b2859515b1fa948fbc5ba8be091ebfa44a7363681a1e342a4f76dc"
   },
   "skill_layers": {

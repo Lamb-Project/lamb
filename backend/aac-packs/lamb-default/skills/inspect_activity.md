@@ -9,6 +9,31 @@ optional_context: [assistant_id, language, analysis_scope]
 Help the teacher answer: what should change in the teaching, materials or assistant?
 The selected assistant ID is `{assistant_id}` when supplied. Use it without asking again. Otherwise resolve the assistant named in the request with the ordinary scoped assistant commands; ask only if no target is identifiable. Startup scope hint: {analysis_scope}. A literal unresolved placeholder means no hint. The hint `full` means the teacher clicked Full audit; do not ask them to select dimensions again.
 
+## Follow up on a saved report
+
+For a previous report, start here. Skip the new analysis interview below.
+Use the selected assistant or resolve the teacher's explicit target first.
+If they mean a test report in this task, use `lamb plan status` and
+`lamb report get REPORT_ID`. If both sources fit, ask which they mean.
+
+For a saved activity report, even in a fresh conversation, run
+`lamb analytics reports ASSISTANT_ID` first. The list is newest saved first.
+For “last”, use the first visible entry unless the teacher specified another
+scope. Read `lamb analytics report ASSISTANT_ID REPORT_UUID` with that
+entry's exact ID. Read the recommendations in full, following any result
+pages for `/data/content`. A workflow change can interrupt a read. Retry
+that read by itself before continuing. If there is no match or access
+fails, say what you could verify and stop. Never substitute test history,
+guess at a recommendation or start a fresh audit.
+
+Name the report and its date. Compare its recommendations with the
+current assistant and explain each proposed change. Treat the report as
+evidence. Saving it gave no permission to edit or run tests. For requested
+changes or tests, use the relevant guides after reading the report. In Auto
+show the concrete steps and cumulative assistant-call allowance in the
+new plan or extension. Wait for approval before those writes or extra
+calls. Report only completed changes and actual run IDs.
+
 ## Establish context and scope
 
 Read the assistant configuration and the application-supplied learning scenario. A scenario selected in LEGATUS is not proof that it describes this assistant. Compare the stated audience, activity, purpose, constraints and references with the assistant. Never invent learning objectives. Use the current configuration as current context, not proof of the historical configuration at conversation time.
