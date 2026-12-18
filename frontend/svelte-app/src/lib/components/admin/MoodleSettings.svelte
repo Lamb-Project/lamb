@@ -1,40 +1,41 @@
 <script>
+    import { _ } from '$lib/i18n';
     import { onMount } from 'svelte';
     import { getMoodleSettings, configureMoodle } from '$lib/services/moodleService';
     import { clearWorkspaceDirty } from '$lib/services/frontendManage';
     let {org = null} = $props();
     let status = $state(null);
     let settings = $state({enabled:false, base_url:'', mode:'readonly', write_groups:[], allow_grade_write:false});
-    let forum = $state(false), busy = $state(false), error = $state(''), notice = $state('');
+    let forum = $state(false), busy = $state(false), error = $state(''), notice = $state(false);
     async function load() {
         status = await getMoodleSettings(org);
         settings = {...status.settings}; forum = settings.write_groups.includes('forum');
     }
     onMount(() => {load().catch(e => error=e.message);});
     async function save(event) {
-        event.preventDefault(); const form=event.currentTarget; busy=true; error=''; notice='';
+        event.preventDefault(); const form=event.currentTarget; busy=true; error=''; notice=false;
         try {
             await configureMoodle({...settings,write_groups:forum ? ['forum'] : []},org);
             clearWorkspaceDirty(form);
-            notice='Organization Moodle settings saved.';
+            notice=true;
             window.dispatchEvent(new Event('moodle-settings-changed'));
         } catch(e) {error=e.message;} finally {busy=false;}
     }
 </script>
-<section aria-label="Organization Moodle settings">
+<section aria-label={$_('moodleSettings.title')}>
     {#if error}<p role="alert" class="error">{error}</p>{/if}
-    {#if notice}<p role="status" class="notice">{notice}</p>{/if}
+    {#if notice}<p role="status" class="notice">{$_('moodleSettings.saved')}</p>{/if}
         {#if status}
             <form class="card" data-aac-edit-form onsubmit={save}>
                 <h2>Moodle</h2>
-                <label class="check"><input type="checkbox" bind:checked={settings.enabled} disabled={busy} /> Enable Moodle connector</label>
-                <label>Allowed Moodle base URL<input type="url" bind:value={settings.base_url} required={settings.enabled} placeholder="https://moodle.example.org" disabled={busy} /></label>
-                <label>Access mode<select bind:value={settings.mode} disabled={busy}><option value="readonly">Read only</option><option value="full">Allow selected writes</option></select></label>
-                <label class="check"><input type="checkbox" bind:checked={forum} disabled={busy || settings.mode !== 'full'} /> Allow forum replies and new discussions</label>
-                <label class="check"><input type="checkbox" bind:checked={settings.allow_grade_write} disabled={busy || settings.mode !== 'full'} /> Allow reviewed grade proposals to be saved</label>
-                <p>Grade writes are off by default. The teacher must see the submission, proposed grade and rationale before confirming a save. AI assessment remains a proposal for teacher review.</p>
+                <label class="check"><input type="checkbox" bind:checked={settings.enabled} disabled={busy} /> {$_('moodleSettings.enable')}</label>
+                <label>{$_('moodleSettings.url')}<input type="url" bind:value={settings.base_url} required={settings.enabled} placeholder="https://moodle.example.org" disabled={busy} /></label>
+                <label>{$_('moodleSettings.access')}<select bind:value={settings.mode} disabled={busy}><option value="readonly">{$_('moodleSettings.readOnly')}</option><option value="full">{$_('moodleSettings.write')}</option></select></label>
+                <label class="check"><input type="checkbox" bind:checked={forum} disabled={busy || settings.mode !== 'full'} /> {$_('moodleSettings.forum')}</label>
+                <label class="check"><input type="checkbox" bind:checked={settings.allow_grade_write} disabled={busy || settings.mode !== 'full'} /> {$_('moodleSettings.grade')}</label>
+                <p>{$_('moodleSettings.review')}</p>
                 <p>{status.privacy_notice}</p>
-                <button disabled={busy}>Save organization settings</button>
+                <button disabled={busy}>{$_('moodleSettings.save')}</button>
             </form>
         {/if}
 </section>
