@@ -111,6 +111,10 @@ def prompt_processor(
     processed_messages = []
 
     if assistant:
+        # Apply the same input capability with or without a template.
+        if isinstance(last_message, list) and not _has_vision_capability(assistant):
+            last_message = ' '.join(item.get('text', '') for item in last_message if item.get('type') == 'text')
+
         # A plugin may place its content at the end of the system prompt instead of in the user message.
         # The system message is then the same for every request and the user message is the input alone (#577).
         system_context = rag_context.get("system_context") if isinstance(rag_context, dict) else None
@@ -118,9 +122,6 @@ def prompt_processor(
             system = (assistant.system_prompt or "").rstrip()
             processed_messages.append({"role": "system", "content": (system + "\n\n" if system else "") + system_context})
             processed_messages.extend(messages[:-1])
-            if isinstance(last_message, list) and not _has_vision_capability(assistant):
-                # Text only, as for every assistant without vision.
-                last_message = ' '.join(item.get('text', '') for item in last_message if item.get('type') == 'text')
             processed_messages.append({"role": messages[-1]['role'], "content": last_message})
             return processed_messages
 
@@ -134,12 +135,10 @@ def prompt_processor(
         # Add previous messages except the last one
         processed_messages.extend(messages[:-1])
 
-        # Process the last message using the prompt template
-        if assistant.prompt_template:
-            # Check if assistant has vision capabilities
-            has_vision = _has_vision_capability(assistant)
-
-            if isinstance(last_message, list) and has_vision:
+        # Validation treats whitespace alone as empty. Keep the teacher's
+        # exact spacing when the template contains actual instructions.
+        if assistant.prompt_template and assistant.prompt_template.strip():
+            if isinstance(last_message, list):
                 # Multimodal content with vision-enabled assistant
                 # Preserve images while applying template augmentations
                 augmented_content = []
@@ -172,19 +171,7 @@ def prompt_processor(
                 })
 
             else:
-                # Text-only processing (legacy format or vision-disabled assistant)
-                if isinstance(last_message, list):
-                    # Extract text parts only (strips images for security)
-                    text_parts = []
-                    for item in last_message:
-                        if item.get('type') == 'text':
-                            text_parts.append(item.get('text', ''))
-                    user_input_text = ' '.join(text_parts)
-                else:
-                    # Legacy string format
-                    user_input_text = str(last_message)
-
-                prompt = _render_template(assistant.prompt_template, user_input_text, rag_context)
+                prompt = _render_template(assistant.prompt_template, str(last_message), rag_context)
 
                 # Add processed text message
                 processed_messages.append({
@@ -192,8 +179,7 @@ def prompt_processor(
                     "content": prompt
                 })
         else:
-            # If no template, use original message
-            processed_messages.append(messages[-1])
+            processed_messages.append({**messages[-1], "content": last_message})
 
         return processed_messages
 
