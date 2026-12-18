@@ -309,10 +309,28 @@
     let showSignupKey = $state(false);
     
     // --- LTI Activities State ---
+    /**
+     * @typedef {{
+     *   id: number, status: string, resource_link_id: string, activity_name?: string,
+     *   context_title?: string, context_id?: string, assistant_count?: number,
+     *   owner_name?: string, owner_email?: string, configured_by_name?: string,
+     *   configured_by_email?: string, chat_visibility_enabled?: boolean, created_at?: number
+     * }} Activity
+     */
+    /** @type {Activity[]} */
     let ltiActivities = $state([]);
     let isLoadingLtiActivities = $state(false);
+    /** @type {string | null} */
     let ltiActivitiesError = $state(null);
+    /** @type {string | null} */
     let ltiActivitiesSuccess = $state(null);
+
+    /** @param {unknown} err @param {string} fallback */
+    function activityError(err, fallback) {
+        const detail = isAxiosError(err) && err.response?.data?.detail;
+        if (typeof detail === 'string' && detail.trim()) return detail;
+        return err instanceof Error && err.message ? err.message : fallback;
+    }
 
     async function fetchLtiActivities() {
         isLoadingLtiActivities = true;
@@ -327,12 +345,13 @@
             });
             ltiActivities = response.data.activities || [];
         } catch (err) {
-            ltiActivitiesError = err?.response?.data?.detail || err.message || $_('organizationAdmin.errors.activities');
+            ltiActivitiesError = activityError(err, $_('organizationAdmin.errors.activities'));
         } finally {
             isLoadingLtiActivities = false;
         }
     }
 
+    /** @param {Activity} activity */
     async function toggleActivityStatus(activity) {
         ltiActivitiesError = null;
         ltiActivitiesSuccess = null;
@@ -357,7 +376,7 @@
                 : $_('organizationAdmin.status.disabled', { values: { name } });
             setTimeout(() => { ltiActivitiesSuccess = null; }, 3000);
         } catch (err) {
-            ltiActivitiesError = err?.response?.data?.detail || err.message || $_('organizationAdmin.errors.activity');
+            ltiActivitiesError = activityError(err, $_('organizationAdmin.errors.activity'));
         }
     }
 

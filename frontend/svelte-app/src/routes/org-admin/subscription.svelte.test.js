@@ -119,3 +119,19 @@ it('keeps the selected row when the language of the user controls changes', asyn
     expect(apiAxios.get).toHaveBeenCalledTimes(reads);
     expect(apiAxios.put).not.toHaveBeenCalled();
 });
+
+it.each([
+    [null, 'No s’han pogut carregar les activitats LTI.'],
+    [{ isAxiosError: true, response: { data: { detail: 'Course unavailable' } } }, 'Course unavailable'],
+    [{ isAxiosError: true, response: { data: { detail: [{}] } } }, 'No s’han pogut carregar les activitats LTI.'],
+])('shows server detail or a readable localized error when fetching activities fails (%#)', async (reason, message) => {
+    await locale.set('ca');
+    Object.assign(session, { isLoggedIn: true, token: 'fixture' });
+    localStorage.setItem('userToken', session.token);
+    render(Page);
+    await tick();
+    vi.mocked(apiAxios.get).mockRejectedValueOnce(reason);
+    await fireEvent.click(screen.getByRole('button', { name: 'Activitats LTI' }));
+    expect(await screen.findByText(String(message))).toBeInTheDocument();
+    expect(apiAxios.put).not.toHaveBeenCalled();
+});
