@@ -15,6 +15,7 @@ SERVICES = ("knowledge", "retrieval", "model", "connector")
 REASONS = ("configuration", "credentials", "rate_limit", "connection", "timeout", "unavailable", "unexpected")
 HOUR = 3600
 DAYS = 30
+_BUSY_TIMEOUT_MS = 100
 
 
 def create_schema(cursor, prefix):
@@ -73,7 +74,7 @@ def record(org_id, service, *, error=None, status=None, reason=None, db=None):
         now = int(time.time())
         p = db.table_prefix
         with closing(db.get_connection()) as conn, conn:
-            conn.execute("PRAGMA busy_timeout=100")
+            conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
             conn.execute(f"DELETE FROM {p}service_incidents WHERE last_seen < ?", (_since(now),))
             conn.execute(f"""INSERT INTO {p}service_incidents
                 (organization_id, hour, service, reason, occurrences, first_seen, last_seen)
