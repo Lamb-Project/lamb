@@ -107,6 +107,23 @@ try {
         await compose.waitFor();
         assert.equal(await page.locator('html').getAttribute('lang'), locale);
         await compose.focus();
+        // A pasted message must not silently lose its tail. One emoji is one
+        // character at the server, even though a textarea uses two UTF-16 units.
+        const limit = 'x'.repeat(15999) + '📐';
+        await page.keyboard.insertText(limit + 'Z');
+        assert((await compose.inputValue()) === limit + 'Z', 'Long paste was truncated');
+        const warning = page.locator('#message-limit[role=alert]');
+        await warning.waitFor();
+        assert.match(await warning.innerText(), /16\D?000/);
+        assert.equal(await compose.getAttribute('aria-describedby'), 'message-limit');
+        assert(await page.getByRole('button', {name:send, exact:true}).isDisabled());
+        await compose.press('Enter');
+        assert((await compose.inputValue()) === limit + 'Z');
+        await compose.press('Backspace');
+        assert((await compose.inputValue()) === limit);
+        await warning.waitFor({state:'hidden'});
+        assert(await page.getByRole('button', {name:send, exact:true}).isEnabled());
+        await compose.fill('');
         await compose.pressSequentially('One');
         await compose.press('Shift+Enter');
         await compose.pressSequentially('Two');
