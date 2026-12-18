@@ -910,8 +910,16 @@ def _rubric_form(current, changes):
 
 @register("rubric.create")
 async def rubric_create(ctx, args, kwargs):
-    """Create rubric: rubric create TITLE --criteria JSON [--description TEXT] [--max-score N]. Server validates criteria/levels/weights."""
-    return await ctx.http.post('/creator/rubrics', data=_rubric_form({}, {**kwargs, 'title':args[0]}))
+    """Create rubric: rubric create TITLE --criteria JSON [--description TEXT] [--max-score N]. Server validates levels and weights. Use @step.id for --rubric-id."""
+    result = await ctx.http.post('/creator/rubrics', data=_rubric_form({}, {**kwargs, 'title': args[0]}))
+    # Keep Creator's response intact. Plans must bind the public UUID, never the
+    # numeric database row or the title-derived rubricId inside rubric_data.
+    if isinstance(result, dict) and result.get('success') is True:
+        rubric = result.get('rubric')
+        public_id = rubric.get('rubric_id') if isinstance(rubric, dict) else None
+        if isinstance(public_id, str) and public_id:
+            return {**result, 'id': public_id, 'rubric_id': public_id}
+    return result
 
 
 @register("rubric.update")
