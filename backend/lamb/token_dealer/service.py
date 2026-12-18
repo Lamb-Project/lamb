@@ -7,6 +7,7 @@ import hashlib
 import logging
 import secrets
 import sqlite3
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from functools import cache
 
@@ -72,6 +73,14 @@ def _freeze_balance(ledger, client, key):
 
 def finish_revocation(store, ledger, client_for, key):
     """Retry after interruption. Never delete the only copy of a known balance."""
+    with store.key_sync(key['id']):
+        live = store.get_key(key['id'])
+        if not is_revoking(live):
+            return True
+        return _retire_key(store, ledger, client_for, live)
+
+
+def _retire_key(store, ledger, client_for, key):
     client = client_for(key['organization_id'])
     token = key['proxy_token']
     try:
@@ -110,31 +119,61 @@ def discard_retired(store, client_for, key):
 
 
 def reconcile_key(store, client_for, activity, key, applied, now, out, used=None, slot_used=None,
-                  policy_revision=None):
+                  policy_revision=None, *, immediate=False):
     """Enforce the timetable and expiry, including late charges against previous keys."""
+    # The batch query is enough for a quiet key. A teacher must still wait
+    # for any gateway request already in flight, even if the snapshot agrees.
+    if not immediate and _pending(store, activity, key, applied, now, used, slot_used, policy_revision) is None:
+        return
+    with store.key_sync(key['id']):
+        live = store.sync_target(key['id'])
+        if not live or live['proxy_token'] != key['proxy_token']:
+            return
+        # A new policy can change how previous usage must be counted. Its
+        # own reconciliation has the corresponding ledger and interval data.
+        if (live['total_tokens'], live['slot_tokens']) != (activity['total_tokens'], activity['slot_tokens']):
+            return
+        if not live['slot_minutes']:
+            live['slot_minutes'] = activity.get('slot_minutes')
+        elif activity.get('slot_minutes') and live['slot_minutes'] != activity['slot_minutes']:
+            return
+        current = dict(key, status=live['key_status'], expires_at=live['expires_at'])
+        change = _pending(store, live, current, live['applied'], now, used, slot_used, live['policy_revision'])
+        if change:
+            _apply_key(store, client_for, live, current, live['applied'], now, out, used, slot_used, change)
+
+
+def _pending(store, activity, key, applied, now, used, slot_used, policy_revision):
     want = desired_state(activity, key, now)
     expires_at = sched.expiry(activity)
-    budget_changed = False
+    new_budget = None
     if used is not None and activity['total_tokens']:
         remaining = max(0, activity['total_tokens'] - used)
         if not remaining:
             want = 'closed'
         budget_obj = f"budget:{key['id']}"
         previous = store.get_sync_state(budget_obj)
-        budget_changed = remaining and (not previous or previous['applied'] != str(remaining))
+        if remaining and (not previous or previous['applied'] != str(remaining)):
+            new_budget = remaining
     exhausted, new_slot = slot_update(store, activity, key, now, slot_used)
     if exhausted:
         want = 'closed'
     if activity['status'] != 'active':
         policy_revision = None
-    if want == applied and key['expires_at'] == expires_at and not budget_changed and not new_slot and not policy_revision:
+    if want == applied and key['expires_at'] == expires_at and not new_budget and not new_slot and not policy_revision:
         return
+    return want, expires_at, new_budget, new_slot, policy_revision
+
+
+def _apply_key(store, client_for, activity, key, applied, now, out, used, slot_used, change):
+    want, expires_at, new_budget, new_slot, policy_revision = change
     obj = f"key:{key['id']}"
     client = None
     try:
         client = client_for(activity['organization_id'])
         # Close before extending a deadline, and only open after the new limits are in place.
         if want == 'closed' and want != applied:
+            store.start_transition(obj, want)
             client.block_key(key['proxy_token'])
             store.record_applied(obj, want)
             out['closed'] += 1
@@ -158,9 +197,9 @@ def reconcile_key(store, client_for, activity, key, applied, now, out, used=None
                 return
             policy_revision = None
         else:
-            if budget_changed:
-                client.update_key(key['proxy_token'], max_budget=tokens_to_units(remaining))
-                store.record_applied(budget_obj, str(remaining))
+            if new_budget:
+                client.update_key(key['proxy_token'], max_budget=tokens_to_units(new_budget))
+                store.record_applied(f"budget:{key['id']}", str(new_budget))
             if new_slot:
                 slot_obj, state, limits = new_slot
                 client.update_key(key['proxy_token'], budget_limits=limits)
@@ -170,6 +209,7 @@ def reconcile_key(store, client_for, activity, key, applied, now, out, used=None
             client.update_key(key['proxy_token'], duration=sched.duration(expires_at, now) or '-1')
             store.record_expiry(key['id'], expires_at)
         if want == 'open' and want != applied:
+            store.start_transition(obj, want)
             client.unblock_key(key['proxy_token'])
             out['opened'] += 1
         store.record_applied(obj, want)
@@ -318,7 +358,6 @@ class TokenDealerService:
         waiting for the worker's next cycle. A key the proxy refuses is recorded and left to the
         worker, which retries it. Returns {'opened': n, 'closed': n, 'errors': n}."""
         out = {'opened': 0, 'closed': 0, 'errors': 0}
-        revisions = self.store.pending_policies(activity_id)
         a = self.store.get_activity(activity_id)
         if a is None:
             return out
@@ -331,9 +370,8 @@ class TokenDealerService:
         for k in self.store.list_keys(activity_id=activity_id):
             if is_revoking(k) or (key_ids is not None and k['id'] not in key_ids):
                 continue
-            state = self.store.get_sync_state(f"key:{k['id']}")
-            reconcile_key(self.store, client_for, a, k, state['applied'] if state else None, now, out,
-                          prior.get(k['lms_user_id']), carried.get(k['lms_user_id']), revisions.get(k['id']))
+            reconcile_key(self.store, client_for, a, k, None, now, out, prior.get(k['lms_user_id']),
+                          carried.get(k['lms_user_id']), immediate=True)
         return out
 
     # ── keys ───────────────────────────────────────────────────────────
@@ -343,8 +381,13 @@ class TokenDealerService:
 
     def rotate_key(self, activity_id, lms_user_id, user_email=None, user_name=None, notice_version=None, now=None,
                    *, expected_key_id=None):
-        return self._issue(activity_id, lms_user_id, user_email, user_name, notice_version, now,
-                           replace=True, expected_key_id=expected_key_id)
+        # Wait for any opening before freezing the old balance. The swap
+        # still checks the exact key and instructor status in its transaction.
+        current = self.store.get_current_key(activity_id, lms_user_id)
+        key_id = current['id'] if current else 0
+        with self.store.key_sync(key_id) if current else nullcontext():
+            return self._issue(activity_id, lms_user_id, user_email, user_name, notice_version, now,
+                               replace=True, expected_key_id=key_id if expected_key_id is None else expected_key_id)
 
     def _issue(self, activity_id, lms_user_id, user_email, user_name, notice_version, now, *, replace,
                expected_key_id=None):

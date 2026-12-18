@@ -5,17 +5,22 @@ boundaries). Usage does not live here: see ledger.py.
 Works with any object that has get_connection() and table_prefix (LambDatabaseManager in
 production, a small stand-in in tests).
 """
+import fcntl
 import json
 import secrets
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
+from functools import cached_property
+from pathlib import Path
+from threading import Lock, local
 
 ACTIVITY_FIELDS = ('resource_link_id', 'organization_id', 'context_id', 'context_title', 'activity_name',
                    'owner_email', 'owner_name', 'models_json', 'pool_tokens', 'slot_tokens', 'total_tokens',
                    'schedule_json', 'override', 'status', 'proxy_team_id')
 KEY_STATUSES = ('active', 'blocked', 'revoked')
 RESTORED = 'instructor:restored'
+_SYNC_LOCKS = tuple(Lock() for _ in range(256))
 
 
 class KeyChanged(ValueError):
@@ -31,11 +36,64 @@ class TokenDealerStore:
     def __init__(self, db):
         self.db = db
         self.tp = db.table_prefix
+        self._holding = local()
 
     def _conn(self):
         c = self.db.get_connection()
         c.row_factory = sqlite3.Row
         return c
+
+    @cached_property
+    def _sync_directory(self):
+        with closing(self._conn()) as c:
+            database = c.execute("PRAGMA database_list").fetchone()[2]
+        directory = Path(database).resolve().parent / '.token-dealer-locks'
+        directory.mkdir(mode=0o700, exist_ok=True)
+        return directory
+
+    @contextmanager
+    def key_sync(self, key_id):
+        """Serialize gateway writes across the web processes and the timetable worker.
+
+        Keep a bounded set of locks next to the shared SQLite database. Closing
+        the file releases the lock, including on process exit. Never hold a
+        database transaction open while waiting for the gateway.
+        """
+        stripe = key_id % len(_SYNC_LOCKS)
+        # Recovery from a failed replacement re-applies the controls for
+        # the same key on this thread while the original lock is still held.
+        held = getattr(self._holding, 'stripes', frozenset())
+        if stripe in held:
+            yield
+            return
+        with _SYNC_LOCKS[stripe], (self._sync_directory / f'{stripe}.lock').open('a') as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            self._holding.stripes = held | {stripe}
+            try:
+                yield
+            finally:
+                self._holding.stripes = held
+
+    def sync_target(self, key_id):
+        """Read the current controls and the last reply together, under key_sync."""
+        with closing(self._conn()) as c:
+            row = c.execute(
+                f"SELECT a.*, k.status AS key_status, k.proxy_token, k.expires_at, s.applied, "
+                f"p.desired AS policy_revision FROM {self.tp}token_dealer_keys k "
+                f"JOIN {self.tp}token_dealer_activities a ON a.id=k.activity_id "
+                f"LEFT JOIN {self.tp}token_dealer_sync_state s ON s.object='key:' || k.id "
+                f"LEFT JOIN {self.tp}token_dealer_sync_state p ON p.object='policy:' || k.id "
+                "AND p.desired IS NOT p.applied "
+                "WHERE k.id=? AND k.status IN ('active', 'blocked') "
+                "AND COALESCE(k.status_reason,'') NOT LIKE 'revoking:%'", (key_id,)).fetchone()
+        return self._activity(row)
+
+    def start_transition(self, obj, desired):
+        """A lost reply or a restart leaves the previous gateway state uncertain."""
+        with closing(self._conn()) as c, c:
+            c.execute(f"INSERT INTO {self.tp}token_dealer_sync_state (object, desired) VALUES (?, ?) "
+                      "ON CONFLICT(object) DO UPDATE SET desired=excluded.desired, applied=NULL, applied_at=NULL",
+                      (obj, desired))
 
     @staticmethod
     def _activity(row):
