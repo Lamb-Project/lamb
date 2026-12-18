@@ -17,7 +17,7 @@ import { reconcileModelDefaults } from '$lib/utils/assistantModelConfig.js';
 
 /**
  * @typedef {Object} ConfigDefaults
- * @property {{system_prompt?: string, prompt_template?: string, prompt_processor?: string, connector?: string, llm?: string, rag_processor?: string, RAG_Top_k?: string}} [config]
+ * @property {{system_prompt?: string, prompt_template?: string, prompt_processor?: string, connector?: string, llm?: string, rag_processor?: string, RAG_Top_k?: string, rag_placeholders?: string[]}} [config]
  */
 
 /**
@@ -43,7 +43,9 @@ const CACHE_DURATION_MS = 60 * 60 * 1000; // Cache for 1 hour
 function getUserScopedCacheKey(prefix) {
 	if (!browser) return prefix;
 	const email = activeEmail();
-	return `${prefix}_v2_${getApiUrl('')}_${email || ''}`;
+	// Never rehydrate the old sample instructions from a previous defaults cache.
+	const version = prefix === DEFAULTS_CACHE_PREFIX ? 'v3' : 'v2';
+	return `${prefix}_${version}_${getApiUrl('')}_${email || ''}`;
 }
 
 /** @type {AssistantConfigState} */
@@ -55,29 +57,21 @@ const initialState = {
 	lastLoadedTimestamp: null // Restore timestamp
 };
 
-// Helper to get fallback defaults matching legacy code
 /** @returns {ConfigDefaults} */
 function getFallbackDefaults() {
-	console.warn('Using hardcoded fallback defaults');
-	// Ensure the structure matches ConfigDefaults type
-	const defaults = {
+	return {
 		config: {
-			// Correctly nested under 'config' key
-			// "lamb_helper_assistant": "lamb_assistant.1", // Remove non-defined property
-			system_prompt:
-				'You are a wise surfer dude and a helpful teaching assistant that uses Retrieval-Augmented Generation (RAG) to improve your answers.',
-			prompt_template:
-				'You are a wise surfer dude and a helpful teaching assistant that uses Retrieval-Augmented Generation (RAG) to improve your answers.\nThis is the user input: {user_input}\nThis is the context: {context}\nNow answer the question:',
+			system_prompt: '',
+			// No prompt_template key. A new draft follows the selected source's
+			// starter, while an explicit empty organization template stays empty.
 			prompt_processor: 'simple_augment',
 			connector: 'openai',
 			llm: 'gpt-4o-mini',
-			rag_processor: 'no_rag', // Use consistent key format
+			rag_processor: 'no_rag',
 			RAG_Top_k: '3',
 			rag_placeholders: ['--- {context} --- ', '--- {user_input} ---']
 		}
 	};
-	// Cast to the defined type to help type checker
-	return /** @type {ConfigDefaults} */ (defaults);
 }
 
 // Helper to get fallback capabilities when API is unreachable.
@@ -287,6 +281,22 @@ function createAssistantConfigStore() {
 				...staticConfig,
 				...(organizationOverrides || {})
 			};
+			// A partial or malformed configuration must still open a working editor.
+			if (typeof mergedConfig.system_prompt !== 'string') mergedConfig.system_prompt = '';
+			if (typeof mergedConfig.prompt_template !== 'string') delete mergedConfig.prompt_template;
+			if (typeof mergedConfig.rag_processor !== 'string' || !mergedConfig.rag_processor.trim()) {
+				mergedConfig.rag_processor = 'no_rag';
+			}
+			if (typeof mergedConfig.prompt_processor !== 'string' || !mergedConfig.prompt_processor.trim()) {
+				mergedConfig.prompt_processor = 'simple_augment';
+			}
+			// The bundled processor cannot use a nonempty static template that drops
+			// the question. Leave explicit organization policy and custom processors alone.
+			if (mergedConfig.prompt_processor === 'simple_augment' &&
+				typeof organizationOverrides?.prompt_template !== 'string' &&
+				mergedConfig.prompt_template?.trim() && !mergedConfig.prompt_template.includes('{user_input}')) {
+				delete mergedConfig.prompt_template;
+			}
 			const defaults = { config: reconcileModelDefaults(mergedConfig, capabilities) };
 			setCachedData(defaultsCacheKey, defaults);
 
