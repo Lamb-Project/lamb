@@ -9,6 +9,16 @@ optional_context: [assistant_id, language, analysis_scope]
 Help the teacher answer: what should change in the teaching, materials or assistant?
 The selected assistant ID is `{assistant_id}` when supplied. Use it without asking again. Otherwise resolve the assistant named in the request with the ordinary scoped assistant commands; ask only if no target is identifiable. Startup scope hint: {analysis_scope}. A literal unresolved placeholder means no hint. The hint `full` means the teacher clicked Full audit; do not ask them to select dimensions again.
 
+## Who wrote an activity question?
+
+When the teacher asks who wrote a question, use `lamb analytics analysis-context ASSISTANT_ID`
+for the requested period. Match each activity conversation by `chat_id`. Only its own
+`originator` field can identify the learner. The transcript list and detail may omit names
+for both named and confidential classes. For an activity without an originator, say the
+name is unavailable. Never infer it from message text or another conversation. If the
+evidence is incomplete or access is denied, say what you could verify and stop there.
+Omit names unless the teacher explicitly requests them.
+
 ## Follow up on a saved report
 
 For a previous report, start here. Skip the new analysis interview below.

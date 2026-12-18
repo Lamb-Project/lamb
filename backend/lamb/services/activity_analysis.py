@@ -131,7 +131,8 @@ class AnalysisStore:
                                    'Distinct learners and cohort participation rates are not established by this sample.',
                                    'Stored branches may not form a single dialogue trajectory.',
                                    'A newest-first sample may not represent the whole period.',
-                                   'Conversation content may contain personal information; user identity headers are omitted.']}
+                                   'Conversation text may contain personal information. Only an activity conversation with an '
+                                   'originator field identifies its author. Do not infer identity from text or other conversations.']}
         if unavailable:
             receipt['limitations'].insert(0, 'Counts cover available sources only. A source could not be read. '
                 'The overall total is unknown, even when the available sources returned zero conversations.')
