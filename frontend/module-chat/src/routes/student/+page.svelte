@@ -156,7 +156,10 @@
 						await new Promise(resolve => setTimeout(resolve, 200));
 						saved = await client().json('/chats/' + id);
 					}
+					// Swap the preview for the saved transcript in the same render.
+					// Refreshing the history sidebar can take another network round trip.
 					chat = saved;
+					question = ''; reply = '';
 					const outcome = savedTurn(saved.messages, requestId);
 					if (outcome !== 'missing') {
 						draft = ''; notice = '';
