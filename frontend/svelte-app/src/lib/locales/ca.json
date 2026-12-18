@@ -1981,8 +1981,8 @@
     "lineEmpty": "cap de moment",
     "whatsInVersion": "Què conté aquesta versió",
     "hideVersion": "Amaga els detalls",
-    "devMode": "Mode de desenvolupament: mostra també la candidata i la beta",
-    "devModeHelp": "La candidata i la beta canvien sense avís i poden contenir errors. Fes-les servir en una organització on facis proves.",
+    "devMode": "Mode de desenvolupament",
+    "devModeHelp": "Mostra les versions anteriors, la candidata i la beta. Una versió anterior conserva les guies que LEGATUS feia servir aleshores. La candidata i la beta poden canviar sense avís. Fes-les servir en una organització de proves.",
     "retiredNotice": "Aquesta organització havia triat la versió {version}, que ja no està instal·lada. Ara segueix la línia «{line}». En desar aquests ajustos desapareix aquest avís.",
     "toolsTitle": "Eines d’aquesta versió de LAMB",
     "toolsIntro": "Les eines són de LAMB, no del paquet de coneixement: són les mateixes triïs la línia que triïs. Una guia és un consell per fer-les servir bé."

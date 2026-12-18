@@ -12,10 +12,15 @@ line holds:
 
 | Line | What it is | Who sees it |
 |---|---|---|
-| `stable` | The pack shipped with this LAMB version | Everyone; the default |
-| `legacy` | The stable packs of the two previous LAMB versions | Everyone, when present |
+| `stable` | The pack shipped with this LAMB version | Everyone by default |
+| `legacy` | The stable packs of the two previous LAMB versions | Organizations in development mode, when installed |
 | `rc` | One release candidate, or none | Organizations in development mode |
 | `beta` | The pack being written, or none | Organizations in development mode |
+
+With development mode off, an organization follows stable. An older setting for a previous
+version uses stable until an administrator enables development mode and selects that line.
+In development mode a selected line can temporarily be empty. It stays visible with the
+active stable version, so the administrator can keep it or choose another line.
 
 At most five packs are installed. A new beta replaces the previous beta and a new candidate
 replaces the previous candidate; git keeps their history. An empty line follows `stable`.

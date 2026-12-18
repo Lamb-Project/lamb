@@ -26,6 +26,10 @@ def agent_settings(config):
         return {}
     if not isinstance(settings, dict):
         raise ValueError('Invalid organization agent settings; ask the administrator to correct them')
+    # A previous release could save an older pack in normal mode. Resolve it
+    # on read without mutating storage. New writes still need development mode.
+    if settings.get('pack_line') in ('legacy-1', 'legacy-2') and settings.get('pack_dev_mode') is not True:
+        return {**settings, 'pack_line': 'stable'}
     return settings
 
 
@@ -76,9 +80,9 @@ def validate_settings(settings, providers):
     line = settings.get('pack_line', settings.get('pack_channel', 'stable'))
     if line not in LINES or not isinstance(settings.get('pack_version', ''), str) or (
             'pack_dev_mode' in settings and not isinstance(settings['pack_dev_mode'], bool)):
-        raise ValueError('Choose the stable knowledge pack, a previous one, or rc or beta in development mode')
+        raise ValueError('Choose stable, or enable development mode for previous versions, rc and beta')
     if 'pack_line' in settings and line in DEV_LINES and not development_mode(settings):
-        raise ValueError('Turn on development mode to follow the rc or beta knowledge pack')
+        raise ValueError('Turn on development mode to follow a previous version, the release candidate or the beta')
     # The pack loader validates availability and installed-engine compatibility.
     result.update(pack_line=selected_line(settings), pack_dev_mode=development_mode(settings))
     return result
