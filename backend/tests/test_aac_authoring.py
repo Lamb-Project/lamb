@@ -31,6 +31,43 @@ class Authoring(unittest.IsolatedAsyncioTestCase):
         for command in ['kb query 3 x --top-k 0','kb query 3 x --threshold nan','kb create x --unknown y','rubric create x --criteria null','rubric create x --criteria []']:
             h.post.reset_mock();self.assertFalse((await s.execute('lamb '+command)).success);h.post.assert_not_awaited()
 
+    async def test_plan_binds_the_created_rubric_by_public_id(self):
+        from lamb.aac.auto_work import substitute
+
+        shell, http = self.shell()
+        public_id = 'dfef97c8-cc47-4939-a756-419ba4cd0b84'
+        rubric = {'id': 22, 'rubric_id': public_id, 'rubric_data': {'rubricId': 'lab-3'}}
+        http.post.return_value = {'success': True, 'rubric': rubric}
+        created = await shell.execute("""lamb rubric create Lab3 --criteria '[{"name":"Evidence","weight":100}]'""")
+        self.assertTrue(created.success, created.error)
+        self.assertEqual(created.data['rubric'], rubric)
+        steps = [{'id': 'create_rubric', 'status': 'completed', 'result': created.data}]
+        template = 'lamb assistant create Lab3 --rag-processor rubric_rag --rubric-id '
+        for field in ('id', 'rubric_id', 'rubric.rubric_id'):
+            with self.subTest(field=field):
+                command = substitute(template + '@create_rubric.' + field, steps)
+                self.assertEqual(command, template + public_id)
+        http.post.return_value = {'assistant_id': 9}
+        result = await shell.execute(substitute(template + '@create_rubric.id', steps))
+        self.assertTrue(result.success, result.error)
+        http.get.assert_awaited_once_with('/creator/rubrics/' + public_id)
+        body = http.post.call_args.kwargs['json']
+        self.assertEqual(json.loads(body['metadata'])['rubric_id'], public_id)
+
+    async def test_plan_never_substitutes_a_rubric_row_number_or_title_slug(self):
+        from lamb.aac.auto_work import substitute
+
+        shell, http = self.shell()
+        for data in ({'success': True, 'rubric': {'id': 22, 'rubric_data': {'rubricId': 'lab-3'}}},
+                     {'success': True, 'rubric': None}, {'success': False, 'rubric': {'rubric_id': 'unused'}}):
+            with self.subTest(data=data):
+                http.post.return_value = data
+                created = await shell.execute("""lamb rubric create Lab3 --criteria '[{"name":"Evidence","weight":100}]'""")
+                self.assertEqual(created.data, data)
+                steps = [{'id': 'r', 'status': 'completed', 'result': created.data}]
+                with self.assertRaisesRegex(ValueError, 'no reference'):
+                    substitute('lamb assistant create Lab3 --rubric-id @r.id', steps)
+
     async def test_rubric_edit_preserves_fields(self):
         s,h=self.shell();criteria=[{'name':'Clarity','weight':100,'levels':[{'score':1}]}]
         h.get.return_value={'rubric_data':{'title':'Old','description':'Keep','criteria':criteria,'maxScore':7,'scoringType':'points','metadata':{'subject':'Logic','gradeLevel':'Year 1'}}}
