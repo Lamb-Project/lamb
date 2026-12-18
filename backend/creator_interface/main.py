@@ -1,3 +1,5 @@
+from contextlib import closing
+
 from lamb.moodle.connection import public_user_config
 from .chats_router import router as chats_router
 from .personal_files_router import router as personal_files_router
@@ -35,9 +37,9 @@ from .takeover_router import router as takeover_router
 from .knowledges_router import router as knowledges_router
 from creator_interface.request_data import bulk_user_ids, positive_id, read_object
 from lamb.auth_context import AuthContext, get_auth_context
-import json
-from pydantic import BaseModel, EmailStr
-from pydantic import StrictInt
+
+from pydantic import BaseModel, EmailStr, StrictInt
+
 from lamb.services.assistant_share_store import SharingConflict
 from lamb.logging_config import get_logger
 import time
@@ -474,7 +476,7 @@ async def refresh_news_cache_background():
     "/login",
     tags=["Authentication"],
     summary="User Login",
-    description="""Handles creator user login by verifying email and password against the OWI backend.
+    description="""Sign in to LAMB with an email address and password. Creator accounts receive a token. Eligible end users also receive a link to student chat.
 
 Example:
 ```bash
@@ -492,7 +494,7 @@ Example Success Response:
     "token": "eyJhbGciOi...",
     "name": "Test User",
     "email": "user@example.com",
-    "launch_url": "http://localhost:3000/?token=...",
+    "launch_url": null,
     "user_id": "some-uuid",
     "role": "user",
     "user_type": "creator",
@@ -550,6 +552,7 @@ async def login(response: Response, email: str = Form(...), password: str = Form
 
 @router.get(
     "/me",
+    name="get_current_user",
     tags=["Authentication"],
     summary="Get Current User Profile",
     description="Returns the authenticated user's profile information based on the Bearer token.",
@@ -558,7 +561,7 @@ async def login(response: Response, email: str = Form(...), password: str = Form
         401: {"description": "Invalid or missing token"},
     },
 )
-async def get_current_user(auth: AuthContext = Depends(get_auth_context)):
+async def get_current_profile(auth: AuthContext = Depends(get_auth_context)):
     """Return the current user's profile based on their auth token."""
     email = auth.user.get("email", "")
     name = auth.user.get("name", "")
@@ -733,7 +736,6 @@ async def list_users(credentials: HTTPAuthorizationCredentials = Depends(securit
                 }
             )
 
-        # Build user list — role now comes from LAMB DB (no OWI lookup needed)
         users_with_roles = []
 
         for user in users:
@@ -771,7 +773,7 @@ async def list_users(credentials: HTTPAuthorizationCredentials = Depends(securit
     "/signup",
     tags=["Authentication"],
     summary="User Signup",
-    description="""Handles new user signup if enabled via environment variables and requires a secret key.
+    description="""Create a Creator account using an active sign-up key for the selected organization.
 
 Example Request:
 ```bash
@@ -1497,7 +1499,7 @@ class EmailRoleUpdate(BaseModel):
     "/admin/users/update-role-by-email",
     tags=["Admin - User Management"],
     summary="Update User Role by Email (Admin Only)",
-    description="""Allows an admin user to update the role ('admin' or 'user') of any user, identified by their email address. This directly modifies the OWI database record.
+    description="""Allows an admin user to update the role ('admin' or 'user') of any user, identified by their email address.
 
 Example Request (Promote to Admin):
 ```bash
@@ -1530,7 +1532,7 @@ async def update_user_role_by_email(
     auth: AuthContext = Depends(get_auth_context)
 ):
     """Update a user's role (admin or user) directly using their email address.
-    This endpoint provides a more direct way to update roles in the OWI system."""
+    The update is stored on the Creator account."""
     try:
         if not auth.is_system_admin:
             raise HTTPException(
@@ -1576,7 +1578,7 @@ async def update_user_role_by_email(
     "/admin/users/{user_id}/update-role",
     tags=["Admin - User Management"],
     summary="Update User Role by ID (Admin Only)",
-    description="""Allows an admin user to update the role ('admin' or 'user') of any user, identified by their LAMB creator user ID. **Note:** The primary admin (ID 1) role cannot be changed. This involves looking up the user's email and then updating the role in OWI.
+    description="""Allows an admin user to update the role ('admin' or 'user') of any user, identified by their LAMB creator user ID. **Note:** The primary admin (ID 1) role cannot be changed.
 
 Example Request (Update user ID 2 to Admin):
 ```bash
@@ -1608,152 +1610,47 @@ async def update_user_role_admin(
     request: Request,
     auth: AuthContext = Depends(get_auth_context)
 ):
-    """Update a user's role (admin or user).
-    Note: User ID 1 cannot have its role changed from admin."""
+    """Update an existing Creator account, keeping the primary administrator unchanged."""
+    if not auth.is_system_admin:
+        raise HTTPException(403, "Administrator privileges required")
+
+    data = await read_object(request)
+    role = data.get("role")
+    if not role:
+        raise HTTPException(400, "Role is required in request body")
+    if role not in ("admin", "user"):
+        raise HTTPException(400, "Role must be either 'admin' or 'user'")
+
+    target = positive_id(user_id, "user_id")
+    if target == 1:
+        raise HTTPException(403, "Cannot change role for primary admin user (ID 1)")
+
     try:
-        # Enhanced logging for debugging
-        logger.info(
-            f"[ROLE_UPDATE] Attempting to update role for user ID {user_id}")
+        updated = await run_in_threadpool(_save_creator_role, target, role)
+    except Exception:
+        logger.exception("Could not save Creator role for account %s", target)
+        raise HTTPException(500, "Could not update the user role") from None
+    if not updated:
+        raise HTTPException(404, f"Creator user not found with ID: {user_id}")
 
-        if not auth.is_system_admin:
-            raise HTTPException(
-                status_code=403,
-                detail="Administrator privileges required"
-            )
-
-        # Get the request body to extract the new role
-        data = await read_object(request)
-        new_role = data.get('role')
-
-        if not new_role:
-            raise HTTPException(
-                status_code=400,
-                detail="Role is required in request body"
-            )
-
-        if new_role not in ['admin', 'user']:
-            raise HTTPException(
-                status_code=400,
-                detail="Role must be either 'admin' or 'user'"
-            )
-
-        # The role is updated in the database directly; this client is unused (#607).
-        async with httpx.AsyncClient():
-            # Direct database update approach
-
-            # Special case - prevent changing user ID 1 (admin)
-            if str(user_id) == "1":
-                raise HTTPException(
-                    status_code=403,
-                    detail="Cannot change role for primary admin user (ID 1)"
-                )
-
-            # Validation check for role
-            if new_role not in ["admin", "user"]:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid role: {new_role}. Must be 'admin' or 'user'"
-                )
-
-            # First, we need to get the user's email from the creator user database
-            # Using the database manager directly instead of importing a non-existent function
-            from lamb.database_manager import LambDatabaseManager
-
-            # Get the user from the creator database using their creator user ID
-            db_manager = LambDatabaseManager()
-
-            # Query the database directly for the user with this ID
-            try:
-                conn = db_manager.get_connection()
-                if not conn:
-                    raise HTTPException(
-                        status_code=500,
-                        detail="Failed to connect to database"
-                    )
-
-                cursor = conn.cursor()
-                # Get the table prefix from the database manager
-                table_prefix = db_manager.table_prefix
-
-                # Use the correct table name with proper prefix and capitalization
-                table_name = f"{table_prefix}Creator_users"
-                query = f"SELECT id, user_email, user_name, user_config FROM {table_name} WHERE id = ?"
-
-                cursor.execute(query, (user_id,))
-                user_record = cursor.fetchone()
-
-                if not user_record:
-                    conn.close()
-                    raise HTTPException(
-                        status_code=404,
-                        detail=f"Creator user not found with ID: {user_id}"
-                    )
-
-                # Create a dictionary with the known column names since we used specific fields in SELECT
-                creator_user_info = {
-                    'id': user_record[0],
-                    'email': user_record[1],
-                    'name': user_record[2],
-                    'user_config': json.loads(user_record[3]) if user_record[3] else {}
-                }
-
-                conn.close()
-            except Exception as db_error:
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"Database error: {str(db_error)}"
-                )
-
-            if not creator_user_info:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Creator user not found with ID: {user_id}"
-                )
-
-            # Get the email from the creator user
-            user_email = creator_user_info.get('email')
-
-            if not user_email:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Creator user has no email address"
-                )
-
-            # LAMB primary: update role in Creator_users
-            try:
-                lamb_result = db_manager.update_creator_user_role(user_email, new_role)
-
-                if not lamb_result:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Failed to update user role in database. User may not exist."
-                    )
+    return {
+        "success": True,
+        "message": f"User role updated to {role}",
+        "data": {"user_id": user_id, "role": role}
+    }
 
 
-                return {
-                    "success": True,
-                    "message": f"User role updated to {new_role}",
-                    "data": {"user_id": user_id, "role": new_role}
-                }
-            except HTTPException:
-                raise
-            except Exception as db_error:
-                import traceback
-                logger.error(
-                    f"[ROLE_UPDATE] Traceback: {traceback.format_exc()}")
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"Database error while updating user role: {str(db_error)}"
-                )
-
-    except HTTPException as he:
-        raise he
-    except Exception as e:
-        logger.error(
-            f"[ROLE_UPDATE] Error in update_user_role_admin: {str(e)}")
-        import traceback
-        logger.error(f"[ROLE_UPDATE] Traceback: {traceback.format_exc()}")
-        raise HTTPException(status_code=500, detail=f"Server error: {str(e)}")
+def _save_creator_role(user_id: int, role: str) -> bool:
+    # Keep the write on the selected account if the directory changed since it was opened.
+    connection = db_manager.get_connection()
+    if connection is None:
+        raise RuntimeError("Database unavailable")
+    with closing(connection), connection:
+        result = connection.execute(
+            f"UPDATE {db_manager.table_prefix}Creator_users SET role = ?, updated_at = ? WHERE id = ?",
+            (role, int(time.time()), user_id),
+        )
+        return result.rowcount == 1
 
 
 @router.put(
@@ -1833,7 +1730,6 @@ async def update_user_status_admin(
                 detail="You cannot disable your own account. Please ask another administrator to disable your account if needed."
             )
 
-        # Update user status in OWI auth system
         change_status = db_manager.enable_user if enabled else db_manager.disable_user
         if db_manager.is_user_enabled(user_id) != enabled and not change_status(user_id):
             raise HTTPException(
@@ -2158,8 +2054,7 @@ async def get_news(lang: str, background_tasks: BackgroundTasks):
         if is_cache_fresh(lang):
             cached_content = read_from_cache(lang)
             if cached_content is not None:
-                logger.info(
-                    f"Serving fresh cached news for language '{lang}' (age: {get_cache_age(lang):.0f}s)")
+                logger.info("Serving fresh cached news for language %s", lang)
                 return {
                     "success": True,
                     "content": cached_content,
@@ -2182,9 +2077,7 @@ async def get_news(lang: str, background_tasks: BackgroundTasks):
         # Failed to fetch from origin, try to use stale cache
         cached_content = read_from_cache(lang)
         if cached_content is not None:
-            cache_age = get_cache_age(lang)
-            logger.info(
-                f"Using stale cached news for language '{lang}' (age: {cache_age:.0f}s)")
+            logger.info("Using cached news for language %s after refresh failed", lang)
             return {
                 "success": True,
                 "content": cached_content,
