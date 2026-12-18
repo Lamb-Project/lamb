@@ -6,7 +6,10 @@
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
     import { goto } from '$app/navigation';
 
-    /** @type {Array<any>} */
+    /** @typedef {import('$lib/services/aacService').AacSession & {
+     *     skill_id?: string, turn_count?: number, tool_calls?: number, tool_errors?: number
+     * }} HistoryRow */
+    /** @type {HistoryRow[]} */
     let sessions = $state([]);
     let loading = $state(true);
     let filter = $state('all');
@@ -15,7 +18,8 @@
 
     // --- Delete Session Confirmation Modal ---
     let showDeleteModal = $state(false);
-    /** @type {any | null} */
+    let deleteFailed = $state(false);
+    /** @type {HistoryRow | null} */
     let sessionToDelete = $state(null);
 
     let isMounted = true;
@@ -58,20 +62,22 @@
         return result;
     }
 
+    /** @param {string} iso */
     function formatDate(iso) {
         if (!iso) return '-';
-        const d = new Date(iso);
         const now = new Date();
         const today = now.toISOString().slice(0, 10);
         const dateStr = iso.slice(0, 10);
         const time = iso.slice(11, 16);
-        if (dateStr === today) return `Today ${time}`;
-        const yesterday = new Date(now - 86400000).toISOString().slice(0, 10);
-        if (dateStr === yesterday) return `Yesterday ${time}`;
+        if (dateStr === today) return `${$_('agent.history.today')} ${time}`;
+        const yesterday = new Date(now.getTime() - 86400000).toISOString().slice(0, 10);
+        if (dateStr === yesterday) return `${$_('agent.history.yesterday')} ${time}`;
         return `${dateStr} ${time}`;
     }
 
+    /** @param {string | undefined} skillId */
     function skillIcon(skillId) {
+        /** @type {Record<string, string>} */
         const icons = {
             'about-lamb': '🤖',
             'create-assistant': '➕',
@@ -80,15 +86,18 @@
             'test-and-evaluate': '🧪',
             'test-lti-tools': '🔗',
         };
-        return icons[skillId] || '💬';
+        return (skillId && icons[skillId]) || '💬';
     }
 
+    /** @param {HistoryRow} s */
     async function resumeSession(s) {
-        openTab(s.id, s.title || 'Session', s.assistant_id, s.skill_id);
+        openTab(s.id, s.title || $_('agent.history.session'), s.assistant_id, s.skill_id);
         await goto(`/agent?session=${s.id}`);
     }
 
-    async function removeSession(s) {
+    /** @param {HistoryRow} s */
+    function removeSession(s) {
+        deleteFailed = false;
         sessionToDelete = s;
         showDeleteModal = true;
     }
@@ -100,8 +109,10 @@
         sessionToDelete = null;
         try {
             await deleteSession(s.id);
-            await loadSessions();
-        } catch (_) { /* ignore */ }
+            if (isMounted) await loadSessions();
+        } catch {
+            if (isMounted) deleteFailed = true;
+        }
     }
 
     // Compute unique skills for filter dropdown
@@ -127,8 +138,12 @@
     <!-- Filters -->
     <div class="flex flex-wrap gap-3 mb-4">
         <div class="flex rounded-md border border-gray-300 text-sm overflow-hidden">
-            {#each [['all', 'All'], ['today', 'Today'], ['active', 'Active'], ['errors', 'Errors']] as [val, label]}
+            {#each [
+                ['all', $_('agent.history.all')], ['today', $_('agent.history.today')],
+                ['active', $_('agent.history.active')], ['errors', $_('agent.history.errors')]
+            ] as [val, label]}
                 <button
+                    aria-pressed={filter === val}
                     onclick={() => filter = val}
                     class="px-3 py-1.5 {filter === val ? 'bg-brand text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}"
                 >{label}</button>
@@ -136,9 +151,10 @@
         </div>
         <select
             bind:value={skillFilter}
+            aria-label={$_('agent.history.skill')}
             class="text-sm border border-gray-300 rounded-md px-2 py-1.5"
         >
-            <option value="">All skills</option>
+            <option value="">{$_('agent.history.allSkills')}</option>
             {#each uniqueSkills() as sk}
                 <option value={sk}>{sk}</option>
             {/each}
@@ -146,14 +162,19 @@
         <input
             type="text"
             bind:value={search}
-            placeholder="Search titles..."
+            aria-label={$_('agent.history.search')}
+            placeholder={$_('agent.history.search')}
             class="text-sm border border-gray-300 rounded-md px-3 py-1.5 w-48"
         >
     </div>
 
+    {#if deleteFailed}
+        <p role="alert" class="py-2 text-red-700">{$_('agent.history.deleteError')}</p>
+    {/if}
+
     <!-- Sessions table -->
     {#if loading}
-        <div class="text-center py-12 text-gray-400">Loading sessions...</div>
+        <div class="text-center py-12 text-gray-400">{$_('agent.history.loading')}</div>
     {:else if loadError}
         <div role="alert" class="py-6">
             {$_('aacSettings.historyLoadError')}
@@ -163,19 +184,19 @@
         </div>
     {:else}
         {@const filtered = filteredSessions()}
-        <div class="text-sm text-gray-500 mb-2">{filtered.length} sessions</div>
+        <div class="text-sm text-gray-500 mb-2">{$_('agent.history.count', { values: { count: filtered.length } })}</div>
         <div class="bg-white shadow rounded-lg border border-gray-200 overflow-hidden">
             <table class="w-full text-sm">
                 <thead>
                     <tr class="border-b text-left text-xs text-gray-500 uppercase tracking-wider bg-gray-50">
                         <th class="px-4 py-3"></th>
-                        <th class="px-4 py-3">Title</th>
-                        <th class="px-4 py-3">Skill</th>
-                        <th class="px-4 py-3 text-center">Turns</th>
-                        <th class="px-4 py-3 text-center">Tools</th>
-                        <th class="px-4 py-3 text-center">Errors</th>
-                        <th class="px-4 py-3">Updated</th>
-                        <th class="px-4 py-3">Actions</th>
+                        <th class="px-4 py-3">{$_('agent.history.sessionTitle')}</th>
+                        <th class="px-4 py-3">{$_('agent.history.skill')}</th>
+                        <th class="px-4 py-3 text-center">{$_('agent.history.turns')}</th>
+                        <th class="px-4 py-3 text-center">{$_('agent.history.tools')}</th>
+                        <th class="px-4 py-3 text-center">{$_('agent.history.errors')}</th>
+                        <th class="px-4 py-3">{$_('agent.history.updated')}</th>
+                        <th class="px-4 py-3">{$_('agent.history.actions')}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -195,16 +216,16 @@
                             <td class="px-4 py-3">
                                 <div class="flex gap-2">
                                     {#if s.status === 'active'}
-                                        <button onclick={() => resumeSession(s)} class="text-xs text-blue-600 hover:text-blue-800 font-medium">Resume</button>
+                                        <button onclick={() => resumeSession(s)} class="text-xs text-blue-600 hover:text-blue-800 font-medium">{$_('agent.history.resume')}</button>
                                     {/if}
-                                    <a href="/agent/history/{s.id}" class="text-xs text-gray-600 hover:text-gray-800">Review</a>
-                                    <button onclick={() => removeSession(s)} class="text-xs text-red-500 hover:text-red-700">Delete</button>
+                                    <a href="/agent/history/{s.id}" class="text-xs text-gray-600 hover:text-gray-800">{$_('agent.history.review')}</a>
+                                    <button onclick={() => removeSession(s)} class="text-xs text-red-500 hover:text-red-700">{$_('common.delete')}</button>
                                 </div>
                             </td>
                         </tr>
                     {/each}
                     {#if filtered.length === 0}
-                        <tr><td colspan="8" class="px-4 py-8 text-center text-gray-400 italic">No sessions match your filters.</td></tr>
+                        <tr><td colspan="8" class="px-4 py-8 text-center text-gray-400 italic">{$_('agent.history.noMatches')}</td></tr>
                     {/if}
                 </tbody>
             </table>
