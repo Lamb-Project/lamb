@@ -58,16 +58,20 @@ def test_authenticated_routes_scope_results_and_count_without_content(place):
         assert "private-token" not in str(raw) and "student@" not in str(raw)
 
 
-def test_service_counts_are_atomic_hourly_bounded_and_survive_prefix_changes(tmp_path):
+@pytest.mark.parametrize("journal", ["delete", "wal"])
+def test_service_counts_are_atomic_hourly_bounded_and_survive_prefix_changes(tmp_path, journal):
     for p in ("", "T_"):
         db = SimpleNamespace(table_prefix=p, get_connection=lambda: sqlite3.connect(tmp_path / "events.sqlite"))
         with closing(db.get_connection()) as c, c:
+            assert c.execute(f"PRAGMA journal_mode={journal}").fetchone()[0] == journal
             c.execute(f"CREATE TABLE {p}organizations(id INTEGER PRIMARY KEY, name TEXT, slug TEXT)")
             c.execute(f"INSERT INTO {p}organizations VALUES(1, 'Home', 'home')")
             log.create_schema(c.cursor(), p)
             log.create_schema(c.cursor(), p)
         with patch.object(log, "time", SimpleNamespace(time=lambda: 7200)):
-            with ThreadPoolExecutor(max_workers=3) as pool:
+            # The counter must add every committed write. Allow SQLite's normal five-second
+            # wait here so a slow runner cannot turn this into a test of the drop policy.
+            with patch.object(log, "_BUSY_TIMEOUT_MS", 5000), ThreadPoolExecutor(max_workers=3) as pool:
                 list(pool.map(lambda _: log.record(1, "model", db=db, status=429), range(12)))
             data = log.page(db, 1, limit=1, offset=0)
             assert data["total"] == 1 and data["occurrences"] == 12
@@ -79,6 +83,44 @@ def test_service_counts_are_atomic_hourly_bounded_and_survive_prefix_changes(tmp
             log.record(1, "model", db=db, status=429)
             with closing(db.get_connection()) as c:
                 assert c.execute(f"SELECT SUM(occurrences) FROM {p}service_incidents").fetchone()[0] == 2
+
+
+@pytest.mark.parametrize("journal", ["delete", "wal"])
+def test_busy_counter_preserves_the_request_error_and_recovers(tmp_path, caplog, journal):
+    path = tmp_path / "events.sqlite"
+    timeouts = []
+
+    class ObservedConnection(sqlite3.Connection):
+        def close(self):
+            # Inspect the actual connection setting without relying on wall-clock timing.
+            timeouts.append(self.execute("PRAGMA busy_timeout").fetchone()[0])
+            super().close()
+
+    db = SimpleNamespace(table_prefix="T_", get_connection=lambda: sqlite3.connect(path, factory=ObservedConnection))
+    failure = TimeoutError("private provider details")
+    with closing(sqlite3.connect(path)) as writer:
+        assert writer.execute(f"PRAGMA journal_mode={journal}").fetchone()[0] == journal
+        writer.execute("CREATE TABLE T_organizations(id INTEGER PRIMARY KEY, name TEXT, slug TEXT)")
+        writer.execute("INSERT INTO T_organizations VALUES(1, 'Home', 'home')")
+        log.create_schema(writer.cursor(), "T_")
+        writer.commit()
+        writer.execute("BEGIN IMMEDIATE")
+        with pytest.raises(TimeoutError) as caught:
+            with log.monitor(db, 1, "model"):
+                raise failure
+        assert caught.value is failure
+        assert timeouts == [100]
+        assert [r.getMessage() for r in caplog.records if r.name == log.__name__] == [
+            "Service incident counter could not be updated"
+        ]
+        assert "private provider details" not in caplog.text
+        assert writer.execute("SELECT COUNT(*) FROM T_service_incidents").fetchone()[0] == 0
+        writer.rollback()
+
+    log.record(1, "model", db=db, error=failure)
+    assert timeouts == [100, 100]
+    row, = log.page(db, 1, limit=1, offset=0)["items"]
+    assert row["occurrences"] == 1 and row["reason"] == "timeout"
 
 
 def test_health_may_succeed_before_the_real_request_fails(place):
