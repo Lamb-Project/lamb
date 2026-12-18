@@ -37,10 +37,13 @@
     }
     let history = $state(false);
     let historyLoading = $state(false);
+    let historyFailed = $state(false);
+    let historyRequest = 0;
     let sessions = $state([]);
     let error = $state('');
     let creating = $state(false);
     let filter = $state('');
+    /** @type {string | null} */
     let owner = null;
     /** @type {HTMLElement | undefined} */
     let panel;
@@ -111,10 +114,17 @@
         let wasBusy=false;
         const stopBusy=sidebarBusy.subscribe(value=>{if(wasBusy && !value) void refreshSelection(); wasBusy=value;});
         const unsubscribe = user.subscribe(value => {
-            if (owner && owner !== value.token) resetSidebar();
+            if (owner && owner !== value.token) {
+                historyRequest++;
+                sessions = [];
+                filter = '';
+                history = historyLoading = historyFailed = false;
+                error = '';
+                resetSidebar();
+            }
             owner = value.token;
         });
-        return () => { stopBusy(); window.removeEventListener('aac-new-conversation', startRequest); unsubscribe(); window.removeEventListener('resize', resize); window.visualViewport?.removeEventListener('resize', resize); window.visualViewport?.removeEventListener('scroll', resize); };
+        return () => { historyRequest++; stopBusy(); window.removeEventListener('aac-new-conversation', startRequest); unsubscribe(); window.removeEventListener('resize', resize); window.visualViewport?.removeEventListener('resize', resize); window.visualViewport?.removeEventListener('scroll', resize); };
     });
     async function newConversation(learningScenarioId = null) {
         if ($sidebarBusy || creating) return;
@@ -128,10 +138,21 @@
         finally { creating = false; }
     }
     async function showHistory() {
-        scenarioPicker=false; history = true; error = ''; historyLoading = true;
-        try { sessions = await getSessions(); }
-        catch (e) { error = e.message; }
-        finally { historyLoading = false; }
+        const request = ++historyRequest;
+        scenarioPicker = false;
+        history = true;
+        error = '';
+        historyLoading = true;
+        historyFailed = false;
+        sessions = [];
+        try {
+            const rows = await getSessions();
+            if (request === historyRequest) sessions = rows;
+        } catch {
+            if (request === historyRequest) historyFailed = true;
+        } finally {
+            if (request === historyRequest) historyLoading = false;
+        }
     }
     function resume(s) {
         if (showSession(s.id, s.display_title || s.title, s.assistant_id, s.skill_id)) history = false;
@@ -168,6 +189,14 @@
         </select>
         <div class="scenario-actions"><button class="scenario-start" disabled={creating} onclick={()=>newConversation(choice || null)}>{scenarioLabels.start}</button>
         <button class="scenario-cancel" disabled={creating} onclick={()=>scenarioPicker=false}>{scenarioLabels.cancel}</button></div></section>
+    {:else if history && historyFailed}
+        <section class="history">
+            <p role="alert">{$_('aacSettings.historyLoadError')}</p>
+            <div class="history-heading">
+                <button onclick={showHistory}>{$_('aacSettings.retryHistory')}</button>
+                <button onclick={() => history = false}>{$_('common.back')}</button>
+            </div>
+        </section>
     {:else if history}
     <section class="history">
         <div class="history-heading"><h2>{$_('legatusPanel.historyTitle')}</h2><button onclick={() => history = false}>{$_('legatusPanel.back')}</button></div>

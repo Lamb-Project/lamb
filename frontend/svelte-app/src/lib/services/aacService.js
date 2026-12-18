@@ -31,7 +31,16 @@ export async function getSkills() {
  * @returns {Promise<AacSession[]>}
  */
 export async function getSessions() {
-	return apiJson('/aac/sessions');
+	const rows = await apiJson('/aac/sessions');
+	// Both history views filter text and slice dates. An invalid reply must
+	// reach their retry controls before a partially usable list is rendered.
+	if (!Array.isArray(rows) || !rows.every(row =>
+		typeof row?.id === 'string' && row.id.trim() !== '' &&
+		[row.display_title, row.title, row.summary, row.created_at, row.updated_at].every(
+			value => value == null || typeof value === 'string'
+		)
+	)) throw new TypeError('Invalid LEGATUS conversation list');
+	return rows;
 }
 
 /**
