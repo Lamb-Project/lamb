@@ -53,6 +53,32 @@ def test_notebook_resume_and_revision_conflict(setup):
     assert result['kind'] == 'working_draft' and result['is_source_evidence'] is False
 
 
+def test_notebook_rejects_bad_read_ids_and_explains_how_to_keep_existing_sources(setup):
+    c, sid, _, store, _ = setup
+    url = f'/sessions/{sid}/notebook'
+    refs = store.sources([{'kind': 'upload', 'title': name, 'reference': f'4/{name}'}
+                          for name in ('one.txt', 'two.txt')])
+    reads = [store.document(ref['source_ref'], 'text', {})['read_id'] for ref in refs]
+    draft = {'name': 'scores', 'content': 'old', 'revision': 0}
+    with patch.object(api.document_sources, 'resolve', return_value=None):
+        saved = c.post(url, json=dict(draft, references=reads)).json()
+        assert saved['revision'] == 1 and sorted(reads) == saved['references']
+        update = dict(draft, content='corrected table', revision=1)
+        for bad in (reads[0][:-4], str(uuid4())):
+            error = c.post(url, json=dict(update, references=[reads[1], bad]))
+            assert error.status_code == 400
+            detail = error.json()['detail']
+            assert 'read IDs from this session' in detail and 'without --references' in detail
+            assert bad not in detail and reads[1] not in detail
+            assert store.read()['notes']['scores']['content'] == 'old'
+        repaired = c.post(url, json=update).json()
+        assert repaired['revision'] == 2 and repaired['references'] == saved['references']
+        assert store.read()['notes']['scores']['content'] == 'corrected table'
+    with patch.object(api.document_sources, 'resolve', side_effect=PermissionError('Source revoked')):
+        assert c.post(url, json=dict(draft, revision=2)).status_code == 403
+        assert store.read()['notes']['scores']['revision'] == 2
+
+
 def test_workspace_identity_and_session_api_isolation(setup):
     c, sid, auth, store, manager = setup
     store.note('private', 'private contents', 0, [])
