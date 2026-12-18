@@ -10,16 +10,27 @@ from pathlib import Path
 import config
 
 
-def replace_string(text: str, key: str, value: str) -> tuple[str, int]:
-    pattern = rf"([\"']?{re.escape(key)}[\"']?\s*:\s*)(?:'[^']*'|\"[^\"]*\")"
-    replacement = rf"\1{json.dumps(value)}"
-    return re.subn(pattern, replacement, text, count=1)
+# config.js is an object literal with comments, or JSON written below. Consume
+# comments and complete strings so examples cannot capture a real setting.
+_STRING = r"""(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")"""
+_SETTING = re.compile(
+    rf"""//[^\r\n]* | /\*[\s\S]*?\*/
+         | (?P<name>{_STRING}|[A-Za-z_$][\w$]*) \s*:\s* (?P<value>{_STRING}|true\b|false\b)
+         | {_STRING}""",
+    re.VERBOSE,
+)
 
 
-def replace_bool(text: str, key: str, value: bool) -> tuple[str, int]:
-    pattern = rf"([\"']?{re.escape(key)}[\"']?\s*:\s*)(?:true|false)"
-    replacement = rf"\1{'true' if value else 'false'}"
-    return re.subn(pattern, replacement, text, count=1)
+def replace_setting(text: str, key: str, value: str | bool) -> tuple[str, int]:
+    for match in _SETTING.finditer(text):
+        name = match["name"]
+        if not name or name.strip("'\"") != key:
+            continue
+        if isinstance(value, bool) != (match["value"] in ("true", "false")):
+            continue
+        start, end = match.span("value")
+        return text[:start] + json.dumps(value) + text[end:], 1
+    return text, 0
 
 
 def patch_frontend_config() -> None:
@@ -51,14 +62,14 @@ def patch_frontend_config() -> None:
 
     text = config_js_path.read_text(encoding="utf-8")
     updates = [
-        ("baseUrl", base_url, replace_string),
-        ("lambServer", lamb_server, replace_string),
-        ("enableDebugMode", enable_debug, replace_bool),
-        ("enableLibraries", enable_libraries, replace_bool),
+        ("baseUrl", base_url),
+        ("lambServer", lamb_server),
+        ("enableDebugMode", enable_debug),
+        ("enableLibraries", enable_libraries),
     ]
 
-    for key, value, replacer in updates:
-        text, changed = replacer(text, key, value)
+    for key, value in updates:
+        text, changed = replace_setting(text, key, value)
         if changed == 0:
             print(f"Warning: key '{key}' not found in {config_js_path}")
 
