@@ -40,7 +40,67 @@ def authority(key, args, payload, *, options=None):
     return None
 
 
-def require_current_authority(auth, origin):
+def _require_analysis_sources(auth, assistant_id, command, payload):
+    """Check all sources in the saved result, even for a pointer into just one row."""
+    import sqlite3
+    from fastapi import HTTPException
+    from creator_interface.analytics_router import analytics_service, get_anonymize_setting
+    from lamb.services.activity_analysis import AnalysisStore
+
+    denied = 'Saved analysis sources changed or cannot be verified. Request a fresh analysis read.'
+    data = payload.get('data') if isinstance(payload, dict) else None
+    references = []
+    try:
+        if command in ('analytics.report', 'analytics.reports'):
+            # The list contains summaries only. Resolve immutable reports in the
+            # original assistant and organization to retrieve their actual sources.
+            store = AnalysisStore()
+            reports = data if command == 'analytics.reports' else [data]
+            if not isinstance(reports, list):
+                raise PermissionError(denied)
+            for summary in reports:
+                report = store.get(auth, assistant_id, summary['id'])
+                references.extend(report['evidence'])
+        elif command == 'analytics.analysis-context':
+            if data['assistant_id'] != assistant_id or not isinstance(data['conversations'], list):
+                raise PermissionError(denied)
+            for chat in data['conversations']:
+                references.append({'source': chat['source'], 'chat_id': chat['chat_id'],
+                                   'identified': bool(chat.get('originator'))})
+            if [(r['source'], r['chat_id']) for r in references] != [
+                    (r['source'], r['chat_id']) for r in data['evidence']]:
+                raise PermissionError(denied)
+        elif command in ('analytics.chats', 'analytics.chat-detail'):
+            anonymize = get_anonymize_setting(auth.organization)
+            if command == 'analytics.chat-detail':
+                # The detail endpoint omits source. Only Creator chats have a user id.
+                user = data['user']
+                chats = [{'id': data['id'], 'source': 'activity' if user['id'] is None else 'lamb_internal',
+                          'user_id': user['id'], 'user_name': user.get('name'), 'user_email': user.get('email')}]
+            else:
+                chats = data['chats']
+            if not isinstance(chats, list):
+                raise PermissionError(denied)
+            for chat in chats:
+                named = bool(chat.get('user_name'))
+                if anonymize:
+                    user_id = chat.get('user_id')
+                    if chat.get('user_email') or (chat['source'] == 'activity' and (named or user_id)):
+                        raise PermissionError(denied)
+                    if chat['source'] == 'lamb_internal' and (user_id or named):
+                        if (not isinstance(user_id, str) or not user_id.startswith('Creator_')
+                                or not user_id[8:].isdecimal() or chat.get('user_name') != user_id):
+                            raise PermissionError(denied)
+                references.append({'source': chat['source'], 'chat_id': chat['id'], 'identified': named})
+        else:
+            raise PermissionError(denied)
+        if not analytics_service.for_auth(auth).can_read_references(assistant_id, references):
+            raise PermissionError(denied)
+    except (HTTPException, sqlite3.Error, KeyError, TypeError, AttributeError, ValueError):
+        raise PermissionError(denied) from None
+
+
+def require_current_authority(auth, origin, *, payload=None):
     key = origin['command']
     proof = origin.get('authority')
     if not isinstance(proof, dict) or proof.get('version') != 1:
@@ -60,6 +120,7 @@ def require_current_authority(auth, origin):
             from creator_interface.analytics_router import check_assistant_access_for_analytics
             if check_assistant_access_for_analytics(auth, resource['id']) != 'full':
                 raise PermissionError('Analysis evidence requires current full analytics access')
+            _require_analysis_sources(auth, resource['id'], key, payload)
             continue
         access = (auth.can_access_assistant(resource['id']) if expected == 'assistant'
                   else auth.can_access_kb(str(resource['id'])))

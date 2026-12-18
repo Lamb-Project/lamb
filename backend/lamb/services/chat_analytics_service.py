@@ -66,6 +66,49 @@ class ChatAnalyticsService:
         from lamb.teacher_access import level
         return level(auth, int(assistant_id)) == "activity"
 
+    def can_read_references(self, assistant_id, references):
+        """Check evidence in batches without retrieving or parsing the transcripts."""
+        if not isinstance(references, list):
+            return False
+        groups = {'activity': set(), 'lamb_internal': set()}
+        identified = set()
+        for ref in references:
+            if not isinstance(ref, dict):
+                return False
+            source, chat_id = ref.get('source'), ref.get('chat_id')
+            if source not in ('activity', 'lamb_internal') or not isinstance(chat_id, str) or not chat_id:
+                return False
+            groups[source].add(chat_id)
+            if source == 'activity' and ref.get('identified'):
+                identified.add(chat_id)
+        if not references:
+            return True
+        if not getattr(self, 'reviewer', None):
+            return False
+        if groups['lamb_internal'] and self._creator_chats_hidden(assistant_id):
+            return False
+        p = self.lamb_db.table_prefix
+        condition, args = self._activity_filter()
+        with closing(self.lamb_db.get_connection()) as db:
+            db.execute('BEGIN')
+            for source, keys in groups.items():
+                ids = list(keys)
+                for start in range(0, len(ids), 400):
+                    batch = ids[start:start + 400]
+                    match = ','.join('?' for _ in batch)
+                    params = [assistant_id, *batch]
+                    if source == 'activity':
+                        sql = f"""SELECT c.id, c.display_name FROM {p}activity_chat_reports c
+                                  WHERE c.assistant_id=? AND c.id IN ({match}) AND {condition}"""
+                        params.extend(args)
+                    else:
+                        sql = f"SELECT id, NULL FROM {p}lamb_chats WHERE assistant_id=? AND id IN ({match})"
+                    visible = {key for key, name in db.execute(sql, params)
+                               if source != 'activity' or key not in identified or name}
+                    if visible != set(batch):
+                        return False
+        return True
+
     def analysis_inventory(self, assistant_id, start_date=None, end_date=None, limit=20):
         """Bounded two-source sample with uncapped counts and explicit source failures."""
         from contextlib import closing

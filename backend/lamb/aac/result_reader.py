@@ -28,7 +28,7 @@ def read_result(auth, identity, path='', offset=0):
         runtime = MoodleRuntime(ConnectionStore(database(), auth.organization['id'], auth.user['id']))
         runtime.validate_result_binding(binding,key)
     else:
-        require_current_authority(auth, stored['origin'])
+        require_current_authority(auth, stored['origin'], payload=stored['payload'])
     notes = {}
     if binding:
         # Rebuilt from the harness-written origin selector and the canonical
@@ -38,6 +38,6 @@ def read_result(auth, identity, path='', offset=0):
     reserve = len(encode({'field_notes': notes})) if notes else 0
     result = page(stored,path,offset,reserve)
     if binding: runtime.validate_result_binding(binding,key)
-    else: require_current_authority(auth, stored['origin'])
+    else: require_current_authority(auth, stored['origin'], payload=stored['payload'])
     if notes: result['field_notes'] = notes
     return result
