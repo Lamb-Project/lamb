@@ -6,6 +6,7 @@ Contains reusable functions for rubric operations, separate from HTTP endpoints.
 import json
 import uuid
 import time
+from fractions import Fraction
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 
@@ -630,6 +631,29 @@ def generate_rubric_markdown(rubric_data: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+_POINTS_FORMULA = "points = (level_score / criterion_maximum) × (weight / 100) × maxScore"
+_POINTS_RULE = (
+    "Use the selected level's weighted points for each criterion. Add those points once. "
+    "Each criterion has its own highest level score. The points already include the weight. "
+    "Keep fractions exact until the total. A scale with no positive maximum contributes zero "
+    "and should be flagged for teacher review."
+)
+
+
+def _criterion_points(criterion, max_score):
+    """Provide the model exact contributions, even when criteria use different scales."""
+    scores = [level.get('score', 0) for level in criterion.get('levels', [])]
+    maximum = max(scores, default=0)
+    available = Fraction(str(max_score)) * Fraction(str(criterion.get('weight', 0))) / 100
+    levels = []
+    for score in scores:
+        points = available * Fraction(str(score)) / Fraction(str(maximum)) if maximum > 0 else Fraction(0)
+        # Prefer readable decimals. Keep an exact fraction for repeating values.
+        short = format(float(points), '.12g')
+        levels.append({'score': score, 'points': short if Fraction(short) == points else str(points)})
+    return {'name': criterion.get('name', 'Unnamed'), 'maximum': maximum, 'levels': levels}
+
+
 def generate_rubric_evaluation_markdown(rubric_data: Dict[str, Any]) -> str:
     """
     Generate Markdown representation of a rubric optimized for LLM evaluation context.
@@ -656,16 +680,6 @@ def generate_rubric_evaluation_markdown(rubric_data: Dict[str, Any]) -> str:
     scoring_type = rubric_data.get('scoringType', 'points')
     max_score = rubric_data.get('maxScore', 10)
     criteria = rubric_data.get('criteria', [])
-    
-    # Determine max level score from the rubric
-    max_level_score = 4  # default
-    if criteria and criteria[0].get('levels'):
-        level_scores = [level.get('score', 0) for level in criteria[0]['levels']]
-        if level_scores:
-            max_level_score = max(level_scores)
-    
-    # Calculate scaling factor
-    scaling_factor = max_score / max_level_score if max_level_score > 0 else 1
     
     # Header
     lines.append(f"# EVALUATION RUBRIC: {title}")
@@ -697,18 +711,9 @@ def generate_rubric_evaluation_markdown(rubric_data: Dict[str, Any]) -> str:
     # Step 1: Evaluate criteria
     lines.append("### Step 1: Evaluate Each Criterion")
     lines.append("")
-    lines.append("For each criterion below, read the student work and select the performance level")
-    lines.append("that best describes it. Each level has a **score value** (higher = better):")
+    lines.append("Select the level that best matches the work for each criterion. Use its own labels and scores.")
     lines.append("")
-    
-    # Get unique levels from first criterion to show score meanings
-    if criteria and criteria[0].get('levels'):
-        for level in sorted(criteria[0]['levels'], key=lambda x: x.get('score', 0), reverse=True):
-            score = level.get('score', 0)
-            label = level.get('label', f'Level {score}')
-            lines.append(f"- **{score}** = {label}")
-    lines.append("")
-    
+
     # Step 2: Weights
     lines.append("### Step 2: Apply Weights")
     lines.append("")
@@ -719,14 +724,11 @@ def generate_rubric_evaluation_markdown(rubric_data: Dict[str, Any]) -> str:
     # Step 3: Calculate
     lines.append("### Step 3: Calculate Final Score")
     lines.append("")
-    lines.append("Use this formula:")
+    lines.append(_POINTS_RULE)
     lines.append("")
-    lines.append("```")
-    lines.append(f"Final Score = Σ (level_score × weight% / 100) × {scaling_factor:.2f}")
-    lines.append("```")
+    lines.append(_POINTS_FORMULA)
     lines.append("")
-    lines.append(f"Where {scaling_factor:.2f} = maxScore ({max_score}) ÷ max_level_score ({max_level_score})")
-    lines.append("")
+
     lines.append(f"**Maximum possible score: {max_score}** (Scoring type: {scoring_type})")
     lines.append("")
     
@@ -759,19 +761,16 @@ def generate_rubric_evaluation_markdown(rubric_data: Dict[str, Any]) -> str:
         desc = criterion.get('description', '')
         
         lines.append(f"### {i}. {name}")
-        lines.append(f"**Weight: {weight}%** — {desc}")
+        lines.append(f"**Weight: {weight}%**. {desc}")
         lines.append("")
-        lines.append("| Score | Level | Description |")
-        lines.append("|-------|-------|-------------|")
-        
-        # Sort levels by score descending (highest first)
-        levels = sorted(criterion.get('levels', []), key=lambda x: x.get('score', 0), reverse=True)
-        for level in levels:
-            score = level.get('score', 0)
+        lines.append("| Score | Weighted points | Level | Description |")
+        lines.append("|-------|-----------------|-------|-------------|")
+        table = _criterion_points(criterion, max_score)
+        rows = zip(criterion.get('levels', []), table['levels'])
+        for level, row in sorted(rows, key=lambda pair: pair[1]['score'], reverse=True):
             label = level.get('label', '')
             level_desc = level.get('description', '')
-            lines.append(f"| {score} | {label} | {level_desc} |")
-        
+            lines.append(f"| {row['score']} | {row['points']} | {label} | {level_desc} |")
         lines.append("")
     
     lines.append("---")
@@ -784,7 +783,7 @@ def generate_rubric_evaluation_markdown(rubric_data: Dict[str, Any]) -> str:
     lines.append("")
     lines.append("### Criterion Evaluations")
     lines.append("For each criterion, provide:")
-    lines.append("- **[Criterion Name]**: [Selected Level Label] (Score: X/{})".format(max_level_score))
+    lines.append("- **[Criterion Name]**: [Selected Level Label] (Score: [level score]/[criterion maximum])")
     lines.append("- **Justification**: Brief explanation referencing specific aspects of the student work")
     lines.append("")
     lines.append("### Score Calculation")
@@ -792,8 +791,7 @@ def generate_rubric_evaluation_markdown(rubric_data: Dict[str, Any]) -> str:
     lines.append("```")
     for criterion in criteria:
         name = criterion.get('name', 'Criterion')
-        weight = criterion.get('weight', 0)
-        lines.append(f"- {name}: [score] × {weight/100:.2f} × {scaling_factor:.2f} = [points]")
+        lines.append(f"- {name}: [weighted points from the selected level]")
     lines.append(f"- TOTAL: [sum] / {max_score}")
     lines.append("```")
     lines.append("")
@@ -826,41 +824,20 @@ def generate_rubric_evaluation_json(rubric_data: Dict[str, Any]) -> str:
     scoring_type = rubric_data.get('scoringType', 'points')
     criteria = rubric_data.get('criteria', [])
     
-    # Determine max level score from the rubric
-    max_level_score = 4  # default
-    level_score_meanings = {}
-    
-    if criteria and criteria[0].get('levels'):
-        levels = criteria[0]['levels']
-        level_scores = [level.get('score', 0) for level in levels]
-        if level_scores:
-            max_level_score = max(level_scores)
-        
-        # Build level score meanings from first criterion (assuming consistent across criteria)
-        for level in sorted(levels, key=lambda x: x.get('score', 0), reverse=True):
-            score = level.get('score', 0)
-            label = level.get('label', f'Level {score}')
-            level_score_meanings[str(score)] = label
-    
-    # Calculate scaling factor
-    scaling_factor = max_score / max_level_score if max_level_score > 0 else 1
-    
     # Build the evaluation context wrapper
     evaluation_context = {
         "evaluation_instructions": {
             "purpose": "Use this rubric to evaluate student work. For each criterion, select the performance level that best matches the student's work based on the level descriptions.",
             "scoring_system": {
-                "level_scores": level_score_meanings,
-                "level_score_meaning": f"Each performance level has a score value from 1 (lowest) to {max_level_score} (highest). Assign the score of the level that best matches the student work.",
+                "criterion_points": [_criterion_points(c, max_score) for c in criteria],
+                "level_score_meaning": "Use each criterion's own labels and scores in the rubric.",
                 "weights": {
                     "meaning": "Each criterion has a weight expressed as a percentage. Weights indicate relative importance and sum to 100%.",
                     "sum_to": 100
                 },
                 "formula": {
-                    "description": "Calculate final score using weighted average scaled to maxScore",
-                    "formula": f"final_score = Σ(criterion_score × criterion_weight / 100) × {scaling_factor:.2f}",
-                    "scaling_factor": round(scaling_factor, 2),
-                    "scaling_explanation": f"maxScore ({max_score}) ÷ max_level_score ({max_level_score}) = {scaling_factor:.2f}"
+                    "description": _POINTS_RULE,
+                    "formula": _POINTS_FORMULA
                 },
                 "max_score": max_score,
                 "scoring_type": scoring_type
