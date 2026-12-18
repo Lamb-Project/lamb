@@ -65,12 +65,13 @@ visible. Get the teacher's corrections before saving.
    Cover strong work, a claim without evidence, a missed instruction or
    a borderline case. Ask what to change. Keep student identities and
    actual student work out of examples.
-   Keep the condition and the teacher's exact words together. If a
-   correction could fit several situations, ask one short question
-   before saving. For instance, should the phrase apply to a missing
-   command, missing output, or either? Check a case where one is present
-   and the other is absent. When the teacher has already specified the
-   condition, use it without asking again.
+   Keep the condition and the teacher's exact words together. If the
+   teacher gives a sentence without a condition, ask when to use it
+   before saving, even if the wording suggests one likely situation.
+   For instance, should it apply to a missing command, missing output,
+   or either? Ask this before asking about other details. Wait for the
+   teacher to choose. If they already supplied the condition, keep it
+   and check a case where one item is present and the other is absent.
 4. Ask how to handle partial credit, rounding and exceptions if unclear.
    Write down the teacher's grading policy in plain language. Do not make
    one up. Keep it consistent with the criterion weights and score scale.
@@ -105,8 +106,10 @@ silently change it.
 
 ## Test before use
 
-Offer two or three short, invented submissions covering strong, weak and
-non-compliant work. With test-and-evaluate, agree on expectations. If
+In your first reply after saving, offer to test the evaluator before use.
+For example, “Shall we try a complete answer, a partial answer and one
+off topic? We can compare both the feedback and the proposed marks.”
+Use invented submissions. With test-and-evaluate, agree on expectations. If
 the teacher changes a rule now, compare it with the saved evaluator
 and bound rubric before running cases. Explain the discrepancy. A new
 test expectation alone cannot change the evaluator. Propose the smallest

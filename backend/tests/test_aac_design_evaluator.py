@@ -107,6 +107,17 @@ async def test_exact_assignment_and_only_one_dynamic_rubric_through_shell():
     assert EvaluatorClient._extract_score_and_feedback(reply)['score'] == 7.5
 
 
+def test_feedback_scope_and_trial_offer_survive_a_workflow_change(pack):
+    # Saving the new rubric and checking the assistant can switch workflows.
+    # These two teacher checkpoints must remain in the session instructions.
+    persona = " ".join(pack.text("persona.md").split())
+    design = " ".join(load_skill("design-evaluator", {"language": "English"}, pack.skills_dir)["prompt"].split())
+    assert "ask which situations" in persona and "after saving the evaluator" in persona
+    assert "offer a short test" in persona and "invented" in persona
+    assert "even if the wording suggests" in design
+    assert "before saving" in design and "first reply after saving" in design
+
+
 def test_feedback_conditions_travel_from_design_to_testing(pack):
     context = {"assistant_id": "42", "language": "English"}
     design = load_skill("design-evaluator", context.copy(), pack.skills_dir)["prompt"]
