@@ -53,6 +53,8 @@ def test_receipt_and_report_survive_another_store(fixture):
     receipt = store.prepare(auth, 7, service, scenario=scenario)
     assert len(receipt['conversations']) == 2
     assert receipt['coverage']['total_conversations'] == 4
+    assert 'visible to the requesting user' in receipt['limitations'][0]
+    assert not any('No conversations are visible' in note for note in receipt['limitations'])
     assert not receipt['coverage']['exhaustive']
     assert receipt['full_audit']
     assert receipt['metrics']['messages_by_role'] == {'user': 2, 'assistant': 2}
@@ -109,6 +111,8 @@ def test_empty_unavailable_truncated_and_dimensions(fixture):
     service.analysis_inventory.return_value = {'chats': [], 'total': 0, 'sources_complete': True}
     empty = store.prepare(auth, 7, service, dimensions=['learning'])
     assert empty['coverage']['exhaustive']
+    assert 'No conversations are visible to you' in empty['limitations'][0]
+    assert 'other classes' in empty['limitations'][0]
     assert empty['metrics']['user_prompt_characters']['median'] is None
     assert not empty['full_audit']
     service.analysis_inventory.return_value = {'error': 'database offline', 'total': 0}
@@ -219,6 +223,7 @@ def test_native_report_outage_in_one_real_database_distinguishes_empty_from_unkn
     assert coverage['unavailable_sources'] == ['activity'] and coverage['available_by_source'] == {'lamb_internal': 0}
     assert coverage['source_status'] == {'lamb_internal': 'available', 'activity': 'unavailable'}
     assert coverage['total_conversations'] == 0 and 'overall total is unknown' in receipt['limitations'][0]
+    assert not any('No conversations are visible' in note for note in receipt['limitations'])
     saved = store.save_report(auth, 7, receipt['id'], 'Partial', 'No conclusion about class activity.', [])
     blocked.add('QA_lamb_chats')
     with pytest.raises(HTTPException) as exc:
