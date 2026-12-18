@@ -73,11 +73,11 @@ class ChatImportTests(unittest.TestCase):
                 CREATE TABLE X_lti_activities(id INTEGER PRIMARY KEY,organization_id,activity_name TEXT,
                     identify_chat_originator INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE X_lti_activity_assistants(activity_id,assistant_id);
-                CREATE TABLE X_assistants(id INTEGER PRIMARY KEY,organization_id);
+                CREATE TABLE X_assistants(id INTEGER PRIMARY KEY,organization_id,owner TEXT);
                 CREATE TABLE X_prompt_filter_states(chat_id,assistant_id,owner,organization_id,system_prompt,definition);
                 INSERT INTO X_lti_activity_users (id,activity_id,owi_user_id) VALUES (11,1,'origin');
                 INSERT INTO X_lti_activities (id,organization_id,activity_name) VALUES (1,9,'Seminar');
-                INSERT INTO X_assistants VALUES (7,9);
+                INSERT INTO X_assistants VALUES (7,9,'teacher@example.invalid');
                 INSERT INTO X_lti_activity_assistants VALUES (1,7);
             """)
             migrate(c.cursor(), "X_")
@@ -513,8 +513,6 @@ class ChatImportTests(unittest.TestCase):
             """)
         with sqlite3.connect(self.new) as c:
             c.executescript("""
-                ALTER TABLE X_assistants ADD COLUMN owner TEXT;
-                UPDATE X_assistants SET owner='teacher@example.invalid';
                 CREATE TABLE X_assistant_publish(assistant_id,group_id,group_name);
                 INSERT INTO X_assistant_publish VALUES (7,'Algebra','Algebra');
                 CREATE TABLE X_Creator_users(id INTEGER PRIMARY KEY,organization_id,user_email);
@@ -554,11 +552,27 @@ class ChatImportTests(unittest.TestCase):
         self.assertEqual(result["review_unmatched_publication_group"], 1)
         self.assertNotIn("grants_imported", result)
 
+    def test_a_missing_owner_holds_even_a_single_assistant_until_repaired(self):
+        for owner in (None, "", "   "):
+            with self.subTest(owner=owner):
+                with sqlite3.connect(self.new) as db:
+                    db.execute("UPDATE X_assistants SET owner=? WHERE id=7", (owner,))
+                for flags in ([], ["--apply"]):
+                    result = self.command(*flags, status=2)
+                    self.assertEqual(result["review_unknown_assistant_owner"], 1)
+                with sqlite3.connect(self.new) as db:
+                    for table in ("conversations", "chat_imports", "activity_conversations",
+                                  "conversation_prompts", "attachment_blobs"):
+                        self.assertEqual(db.execute(f"SELECT count(*) FROM X_{table}").fetchone()[0], 0)
+        with sqlite3.connect(self.new) as db:
+            db.execute("UPDATE X_assistants SET owner='teacher@example.invalid' WHERE id=7")
+        self.assertEqual(self.command("--apply")["imported"], 1)
+        self.assertEqual(self.command("--apply")["already_imported"], 1)
+
     def test_multi_assistant_history_retains_each_prompt_only_under_a_common_owner(
         self,
     ):
         with sqlite3.connect(self.new) as c:
-            c.execute("ALTER TABLE X_assistants ADD COLUMN owner")
             c.execute("UPDATE X_assistants SET owner='teacher-a'")
             c.execute("INSERT INTO X_assistants VALUES (8,9,'teacher-b')")
             c.execute("INSERT INTO X_lti_activity_assistants VALUES (1,8)")
@@ -1114,9 +1128,9 @@ class ChatImportTests(unittest.TestCase):
                     consent_given_at INTEGER, last_access_at INTEGER, access_count INTEGER NOT NULL DEFAULT 0,
                     is_instructor INTEGER NOT NULL DEFAULT 0, created_at INTEGER);
                 CREATE TABLE X_lti_activity_assistants(activity_id, assistant_id);
-                CREATE TABLE X_assistants(id INTEGER PRIMARY KEY, organization_id);
+                CREATE TABLE X_assistants(id INTEGER PRIMARY KEY, organization_id, owner TEXT);
                 INSERT INTO X_lti_activities VALUES (1, 9, 'Seminar', 1);
-                INSERT INTO X_assistants VALUES (7, 9);
+                INSERT INTO X_assistants VALUES (7, 9, 'teacher@example.invalid');
                 INSERT INTO X_lti_activity_assistants VALUES (1, 7);
                 -- Before the change the LMS sent its user id for the name; after it, the username.
                 INSERT INTO X_lti_activity_users VALUES
