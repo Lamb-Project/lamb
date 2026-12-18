@@ -1,6 +1,7 @@
 <!-- src/lib/components/assistants/AssistantForm.svelte -->
 <script>
- import { clearWorkspaceDirty } from '$lib/services/frontendManage';
+	import { onDestroy } from 'svelte';
+	import { clearWorkspaceDirty } from '$lib/services/frontendManage';
 	import { _, locale } from '$lib/i18n';
 	import { promptStarter, followsPluginDefault } from './logic/promptStarters.js';
 	import { assistantConfigStore } from '$lib/stores/assistantConfigStore';
@@ -24,9 +25,6 @@
 	// Track mount status so async fetches that resolve after the user
 	// navigates away don't write state to a destroyed component. (#352, M13)
 	let isMounted = true;
-	// One editor can be reused for another assistant before a save returns.
-	let editorVersion = 0;
-	let unconfirmedSave = $state(false);
 	$effect(() => {
 		return () => { isMounted = false; };
 	});
@@ -41,6 +39,11 @@
 
 	// --- Reactive form state (extracted to hook) ---
 	const form = createAssistantFormState();
+
+	// One editor can be reused for another assistant before a save returns.
+	let editorVersion = 0;
+	let unconfirmedSave = $state(false);
+	onDestroy(() => { editorVersion++; });
 
 	// --- Derived values (component-level, depend on store) ---
 	let availableModels = $derived(modelChoices($assistantConfigStore?.systemCapabilities, form.selectedConnector));
@@ -260,10 +263,10 @@
 	 */
 	async function handleSubmit(event) {
 		event.preventDefault();
-		if (!isMounted || form.formLoading) return;
+		if (form.formLoading) return;
 		const submittedForm = event.currentTarget;
 		const version = editorVersion;
-		const isCurrent = () => isMounted && version === editorVersion;
+		const isCurrent = () => version === editorVersion;
 		unconfirmedSave = false;
 		form.formError = '';
 		form.successMessage = '';
