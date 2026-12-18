@@ -319,7 +319,7 @@
         ltiActivitiesError = null;
         try {
             const token = localStorage.getItem('userToken');
-            if (!token) throw new Error('Not authenticated');
+            if (!token) throw new Error($_('organizationAdmin.errors.login'));
             const params = targetOrgSlug ? `?org=${targetOrgSlug}` : '';
             const url = getApiUrl(`/lti-activities${params}`);
             const response = await axios.get(url, {
@@ -327,7 +327,7 @@
             });
             ltiActivities = response.data.activities || [];
         } catch (err) {
-            ltiActivitiesError = err?.response?.data?.detail || err.message || 'Failed to load LTI activities';
+            ltiActivitiesError = err?.response?.data?.detail || err.message || $_('organizationAdmin.errors.activities');
         } finally {
             isLoadingLtiActivities = false;
         }
@@ -339,7 +339,7 @@
         const newStatus = activity.status === 'active' ? 'disabled' : 'active';
         try {
             const token = localStorage.getItem('userToken');
-            if (!token) throw new Error('Not authenticated');
+            if (!token) throw new Error($_('organizationAdmin.errors.login'));
             const params = targetOrgSlug ? `?org=${targetOrgSlug}` : '';
             await axios.put(getApiUrl(`/lti-activities/${activity.id}${params}`), 
                 { status: newStatus },
@@ -351,10 +351,13 @@
                 ltiActivities[idx] = { ...ltiActivities[idx], status: newStatus };
                 ltiActivities = [...ltiActivities]; // trigger reactivity
             }
-            ltiActivitiesSuccess = `Activity "${activity.activity_name || activity.resource_link_id}" ${newStatus === 'active' ? 'enabled' : 'disabled'}.`;
+            const name = activity.activity_name || activity.resource_link_id;
+            ltiActivitiesSuccess = newStatus === 'active'
+                ? $_('organizationAdmin.status.enabled', { values: { name } })
+                : $_('organizationAdmin.status.disabled', { values: { name } });
             setTimeout(() => { ltiActivitiesSuccess = null; }, 3000);
         } catch (err) {
-            ltiActivitiesError = err?.response?.data?.detail || err.message || 'Failed to update activity';
+            ltiActivitiesError = err?.response?.data?.detail || err.message || $_('organizationAdmin.errors.activity');
         }
     }
 
@@ -409,7 +412,7 @@
             if (enabledModels.length > 0) {
                 // Auto-select first enabled model as default
                 newApiSettings.default_models[modalProviderName] = enabledModels[0];
-                addPendingChange(`Default model auto-corrected for ${modalProviderName}`);
+                addPendingChange($_('organizationAdmin.changes.corrected', { values: { provider: modalProviderName } }));
             } else {
                 // No models enabled, clear default
                 newApiSettings.default_models[modalProviderName] = "";
@@ -417,15 +420,27 @@
         } else if (!currentDefault && enabledModels.length > 0) {
             // No default set but models are enabled, auto-select first one
             newApiSettings.default_models[modalProviderName] = enabledModels[0];
-            addPendingChange(`Default model set for ${modalProviderName}`);
+            addPendingChange($_('organizationAdmin.changes.set', { values: { provider: modalProviderName } }));
         }
 
         // Ensure default_models is reactive
         newApiSettings.default_models = { ...newApiSettings.default_models };
 
         // Track this as a pending change
-        addPendingChange(`Model selection updated for ${modalProviderName}`);
+        addPendingChange($_('organizationAdmin.changes.selection', { values: { provider: modalProviderName } }));
         closeModelModal();
+    }
+
+    /** @param {string} status */
+    function providerLabel(status) {
+        switch (status) {
+            case 'working': return $_('organizationAdmin.overview.working');
+            case 'partial': return $_('organizationAdmin.overview.partial');
+            case 'not_configured': return $_('organizationAdmin.overview.notSet');
+            case 'error': return $_('common.error');
+            case 'unknown': return $_('common.unknown');
+            default: return status;
+        }
     }
 
     // Change tracking functions
@@ -535,7 +550,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             const apiUrl = targetOrgSlug 
@@ -557,13 +572,13 @@
             if (err instanceof Error && err.message.startsWith('Session expired')) return;
             console.error('Error fetching dashboard:', err);
             if (isAxiosError(err) && err.response?.status === 403) {
-                error = 'Access denied. Organization admin privileges required.';
+                error = $_('organizationAdmin.errors.denied');
             } else if (isAxiosError(err) && err.response?.data?.detail) {
                 error = err.response.data.detail;
             } else if (err instanceof Error) {
                 error = err.message;
             } else {
-                error = 'An unknown error occurred while fetching dashboard.';
+                error = $_('organizationAdmin.errors.dashboard');
             }
             dashboardData = null;
         } finally {
@@ -576,7 +591,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             const signupUrl = targetOrgSlug 
@@ -617,7 +632,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             const apiUrl = targetOrgSlug 
@@ -642,13 +657,13 @@
             if (err instanceof Error && err.message.startsWith('Session expired')) return;
             console.error('Error fetching users:', err);
             if (isAxiosError(err) && err.response?.status === 403) {
-                usersError = 'Access denied. Organization admin privileges required.';
+                usersError = $_('organizationAdmin.errors.denied');
             } else if (isAxiosError(err) && err.response?.data?.detail) {
                 usersError = err.response.data.detail;
             } else if (err instanceof Error) {
                 usersError = err.message;
             } else {
-                usersError = 'An unknown error occurred while fetching users.';
+                usersError = $_('organizationAdmin.errors.users');
             }
             orgUsers = [];
             usersLoaded = true; // Mark as loaded even on error to prevent infinite loops
@@ -773,7 +788,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             const apiUrl = getApiUrl(`/org-admin/users/${userToToggle.id}?org=${targetOrgSlug}`);
@@ -799,7 +814,7 @@
         } catch (err) {
             console.error('Error enabling user:', err);
             
-            let errorMessage = 'Failed to enable user.';
+            let errorMessage = $_('organizationAdmin.errors.enable');
             if (isAxiosError(err) && err.response?.data?.detail) {
                 errorMessage = err.response.data.detail;
             } else if (err instanceof Error) {
@@ -821,7 +836,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             const apiUrl = getApiUrl(`/org-admin/users/${userToToggle.id}?org=${targetOrgSlug}`);
@@ -847,7 +862,7 @@
         } catch (err) {
             console.error('Error disabling user:', err);
             
-            let errorMessage = 'Failed to disable user.';
+            let errorMessage = $_('organizationAdmin.errors.disable');
             if (isAxiosError(err) && err.response?.data?.detail) {
                 errorMessage = err.response.data.detail;
             } else if (err instanceof Error) {
@@ -881,7 +896,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             const response = await axios.put(
@@ -909,7 +924,7 @@
         } catch (err) {
             console.error('Error updating sharing permission:', err);
             
-            let errorMessage = 'Failed to update sharing permission.';
+            let errorMessage = $_('organizationAdmin.errors.sharing');
             if (isAxiosError(err) && err.response?.data?.detail) {
                 errorMessage = err.response.data.detail;
             } else if (err instanceof Error) {
@@ -954,7 +969,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
             
             const result = await adminService.disableOrgUsersBulk(token, selectedUsers, targetOrgSlug);
@@ -967,11 +982,11 @@
                 selectedUsers = [];
                 closeBulkDisableModal();
             } else {
-                throw new Error(result.message || 'Bulk disable failed');
+                throw new Error(result.message || $_('organizationAdmin.errors.disableUsers'));
             }
         } catch (err) {
             console.error('Error in bulk disable:', err);
-            bulkActionError = err instanceof Error ? err.message : 'Failed to disable users';
+            bulkActionError = err instanceof Error ? err.message : $_('organizationAdmin.errors.disableUsers');
         } finally {
             isBulkProcessing = false;
         }
@@ -986,7 +1001,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
             
             const result = await adminService.enableOrgUsersBulk(token, selectedUsers, targetOrgSlug);
@@ -999,11 +1014,11 @@
                 selectedUsers = [];
                 closeBulkEnableModal();
             } else {
-                throw new Error(result.message || 'Bulk enable failed');
+                throw new Error(result.message || $_('organizationAdmin.errors.enableUsers'));
             }
         } catch (err) {
             console.error('Error in bulk enable:', err);
-            bulkActionError = err instanceof Error ? err.message : 'Failed to enable users';
+            bulkActionError = err instanceof Error ? err.message : $_('organizationAdmin.errors.enableUsers');
         } finally {
             isBulkProcessing = false;
         }
@@ -1038,7 +1053,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             const apiUrl = getApiUrl(`/org-admin/users/${userToDelete.id}`);
@@ -1070,7 +1085,7 @@
         } catch (err) {
             console.error('Error disabling user:', err);
             
-            let errorMessage = 'Failed to disable user.';
+            let errorMessage = $_('organizationAdmin.errors.disable');
             if (isAxiosError(err) && err.response?.data?.detail) {
                 errorMessage = err.response.data.detail;
             } else if (err instanceof Error) {
@@ -1116,12 +1131,12 @@
 
         // Basic form validation
         if (!passwordChangeData.new_password) {
-            changePasswordError = 'Please enter a new password.';
+            changePasswordError = $_('organizationAdmin.errors.enterPassword');
             return;
         }
 
         if (passwordChangeData.new_password.length < 8) {
-            changePasswordError = 'Password should be at least 8 characters.';
+            changePasswordError = $_('organizationAdmin.errors.passwordLength');
             return;
         }
 
@@ -1131,7 +1146,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             const apiUrl = getApiUrl(`/org-admin/users/${passwordChangeData.user_id}/password?org=${targetOrgSlug}`);
@@ -1157,7 +1172,7 @@
         } catch (err) {
             console.error('Error changing password:', err);
 
-            let errorMessage = 'Failed to change password.';
+            let errorMessage = $_('organizationAdmin.errors.password');
             if (isAxiosError(err) && err.response?.data?.detail) {
                 errorMessage = err.response.data.detail;
             } else if (err instanceof Error) {
@@ -1187,12 +1202,12 @@
 
         // Basic form validation
         if (!email || !name || !password) {
-            createUserError = 'Please fill in all required fields.';
+            createUserError = $_('organizationAdmin.errors.requiredFields');
             return;
         }
 
         if (!email.includes('@')) {
-            createUserError = 'Please enter a valid email address.';
+            createUserError = $_('organizationAdmin.errors.email');
             return;
         }
 
@@ -1202,7 +1217,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             const apiUrl = getApiUrl(`/org-admin/users?org=${targetOrgSlug}`);
@@ -1233,13 +1248,13 @@
         } catch (err) {
             console.error('Error creating user:', err);
             if (isAxiosError(err) && err.response?.status === 403) {
-                createUserError = 'Access denied. Organization admin privileges required.';
+                createUserError = $_('organizationAdmin.errors.denied');
             } else if (isAxiosError(err) && err.response?.data?.detail) {
                 createUserError = err.response.data.detail;
             } else if (err instanceof Error) {
                 createUserError = err.message;
             } else {
-                createUserError = 'An unknown error occurred while creating user.';
+                createUserError = $_('organizationAdmin.errors.create');
             }
         } finally {
             isCreatingUser = false;
@@ -1275,30 +1290,30 @@
      */
     function validateSignupKey(signupKey) {
         if (!signupKey || signupKey.trim().length === 0) {
-            return { valid: false, error: 'Signup key is required when signup is enabled' };
+            return { valid: false, error: $_('organizationAdmin.errors.required') };
         }
         
         const trimmedKey = signupKey.trim();
         
         // Check minimum length
         if (trimmedKey.length < 8) {
-            return { valid: false, error: 'Signup key must be at least 8 characters long' };
+            return { valid: false, error: $_('organizationAdmin.errors.short') };
         }
         
         // Check maximum length
         if (trimmedKey.length > 64) {
-            return { valid: false, error: 'Signup key must be no more than 64 characters long' };
+            return { valid: false, error: $_('organizationAdmin.errors.long') };
         }
         
         // Check allowed characters (alphanumeric, hyphens, underscores)
         if (!/^[a-zA-Z0-9_-]+$/.test(trimmedKey)) {
-            return { valid: false, error: 'Signup key can only contain letters, numbers, hyphens, and underscores' };
+            return { valid: false, error: $_('organizationAdmin.errors.characters') };
         }
         
         // Check that it doesn't start or end with hyphen or underscore
         if (trimmedKey.startsWith('-') || trimmedKey.startsWith('_') || 
             trimmedKey.endsWith('-') || trimmedKey.endsWith('_')) {
-            return { valid: false, error: 'Signup key cannot start or end with a hyphen or underscore' };
+            return { valid: false, error: $_('organizationAdmin.errors.ends') };
         }
         
         return { valid: true, error: null };
@@ -1317,7 +1332,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             // Fetch signup settings (for General tab)
@@ -1345,13 +1360,13 @@
             if (err instanceof Error && err.message.startsWith('Session expired')) return;
             console.error('Error fetching settings:', err);
             if (isAxiosError(err) && err.response?.status === 403) {
-                settingsError = 'Access denied. Organization admin privileges required.';
+                settingsError = $_('organizationAdmin.errors.denied');
             } else if (isAxiosError(err) && err.response?.data?.detail) {
                 settingsError = err.response.data.detail;
             } else if (err instanceof Error) {
                 settingsError = err.message;
             } else {
-                settingsError = 'An unknown error occurred while fetching settings.';
+                settingsError = $_('organizationAdmin.errors.settings');
             }
         } finally {
             if (isMounted) isLoadingSettings = false;
@@ -1373,7 +1388,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             // Determine target organization slug
@@ -1383,7 +1398,7 @@
                 await fetchDashboard();
                 slug = getTargetSlug();
             }
-            if (!slug) throw new Error('Unable to resolve organization slug.');
+            if (!slug) throw new Error($_('organizationAdmin.errors.organization'));
 
             const url = getApiUrl(`/organizations/${slug}/assistant-defaults`);
             const response = await axios.get(url, {
@@ -1398,7 +1413,7 @@
             } else if (err instanceof Error) {
                 assistantDefaultsError = err.message;
             } else {
-                assistantDefaultsError = 'Failed to fetch assistant defaults.';
+                assistantDefaultsError = $_('organizationAdmin.errors.loadDefaults');
             }
         } finally {
             isLoadingAssistantDefaults = false;
@@ -1410,16 +1425,16 @@
         assistantDefaultsSuccess = false;
         try {
             const token = getAuthToken();
-            if (!token) throw new Error('Authentication token not found. Please log in again.');
+            if (!token) throw new Error($_('organizationAdmin.errors.login'));
 
             let parsed;
             try {
                 parsed = JSON.parse(assistantDefaultsJson || '{}');
                 if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-                    throw new Error('Assistant defaults must be a JSON object.');
+                    throw new Error($_('organizationAdmin.errors.json'));
                 }
             } catch (e) {
-                throw new Error(`Invalid JSON: ${(e instanceof Error) ? e.message : 'Parsing error'}`);
+                throw new Error($_('organizationAdmin.errors.invalidJson', { values: { reason: e instanceof Error ? e.message : $_('organizationAdmin.errors.parse') } }));
             }
 
             // Determine target organization slug
@@ -1429,7 +1444,7 @@
                 await fetchDashboard();
                 slug = getTargetSlug();
             }
-            if (!slug) throw new Error('Unable to resolve organization slug.');
+            if (!slug) throw new Error($_('organizationAdmin.errors.organization'));
 
             const putUrl = getApiUrl(`/organizations/${slug}/assistant-defaults`);
             await axios.put(putUrl, parsed, {
@@ -1441,14 +1456,14 @@
 
             assistantDefaults = parsed;
             assistantDefaultsSuccess = true;
-            addPendingChange('Assistant defaults updated');
+            addPendingChange($_('organizationAdmin.changes.assistant'));
         } catch (err) {
             if (isAxiosError(err) && typeof err.response?.data?.detail === 'string') {
                 assistantDefaultsError = err.response.data.detail;
             } else if (err instanceof Error) {
                 assistantDefaultsError = err.message;
             } else {
-                assistantDefaultsError = 'Failed to update assistant defaults.';
+                assistantDefaultsError = $_('organizationAdmin.errors.saveDefaults');
             }
         }
     }
@@ -1462,7 +1477,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             // Fetch API settings
@@ -1501,7 +1516,7 @@
             apiSettingsLoaded = true;
             return true;
         } catch (err) {
-            apiSettingsError = 'Unable to load API settings. Retry before saving any changes.';
+            apiSettingsError = $_('organizationAdmin.errors.loadApi');
             return false;
         } finally {
             isLoadingApiSettings = false;
@@ -1894,7 +1909,7 @@
             
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             const signupUrl = targetOrgSlug 
@@ -1927,16 +1942,16 @@
                 if (err.response?.data?.detail) {
                     signupSettingsError = err.response.data.detail;
                 } else if (err.response?.status === 400) {
-                    signupSettingsError = 'Invalid signup settings. Please check your input.';
+                    signupSettingsError = $_('organizationAdmin.errors.invalidSignup');
                 } else if (err.response?.status === 403) {
-                    signupSettingsError = 'Access denied. Organization admin privileges required.';
+                    signupSettingsError = $_('organizationAdmin.errors.denied');
                 } else {
-                    signupSettingsError = 'Failed to update signup settings. Please try again.';
+                    signupSettingsError = $_('organizationAdmin.errors.saveSignup');
                 }
             } else if (err instanceof Error) {
                 signupSettingsError = err.message;
             } else {
-                signupSettingsError = 'An unknown error occurred while updating signup settings.';
+                signupSettingsError = $_('organizationAdmin.errors.saveSignup');
             }
         }
     }
@@ -1949,7 +1964,7 @@
         try {
             const token = getAuthToken();
             if (!token) {
-                throw new Error('Authentication token not found. Please log in again.');
+                throw new Error($_('organizationAdmin.errors.login'));
             }
 
             const apiUrl = targetOrgSlug 
@@ -1965,7 +1980,7 @@
 
             // Confirm the saved values can be read before reporting success.
             if (!(await fetchApiSettings())) {
-                apiSettingsError = "Settings were saved, but could not be reloaded. Retry loading before making more changes.";
+                apiSettingsError = $_('organizationAdmin.errors.reloadApi');
                 return;
             }
             clearPendingChanges();
@@ -1987,7 +2002,7 @@
             // Success - data refreshed
 
         } catch (err) {
-            apiSettingsError = 'Unable to save API settings. Your changes are still in the form. Retry saving.';
+            apiSettingsError = $_('organizationAdmin.errors.saveApi');
         } finally {
             isSavingApiSettings = false;
         }
@@ -2062,48 +2077,48 @@
 </script>
 
 <svelte:head>
-    <title>Organization Admin - LAMB</title>
+    <title>{$_('organizationAdmin.overview.title')} - LAMB</title>
 </svelte:head>
 
 <div class="min-h-screen bg-gray-50">
     <!-- Navigation Header -->
-    <nav class="bg-white shadow-sm border-b border-gray-200">
+    <nav aria-label={$_('organizationAdmin.overview.title')} class="bg-white shadow-sm border-b border-gray-200">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex justify-between h-16">
-                <div class="flex">
-                    <div class="flex-shrink-0 flex items-center">
-                        <h1 class="text-xl font-semibold text-gray-800">Organization Admin</h1>
+            <div class="flex min-h-16">
+                <div class="flex min-w-0 flex-wrap items-stretch gap-x-6">
+                    <div class="flex min-w-0 items-center py-2">
+                        <h1 class="text-xl font-semibold text-gray-800">{$_('organizationAdmin.overview.title')}</h1>
                     </div>
-                    <div class="ml-6 flex space-x-8">
+                    <div class="flex flex-wrap gap-x-4 sm:gap-x-8">
                         <button
-                            class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'dashboard' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
+                            class="inline-flex min-h-11 items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'dashboard' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
                             onclick={showDashboard}
                         >
-                            Dashboard
+                            {$_('admin.tabs.dashboard')}
                         </button>
                         <button
-                            class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'users' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
+                            class="inline-flex min-h-11 items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'users' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
                             onclick={showUsers}
                         >
-                            Users
+                            {$_('admin.tabs.users')}
                         </button>
                         <button
-                            class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'assistants' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
+                            class="inline-flex min-h-11 items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'assistants' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
                             onclick={showAssistants}
                         >
                             {$usageText('assistantUsage.title')}
                         </button>
                         <button
-                            class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'lti-activities' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
+                            class="inline-flex min-h-11 items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'lti-activities' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
                             onclick={showLtiActivities}
                         >
-                            LTI Activities
+                            {$_('organizationAdmin.overview.activities')}
                         </button>
                         <button
-                            class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'settings' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
+                            class="inline-flex min-h-11 items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 {currentView === 'settings' ? 'border-[#2271b3] text-[#2271b3]' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
                             onclick={showSettings}
                         >
-                            Settings
+                            {$_('nav.settings')}
                         </button>
                     </div>
                 </div>
@@ -2137,7 +2152,7 @@
                                         <h1 class="text-3xl font-bold mb-2">
                                             {dashboardData.organization.name}
                                         </h1>
-                                        <p class="text-blue-100 text-lg">Organization Administration</p>
+                                        <p class="text-blue-100 text-lg">{$_('organizationAdmin.overview.administration')}</p>
                                     </div>
                                     <div class="text-right">
                                         {#if targetOrgSlug}
@@ -2145,10 +2160,10 @@
                                                 <svg class="inline h-3 w-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
                                                     <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
                                                 </svg>
-                                                System Admin View
+                                                {$_('organizationAdmin.overview.system')}
                                             </div>
                                         {/if}
-                                        <div class="text-blue-100 text-sm mb-1">Organization ID</div>
+                                        <div class="text-blue-100 text-sm mb-1">{$_('organizationAdmin.overview.organizationId')}</div>
                                         <div class="font-mono text-white">{dashboardData.organization.slug}</div>
                                     </div>
                                 </div>
@@ -2158,7 +2173,7 @@
                                     <div class="mt-4 bg-blue-800 bg-opacity-50 rounded-md p-4">
                                         <div class="flex items-center justify-between">
                                             <div>
-                                                <h4 class="text-sm font-medium text-blue-100 mb-1">Organization Signup Key</h4>
+                                                <h4 class="text-sm font-medium text-blue-100 mb-1">{$_('organizationAdmin.overview.signup')}</h4>
                                                 <div class="font-mono text-white text-lg" id="signup-key-display">
                                                     {showSignupKey ? signupKey : '••••••••••••••••'}
                                                 </div>
@@ -2168,11 +2183,11 @@
                                                 class="ml-4 px-3 py-1 bg-brand hover:bg-brand-hover text-white text-sm rounded-md transition-colors"
                                                 onclick={toggleSignupKeyVisibility}
                                             >
-                                                {showSignupKey ? 'Hide' : 'Show'}
+                                                {showSignupKey ? $_('organizationAdmin.overview.hide') : $_('organizationAdmin.overview.show')}
                                             </button>
                                         </div>
                                         <p class="text-blue-200 text-xs mt-2">
-                                            Share this key with users to allow them to sign up for your organization
+                                            {$_('organizationAdmin.overview.share')}
                                         </p>
                                     </div>
                                 {:else}
@@ -2181,7 +2196,7 @@
                                             <svg class="inline h-4 w-4 mr-1 text-blue-800 opacity-75" fill="currentColor" viewBox="0 0 20 20">
                                                 <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"></path>
                                             </svg>
-                                            No signup key configured. Users cannot self-register for this organization.
+                                            {$_('organizationAdmin.overview.noSignup')}
                                         </p>
                                     </div>
                                 {/if}
@@ -2191,14 +2206,14 @@
                                             <svg class="inline h-4 w-4 mr-1 text-green-600" fill="currentColor" viewBox="0 0 20 20">
                                                 <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
                                             </svg>
-                                            LTI Creator access is enabled. Users can join this organization via LTI from their LMS.
+                                            {$_('organizationAdmin.overview.ltiEnabled')}
                                         </p>
                                     {:else}
                                         <p class="text-blue-900 text-sm">
                                             <svg class="inline h-4 w-4 mr-1 text-blue-800 opacity-75" fill="currentColor" viewBox="0 0 20 20">
                                                 <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"></path>
                                             </svg>
-                                            LTI Creator access is not configured. Configure it in Settings to allow LMS-based signup.
+                                            {$_('organizationAdmin.overview.noLti')}
                                         </p>
                                     {/if}
                                 </div>
@@ -2209,7 +2224,7 @@
                     {#if isLoadingDashboard}
                         <div class="text-center py-12">
                             <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-brand"></div>
-                            <p class="mt-2 text-gray-600">Loading dashboard...</p>
+                            <p class="mt-2 text-gray-600">{$_('organizationAdmin.overview.loading')}</p>
                         </div>
                     {:else if dashboardData}
                         <!-- Organization Stats -->
@@ -2227,17 +2242,17 @@
                                             </svg>
                                         </div>
                                         <div class="ml-4 flex-1">
-                                            <dt class="text-sm font-medium text-gray-500">Users</dt>
+                                            <dt class="text-sm font-medium text-gray-500">{$_('admin.tabs.users')}</dt>
                                             <dd class="text-2xl font-semibold text-gray-900">{dashboardData.stats.total_users}</dd>
                                         </div>
                                     </div>
                                     <div class="mt-3 flex items-center gap-4 text-sm">
-                                        <span class="text-green-600 font-medium">{dashboardData.stats.active_users} active</span>
+                                        <span class="text-green-600 font-medium">{$_('organizationAdmin.overview.active', { values: { count: dashboardData.stats.active_users } })}</span>
                                         {#if dashboardData.stats.disabled_users > 0}
-                                            <span class="text-gray-400">{dashboardData.stats.disabled_users} disabled</span>
+                                            <span class="text-gray-400">{$_('organizationAdmin.overview.disabled', { values: { count: dashboardData.stats.disabled_users } })}</span>
                                         {/if}
                                     </div>
-                                    <div class="mt-2 text-xs text-brand font-medium">View users &rarr;</div>
+                                    <div class="mt-2 text-xs text-brand font-medium">{$_('organizationAdmin.overview.viewUsers')}</div>
                                 </div>
                             </button>
 
@@ -2254,17 +2269,17 @@
                                             </svg>
                                         </div>
                                         <div class="ml-4 flex-1">
-                                            <dt class="text-sm font-medium text-gray-500">Assistants</dt>
+                                            <dt class="text-sm font-medium text-gray-500">{$_('nav.assistants')}</dt>
                                             <dd class="text-2xl font-semibold text-gray-900">{dashboardData.stats.total_assistants ?? 0}</dd>
                                         </div>
                                     </div>
                                     <div class="mt-3 flex items-center gap-4 text-sm">
-                                        <span class="text-green-600 font-medium">{dashboardData.stats.published_assistants ?? 0} published</span>
+                                        <span class="text-green-600 font-medium">{$_('organizationAdmin.overview.published', { values: { count: dashboardData.stats.published_assistants ?? 0 } })}</span>
                                         {#if (dashboardData.stats.total_assistants ?? 0) - (dashboardData.stats.published_assistants ?? 0) > 0}
-                                            <span class="text-gray-400">{(dashboardData.stats.total_assistants ?? 0) - (dashboardData.stats.published_assistants ?? 0)} draft</span>
+                                            <span class="text-gray-400">{$_('organizationAdmin.overview.drafts', { values: { count: (dashboardData.stats.total_assistants ?? 0) - (dashboardData.stats.published_assistants ?? 0) } })}</span>
                                         {/if}
                                     </div>
-                                    <div class="mt-2 text-xs text-brand font-medium">View assistants &rarr;</div>
+                                    <div class="mt-2 text-xs text-brand font-medium">{$_('organizationAdmin.overview.viewAssistants')}</div>
                                 </div>
                             </button>
 
@@ -2281,14 +2296,14 @@
                                             </svg>
                                         </div>
                                         <div class="ml-4 flex-1">
-                                            <dt class="text-sm font-medium text-gray-500">LTI Activities</dt>
+                                            <dt class="text-sm font-medium text-gray-500">{$_('organizationAdmin.overview.activities')}</dt>
                                             <dd class="text-2xl font-semibold text-gray-900">{dashboardData.stats.total_lti_activities ?? 0}</dd>
                                         </div>
                                     </div>
                                     <div class="mt-3 text-sm text-gray-500">
-                                        Active LMS integrations
+                                        {$_('organizationAdmin.overview.integrations')}
                                     </div>
-                                    <div class="mt-2 text-xs text-brand font-medium">View activities &rarr;</div>
+                                    <div class="mt-2 text-xs text-brand font-medium">{$_('organizationAdmin.overview.viewActivities')}</div>
                                 </div>
                             </button>
 
@@ -2302,27 +2317,27 @@
                                             </svg>
                                         </div>
                                         <div class="ml-4 flex-1">
-                                            <dt class="text-sm font-medium text-gray-500">API Status</dt>
+                                            <dt class="text-sm font-medium text-gray-500">{$_('organizationAdmin.overview.apiStatus')}</dt>
                                             <dd class="text-lg font-semibold">
                                                 {#if dashboardData.api_status}
                                                     {#if dashboardData.api_status.overall_status === 'working'}
-                                                        <span class="text-green-600">Working</span>
+                                                        <span class="text-green-600">{$_('organizationAdmin.overview.working')}</span>
                                                     {:else if dashboardData.api_status.overall_status === 'partial'}
-                                                        <span class="text-yellow-600">Partial</span>
+                                                        <span class="text-yellow-600">{$_('organizationAdmin.overview.partial')}</span>
                                                     {:else if dashboardData.api_status.overall_status === 'error'}
-                                                        <span class="text-red-600">Error</span>
+                                                        <span class="text-red-600">{$_('common.error')}</span>
                                                     {:else}
-                                                        <span class="text-gray-500">Not Configured</span>
+                                                        <span class="text-gray-500">{$_('organizationAdmin.overview.notSet')}</span>
                                                     {/if}
                                                 {:else}
-                                                    <span class="text-gray-500">Unknown</span>
+                                                    <span class="text-gray-500">{$_('common.unknown')}</span>
                                                 {/if}
                                             </dd>
                                         </div>
                                     </div>
                                     {#if dashboardData.api_status}
                                         <div class="mt-3 text-sm text-gray-500">
-                                            {dashboardData.api_status.summary.total_models} models available
+                                            {$_('organizationAdmin.overview.available', { values: { count: dashboardData.api_status.summary.total_models } })}
                                         </div>
                                     {/if}
                                 </div>
@@ -2333,24 +2348,24 @@
                         {#if dashboardData.default_models}
                             <div class="bg-white overflow-hidden shadow rounded-lg mb-6">
                                 <div class="px-4 py-5 sm:p-6">
-                                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">Default Models</h3>
+                                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">{$_('organizationAdmin.overview.defaultModels')}</h3>
                                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                         <div class="border border-gray-200 rounded-lg p-4">
-                                            <div class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Global Default Model</div>
+                                            <div class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">{$_('admin.modelDefaults.global')}</div>
                                             {#if dashboardData.default_models.global_default?.model}
                                                 <div class="text-sm font-semibold text-gray-900">{dashboardData.default_models.global_default.model}</div>
-                                                <div class="text-xs text-gray-500 mt-0.5">Provider: <span class="capitalize">{dashboardData.default_models.global_default.provider}</span></div>
+                                                <div class="text-xs text-gray-500 mt-0.5">{$_('organizationAdmin.overview.provider')} <span class="capitalize">{dashboardData.default_models.global_default.provider}</span></div>
                                             {:else}
-                                                <div class="text-sm text-gray-400 italic">Not configured</div>
+                                                <div class="text-sm text-gray-400 italic">{$_('organizationAdmin.overview.unset')}</div>
                                             {/if}
                                         </div>
                                         <div class="border border-gray-200 rounded-lg p-4">
-                                            <div class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Small / Fast Model</div>
+                                            <div class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">{$_('organizationAdmin.overview.fast')}</div>
                                             {#if dashboardData.default_models.small_fast?.model}
                                                 <div class="text-sm font-semibold text-gray-900">{dashboardData.default_models.small_fast.model}</div>
-                                                <div class="text-xs text-gray-500 mt-0.5">Provider: <span class="capitalize">{dashboardData.default_models.small_fast.provider}</span></div>
+                                                <div class="text-xs text-gray-500 mt-0.5">{$_('organizationAdmin.overview.provider')} <span class="capitalize">{dashboardData.default_models.small_fast.provider}</span></div>
                                             {:else}
-                                                <div class="text-sm text-gray-400 italic">Not configured</div>
+                                                <div class="text-sm text-gray-400 italic">{$_('organizationAdmin.overview.unset')}</div>
                                             {/if}
                                         </div>
                                     </div>
@@ -2362,7 +2377,7 @@
                         {#if dashboardData.api_status && Object.keys(dashboardData.api_status.providers).length > 0}
                             <div class="bg-white overflow-hidden shadow rounded-lg mb-6">
                                 <div class="px-4 py-5 sm:p-6">
-                                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">Enabled Models by Connector</h3>
+                                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">{$_('organizationAdmin.overview.connectors')}</h3>
                                     <div class="space-y-3">
                                         {#each Object.entries(dashboardData.api_status.providers) as [providerName, providerStatus]}
                                             <div class="bg-gray-50 rounded-lg p-4">
@@ -2372,15 +2387,15 @@
                                                         providerStatus.status === 'working' ? 'bg-green-100 text-green-800' :
                                                         'bg-gray-100 text-gray-800'
                                                     }">
-                                                        {providerStatus.status}
+                                                        {providerLabel(providerStatus.status)}
                                                     </span>
                                                 </div>
                                                 {#if providerStatus.enabled_models && providerStatus.enabled_models.length > 0}
                                                     <div class="mb-1">
                                                         <div class="text-xs text-gray-600 mb-1">
-                                                            <strong>{providerStatus.enabled_models.length}</strong> models enabled
+                                                            {$_('organizationAdmin.overview.enabled', { values: { count: providerStatus.enabled_models.length } })}
                                                             {#if providerStatus.default_model}
-                                                                <span class="text-brand">• Default: {providerStatus.default_model}</span>
+                                                                <span class="text-brand">• {$_('organizationAdmin.overview.defaultModel', { values: { model: providerStatus.default_model } })}</span>
                                                             {/if}
                                                         </div>
                                                         <div class="flex flex-wrap gap-1">
@@ -2393,13 +2408,13 @@
                                                             {/each}
                                                             {#if providerStatus.enabled_models.length > 8}
                                                                 <span class="inline-block px-2 py-1 text-xs bg-gray-100 text-gray-600 rounded">
-                                                                    +{providerStatus.enabled_models.length - 8} more
+                                                                    {$_('organizationAdmin.overview.more', { values: { count: providerStatus.enabled_models.length - 8 } })}
                                                                 </span>
                                                             {/if}
                                                         </div>
                                                     </div>
                                                 {:else}
-                                                    <div class="text-xs text-gray-500 italic">No models enabled</div>
+                                                    <div class="text-xs text-gray-500 italic">{$_('organizationAdmin.overview.none')}</div>
                                                 {/if}
                                             </div>
                                         {/each}
@@ -2411,24 +2426,24 @@
                         <!-- Quick Settings -->
                         <div class="bg-white overflow-hidden shadow rounded-lg">
                             <div class="px-4 py-5 sm:p-6">
-                                <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">Quick Settings</h3>
+                                <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">{$_('organizationAdmin.overview.quick')}</h3>
                                 <div class="space-y-3">
                                     <div class="flex items-center justify-between">
-                                        <span class="text-sm text-gray-600">Signup Enabled</span>
+                                        <span class="text-sm text-gray-600">{$_('organizationAdmin.overview.signupEnabled')}</span>
                                         <span class="text-sm font-medium {dashboardData.settings.signup_enabled ? 'text-green-600' : 'text-gray-400'}">
-                                            {dashboardData.settings.signup_enabled ? 'Yes' : 'No'}
+                                            {dashboardData.settings.signup_enabled ? $_('organizationAdmin.overview.yes') : $_('organizationAdmin.overview.no')}
                                         </span>
                                     </div>
                                     <div class="flex items-center justify-between">
-                                        <span class="text-sm text-gray-600">Signup Key Set</span>
+                                        <span class="text-sm text-gray-600">{$_('organizationAdmin.overview.hasKey')}</span>
                                         <span class="text-sm font-medium {dashboardData.settings.signup_key_set ? 'text-green-600' : 'text-gray-400'}">
-                                            {dashboardData.settings.signup_key_set ? 'Yes' : 'No'}
+                                            {dashboardData.settings.signup_key_set ? $_('organizationAdmin.overview.yes') : $_('organizationAdmin.overview.no')}
                                         </span>
                                     </div>
                                     <div class="flex items-center justify-between">
-                                        <span class="text-sm text-gray-600">API Configured</span>
+                                        <span class="text-sm text-gray-600">{$_('organizationAdmin.overview.apiConfigured')}</span>
                                         <span class="text-sm font-medium {dashboardData.settings.api_configured ? 'text-green-600' : 'text-gray-400'}">
-                                            {dashboardData.settings.api_configured ? 'Yes' : 'No'}
+                                            {dashboardData.settings.api_configured ? $_('organizationAdmin.overview.yes') : $_('organizationAdmin.overview.no')}
                                         </span>
                                     </div>
                                 </div>
@@ -2448,7 +2463,7 @@
                                 <div class="flex items-center justify-between">
                                     <div>
                                         <h1 class="text-xl font-semibold text-gray-900">{dashboardData.organization.name}</h1>
-                                        <p class="text-sm text-gray-600">User Management</p>
+                                        <p class="text-sm text-gray-600">{$_('admin.users.title')}</p>
                                     </div>
                                     <div class="text-right text-sm text-gray-500">
                                         {#if targetOrgSlug}
@@ -2456,10 +2471,10 @@
                                                 <svg class="inline h-3 w-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
                                                     <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
                                                 </svg>
-                                                System Admin View
+                                                {$_('organizationAdmin.overview.system')}
                                             </div>
                                         {/if}
-                                        {usersTotalItems} users total
+                                        {$_('organizationAdmin.people.total', { values: { count: usersTotalItems } })}
                                     </div>
                                 </div>
                             </div>
@@ -2468,12 +2483,12 @@
                     
                     <!-- Header with Create Button -->
                     <div class="flex justify-between items-center mb-4">
-                        <h2 class="text-2xl font-semibold text-gray-800">Manage Users</h2>
+                        <h2 class="text-2xl font-semibold text-gray-800">{$_('organizationAdmin.people.manage')}</h2>
                         <button
                             class="bg-brand hover:bg-brand-hover text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline"
                             onclick={openCreateUserModal}
                         >
-                            Create User
+                            {$_('admin.users.actions.create')}
                         </button>
                     </div>
 
@@ -2488,11 +2503,11 @@
                         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
                             <!-- Search -->
                             <div class="md:col-span-2">
-                                <label for="users-search" class="block text-sm font-medium text-gray-700 mb-1">Search</label>
+                                <label for="users-search" class="block text-sm font-medium text-gray-700 mb-1">{$_('organizationAdmin.people.search')}</label>
                                 <input
                                     id="users-search"
                                     type="text"
-                                    placeholder="Search by name or email..."
+                                    placeholder={$_('organizationAdmin.people.placeholder')}
                                     bind:value={usersSearchQuery}
                                     oninput={handleUsersSearchChange}
                                     class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
@@ -2501,32 +2516,32 @@
                             
                             <!-- User Type Filter -->
                             <div>
-                                <label for="filter-user-type" class="block text-sm font-medium text-gray-700 mb-1">User Type</label>
+                                <label for="filter-user-type" class="block text-sm font-medium text-gray-700 mb-1">{$_('admin.users.filters.type')}</label>
                                 <select
                                     id="filter-user-type"
                                     bind:value={usersFilterUserType}
                                     onchange={handleUsersFilterChange}
                                     class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand"
                                 >
-                                    <option value="all">All Types</option>
-                                    <option value="creator">Creator</option>
-                                    <option value="lti_creator">LTI Creator</option>
-                                    <option value="end_user">End User</option>
+                                    <option value="all">{$_('organizationAdmin.people.allTypes')}</option>
+                                    <option value="creator">{$_('admin.users.filtersOptions.creator')}</option>
+                                    <option value="lti_creator">{$_('admin.users.filtersOptions.ltiCreator')}</option>
+                                    <option value="end_user">{$_('admin.users.filtersOptions.endUser')}</option>
                                 </select>
                             </div>
                             
                             <!-- Status Filter -->
                             <div>
-                                <label for="filter-status" class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                                <label for="filter-status" class="block text-sm font-medium text-gray-700 mb-1">{$_('admin.users.filters.status')}</label>
                                 <select
                                     id="filter-status"
                                     bind:value={usersFilterStatus}
                                     onchange={handleUsersFilterChange}
                                     class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand"
                                 >
-                                    <option value="all">All Statuses</option>
-                                    <option value="enabled">Enabled</option>
-                                    <option value="disabled">Disabled</option>
+                                    <option value="all">{$_('organizationAdmin.people.allStatuses')}</option>
+                                    <option value="enabled">{$_('organizationAdmin.people.enabled')}</option>
+                                    <option value="disabled">{$_('organizationAdmin.people.disabled')}</option>
                                 </select>
                             </div>
                         </div>
@@ -2535,7 +2550,7 @@
                     {#if isLoadingUsers}
                         <div class="text-center py-12">
                             <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-brand"></div>
-                            <p class="mt-2 text-gray-600">Loading users...</p>
+                            <p class="mt-2 text-gray-600">{$_('admin.users.loading')}</p>
                         </div>
                     {:else}
                         <!-- Bulk Actions Toolbar -->
@@ -2547,7 +2562,7 @@
                                             <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd" />
                                         </svg>
                                         <span class="text-sm font-medium text-blue-900">
-                                            {selectedUsers.length} user{selectedUsers.length > 1 ? 's' : ''} selected
+                                            {$_('organizationAdmin.people.selected', { values: { count: selectedUsers.length } })}
                                         </span>
                                     </div>
                                     <div class="flex gap-2">
@@ -2558,7 +2573,7 @@
                                             <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728L5.636 5.636m12.728 12.728L18.364 5.636M5.636 18.364l12.728-12.728" />
                                             </svg>
-                                            Disable Selected
+                                            {$_('organizationAdmin.people.disableSelected')}
                                         </button>
                                         <button
                                             onclick={openBulkEnableModal}
@@ -2567,13 +2582,13 @@
                                             <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                                             </svg>
-                                            Enable Selected
+                                            {$_('organizationAdmin.people.enableSelected')}
                                         </button>
                                         <button
                                             onclick={() => { displayUsers.forEach(u => u.selected = false); selectedUsers = []; }}
                                             class="inline-flex items-center px-3 py-1.5 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand"
                                         >
-                                            Clear
+                                            {$_('common.clearSelection')}
                                         </button>
                                     </div>
                                 </div>
@@ -2589,6 +2604,7 @@
                                         <th scope="col" class="px-3 py-3 text-left">
                                             <input
                                                 type="checkbox"
+                                                aria-label={$_('organizationAdmin.people.all')}
                                                 checked={selectedUsers.length > 0 && selectedUsers.length === displayUsers.filter(u => !(userData && userData.email === u.email)).length}
                                                 onchange={(e) => {
                                                     const checked = e.target?.checked;
@@ -2605,21 +2621,21 @@
                                         </th>
                                         <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-brand uppercase tracking-wider">
                                             <div class="flex flex-col">
-                                                <span>Name</span>
-                                                <span class="text-gray-400">Email</span>
+                                                <span>{$_('admin.users.table.name')}</span>
+                                                <span class="text-gray-400">{$_('admin.users.table.email')}</span>
                                             </div>
                                         </th>
                                         <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-brand uppercase tracking-wider">
                                             <div class="flex flex-col">
-                                                <span>User Type</span>
-                                                <span class="text-gray-400">Status</span>
+                                                <span>{$_('admin.users.filters.type')}</span>
+                                                <span class="text-gray-400">{$_('admin.users.filters.status')}</span>
                                             </div>
                                         </th>
                                         <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-brand uppercase tracking-wider">
-                                            Actions
+                                            {$_('admin.users.table.actions')}
                                         </th>
                                         <th scope="col" class="px-6 py-3 text-center text-xs font-medium text-brand uppercase tracking-wider">
-                                            Can Share
+                                            {$_('organizationAdmin.people.canShare')}
                                         </th>
                                     </tr>
                                 </thead>
@@ -2628,9 +2644,9 @@
                                         <tr>
                                             <td colspan="5" class="px-6 py-8 text-center text-gray-500">
                                                 {#if usersSearchQuery || usersFilterUserType !== 'all' || usersFilterStatus !== 'all'}
-                                                    No users match your filters. Try adjusting the search or filters.
+                                                    {$_('organizationAdmin.people.noMatch')}
                                                 {:else}
-                                                    No users found in your organization.
+                                                    {$_('organizationAdmin.people.empty')}
                                                 {/if}
                                             </td>
                                         </tr>
@@ -2641,6 +2657,7 @@
                                                 <td class="px-3 py-4 whitespace-nowrap">
                                                     <input
                                                         type="checkbox"
+                                                        aria-label={$_('organizationAdmin.people.select', { values: { name: user.name || user.email } })}
                                                         bind:checked={user.selected}
                                                         disabled={userData && userData.email === user.email}
                                                         class="h-4 w-4 text-brand focus:ring-brand border-gray-300 rounded disabled:opacity-50 disabled:cursor-not-allowed"
@@ -2652,7 +2669,7 @@
                                                     <div class="text-xs text-gray-500">
                                                         {user.email}
                                                         {#if userData && userData.email === user.email}
-                                                            <span class="italic">(You)</span>
+                                                            <span class="italic">{$_('organizationAdmin.people.you')}</span>
                                                         {/if}
                                                     </div>
                                                 </td>
@@ -2661,21 +2678,21 @@
                                                     <div>
                                                         {#if user.auth_provider === 'lti_creator'}
                                                             <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-100 text-blue-800">
-                                                                LTI Creator
+                                                                {$_('admin.users.filtersOptions.ltiCreator')}
                                                             </span>
                                                         {:else if user.user_type === 'end_user'}
                                                             <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-purple-100 text-purple-800">
-                                                                End User
+                                                                {$_('admin.users.filtersOptions.endUser')}
                                                             </span>
                                                         {:else}
                                                             <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-brand/10 text-brand">
-                                                                Creator
+                                                                {$_('admin.users.filtersOptions.creator')}
                                                             </span>
                                                         {/if}
                                                     </div>
                                                     <div class="mt-1">
                                                         <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full {user.enabled ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
-                                                            {user.enabled ? 'Enabled' : 'Disabled'}
+                                                            {user.enabled ? $_('organizationAdmin.people.enabled') : $_('organizationAdmin.people.disabled')}
                                                         </span>
                                                     </div>
                                                     <CreatorImageAccess {user} orgSlug={targetOrgSlug} saved={fetchUsers} />
@@ -2687,14 +2704,14 @@
                                                         {#if user.auth_provider !== 'lti_creator'}
                                                             <button
                                                                 class="inline-flex items-center gap-1 text-amber-600 hover:text-amber-800"
-                                                                title="Change Password"
-                                                                aria-label="Change Password for {user.name}"
+                                                                title={$_('admin.users.actions.changePassword')}
+                                                                aria-label={$_('organizationAdmin.people.passwordFor', { values: { name: user.name || user.email } })}
                                                                 onclick={() => openChangePasswordModal(user)}
                                                             >
                                                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4">
                                                                     <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
                                                                 </svg>
-                                                                Password
+                                                                {$_('organizationAdmin.people.password')}
                                                             </button>
                                                         {/if}
 
@@ -2717,26 +2734,26 @@
                                                             {#if user.enabled}
                                                                 <button
                                                                     class="inline-flex items-center gap-1 text-yellow-600 hover:text-yellow-800"
-                                                                    title="Disable User"
-                                                                    aria-label="Disable {user.name}"
+                                                                    title={$_('admin.users.actions.disable')}
+                                                                    aria-label={$_('organizationAdmin.people.disableUser', { values: { name: user.name || user.email } })}
                                                                     onclick={() => toggleUserStatus(user)}
                                                                 >
                                                                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4">
                                                                         <path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636" />
                                                                     </svg>
-                                                                    Disable
+                                                                    {$_('organizationAdmin.people.disable')}
                                                                 </button>
                                                             {:else}
                                                                 <button
                                                                     class="inline-flex items-center gap-1 text-green-600 hover:text-green-800"
-                                                                    title="Enable User"
-                                                                    aria-label="Enable {user.name}"
+                                                                    title={$_('admin.users.actions.enable')}
+                                                                    aria-label={$_('organizationAdmin.people.enableUser', { values: { name: user.name || user.email } })}
                                                                     onclick={() => toggleUserStatus(user)}
                                                                 >
                                                                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4">
                                                                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                                                                     </svg>
-                                                                    Enable
+                                                                    {$_('organizationAdmin.people.enable')}
                                                                 </button>
                                                             {/if}
                                                         {/if}
@@ -2748,6 +2765,7 @@
                                                         <input 
                                                             type="checkbox" 
                                                             class="sr-only peer"
+                                                            aria-label={$_('organizationAdmin.people.shareFor', { values: { name: user.name || user.email } })}
                                                             checked={getUserCanShare(user)}
                                                             onchange={(e) => toggleUserSharingPermission(user, e.target?.checked)}
                                                         />
@@ -2797,13 +2815,13 @@
                                 <div class="flex items-center justify-between">
                                     <div>
                                         <h1 class="text-xl font-semibold text-gray-900">{dashboardData.organization.name}</h1>
-                                        <p class="text-sm text-gray-600">LTI Activities</p>
+                                        <p class="text-sm text-gray-600">{$_('organizationAdmin.overview.activities')}</p>
                                     </div>
                                     <div class="text-right text-sm text-gray-500">
                                         {#if targetOrgSlug}
-                                            <span class="text-xs text-brand">System Admin View</span>
+                                            <span class="text-xs text-brand">{$_('organizationAdmin.overview.system')}</span>
                                         {/if}
-                                        <div>ID: {dashboardData.organization.slug}</div>
+                                        <div>{$_('organizationAdmin.status.id', { values: { slug: dashboardData.organization.slug } })}</div>
                                     </div>
                                 </div>
                             </div>
@@ -2813,28 +2831,27 @@
                     <div class="bg-white overflow-hidden shadow rounded-lg">
                         <div class="px-4 py-5 sm:p-6">
                             <div class="flex items-center justify-between mb-2">
-                                <h3 class="text-lg leading-6 font-medium text-gray-900">LTI Activities</h3>
+                                <h3 class="text-lg leading-6 font-medium text-gray-900">{$_('organizationAdmin.overview.activities')}</h3>
                                 <button
                                     class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-medium py-1.5 px-3 rounded text-sm focus:outline-none focus:shadow-outline"
                                     onclick={fetchLtiActivities}
                                 >
-                                    Refresh
+                                    {$_('common.refresh')}
                                 </button>
                             </div>
                             <p class="text-sm text-gray-600 mb-4">
-                                Manage LTI activities configured through the unified LTI endpoint. Each activity represents
-                                an LTI placement in an LMS course with its own set of assistants.
+                                {$_('organizationAdmin.activities.intro')}
                             </p>
 
                             {#if isLoadingLtiActivities}
                                 <div class="flex items-center justify-center py-8">
                                     <div class="inline-block animate-spin rounded-full h-6 w-6 border-b-2 border-brand mr-3"></div>
-                                    <span class="text-gray-500">Loading activities...</span>
+                                    <span class="text-gray-500">{$_('organizationAdmin.activities.loading')}</span>
                                 </div>
                             {:else}
                                 {#if ltiActivitiesError}
                                     <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
-                                        <strong class="font-bold">Error: </strong>
+                                        <strong class="font-bold">{$_('admin.users.errorTitle')} </strong>
                                         <span class="block sm:inline">{ltiActivitiesError}</span>
                                     </div>
                                 {/if}
@@ -2849,9 +2866,9 @@
                                         <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                                         </svg>
-                                        <h3 class="mt-2 text-sm font-medium text-gray-900">No LTI activities yet</h3>
+                                        <h3 class="mt-2 text-sm font-medium text-gray-900">{$_('organizationAdmin.activities.empty')}</h3>
                                         <p class="mt-1 text-sm text-gray-500">
-                                            Activities are created when an instructor launches the unified LTI tool for the first time.
+                                            {$_('organizationAdmin.activities.creation')}
                                         </p>
                                     </div>
                                 {:else}
@@ -2859,14 +2876,14 @@
                                         <table class="min-w-full divide-y divide-gray-200">
                                             <thead class="bg-gray-50">
                                                 <tr>
-                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Activity</th>
-                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Course</th>
-                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Assistants</th>
-                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Owner</th>
-                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Options</th>
-                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Created</th>
-                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{$_('organizationAdmin.activities.activity')}</th>
+                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{$_('organizationAdmin.activities.course')}</th>
+                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{$_('nav.assistants')}</th>
+                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{$_('assistants.table.owner')}</th>
+                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{$_('organizationAdmin.activities.options')}</th>
+                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{$_('admin.users.filters.status')}</th>
+                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{$_('assistants.detail.created')}</th>
+                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{$_('admin.users.table.actions')}</th>
                                                 </tr>
                                             </thead>
                                             <tbody class="bg-white divide-y divide-gray-200">
@@ -2874,7 +2891,7 @@
                                                     <tr class="hover:bg-gray-50">
                                                         <td class="px-4 py-3">
                                                             <div class="text-sm font-medium text-gray-900">
-                                                                {activity.activity_name || '(unnamed)'}
+                                                                {activity.activity_name || $_('organizationAdmin.activities.unnamed')}
                                                             </div>
                                                             <div class="text-xs text-gray-500 font-mono truncate max-w-[200px]" title={activity.resource_link_id}>
                                                                 {activity.resource_link_id}
@@ -2885,7 +2902,7 @@
                                                         </td>
                                                         <td class="px-4 py-3">
                                                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                                                                {activity.assistant_count || 0} assistant{(activity.assistant_count || 0) !== 1 ? 's' : ''}
+                                                                {$_('organizationAdmin.activities.assistants', { values: { count: activity.assistant_count || 0 } })}
                                                             </span>
                                                         </td>
                                                         <td class="px-4 py-3 text-sm text-gray-700">
@@ -2893,8 +2910,8 @@
                                                         </td>
                                                         <td class="px-4 py-3">
                                                             {#if activity.chat_visibility_enabled}
-                                                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700" title="Instructors can view anonymized chat transcripts">
-                                                                    Chat visible
+                                                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700" title={$_('organizationAdmin.activities.transcripts')}>
+                                                                    {$_('organizationAdmin.activities.visible')}
                                                                 </span>
                                                             {:else}
                                                                 <span class="text-xs text-gray-400">—</span>
@@ -2902,7 +2919,7 @@
                                                         </td>
                                                         <td class="px-4 py-3">
                                                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {activity.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
-                                                                {activity.status}
+                                                                {activity.status === 'active' ? $_('organizationAdmin.status.active') : activity.status === 'disabled' ? $_('organizationAdmin.status.inactive') : activity.status}
                                                             </span>
                                                         </td>
                                                         <td class="px-4 py-3 text-sm text-gray-500">
@@ -2913,7 +2930,7 @@
                                                                 class="text-sm font-medium {activity.status === 'active' ? 'text-red-600 hover:text-red-800' : 'text-green-600 hover:text-green-800'}"
                                                                 onclick={() => toggleActivityStatus(activity)}
                                                             >
-                                                                {activity.status === 'active' ? 'Disable' : 'Enable'}
+                                                                {activity.status === 'active' ? $_('organizationAdmin.people.disable') : $_('organizationAdmin.people.enable')}
                                                             </button>
                                                         </td>
                                                     </tr>
@@ -2938,7 +2955,7 @@
                                 <div class="flex items-center justify-between">
                                     <div>
                                         <h1 class="text-xl font-semibold text-gray-900">{dashboardData.organization.name}</h1>
-                                        <p class="text-sm text-gray-600">Organization Settings</p>
+                                        <p class="text-sm text-gray-600">{$_('organizationAdmin.settings.title')}</p>
                                     </div>
                                     <div class="text-right text-sm text-gray-500">
                                         {#if targetOrgSlug}
@@ -2946,17 +2963,17 @@
                                                 <svg class="inline h-3 w-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
                                                     <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
                                                 </svg>
-                                                System Admin View
+                                                {$_('organizationAdmin.overview.system')}
                                             </div>
                                         {/if}
-                                        ID: {dashboardData.organization.slug}
+                                        {$_('organizationAdmin.status.id', { values: { slug: dashboardData.organization.slug } })}
                                     </div>
                                 </div>
                             </div>
                         </div>
                     {/if}
                     
-                    <h2 class="text-2xl font-semibold text-gray-800 mb-4">Configuration</h2>
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-4">{$_('organizationAdmin.settings.configuration')}</h2>
 
                     {#if settingsError}
                         <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
@@ -2967,18 +2984,18 @@
                     {#if isLoadingSettings}
                         <div class="text-center py-12">
                             <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-brand"></div>
-                            <p class="mt-2 text-gray-600">Loading settings...</p>
+                            <p class="mt-2 text-gray-600">{$_('organizationAdmin.settings.loading')}</p>
                         </div>
                     {:else}
                         <!-- Settings Sub-Navigation -->
                         <div class="bg-white shadow-sm rounded-lg mb-4">
                             <div class="border-b border-gray-200">
-                                <nav class="flex flex-wrap -mb-px" aria-label="Settings Tabs">
+                                <nav class="flex flex-wrap -mb-px" aria-label={$_('organizationAdmin.settings.tabs')}>
                                     <button
                                         class="px-6 py-3 border-b-2 font-medium text-sm transition-colors duration-200 {settingsSubView === 'general' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
                                         onclick={() => { settingsSubView = 'general'; }}
                                     >
-                                        General
+                                        {$_('organizationAdmin.settings.general')}
                                     </button>
                                     <button
                                         class="px-6 py-3 border-b-2 font-medium text-sm transition-colors duration-200 {settingsSubView === 'api' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
@@ -3004,7 +3021,7 @@
                                             }
                                         }}
                                     >
-                                        Knowledge Base
+                                        {$_('organizationAdmin.settings.knowledge')}
                                     </button>
                                     <button
                                         class="px-6 py-3 border-b-2 font-medium text-sm transition-colors duration-200 {settingsSubView === 'defaults' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
@@ -3016,18 +3033,18 @@
                                             }
                                         }}
                                     >
-                                        Assistant Defaults
+                                        {$_('organizationAdmin.settings.defaults')}
                                     </button>
                                     <button
                                         class="px-6 py-3 border-b-2 font-medium text-sm transition-colors duration-200 {settingsSubView === 'lti-creator' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}"
                                         onclick={() => { settingsSubView = 'lti-creator'; }}
                                     >
-                                        LTI Creator
+                                        {$_('admin.users.filtersOptions.ltiCreator')}
                                     </button>
                                     <button class="px-6 py-3 border-b-2 font-medium text-sm {settingsSubView === 'publication-quotas' ? 'border-brand text-brand' : 'border-transparent text-gray-500'}"
                                         onclick={() => { settingsSubView = 'publication-quotas'; }}>{$_('publicationQuota.heading')}</button>
                                     <button class="px-6 py-3 border-b-2 font-medium text-sm {settingsSubView === 'moodle' ? 'border-brand text-brand' : 'border-transparent text-gray-500'}" onclick={() => {settingsSubView='moodle';}}>Moodle</button>
-                                    <button class="px-6 py-3 border-b-2 font-medium text-sm {settingsSubView === 'token-dealer' ? 'border-brand text-brand' : 'border-transparent text-gray-500'}" onclick={() => {settingsSubView='token-dealer';}}>LLM access</button>
+                                    <button class="px-6 py-3 border-b-2 font-medium text-sm {settingsSubView === 'token-dealer' ? 'border-brand text-brand' : 'border-transparent text-gray-500'}" onclick={() => {settingsSubView='token-dealer';}}>{$_('organizationAdmin.settings.access')}</button>
                                 </nav>
                             </div>
                         </div>
@@ -3049,12 +3066,12 @@
                         <!-- Signup Settings -->
                         <div class="bg-white overflow-hidden shadow rounded-lg mb-6">
                             <div class="px-4 py-5 sm:p-6">
-                                <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">Signup Settings</h3>
+                                <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">{$_('organizationAdmin.settings.signup')}</h3>
                                 
                                 <!-- Error Message -->
                                 {#if signupSettingsError}
                                     <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
-                                        <strong class="font-bold">Error: </strong>
+                                        <strong class="font-bold">{$_('admin.users.errorTitle')} </strong>
                                         <span class="block sm:inline">{signupSettingsError}</span>
                                     </div>
                                 {/if}
@@ -3062,8 +3079,8 @@
                                 <!-- Success Message -->
                                 {#if signupSettingsSuccess}
                                     <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="alert">
-                                        <strong class="font-bold">Success! </strong>
-                                        <span class="block sm:inline">Signup settings updated successfully.</span>
+                                        <strong class="font-bold">{$_('common.success')} </strong>
+                                        <span class="block sm:inline">{$_('organizationAdmin.settings.saved')}</span>
                                     </div>
                                 {/if}
                                 
@@ -3076,27 +3093,27 @@
                                             class="h-4 w-4 text-brand focus:ring-brand border-gray-300 rounded"
                                         >
                                         <label for="signup-enabled" class="ml-2 block text-sm text-gray-900">
-                                            Enable organization-specific signup
+                                            {$_('organizationAdmin.settings.enableSignup')}
                                         </label>
                                     </div>
 
                                     {#if newSignupSettings.signup_enabled}
                                         <div>
-                                            <label for="signup-key" class="block text-sm font-medium text-gray-700">Signup Key *</label>
+                                            <label for="signup-key" class="block text-sm font-medium text-gray-700">{$_('organizationAdmin.settings.key')}</label>
                                             <input
                                                 type="text"
                                                 id="signup-key"
                                                 bind:value={newSignupSettings.signup_key}
                                                 class="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm focus:outline-none focus:ring-brand focus:border-brand"
-                                                placeholder="Enter unique signup key"
+                                                placeholder={$_('organizationAdmin.settings.enter')}
                                                 required={newSignupSettings.signup_enabled}
                                                 pattern="[a-zA-Z0-9_-]+"
                                                 minlength="8"
                                                 maxlength="64"
-                                                title="Signup key must be 8-64 characters long and can only contain letters, numbers, hyphens, and underscores. Cannot start or end with hyphens or underscores."
+                                                title={$_('organizationAdmin.settings.format')}
                                             >
                                             <p class="mt-1 text-sm text-gray-500">
-                                                Unique key for users to signup to this organization (8-64 characters, letters, numbers, hyphens, and underscores only)
+                                                {$_('organizationAdmin.settings.help')}
                                             </p>
                                         </div>
                                     {/if}
@@ -3105,7 +3122,7 @@
                                         onclick={updateSignupSettings}
                                         class="bg-brand hover:bg-brand-hover text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline"
                                     >
-                                        Update Signup Settings
+                                        {$_('organizationAdmin.settings.update')}
                                     </button>
                                 </div>
                             </div>
@@ -3124,17 +3141,17 @@
                         {#if isLoadingDashboard}
                             <div class="bg-white overflow-hidden shadow rounded-lg mb-6">
                                 <div class="px-4 py-5 sm:p-6">
-                                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">API Status Overview</h3>
+                                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">{$_('organizationAdmin.api.title')}</h3>
                                     <div class="flex items-center justify-center py-8">
                                         <div class="inline-block animate-spin rounded-full h-6 w-6 border-b-2 border-brand mr-3"></div>
-                                        <span class="text-gray-500">Checking API connections...</span>
+                                        <span class="text-gray-500">{$_('organizationAdmin.api.checking')}</span>
                                     </div>
                                 </div>
                             </div>
                         {:else if dashboardData && dashboardData.api_status}
                             <div class="bg-white overflow-hidden shadow rounded-lg mb-6">
                                 <div class="px-4 py-5 sm:p-6">
-                                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">API Status Overview</h3>
+                                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">{$_('organizationAdmin.api.title')}</h3>
                                     
                                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         {#each Object.entries(dashboardData.api_status.providers) as [providerName, providerStatus]}
@@ -3146,20 +3163,20 @@
                                                         providerStatus.status === 'error' ? 'bg-red-100 text-red-800' :
                                                         'bg-gray-100 text-gray-800'
                                                     }">
-                                                        {providerStatus.status}
+                                                        {providerLabel(providerStatus.status)}
                                                     </span>
                                                 </div>
                                                 
                                                 {#if providerStatus.status === 'working'}
                                                     <div class="text-sm text-gray-600 mb-2">
-                                                        <strong>{providerStatus.model_count}</strong> models available
+                                                        {$_('organizationAdmin.overview.available', { values: { count: providerStatus.model_count } })}
                                                         {#if providerStatus.enabled_models && providerStatus.enabled_models.length > 0}
-                                                            <span class="text-brand">• <strong>{providerStatus.enabled_models.length}</strong> selected</span>
+                                                            <span class="text-brand">• {$_('organizationAdmin.api.selected', { values: { count: providerStatus.enabled_models.length } })}</span>
                                                             {#if providerStatus.default_model}
-                                                                <span class="text-brand">• Default: {providerStatus.default_model}</span>
+                                                                <span class="text-brand">• {$_('organizationAdmin.overview.defaultModel', { values: { model: providerStatus.default_model } })}</span>
                                                             {/if}
                                                         {:else}
-                                                            <span class="text-gray-500">• No models selected</span>
+                                                            <span class="text-gray-500">{$_('organizationAdmin.api.noneSelected')}</span>
                                                         {/if}
                                                     </div>
                                                     
@@ -3177,7 +3194,7 @@
                                                                         class="text-xs bg-yellow-100 hover:bg-yellow-200 text-yellow-800 px-2 py-1 rounded"
                                                                         onclick={() => openModelModal(providerName, providerStatus.models || [])}
                                                                     >
-                                                                        Select Models →
+                                                                        {$_('organizationAdmin.api.select')}
                                                                     </button>
                                                                 </div>
                                                             {/if}
@@ -3191,32 +3208,32 @@
                                                                     <div class="py-1">{model}</div>
                                                                 {/each}
                                                                 {#if providerStatus.models.length > 10}
-                                                                    <div class="py-1 font-medium">...and {providerStatus.models.length - 10} more</div>
+                                                                    <div class="py-1 font-medium">{$_('organizationAdmin.overview.more', { values: { count: providerStatus.models.length - 10 } })}</div>
                                                                 {/if}
                                                             </div>
                                                         </div>
                                                     {/if}
                                                 {:else if providerStatus.error}
                                                     <div class="text-sm text-red-600 mb-2">
-                                                        <strong>Error:</strong> {providerStatus.error}
+                                                        <strong>{$_('admin.users.errorTitle')}</strong> {providerStatus.error}
                                                     </div>
                                                     {#if providerStatus.error_code}
                                                         <div class="text-xs text-gray-500">
-                                                            Error code: {providerStatus.error_code}
+                                                            {$_('organizationAdmin.api.errorCode', { values: { code: providerStatus.error_code } })}
                                                         </div>
                                                     {/if}
                                                     <!-- Show models if available even on error (e.g., model test failed but list succeeded) -->
                                                     {#if providerStatus.models && providerStatus.models.length > 0}
                                                         <div class="mt-2 pt-2 border-t border-gray-200">
                                                             <div class="text-xs text-gray-600 mb-1">
-                                                                <strong>{providerStatus.model_count}</strong> models available (connection works, but test failed)
+                                                                {$_('organizationAdmin.api.failed', { values: { count: providerStatus.model_count } })}
                                                             </div>
                                                             <button
                                                                 type="button"
                                                                 class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 px-2 py-1 rounded"
                                                                 onclick={() => openModelModal(providerName, providerStatus.models || [])}
                                                             >
-                                                                Manage Models →
+                                                                {$_('organizationAdmin.api.manageLink')}
                                                             </button>
                                                         </div>
                                                     {/if}
@@ -3233,8 +3250,8 @@
                                     
                                     {#if Object.keys(dashboardData.api_status.providers).length === 0}
                                         <div class="text-center py-8 text-gray-500">
-                                            <p>No API providers configured</p>
-                                            <p class="text-sm mt-1">Configure OpenAI or Ollama below to get started</p>
+                                            <p>{$_('organizationAdmin.api.noProviders')}</p>
+                                            <p class="text-sm mt-1">{$_('organizationAdmin.api.start')}</p>
                                         </div>
                                     {/if}
                                 </div>
@@ -3242,10 +3259,10 @@
                         {:else}
                             <div class="bg-white overflow-hidden shadow rounded-lg mb-6">
                                 <div class="px-4 py-5 sm:p-6">
-                                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">API Status Overview</h3>
+                                    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">{$_('organizationAdmin.api.title')}</h3>
                                     <div class="text-center py-8 text-gray-500">
-                                        <p>API status not available</p>
-                                        <p class="text-sm mt-1">Configure your API settings below, then save to check connection status</p>
+                                        <p>{$_('organizationAdmin.api.unavailable')}</p>
+                                        <p class="text-sm mt-1">{$_('organizationAdmin.api.instructions')}</p>
                                     </div>
                                 </div>
                             </div>
@@ -3254,41 +3271,41 @@
                         <!-- API Settings -->
                         <div class="bg-white overflow-hidden shadow rounded-lg">
                             <div class="px-4 py-5 sm:p-6">
-                                <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">API Configuration</h3>
+                                <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">{$_('organizationAdmin.api.configuration')}</h3>
                                 {#if apiSettingsError}
                                     <div class="mb-4 p-3 bg-red-50 text-red-800 border border-red-300 rounded" role="alert">
                                         {apiSettingsError}
                                         {#if !apiSettingsLoaded}
-                                            <button type="button" class="ml-2 underline" onclick={fetchApiSettings} disabled={isLoadingApiSettings}>Retry loading</button>
+                                            <button type="button" class="ml-2 underline" onclick={fetchApiSettings} disabled={isLoadingApiSettings}>{$_('organizationAdmin.api.retry')}</button>
                                         {/if}
                                     </div>
                                 {/if}
-                                {#if isLoadingApiSettings}<p role="status">Loading API settings...</p>{/if}
-                                {#if apiSettingsSuccess}<p class="mb-4 text-green-800" role="status">API settings saved.</p>{/if}
+                                {#if isLoadingApiSettings}<p role="status">{$_('organizationAdmin.api.loading')}</p>{/if}
+                                {#if apiSettingsSuccess}<p class="mb-4 text-green-800" role="status">{$_('organizationAdmin.api.saved')}</p>{/if}
 
                                 
                                 <div class="space-y-4">
                                     <div>
-                                        <label for="openai-key" class="block text-sm font-medium text-gray-700">OpenAI API Key</label>
+                                        <label for="openai-key" class="block text-sm font-medium text-gray-700">{$_('organizationAdmin.api.key')}</label>
                                         <input
                                             type="password"
                                             id="openai-key"
                                             bind:value={newApiSettings.openai_api_key}
                                             class="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm focus:outline-none focus:ring-brand focus:border-brand"
-                                            placeholder={apiSettings.openai_api_key_set ? "••••••••••••••••" : "Enter OpenAI API key"}
-                                            onchange={() => newApiSettings.openai_api_key && addPendingChange('OpenAI API key updated')}
+                                            placeholder={apiSettings.openai_api_key_set ? "••••••••••••••••" : $_('organizationAdmin.api.enter')}
+                                            onchange={() => newApiSettings.openai_api_key && addPendingChange($_('organizationAdmin.changes.key'))}
                                         >
                                         <p class="mt-1 text-sm text-gray-500">
                                             {#if apiSettings.openai_api_key_set}
-                                                API key is currently set. Enter a new key to replace it.
+                                                {$_('organizationAdmin.api.replace')}
                                             {:else}
-                                                Enter your OpenAI API key to enable AI features.
+                                                {$_('organizationAdmin.api.enable')}
                                             {/if}
                                         </p>
                                     </div>
 
                                     <div>
-                                        <label for="openai-base-url" class="block text-sm font-medium text-gray-700">OpenAI Base URL</label>
+                                        <label for="openai-base-url" class="block text-sm font-medium text-gray-700">{$_('organizationAdmin.api.baseUrl')}</label>
                                         <input
                                             type="url"
                                             id="openai-base-url"
@@ -3296,20 +3313,20 @@
                                             class="mt-1 block w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm focus:outline-none focus:ring-brand focus:border-brand"
                                             placeholder={apiSettings.openai_default_base_url || "https://api.openai.com/v1"}
                                             disabled={!apiSettingsLoaded || isSavingApiSettings}
-                                            onchange={() => addPendingChange('OpenAI server address changed')}
+                                            onchange={() => addPendingChange($_('organizationAdmin.changes.address'))}
                                         >
                                         <p class="mt-1 text-sm text-gray-500">
                                             {#if apiSettingsLoaded}
-                                                Leave empty to use the deployment default: {apiSettings.openai_default_base_url}.
-                                                {#if apiSettings.openai_base_url_is_default}The saved configuration currently uses this default.{/if}
+                                                {$_('organizationAdmin.api.defaultUrl', { values: { url: apiSettings.openai_default_base_url } })}
+                                                {#if apiSettings.openai_base_url_is_default}{$_('organizationAdmin.api.usesDefault')}{/if}
                                             {:else}
-                                                Load the saved settings before editing the server address.
+                                                {$_('organizationAdmin.api.loadFirst')}
                                             {/if}
                                         </p>
                                     </div>
 
                                     <div>
-                                        <label for="ollama-base-url" class="block text-sm font-medium text-gray-700">Ollama Server URL</label>
+                                        <label for="ollama-base-url" class="block text-sm font-medium text-gray-700">{$_('organizationAdmin.api.ollamaUrl')}</label>
                                         <input
                                             type="url"
                                             id="ollama-base-url"
@@ -3318,15 +3335,15 @@
                                             placeholder="http://localhost:11434"
                                         >
                                         <p class="mt-1 text-sm text-gray-500">
-                                            URL of your Ollama server. This can be a local or remote Ollama installation.
+                                            {$_('organizationAdmin.api.ollamaHelp')}
                                         </p>
                                     </div>
 
                                     <!-- Model Selection -->
                                     <div>
-                                        <h4 class="block text-sm font-medium text-gray-700 mb-3">Model Selection</h4>
+                                        <h4 class="block text-sm font-medium text-gray-700 mb-3">{$_('organizationAdmin.api.selection')}</h4>
                                         <p class="text-sm text-gray-500 mb-4">
-                                            Configure which models are available to users in your organization
+                                            {$_('organizationAdmin.api.choose')}
                                         </p>
                                         
                                         <!-- Show loading state while checking API status -->
@@ -3334,7 +3351,7 @@
                                             <div class="border rounded-lg p-6 bg-gray-50">
                                                 <div class="flex items-center justify-center">
                                                     <div class="inline-block animate-spin rounded-full h-5 w-5 border-b-2 border-brand mr-3"></div>
-                                                    <span class="text-gray-500">Loading available models...</span>
+                                                    <span class="text-gray-500">{$_('organizationAdmin.api.loadingModels')}</span>
                                                 </div>
                                             </div>
                                         <!-- Use fresh models from API status check (dashboardData) as primary source -->
@@ -3349,12 +3366,12 @@
                                                             class="bg-brand hover:bg-brand-hover px-3 py-1 text-sm text-white rounded"
                                                             onclick={() => openModelModal(providerName, freshModels)}
                                                         >
-                                                            Manage Models
+                                                            {$_('organizationAdmin.api.manage')}
                                                         </button>
                                                     </div>
                                                     
                                                     <div class="text-sm text-gray-600 mb-2">
-                                                        <strong>{newApiSettings.selected_models?.[providerName]?.length || 0}</strong> of {freshModels.length} models enabled
+                                                        {$_('organizationAdmin.api.enabled', { values: { count: newApiSettings.selected_models?.[providerName]?.length || 0, total: freshModels.length } })}
                                                     </div>
                                                     
                                                     <div class="bg-gray-50 rounded p-3 max-h-32 overflow-y-auto">
@@ -3367,7 +3384,7 @@
                                                                 {/each}
                                                             </div>
                                                         {:else}
-                                                            <p class="text-gray-500 text-sm italic">No models enabled</p>
+                                                            <p class="text-gray-500 text-sm italic">{$_('organizationAdmin.overview.none')}</p>
                                                         {/if}
                                                     </div>
 
@@ -3375,21 +3392,21 @@
                                                     {#if newApiSettings.selected_models?.[providerName]?.length > 0}
                                                         <div class="mt-3">
                                                             <label for="default-model-{providerName}" class="block text-sm font-medium text-gray-700 mb-2">
-                                                                Default Model
+                                                                {$_('organizationAdmin.api.default')}
                                                             </label>
                                                             <select
                                                                 id="default-model-{providerName}"
                                                                 bind:value={newApiSettings.default_models[providerName]}
                                                                 class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                                                                onchange={() => addPendingChange(`Default model changed for ${providerName}`)}
+                                                                onchange={() => addPendingChange($_('organizationAdmin.changes.default', { values: { provider: providerName } }))}
                                                             >
-                                                                <option value="">Select a default model...</option>
+                                                                <option value="">{$_('organizationAdmin.api.chooseDefault')}</option>
                                                                 {#each newApiSettings.selected_models[providerName] as model}
                                                                     <option value={model}>{model}</option>
                                                                 {/each}
                                                             </select>
                                                             <p class="mt-1 text-xs text-gray-500">
-                                                                This model will be used as the default when creating new assistants for this provider.
+                                                                {$_('organizationAdmin.api.defaultHelp')}
                                                             </p>
                                                         </div>
                                                     {/if}
@@ -3406,13 +3423,13 @@
                                                             class="bg-brand hover:bg-brand-hover px-3 py-1 text-sm text-white rounded"
                                                             onclick={() => openModelModal(providerName, models)}
                                                         >
-                                                            Manage Models
+                                                            {$_('organizationAdmin.api.manage')}
                                                         </button>
                                                     </div>
                                                     
                                                     <div class="text-sm text-gray-600 mb-2">
-                                                        <strong>{newApiSettings.selected_models?.[providerName]?.length || 0}</strong> of {models.length} models enabled
-                                                        <span class="text-yellow-600 text-xs ml-2">(cached - refresh to get latest)</span>
+                                                        {$_('organizationAdmin.api.enabled', { values: { count: newApiSettings.selected_models?.[providerName]?.length || 0, total: models.length } })}
+                                                        <span class="text-yellow-600 text-xs ml-2">{$_('organizationAdmin.api.cached')}</span>
                                                     </div>
                                                     
                                                     <div class="bg-gray-50 rounded p-3 max-h-32 overflow-y-auto">
@@ -3425,7 +3442,7 @@
                                                                 {/each}
                                                             </div>
                                                         {:else}
-                                                            <p class="text-gray-500 text-sm italic">No models enabled</p>
+                                                            <p class="text-gray-500 text-sm italic">{$_('organizationAdmin.overview.none')}</p>
                                                         {/if}
                                                     </div>
 
@@ -3433,21 +3450,21 @@
                                                     {#if newApiSettings.selected_models?.[providerName]?.length > 0}
                                                         <div class="mt-3">
                                                             <label for="default-model-{providerName}" class="block text-sm font-medium text-gray-700 mb-2">
-                                                                Default Model
+                                                                {$_('organizationAdmin.api.default')}
                                                             </label>
                                                             <select
                                                                 id="default-model-{providerName}"
                                                                 bind:value={newApiSettings.default_models[providerName]}
                                                                 class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                                                                onchange={() => addPendingChange(`Default model changed for ${providerName}`)}
+                                                                onchange={() => addPendingChange($_('organizationAdmin.changes.default', { values: { provider: providerName } }))}
                                                             >
-                                                                <option value="">Select a default model...</option>
+                                                                <option value="">{$_('organizationAdmin.api.chooseDefault')}</option>
                                                                 {#each newApiSettings.selected_models[providerName] as model}
                                                                     <option value={model}>{model}</option>
                                                                 {/each}
                                                             </select>
                                                             <p class="mt-1 text-xs text-gray-500">
-                                                                This model will be used as the default when creating new assistants for this provider.
+                                                                {$_('organizationAdmin.api.defaultHelp')}
                                                             </p>
                                                         </div>
                                                     {/if}
@@ -3459,8 +3476,8 @@
                                                     <svg class="mx-auto h-10 w-10 text-gray-400 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                                                     </svg>
-                                                    <p class="font-medium">No API providers configured</p>
-                                                    <p class="text-sm mt-1">Enter your API credentials above and save to see available models</p>
+                                                    <p class="font-medium">{$_('organizationAdmin.api.noProviders')}</p>
+                                                    <p class="text-sm mt-1">{$_('organizationAdmin.api.credentials')}</p>
                                                 </div>
                                             </div>
                                         {/if}
@@ -3503,7 +3520,7 @@
                                                         onchange={() => {
                                                             // Reset model when provider changes
                                                             newApiSettings.global_default_model.model = '';
-                                                            addPendingChange('Global default model provider changed');
+                                                            addPendingChange($_('organizationAdmin.changes.provider'));
                                                         }}
                                                     >
                                                         <option value="">{modelLabel('noProvider', "None")}</option>
@@ -3525,7 +3542,7 @@
                                                         bind:value={newApiSettings.global_default_model.model}
                                                         class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
                                                         disabled={!newApiSettings.global_default_model.provider}
-                                                        onchange={() => addPendingChange('Global default model changed')}
+                                                        onchange={() => addPendingChange($_('organizationAdmin.changes.model'))}
                                                     >
                                                         <option value="">{modelLabel('choose', "Select a model")}</option>
                                                         {#if newApiSettings.global_default_model.provider && newApiSettings.selected_models[newApiSettings.global_default_model.provider]}
@@ -3571,7 +3588,7 @@
                                                         onchange={() => {
                                                             // Reset model when provider changes
                                                             newApiSettings.small_fast_model.model = '';
-                                                            addPendingChange('Small fast model provider changed');
+                                                            addPendingChange($_('organizationAdmin.changes.fastProvider'));
                                                         }}
                                                     >
                                                         <option value="">{modelLabel('noProvider', "None")}</option>
@@ -3593,7 +3610,7 @@
                                                         bind:value={newApiSettings.small_fast_model.model}
                                                         class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                                                         disabled={!newApiSettings.small_fast_model.provider}
-                                                        onchange={() => addPendingChange('Small fast model changed')}
+                                                        onchange={() => addPendingChange($_('organizationAdmin.changes.fast'))}
                                                     >
                                                         <option value="">{modelLabel('choose', "Select a model")}</option>
                                                         {#if newApiSettings.small_fast_model.provider && newApiSettings.selected_models[newApiSettings.small_fast_model.provider]}
@@ -3629,7 +3646,7 @@
                                                 </div>
                                                 <div class="ml-3">
                                                     <p class="text-sm text-yellow-700 font-medium">
-                                                        Unsaved Changes
+                                                        {$_('organizationAdmin.api.pending')}
                                                     </p>
                                                     <div class="mt-1 text-sm text-yellow-600">
                                                         {#each pendingChanges as change}
@@ -3640,7 +3657,7 @@
                                                         {/each}
                                                     </div>
                                                     <p class="mt-2 text-sm text-yellow-600">
-                                                        Click "Commit Changes" below to save all modifications to the database.
+                                                        {$_('organizationAdmin.api.commitHelp')}
                                                     </p>
                                                 </div>
                                             </div>
@@ -3653,7 +3670,7 @@
                                         class="text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline transition-all duration-200 hover:opacity-90 {hasUnsavedChanges ? 'ring-2 ring-green-300' : ''}"
                                         style="background-color: {hasUnsavedChanges ? '#16a34a' : '#2271b3'};"
                                     >
-                                        {isSavingApiSettings ? 'Saving API Settings...' : hasUnsavedChanges ? '💾 Commit Changes' : 'Update API Settings'}
+                                        {isSavingApiSettings ? $_('organizationAdmin.api.saving') : hasUnsavedChanges ? $_('organizationAdmin.api.commit') : $_('organizationAdmin.api.update')}
                                     </button>
                                 </div>
                             </div>
@@ -3960,8 +3977,8 @@
                         <!-- Assistant Defaults (Organization-Scoped) -->
                         <div class="bg-white overflow-hidden shadow rounded-lg mt-6">
                             <div class="px-4 py-5 sm:p-6">
-                                <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">Assistant Defaults</h3>
-                                <p class="text-sm text-gray-600 mb-4">These values seed the Create/Edit Assistant form for users in this organization. Edit as raw JSON to add or change fields dynamically.</p>
+                                <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">{$_('organizationAdmin.settings.defaults')}</h3>
+                                <p class="text-sm text-gray-600 mb-4">{$_('organizationAdmin.defaults.help')}</p>
 
                                 {#if assistantDefaultsError}
                                     <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
@@ -3971,7 +3988,7 @@
 
                                 {#if assistantDefaultsSuccess}
                                     <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="alert">
-                                        <span class="block sm:inline">Assistant defaults saved successfully.</span>
+                                        <span class="block sm:inline">{$_('organizationAdmin.defaults.saved')}</span>
                                     </div>
                                 {/if}
 
@@ -3990,16 +4007,16 @@
                                             onclick={updateAssistantDefaults}
                                             disabled={isLoadingAssistantDefaults}
                                         >
-                                            Save Assistant Defaults
+                                            {$_('organizationAdmin.defaults.save')}
                                         </button>
                                         <button
                                             class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 px-4 rounded focus:outline-none focus:shadow-outline"
                                             onclick={fetchAssistantDefaults}
                                         >
-                                            Reload
+                                            {$_('organizationAdmin.defaults.reload')}
                                         </button>
                                     </div>
-                                    <p class="text-xs text-gray-500">Tip: Fields are dynamic. Unknown keys will be preserved. Ensure the `connector` and `llm` are enabled in this organization.</p>
+                                    <p class="text-xs text-gray-500">{$_('organizationAdmin.defaults.tip')}</p>
                                 </div>
                             </div>
                         </div>
@@ -4165,13 +4182,13 @@
                 <!-- Modal Header -->
                 <div class="flex items-center justify-between mb-4">
                     <h3 class="text-lg font-medium text-gray-900 capitalize">
-                        Manage {modalProviderName} Models
+                        {$_('organizationAdmin.models.title', { values: { provider: modalProviderName } })}
                     </h3>
                     <button
                         type="button"
                         class="text-gray-400 hover:text-gray-600"
                         onclick={closeModelModal}
-                        aria-label="Close modal"
+                        aria-label={$_('organizationAdmin.models.close')}
                     >
                         <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
@@ -4184,14 +4201,14 @@
                     <!-- Enabled Models (Left) -->
                     <div class="md:col-span-2 border rounded-lg p-4">
                         <div class="flex items-center justify-between mb-3">
-                            <h4 class="font-medium text-gray-900">Enabled Models</h4>
+                            <h4 class="font-medium text-gray-900">{$_('organizationAdmin.models.enabled')}</h4>
                             <span class="text-sm text-gray-500">({modalEnabledModels.length})</span>
                         </div>
                         
                         <!-- Search for enabled models -->
                         <input
                             type="text"
-                            placeholder="Search enabled models..."
+                            placeholder={$_('organizationAdmin.models.searchEnabled')}
                             class="w-full mb-3 px-3 py-2 border border-gray-300 rounded-md text-sm"
                             bind:value={enabledSearchTerm}
                         />
@@ -4217,7 +4234,7 @@
                             {/each}
                             {#if modalEnabledModels.length === 0}
                                 <div class="p-4 text-center text-gray-500 text-sm">
-                                    No models enabled
+                                    {$_('organizationAdmin.overview.none')}
                                 </div>
                             {/if}
                         </div>
@@ -4230,7 +4247,7 @@
                             class="bg-brand hover:bg-brand-hover px-3 py-2 text-white rounded disabled:opacity-50"
                             onclick={moveAllToEnabled}
                             disabled={modalDisabledModels.length === 0}
-                            title="Move all models to enabled"
+                            title={$_('organizationAdmin.models.enableAll')}
                         >
                             &lt;&lt;
                         </button>
@@ -4239,7 +4256,7 @@
                             class="bg-brand hover:bg-brand-hover px-3 py-2 text-white rounded disabled:opacity-50"
                             onclick={moveSelectedToEnabled}
                             disabled={selectedDisabledModels.length === 0}
-                            title="Move selected models to enabled"
+                            title={$_('organizationAdmin.models.enableSelected')}
                         >
                             &lt;
                         </button>
@@ -4248,7 +4265,7 @@
                             class="px-3 py-2 bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
                             onclick={moveSelectedToDisabled}
                             disabled={selectedEnabledModels.length === 0}
-                            title="Move selected models to disabled"
+                            title={$_('organizationAdmin.models.disableSelected')}
                         >
                             &gt;
                         </button>
@@ -4257,7 +4274,7 @@
                             class="px-3 py-2 bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
                             onclick={moveAllToDisabled}
                             disabled={modalEnabledModels.length === 0}
-                            title="Move all models to disabled"
+                            title={$_('organizationAdmin.models.disableAll')}
                         >
                             &gt;&gt;
                         </button>
@@ -4266,14 +4283,14 @@
                     <!-- Available Models (Right) -->
                     <div class="md:col-span-2 border rounded-lg p-4">
                         <div class="flex items-center justify-between mb-3">
-                            <h4 class="font-medium text-gray-900">Available Models</h4>
+                            <h4 class="font-medium text-gray-900">{$_('organizationAdmin.models.available')}</h4>
                             <span class="text-sm text-gray-500">({modalDisabledModels.length})</span>
                         </div>
                         
                         <!-- Search for available models -->
                         <input
                             type="text"
-                            placeholder="Search available models..."
+                            placeholder={$_('organizationAdmin.models.searchAvailable')}
                             class="w-full mb-3 px-3 py-2 border border-gray-300 rounded-md text-sm"
                             bind:value={disabledSearchTerm}
                         />
@@ -4299,7 +4316,7 @@
                             {/each}
                             {#if modalDisabledModels.length === 0}
                                 <div class="p-4 text-center text-gray-500 text-sm">
-                                    All models enabled
+                                    {$_('organizationAdmin.models.allEnabled')}
                                 </div>
                             {/if}
                         </div>
@@ -4313,14 +4330,14 @@
                         class="px-4 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400"
                         onclick={closeModelModal}
                     >
-                        Cancel
+                        {$_('common.cancel')}
                     </button>
                         <button
                             type="button"
                             class="bg-brand hover:bg-brand-hover px-4 py-2 text-white rounded"
                             onclick={saveModelSelection}
                         >
-                            Save Changes
+                            {$_('common.saveChanges')}
                         </button>
                 </div>
             </div>
