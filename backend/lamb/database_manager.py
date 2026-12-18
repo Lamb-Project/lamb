@@ -3902,7 +3902,7 @@ class LambDatabaseManager:
     ) -> Tuple[List[Dict[str, Any]], int]:
         """One count and one page within the same authorized scope and read snapshot."""
         from contextlib import closing
-        from lamb.list_query import order_clause, search_terms, window
+        from lamb.list_query import order_clause, search_slot, search_terms, window
         window(limit, offset)
         if not owner and not organization_id:
             raise ValueError("An owner or organization is required")
@@ -3924,7 +3924,7 @@ class LambDatabaseManager:
             if status not in {"published", "unpublished"}:
                 raise ValueError("Invalid publication status")
             conditions.append(published if status == "published" else "NOT " + published)
-        with closing(self.get_connection()) as c, c:
+        with search_slot(search), closing(self.get_connection()) as c, c:
             c.row_factory = sqlite3.Row
             search_terms(c, ("a.name", "a.description"), search, conditions, args)
             base += " WHERE " + " AND ".join(conditions)
@@ -4241,7 +4241,7 @@ class LambDatabaseManager:
                                    sort_by="id", sort_order="asc"):
         """Return one page and both counts in one snapshot for the system admin."""
         from contextlib import closing
-        from lamb.list_query import order_clause, search_terms, window
+        from lamb.list_query import order_clause, search_slot, search_terms, window
         window(limit, offset)
         order = order_clause({
             "name": "u.user_name COLLATE NOCASE", "email": "u.user_email COLLATE NOCASE",
@@ -4260,7 +4260,7 @@ class LambDatabaseManager:
             conditions.append("COALESCE(u.auth_provider, 'password')!='lti_creator'")
         elif auth_provider is not None:
             raise ValueError("Invalid authentication provider")
-        with closing(self.get_connection()) as c, c:
+        with search_slot(search), closing(self.get_connection()) as c, c:
             c.row_factory = sqlite3.Row
             search_terms(c, ("u.user_name", "u.user_email", "o.name"), search, conditions, args)
             base = f" FROM {p}Creator_users u LEFT JOIN {p}organizations o ON o.id=u.organization_id"
@@ -5226,7 +5226,7 @@ class LambDatabaseManager:
     def _template_page(self, organization_id, email, shared_view, limit, offset,
                        search, is_shared, sort_by, sort_order):
         from contextlib import closing
-        from lamb.list_query import order_clause, search_terms, window
+        from lamb.list_query import order_clause, search_slot, search_terms, window
 
         # The existing Creator template picker requests up to 1000 items.
         window(limit, offset, maximum=1000)
@@ -5242,7 +5242,7 @@ class LambDatabaseManager:
         if is_shared is not None:
             conditions.append("COALESCE(pt.is_shared, 0)=?")
             args.append(is_shared)
-        with closing(self.get_connection()) as c, c:
+        with search_slot(search), closing(self.get_connection()) as c, c:
             c.row_factory = sqlite3.Row
             search_terms(c, ("pt.name", "pt.description", "pt.system_prompt", "pt.prompt_template"),
                          search, conditions, args)

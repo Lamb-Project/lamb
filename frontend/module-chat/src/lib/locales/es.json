@@ -192,6 +192,7 @@
     "expired": "Tu sesión ha caducado. Vuelve a abrir la actividad desde el campus virtual.",
     "unavailable": "La conversación o el asistente no está disponible.",
     "conflict": "La conversación ha cambiado. Revísala antes de enviar el mensaje.",
+    "messageLimit": "Antes de enviar el mensaje, acórtalo a un máximo de {limit} caracteres.",
     "rate": "Espera antes de enviar otro mensaje.",
     "failed": "No se ha podido completar la solicitud.",
     "interrupted": "La respuesta se ha interrumpido. Puedes volver a intentarlo."

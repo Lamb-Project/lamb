@@ -5,7 +5,23 @@ vi.mock('$lib/services/apiClient',()=>({apiJson:vi.fn(),apiFetch:vi.fn()}));
 import {serveFrontendAction} from '$lib/services/frontendManage';
 import {locale} from '$lib/i18n';
 import {apiFetch,apiJson} from '$lib/services/apiClient';
-import {createSession,sendMessage,sendMessageStream,previewContinuation,confirmContinuation} from './aacService';
+import {getSession,createSession,sendMessage,sendMessageStream,previewContinuation,confirmContinuation} from './aacService';
+describe('opening a saved conversation', () => {
+    it('distinguishes a new session from a damaged or mismatched transcript', async () => {
+        for (const reply of [null, {}, {id:'selected'}, {id:'other',conversation:[]},
+            {id:'selected',conversation:'missing'}, {id:'selected',conversation:[null]},
+            {id:'selected',conversation:[{role:'user', content:42}]}]) {
+            vi.mocked(apiJson).mockResolvedValueOnce(reply);
+            await expect(getSession('selected')).rejects.toThrow('Invalid LEGATUS conversation');
+        }
+        for (const conversation of [[],[{role:'assistant',content:'Ready'}]]) {
+            const saved = {id:'selected',conversation};
+            vi.mocked(apiJson).mockResolvedValueOnce(saved);
+            await expect(getSession('selected')).resolves.toEqual(saved);
+        }
+    });
+});
+
 describe('AAC language metadata',()=>{
  it('reads the current UI locale for each normal or startup turn and preserves exact user text',async()=>{
   for(const language of ['es','en','ca','eu']){

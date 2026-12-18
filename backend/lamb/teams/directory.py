@@ -1,13 +1,13 @@
 """Read-only, organization-scoped Team directory. Never resolve a workspace here."""
 from fastapi import HTTPException
 
-from lamb.list_query import page_data, search_terms, window
+from lamb.list_query import page_data, search_slot, search_terms, window
 from lamb.teams.service import connection
 
 
 def list_teams(db, organization_id, *, search, limit, offset):
     window(limit, offset)
-    with connection(db) as (c, p):
+    with search_slot(search), connection(db) as (c, p):
         c.execute("BEGIN")
         conditions = ["t.organization_id=?"]
         values = [organization_id]

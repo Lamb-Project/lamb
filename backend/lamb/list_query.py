@@ -1,5 +1,19 @@
 """Bounded list queries. Column names and scope clauses always come from the caller."""
+from contextlib import nullcontext
+from threading import Lock
 import unicodedata
+
+
+# SQLite calls Python for every field in a Unicode search. Concurrent scans in
+# the same process spend most of their time handing the GIL between threads.
+# These list handlers are synchronous. Wait before opening a read transaction
+# and release on every exit, including a failed page after a successful count.
+_search_lock = Lock()
+
+
+def search_slot(*terms):
+    """Only filtered scans that use lamb_fold share this process-local lock."""
+    return _search_lock if any(str(term or "").strip() for term in terms) else nullcontext()
 
 
 def folded(value):

@@ -281,22 +281,193 @@ async def test_result_endpoint_owner_denial_and_bad_pointer(store):
         assert denied.value.status_code==404
 
 
-@pytest.mark.parametrize('command', ['analytics.analysis-context', 'analytics.reports', 'analytics.report', 'analytics.chat-detail', 'analytics.chats'])
-def test_analysis_pages_recheck_full_access_and_reject_aggregate_roles(store, command):
+@pytest.fixture
+def analytics_pages(store, tmp_path, monkeypatch):
+    """The same assistant has two independent courses and one private Creator chat."""
+    import sqlite3
+    from contextlib import closing
+    from creator_interface import analytics_router as routes
     from lamb.aac.result_authority import authority
     from lamb.aac.result_reader import read_result
-    payload = {'data': {'assistant_id': 42, 'conversations': [{'content': 'private evidence' * 1000}]}}
-    proof = authority(command, ['42'], payload)
-    assert proof == {'version': 1, 'resources': [{'kind': 'analysis', 'id': 42}]}
-    identity = store.save(payload, origin={'command': command, 'authority': proof})['result_id']
-    auth = N(user={'id':1}, organization={'id':1,'config':{}}, is_system_admin=False,
-             is_org_admin=False, can_access_assistant=lambda _: 'owner')
-    with patch('lamb.aac.brief.role_axes',return_value={'layers':['creator']}):
-        assert read_result(auth, identity, '/data/conversations', 0)
-        for access in ('shared', 'org_admin', 'none'):
-            auth.can_access_assistant = lambda _, access=access: access
+    from lamb.services.activity_analysis import AnalysisStore
+    from lamb.services.chat_analytics_service import ChatAnalyticsService
+    from tests.native_chat_analytics_fixture import create_reports, create_reviewer
+
+    db = N(table_prefix='QA_', get_connection=lambda: sqlite3.connect(tmp_path / 'sources.db'))
+    auth = N(user={'id': 1, 'email': 'teacher'}, organization={'id': 1, 'config': {}},
+             is_system_admin=False, is_org_admin=False, can_access_assistant=lambda _: 'owner')
+    service = ChatAnalyticsService.__new__(ChatAnalyticsService)
+    service.lamb_db = db
+    monkeypatch.setattr(routes, 'analytics_service', service)
+    monkeypatch.setattr('lamb.services.activity_analysis.LambDatabaseManager', lambda: db)
+    monkeypatch.setattr('lamb.aac.brief.role_axes', lambda _: {'layers': ['creator']})
+    with closing(db.get_connection()) as c, c:
+        create_reports(c, 'QA_')
+        create_reviewer(c, 'QA_')
+        c.execute('UPDATE QA_lti_activities SET organization_id=1')
+        c.execute("INSERT INTO QA_lti_activities VALUES (2,1,'active',1,'teacher')")
+        c.executemany("INSERT INTO QA_activity_chat_reports (id,assistant_id,activity_id,display_name) VALUES (?,42,?,?)",
+                      [('first', 1, 'Learner'), ('second', 2, None)])
+        c.execute('CREATE TABLE QA_lamb_chats (id TEXT, assistant_id INTEGER)')
+        c.execute("INSERT INTO QA_lamb_chats VALUES ('internal',42)")
+    AnalysisStore(db)
+
+    def update(sql):
+        with closing(db.get_connection()) as c, c:
+            c.execute(sql)
+
+    def save(command, data):
+        payload = {'success': True, 'data': data}
+        args = ['42']
+        if command in ('analytics.report', 'analytics.chat-detail') and isinstance(data, dict):
+            args.append(data.get('id', 'missing'))
+        proof = authority(command, args, payload)
+        assert proof == {'version': 1, 'resources': [{'kind': 'analysis', 'id': 42}]}
+        identity = store.save(payload, origin={'command': command, 'authority': proof})['result_id']
+        return lambda path='/data': read_result(auth, identity, path, 0)
+
+    def report(chat):
+        key = 'report-' + chat
+        data = {'id': key, 'assistant_id': 42, 'content': 'class notes' * 1000,
+                'evidence': [{'source': 'activity', 'chat_id': chat}]}
+        with closing(db.get_connection()) as c, c:
+            c.execute("INSERT INTO QA_activity_analysis VALUES (?,42,1,1,1,1,?)", (key, json.dumps(data)))
+        return data
+
+    a, b = report('first'), report('second')
+    listing = [{'id': 'first', 'source': 'activity'}, {'id': 'second', 'source': 'activity'},
+               {'id': 'internal', 'source': 'lamb_internal'}]
+    evidence = a['evidence'] + b['evidence']
+    pages = {
+        'analytics.analysis-context': {'assistant_id': 42, 'evidence': evidence, 'conversations': [
+            {**ref, 'messages': [{'content': 'lesson' * 2000}]} for ref in evidence]},
+        'analytics.chats': {'chats': listing},
+        'analytics.chat-detail': {'id': 'second', 'user': {'id': None}, 'messages': []},
+        'analytics.report': b,
+        'analytics.reports': [{'id': a['id']}, {'id': b['id']}],
+    }
+    return auth, save, update, pages
+
+
+@pytest.mark.parametrize('command', ['analytics.analysis-context', 'analytics.reports', 'analytics.report',
+                                     'analytics.chat-detail', 'analytics.chats'])
+def test_analysis_pages_recheck_full_access_and_reject_aggregate_roles(analytics_pages, command):
+    auth, save, update, pages = analytics_pages
+    read = save(command, pages[command])
+    assert read()
+    for access in ('shared', 'org_admin', 'none'):
+        with patch.object(auth, 'can_access_assistant', return_value=access), patch('lamb.teacher_access.teaches', return_value=False):
             with pytest.raises(PermissionError, match='full analytics access'):
-                read_result(auth, identity, '/data/conversations', 0)
+                read()
+    with patch.object(auth, 'can_access_assistant', return_value='shared'), patch('lamb.teacher_access.teaches', return_value=True):
+        with pytest.raises(PermissionError, match='full analytics access'):
+            read()
+    # Assistant ownership is unchanged. Losing just one course invalidates the
+    # whole page, even a pointer into an earlier, still-authorized part of it.
+    update("UPDATE QA_lti_activities SET owner_email='other' WHERE id=2")
+    with pytest.raises(PermissionError):
+        read()
+    update("UPDATE QA_lti_activities SET owner_email='teacher' WHERE id=2")
+    assert read()
+
+
+def test_saved_page_rechecks_all_rows_and_the_original_source(analytics_pages):
+    _, save, update, pages = analytics_pages
+    read = save('analytics.chats', pages['analytics.chats'])
+    assert read('/data/chats/0')
+    update("UPDATE QA_lti_activities SET status='inactive' WHERE id=2")
+    # A Creator chat with the same id is a different resource.
+    update("INSERT INTO QA_lamb_chats VALUES ('second',42)")
+    with pytest.raises(PermissionError):
+        read('/data/chats/0')
+    update("UPDATE QA_lti_activities SET status='active' WHERE id=2")
+    assert read()
+    update("UPDATE QA_lamb_chats SET assistant_id=99 WHERE id='internal'")
+    with pytest.raises(PermissionError):
+        read()
+
+
+def test_recheck_after_page_is_rendered_and_before_return(analytics_pages):
+    from lamb.aac import result_reader
+    _, save, update, pages = analytics_pages
+    read = save('analytics.report', pages['analytics.report'])
+    make_page = result_reader.page
+
+    def change_assignment(*args, **kwargs):
+        page = make_page(*args, **kwargs)
+        update("UPDATE QA_lti_activities SET owner_email='other' WHERE id=2")
+        return page
+
+    with patch.object(result_reader, 'page', side_effect=change_assignment):
+        with pytest.raises(PermissionError):
+            read('/data/content')
+
+
+def test_report_and_draft_recheck_their_identified_sources(analytics_pages):
+    from creator_interface.analytics_router import require_report_activity_access
+    from fastapi import HTTPException
+    auth, _, update, _ = analytics_pages
+    report = {'evidence': [{'source': 'activity', 'chat_id': 'first', 'identified': True}]}
+    require_report_activity_access(auth, 42, report)
+    update("UPDATE QA_activity_chat_reports SET display_name=NULL WHERE id='first'")
+    with pytest.raises(HTTPException) as denied:
+        require_report_activity_access(auth, 42, report)
+    assert denied.value.status_code == 403
+    report['evidence'][0].pop('identified')
+    require_report_activity_access(auth, 42, report)
+
+
+def test_current_organization_privacy_applies_to_cached_creator_names(analytics_pages):
+    auth, save, _, _ = analytics_pages
+    privacy = auth.organization['config']['analytics'] = {'anonymize_users': False}
+    read = save('analytics.chat-detail', {'id': 'internal',
+                'user': {'id': '1', 'name': 'Teacher', 'email': None}})
+    assert read()
+    privacy['anonymize_users'] = True
+    with pytest.raises(PermissionError):
+        read()
+    anonymized = save('analytics.chat-detail', {'id': 'internal',
+                      'user': {'id': 'Creator_1', 'name': 'Creator_1', 'email': None}})
+    assert anonymized()
+
+
+def test_saved_page_rechecks_references_beyond_first_batch(analytics_pages):
+    _, save, update, _ = analytics_pages
+    # A report list may reference many classes. No limit on a single SQL query
+    # should silently drop sources belonging to later reports.
+    update('''WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<402)
+              INSERT INTO QA_activity_chat_reports (id,assistant_id,activity_id)
+              SELECT 'chat-'||i,42,1 FROM n''')
+    chats = [{'id': f'chat-{i}', 'source': 'activity'} for i in range(1, 403)]
+    read = save('analytics.chats', {'chats': chats})
+    assert read('/data/chats/0')
+    update("UPDATE QA_activity_chat_reports SET assistant_id=99 WHERE id='chat-402'")
+    with pytest.raises(PermissionError):
+        read('/data/chats/0')
+
+
+def test_cached_names_need_current_permission(analytics_pages):
+    _, save, update, pages = analytics_pages
+    context = pages['analytics.analysis-context']
+    context['conversations'][0]['originator'] = 'Learner'
+    read = save('analytics.analysis-context', context)
+    assert read()
+    update("UPDATE QA_activity_chat_reports SET display_name=NULL WHERE id='first'")
+    with pytest.raises(PermissionError):
+        read()
+
+
+@pytest.mark.parametrize('command,data', [
+    ('analytics.analysis-context', {'conversations': [{'messages': []}]}),
+    ('analytics.report', {'id': 'no-longer-saved'}),
+    ('analytics.reports', [{'title': 'no id'}]),
+    ('analytics.chats', {'chats': [{'id': 'first'}]}),
+    ('analytics.chat-detail', {'messages': []}),
+])
+def test_analysis_page_without_verifiable_sources_requires_a_fresh_read(analytics_pages, command, data):
+    _, save, _, _ = analytics_pages
+    with pytest.raises(PermissionError):
+        save(command, data)()
 
 
 @pytest.mark.parametrize("limit", ["count", "bytes"])

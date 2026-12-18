@@ -192,6 +192,7 @@
     "expired": "Your session expired. Reopen the activity from your LMS.",
     "unavailable": "This conversation or assistant is unavailable.",
     "conflict": "The conversation changed. Review it before sending again.",
+    "messageLimit": "Shorten your message to {limit} characters or fewer before sending.",
     "rate": "Please wait before sending again.",
     "failed": "Chat could not complete the request.",
     "interrupted": "The answer was interrupted. You can retry."

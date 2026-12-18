@@ -156,7 +156,7 @@ class RubricDatabaseManager:
         one in the same organization. Gallery membership alone grants no extra access.
         """
         from contextlib import closing
-        from lamb.list_query import order_clause, search_terms, window
+        from lamb.list_query import order_clause, search_slot, search_terms, window
 
         window(limit, offset, maximum=200)
         if not owner_email or not organization_id:
@@ -173,7 +173,7 @@ class RubricDatabaseManager:
         def summary(row):
             return dict(row, **{key: bool(row[key]) for key in ("is_public", "is_showcase", "is_mine")})
 
-        with closing(self.db_manager.get_connection()) as c, c:
+        with search_slot(search), closing(self.db_manager.get_connection()) as c, c:
             c.row_factory = sqlite3.Row
             conditions, args = [], list(scope_args)
             search_terms(c, ("r.title", "r.description"), search, conditions, args)
@@ -194,7 +194,7 @@ class RubricDatabaseManager:
                     limit=10, offset=0, filters=None, sort_by=None, sort_order="desc"):
         """Read a filtered page and its total in the same owner or public scope."""
         from contextlib import closing
-        from lamb.list_query import order_clause, search_terms, window
+        from lamb.list_query import order_clause, search_slot, search_terms, window
 
         # The assistant picker allows 200 items. Ordinary pages allow 100.
         window(limit, offset, maximum=200)
@@ -220,7 +220,8 @@ class RubricDatabaseManager:
                               "updated_at": "r.updated_at"}, sort_by or "updated_at", sort_order, "r.id")
         if organization_id and not sort_by:
             order = "r.is_showcase DESC, " + order
-        with closing(self.db_manager.get_connection()) as c, c:
+        terms = (filters.get(k) for k in ("search", "subject", "grade_level"))
+        with search_slot(*terms), closing(self.db_manager.get_connection()) as c, c:
             c.row_factory = sqlite3.Row
             search_terms(c, ("r.title", "r.description"), filters.get("search"), conditions, args)
             for key, path in (("subject", "subject"), ("grade_level", "gradeLevel")):

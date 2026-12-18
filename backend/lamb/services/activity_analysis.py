@@ -103,10 +103,12 @@ class AnalysisStore:
             sources[source] += 1
             ref = {'chat_id': summary['id'], 'label': f'Conversation {index + 1}', 'source': source,
                    'created_at': summary['created_at']}
-            evidence.append(ref)
             conversation = {**ref, 'messages': selected}
             if source == 'activity' and detail.get('originator'):
+                # The receipt retains only whether the report could name the learner.
+                ref['identified'] = True
                 conversation['originator'] = detail['originator']
+            evidence.append(ref)
             chats.append(conversation)
         receipt = {'id': str(uuid.uuid4()), 'assistant_id': assistant_id, 'prepared_at': time.time(),
                    'period': {'start': start, 'end': end, 'basis': 'conversation creation time, inclusive; date-only end includes the whole day; UTC without a zone'},
@@ -125,11 +127,18 @@ class AnalysisStore:
                                'messages_per_conversation': {**distribution(turns), 'histogram': dict(sorted(Counter(turns).items()))},
                                'user_prompt_characters': distribution(user_lengths),
                                'assistant_response_characters': distribution(assistant_lengths)},
-                   'limitations': ['Only persisted chats are available; creator conversations are not necessarily student activity.',
+                   'limitations': ['Counts cover only persisted conversations visible to the requesting user. '
+                                   'Creator conversations are not necessarily student activity.',
                                    'Distinct learners and cohort participation rates are not established by this sample.',
                                    'Stored branches may not form a single dialogue trajectory.',
                                    'A newest-first sample may not represent the whole period.',
-                                   'Conversation content may contain personal information; user identity headers are omitted.']}
+                                   'Conversation text may contain personal information. Only an activity conversation with an '
+                                   'originator field identifies its author. Do not infer identity from text or other conversations.']}
+        # Keep a complete, empty view distinct from a source outage. This
+        # qualification is identical whether or not another class exists.
+        if complete and listing['total'] == 0:
+            receipt['limitations'].insert(0, 'No conversations are visible to you for this period. '
+                'Say this explicitly. Do not say none were recorded or infer activity in other classes.')
         if unavailable:
             receipt['limitations'].insert(0, 'Counts cover available sources only. A source could not be read. '
                 'The overall total is unknown, even when the available sources returned zero conversations.')

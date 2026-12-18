@@ -81,7 +81,9 @@ async def test_long_history_reopen_preserves_pairing_and_exact_readback(shell, s
     first, source, fake = agent([*rounds, message(tools=[tool("lamb help", ident="help")]),
                                  message("initial reply")], skill_state=state, session_logger=logger)
     fake.model_result = shell.model_result
-    fake.execute.side_effect = [ShellResult(True, data=large(i)) for i in range(3)] + [ShellResult(True, data="small")]
+    replies = [large(i) for i in range(3)]
+    replies[1].update(id="lesson", user={"id": None, "name": None, "email": None})
+    fake.execute.side_effect = [ShellResult(True, data=row) for row in replies] + [ShellResult(True, data="small")]
     assert await turn(first, streaming) == "initial reply"
     requests = source.calls
     assert len(requests) == 8
@@ -138,7 +140,13 @@ async def test_long_history_reopen_preserves_pairing_and_exact_readback(shell, s
     print(language, "request bytes", before, after, "changed content", metrics[0]["before_bytes"],
           metrics[0]["after_bytes"])
 
-    with patch("lamb.aac.brief.role_axes", return_value={"layers": ["creator"]}):
+    def can_read(assistant_id, refs):
+        return assistant_id == 42 and refs == [{"source": "activity", "chat_id": "lesson", "identified": False}]
+
+    with patch("lamb.aac.brief.role_axes", return_value={"layers": ["creator"]}), patch(
+        "creator_interface.analytics_router.analytics_service.for_auth",
+        return_value=N(can_read_references=can_read),
+    ):
         for i, row in enumerate(compact[:-1]):
             ref = json.loads(row["content"])["context_result"]
             assert ref["projection_version"] == 1

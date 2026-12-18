@@ -53,6 +53,32 @@ def test_notebook_resume_and_revision_conflict(setup):
     assert result['kind'] == 'working_draft' and result['is_source_evidence'] is False
 
 
+def test_notebook_rejects_bad_read_ids_and_explains_how_to_keep_existing_sources(setup):
+    c, sid, _, store, _ = setup
+    url = f'/sessions/{sid}/notebook'
+    refs = store.sources([{'kind': 'upload', 'title': name, 'reference': f'4/{name}'}
+                          for name in ('one.txt', 'two.txt')])
+    reads = [store.document(ref['source_ref'], 'text', {})['read_id'] for ref in refs]
+    draft = {'name': 'scores', 'content': 'old', 'revision': 0}
+    with patch.object(api.document_sources, 'resolve', return_value=None):
+        saved = c.post(url, json=dict(draft, references=reads)).json()
+        assert saved['revision'] == 1 and sorted(reads) == saved['references']
+        update = dict(draft, content='corrected table', revision=1)
+        for bad in (reads[0][:-4], str(uuid4())):
+            error = c.post(url, json=dict(update, references=[reads[1], bad]))
+            assert error.status_code == 400
+            detail = error.json()['detail']
+            assert 'read IDs from this session' in detail and 'without --references' in detail
+            assert bad not in detail and reads[1] not in detail
+            assert store.read()['notes']['scores']['content'] == 'old'
+        repaired = c.post(url, json=update).json()
+        assert repaired['revision'] == 2 and repaired['references'] == saved['references']
+        assert store.read()['notes']['scores']['content'] == 'corrected table'
+    with patch.object(api.document_sources, 'resolve', side_effect=PermissionError('Source revoked')):
+        assert c.post(url, json=dict(draft, revision=2)).status_code == 403
+        assert store.read()['notes']['scores']['revision'] == 2
+
+
 def test_workspace_identity_and_session_api_isolation(setup):
     c, sid, auth, store, manager = setup
     store.note('private', 'private contents', 0, [])
@@ -128,6 +154,44 @@ def test_text_and_html_extraction():
     assert api.extract(Download('t.txt', raw.encode(), 'text/plain'))[0] == raw
     text, losses = api.extract(Download('t.html', b'<h1>Topic</h1><script>bad()</script><p>Evidence</p>', 'text/html'))
     assert 'Evidence' in text and 'bad()' not in text
+
+
+def test_escaped_table_rows_reach_the_model_without_rewriting_draft_text(setup):
+    """Preserve what was written and tell the author how to fix accidental double escaping."""
+    import shlex
+    from lamb.aac.liteshell.shell import LiteShell
+
+    c, sid, auth, _, _ = setup
+
+    class Client:
+        async def post(self, url, json):
+            response = c.post(url.removeprefix('/creator/aac'), json=json)
+            response.raise_for_status()
+            return response.json()
+
+    shell = LiteShell('', '', auth.user['email'], 2, user_id=4, session_id=sid)
+    shell._http_client = Client()
+
+    def save(text, revision):
+        cmd = f'lamb notebook write scores --revision {revision} --content {shlex.quote(text)}'
+        result = asyncio.run(shell.execute(cmd))
+        assert result.success, result.error
+        payload = shell.model_result(cmd, result.to_dict())
+        read = c.get(f'/sessions/{sid}/notebook/read', params={'name': 'scores'}).json()
+        assert read['text'] == text and read['revision'] == revision + 1
+        assert 'format_notice' not in read
+        assert payload['data']['is_source_evidence'] is False
+        return payload['data']
+
+    rows = ['| ID | Score |', '|---:|:---:|', '| A | 2/3 |', '| B | 3/3 |']
+    draft = save(r'\n'.join(['# Draft', '', *rows]), 0)
+    assert 'line breaks' in draft['format_notice']
+    assert '--revision 1' in draft['format_notice']
+    assert 'format_notice' not in save('\n'.join(rows), 1)
+    assert 'format_notice' not in save(r'Explain \n in Python. Leave C:\notes alone.', 2)
+    assert 'format_notice' not in save('Code\n\n| Text | Sample |\n|---|---|\n| Tab | ' + r'\n |', 3)
+    assert 'format_notice' not in save(r'Use pipes | a | b | and a literal \n in prose.', 4)
+    assert 'format_notice' in save(r'A | B\r\n:-: | ---\r\none | two', 5)
 
 
 def test_shell_commands_are_session_bound_and_do_not_enter_generic_cache(setup):

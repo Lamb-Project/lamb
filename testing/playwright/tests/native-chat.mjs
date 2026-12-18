@@ -107,6 +107,23 @@ try {
         await compose.waitFor();
         assert.equal(await page.locator('html').getAttribute('lang'), locale);
         await compose.focus();
+        // A pasted message must not silently lose its tail. One emoji is one
+        // character at the server, even though a textarea uses two UTF-16 units.
+        const limit = 'x'.repeat(15999) + '📐';
+        await page.keyboard.insertText(limit + 'Z');
+        assert((await compose.inputValue()) === limit + 'Z', 'Long paste was truncated');
+        const warning = page.locator('#message-limit[role=alert]');
+        await warning.waitFor();
+        assert.match(await warning.innerText(), /16\D?000/);
+        assert.equal(await compose.getAttribute('aria-describedby'), 'message-limit');
+        assert(await page.getByRole('button', {name:send, exact:true}).isDisabled());
+        await compose.press('Enter');
+        assert((await compose.inputValue()) === limit + 'Z');
+        await compose.press('Backspace');
+        assert((await compose.inputValue()) === limit);
+        await warning.waitFor({state:'hidden'});
+        assert(await page.getByRole('button', {name:send, exact:true}).isEnabled());
+        await compose.fill('');
         await compose.pressSequentially('One');
         await compose.press('Shift+Enter');
         await compose.pressSequentially('Two');
@@ -169,11 +186,35 @@ try {
     assert.equal(await legacyPage.locator('article').count(),4);
     // A file waits under the composer, goes with the next message to the assistant and stays under that
     // message (access design of 13 December 2026, decisions 19, 26 and 33).
-    await legacyPage.locator('input.file-picker').setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('Photosynthesis needs light.\n')});
+    const [chooser]=await Promise.all([
+        legacyPage.waitForEvent('filechooser'),
+        legacyPage.getByRole('button',{name:'Attach a file or a picture',exact:true}).click()
+    ]);
     const waiting=legacyPage.getByRole('list',{name:'Files to send with your next message'});
-    await waiting.getByText('notes.txt',{exact:true}).waitFor();
-    await composer.fill('What do my notes say?'); await composer.press('Enter');
+    const submit=legacyPage.getByRole('button',{name:'Send',exact:true});
+    const turns=[];
+    legacyPage.on('request',r=>{ if(r.url().endsWith('/turn')) turns.push(r.postDataJSON()); });
+    // The file name can appear while history is still refreshing. Reproduce
+    // that interval and check the draft survives an early Enter.
+    let release;
+    const history=new Promise(resolve=>{ release=resolve; });
+    await legacyPage.route('**/history',async route=>{
+        await history;
+        await route.continue();
+    },{times:1});
+    try {
+        await chooser.setFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('Photosynthesis needs light.\n')});
+        await waiting.getByText('notes.txt',{exact:true}).waitFor();
+        await composer.fill('What do my notes say?');
+        assert(await submit.isDisabled());
+        await composer.press('Enter');
+        assert.equal(await composer.inputValue(),'What do my notes say?');
+        assert.equal(turns.length,0);
+    } finally { release(); }
+    await submit.click();
     await legacyPage.getByRole('button',{name:'Copy',exact:true}).nth(2).waitFor();
+    assert.equal(turns.length,1);
+    assert.equal(turns[0].attachments.length,1);
     assert.equal(await waiting.count(),0);
     assert.equal(await legacyPage.locator('article.mine').last().getByRole('link',{name:'notes.txt'}).count(),1);
     assert((await legacyPage.locator('article').last().innerText()).includes('Photosynthesis needs light.'));

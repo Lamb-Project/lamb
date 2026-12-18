@@ -146,7 +146,11 @@ async def write_note(session_id: str, body: NoteRequest, auth: AuthContext = Dep
     try:
         store = workspace(auth, session_id)
         state = store.read()
-        await validate_documents(auth, state, set(state['documents']) | set(body.references))
+        if not set(body.references).issubset(state['documents']):
+            raise ValueError('Notebook references must be complete read IDs from this session. '
+                             'Check any missing documents. If you mean the documents already opened here, '
+                             'retry without --references. Their references are kept automatically.')
+        await validate_documents(auth, state, state['documents'])
         return store.note(body.name, body.content, body.revision, body.references)
     except Exception as exc:
         fail(exc)

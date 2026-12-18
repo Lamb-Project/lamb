@@ -1,3 +1,19 @@
+// Match the student Turn.content limit in lamb/modules/chat/student.py.
+// Textarea maxlength counts UTF-16 units and silently truncates long pastes.
+// Count Unicode code points like the server, stopping at the first one over.
+export const messageLimit = 16000;
+
+/** @param {string} text */
+export function messageTooLong(text) {
+	if (text.length <= messageLimit) return false;
+	let size = 0;
+	for (let index = 0; index < text.length; index++) {
+		if (++size > messageLimit) return true;
+		if ((text.codePointAt(index) ?? 0) > 0xffff) index++;
+	}
+	return false;
+}
+
 /** Request correlation only. getRandomValues is also available on a classroom HTTP LAN.
  * @param {Pick<Crypto,'getRandomValues'> & Partial<Pick<Crypto,'randomUUID'>>} [source]
  */
