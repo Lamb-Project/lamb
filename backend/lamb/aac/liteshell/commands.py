@@ -1325,6 +1325,21 @@ async def notebook_read(ctx, args, kwargs):
     return await ctx.http.get(_workspace_url(ctx) + '/notebook/read', params={'name': args[0], **kwargs})
 
 
+def _escaped_notebook_table(text):
+    """Recognize a Markdown divider on a single line. Never unescape a user's text."""
+    import re
+    if not isinstance(text, str) or '\n' in text or r'\n' not in text:
+        return False
+    rows = text.replace(r'\r\n', r'\n').split(r'\n')
+    for header, divider, first in zip(rows, rows[1:], rows[2:]):
+        if '|' not in header or '|' not in first:
+            continue
+        columns = divider.strip().strip('|').split('|')
+        if len(columns) >= 2 and all(re.fullmatch(r':?-+:?', col.strip()) for col in columns):
+            return True
+    return False
+
+
 @register('notebook.write')
 async def notebook_write(ctx, args, kwargs):
     """Create/update NAME --content TEXT --revision N (0 to create); optional comma-separated --references READ_IDS."""
@@ -1332,7 +1347,17 @@ async def notebook_write(ctx, args, kwargs):
         raise ValueError('Provide --content and --revision (0 for a new note)')
     body = {'name': args[0], 'content': kwargs['content'], 'revision': int(kwargs['revision']),
             'references': [v.strip() for v in kwargs.get('references', '').split(',') if v.strip()]}
-    return await ctx.http.post(_workspace_url(ctx) + '/notebook', json=body)
+    saved = await ctx.http.post(_workspace_url(ctx) + '/notebook', json=body)
+    if _escaped_notebook_table(body['content']):
+        # Only the command response carries the hint. A literal escape may be
+        # intentional, for example in a programming exercise.
+        saved['format_notice'] = (
+            'Saved verbatim. This looks like a table with literal backslash-n text between rows. '
+            'If you intended a table, write it again with real line breaks inside the quoted '
+            f'--content value and --revision {saved["revision"]}. Keep the same data and references. '
+            'Leave intentional literal escapes alone.'
+        )
+    return saved
 
 
 def _prompt_filters(metadata, kwargs):

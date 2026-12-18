@@ -130,6 +130,44 @@ def test_text_and_html_extraction():
     assert 'Evidence' in text and 'bad()' not in text
 
 
+def test_escaped_table_rows_reach_the_model_without_rewriting_draft_text(setup):
+    """Preserve what was written and tell the author how to fix accidental double escaping."""
+    import shlex
+    from lamb.aac.liteshell.shell import LiteShell
+
+    c, sid, auth, _, _ = setup
+
+    class Client:
+        async def post(self, url, json):
+            response = c.post(url.removeprefix('/creator/aac'), json=json)
+            response.raise_for_status()
+            return response.json()
+
+    shell = LiteShell('', '', auth.user['email'], 2, user_id=4, session_id=sid)
+    shell._http_client = Client()
+
+    def save(text, revision):
+        cmd = f'lamb notebook write scores --revision {revision} --content {shlex.quote(text)}'
+        result = asyncio.run(shell.execute(cmd))
+        assert result.success, result.error
+        payload = shell.model_result(cmd, result.to_dict())
+        read = c.get(f'/sessions/{sid}/notebook/read', params={'name': 'scores'}).json()
+        assert read['text'] == text and read['revision'] == revision + 1
+        assert 'format_notice' not in read
+        assert payload['data']['is_source_evidence'] is False
+        return payload['data']
+
+    rows = ['| ID | Score |', '|---:|:---:|', '| A | 2/3 |', '| B | 3/3 |']
+    draft = save(r'\n'.join(['# Draft', '', *rows]), 0)
+    assert 'line breaks' in draft['format_notice']
+    assert '--revision 1' in draft['format_notice']
+    assert 'format_notice' not in save('\n'.join(rows), 1)
+    assert 'format_notice' not in save(r'Explain \n in Python. Leave C:\notes alone.', 2)
+    assert 'format_notice' not in save('Code\n\n| Text | Sample |\n|---|---|\n| Tab | ' + r'\n |', 3)
+    assert 'format_notice' not in save(r'Use pipes | a | b | and a literal \n in prose.', 4)
+    assert 'format_notice' in save(r'A | B\r\n:-: | ---\r\none | two', 5)
+
+
 def test_shell_commands_are_session_bound_and_do_not_enter_generic_cache(setup):
     from lamb.aac.liteshell.shell import LiteShell
     from lamb.aac.authorization import ActionAuthorizer
