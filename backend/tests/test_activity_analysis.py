@@ -47,6 +47,35 @@ def test_last_report_is_the_newest_save_for_this_assistant(fixture, count):
     assert reopened.get(auth, 7, visible[0]["id"])["content"] == f"Recommendation {count - 1}"
 
 
+def test_activity_authorship_matches_each_disclosed_source(fixture):
+    store, auth, service = fixture
+    service.analysis_inventory.return_value = {"total": 3, "sources_complete": True, "chats": [
+        {"id": chat_id, "created_at": "2026-11-01", "source": kind}
+        for chat_id, kind in [("anonymous", "activity"), ("private", "lamb_internal"), ("named", "activity")]
+    ]}
+
+    def detail(key, *_, **__):
+        # A self-introduction is not verified authorship. Neither is the Creator identity.
+        record = {"messages": [{"id": key + "1", "role": "user", "content": "My name is Pat."}]}
+        if key == "named":
+            record["originator"] = "Example Student"
+        if key == "private":
+            record["originator"] = "Example Creator"
+        return record
+
+    service.get_chat_detail.side_effect = detail
+    receipt = store.prepare(auth, 7, service)
+    assert [(row["chat_id"], row.get("originator")) for row in receipt["conversations"]] == [
+        ("anonymous", None), ("private", None), ("named", "Example Student")
+    ]
+    limits = " ".join(receipt["limitations"])
+    assert "originator" in limits and "identity headers are omitted" not in limits
+    draft = store.get(auth, 7, receipt["id"], draft=True)
+    assert "Example Student" not in json.dumps(draft)
+    assert "Example Creator" not in json.dumps(receipt)
+    assert "Pat" not in json.dumps(draft)
+
+
 def test_receipt_and_report_survive_another_store(fixture):
     store, auth, service = fixture
     scenario = {'id': 'scenario', 'title': 'Physics', 'content': 'Audience: teachers', 'revision': 1}
