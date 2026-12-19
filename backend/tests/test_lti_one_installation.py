@@ -6,6 +6,8 @@ Real RSA signatures for LTI 1.3; the LTI 1.1 signature check is replaced, as its
 cover it.
 """
 import json
+import time
+import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -82,11 +84,13 @@ def lms(tmp_path, monkeypatch):
             changes[CLAIM + 'roles'] = [TEACHER]
         return client.post('/lamb/v1/lti/launch', data=launch13(env, changes, registration=registration), follow_redirects=False)
 
-    def on11(resource, user='42', login='ana', teacher=False, guid=SCHOOL):
+    def on11(resource, user='42', login='ana', teacher=False, guid=SCHOOL, sourcedid=''):
         return client.post('/lamb/v1/lti/launch', follow_redirects=False, data={
+            'oauth_timestamp': str(int(time.time())), 'oauth_nonce': uuid.uuid4().hex,
             'oauth_consumer_key': 'lamb', 'resource_link_id': resource, 'user_id': user, 'ext_user_username': login,
             'roles': 'Instructor' if teacher else 'Learner', 'context_id': '7', 'context_title': 'Databases',
-            'tool_consumer_instance_guid': guid, 'lis_outcome_service_url': 'https://platform.example/service'})
+            'tool_consumer_instance_guid': guid, 'lis_result_sourcedid': sourcedid,
+            'lis_outcome_service_url': 'https://platform.example/service'})
 
     def activity(key, scope='', organization=ORG_A, owner=''):
         with db.get_connection() as c:
@@ -200,18 +204,15 @@ def test_an_account_from_the_organizations_creator_tool_is_found_on_lti13(lms):
     assert lti_router.lamb_auth.decode_token(setup.headers['location'].split('token=')[1])['lti_creator_user_ids'] == [legacy]
 
 
-def test_a_grade_returns_through_the_service_of_the_learners_latest_launch(lms):
+def test_non_assessment_launch_does_not_change_any_grade_target(lms):
     lms.activity('57', json.dumps(['1.1', SCHOOL]))
     email = lms.on11('57').json()['student_email']
-    assert not lms.store.has_grade_endpoint('57', email)          # Basic Outcomes
-    lms.on13('57')
-    assert lms.store.has_grade_endpoint('57', email)              # the LTI 1.3 grade service
-    registration, subject, _ = lms.store.grade_target('57', email)
-    assert (registration['id'], subject) == (lms.school['id'], '42')
-    assert not lms.store.has_grade_endpoint('57', lms.on11('57', user='43', login='ben').json()['student_email'])
-    lms.on11('57')
-    assert not lms.store.has_grade_endpoint('57', email)          # Basic Outcomes again
-    assert lms.db.get_lti_activity_by_resource_link('57')['lis_outcome_service_url'] == 'https://platform.example/service'
+    assert not lms.store.has_grade_endpoint('57', email)
+    assert lms.on13('57').status_code == 200
+    assert not lms.store.has_grade_endpoint('57', email)
+    lms.store.save_grade_endpoint('57', email, lms.school['id'], 'deployment-1', '42', {})
+    assert lms.on11('57').status_code == 200
+    assert lms.store.has_grade_endpoint('57', email)
 
 
 def test_a_platform_cannot_reach_an_organization_its_registration_does_not_list(lms):
@@ -219,10 +220,3 @@ def test_a_platform_cannot_reach_an_organization_its_registration_does_not_list(
     refused = lms.on13('57')
     assert refused.status_code == 403 and 'not allowed for this LMS registration' in refused.text
     assert lms.on11('57').status_code == 200   # LTI 1.1 from the same installation: its own rules
-
-
-@pytest.fixture(autouse=True)
-def launches_without_a_signing_time(monkeypatch):
-    """The launch forms of this file carry no signing time or number. The rule that a launch is
-    usable once and for ten minutes has its own tests (test_lti_replay); zero turns it off here."""
-    monkeypatch.setenv("LTI_MAX_LAUNCH_AGE_SECONDS", "0")

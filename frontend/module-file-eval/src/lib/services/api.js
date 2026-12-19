@@ -1,47 +1,5 @@
-/**
- * API helper for the file-eval module.
- * Reads the JWT from the URL query param `token` and sends it as a Bearer header.
- */
-
-function getToken() {
-	if (typeof window === 'undefined') return '';
-	const params = new URLSearchParams(window.location.search);
-	return params.get('token') || '';
-}
-
-/**
- * Decode JWT payload (no signature verify; token is from our backend).
- * @param {string} token
- * @returns {Record<string, unknown>|null}
- */
-function parseJwtPayload(token) {
-	if (!token) return null;
-	const parts = token.split('.');
-	if (parts.length !== 3) return null;
-	try {
-		const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-		const pad = b64.length % 4;
-		const padded = pad ? b64 + '='.repeat(4 - pad) : b64;
-		const json = atob(padded);
-		return JSON.parse(json);
-	} catch {
-		return null;
-	}
-}
-
-/**
- * LTI activity row id (integer). API paths use this, not resource_link_id (UUID).
- */
-function getActivityId() {
-	if (typeof window === 'undefined') return '';
-	const params = new URLSearchParams(window.location.search);
-	const raw = (params.get('activity_id') || '').trim();
-	if (/^\d+$/.test(raw)) return raw;
-	const payload = parseJwtPayload(getToken());
-	const lid = payload?.lti_activity_id;
-	if (lid != null && /^\d+$/.test(String(lid))) return String(lid);
-	return '';
-}
+import { assessmentToken } from './assessmentSession.js';
+export { getToken, getActivityId } from './assessmentSession.js';
 
 function baseUrl() {
 	const cfg = /** @type {any} */ (window).LAMB_CONFIG || {};
@@ -76,11 +34,21 @@ export async function buildApiError(res) {
 
 /**
  * @param {string} path
+ */
+export async function apiDownload(path) {
+	const token = await assessmentToken(baseUrl() + MODULE_PREFIX);
+	const res = await fetch(baseUrl() + MODULE_PREFIX + path, { headers: { Authorization: `Bearer ${token}` } });
+	if (!res.ok) throw await buildApiError(res);
+	return res;
+}
+
+/**
+ * @param {string} path
  * @param {RequestInit} [opts]
  */
 export async function apiFetch(path, opts = {}) {
-	const token = getToken();
-	const url = `${baseUrl()}${MODULE_PREFIX}${path}${path.includes('?') ? '&' : '?'}token=${token}`;
+	const token = await assessmentToken(baseUrl() + MODULE_PREFIX);
+	const url = `${baseUrl()}${MODULE_PREFIX}${path}`;
 	const headers = {
 		...(opts.headers || {}),
 		Authorization: `Bearer ${token}`
@@ -105,8 +73,7 @@ export async function apiFetch(path, opts = {}) {
  * @param {FormData} formData
  */
 export async function apiUpload(path, formData) {
-	const token = getToken();
-	formData.append('token', token);
+	const token = await assessmentToken(baseUrl() + MODULE_PREFIX);
 	const url = `${baseUrl()}${MODULE_PREFIX}${path}`;
 	const res = await fetch(url, {
 		method: 'POST',
@@ -116,5 +83,3 @@ export async function apiUpload(path, formData) {
 	if (!res.ok) throw await buildApiError(res);
 	return res.json();
 }
-
-export { getToken, getActivityId };

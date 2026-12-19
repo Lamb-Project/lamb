@@ -13,6 +13,7 @@ import json
 from typing import Optional, Dict, Any, List
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
+from . import learners
 from .storage_service import FileStorageService
 from .grade_service import GradeService
 from .publication import published_grade
@@ -141,26 +142,6 @@ class FileEvalService:
 
     # ── Create submission ─────────────────────────────────────────────────
 
-    def remember_grade_target(self, activity_id: int, student_id: str, lis_result_sourcedid: Optional[str]) -> None:
-        """An LTI 1.1 launch names where this learner's grade returns (Basic Outcomes). Keep it on
-        the submission the learner already has: one handed in while the LMS was on LTI 1.3 has
-        none, and a grade must still return after the LMS changes version (#579)."""
-        sourcedid = (lis_result_sourcedid or "").strip()
-        if not sourcedid:
-            return
-        conn = self.db.get_connection()
-        if not conn:
-            return
-        try:
-            with conn:
-                conn.execute(
-                    "UPDATE mod_file_eval_student_submissions SET lis_result_sourcedid=? WHERE student_id=? AND activity_id=?",
-                    (sourcedid, student_id, activity_id))
-        except sqlite3.Error as exc:
-            logger.warning("file_eval could not record the grade target of a launch: %s", exc)
-        finally:
-            conn.close()
-
     def create_submission(
         self,
         activity_id: int,
@@ -193,7 +174,9 @@ class FileEvalService:
             activity = conn.execute(f"SELECT * FROM {tbl} WHERE id=?", (activity_id,)).fetchone()
             if not activity:
                 raise ValueError("Activity not found")
-            display_name = _norm_student_name(student_name)
+            lis_result_sourcedid, display_name = learners.current_details(
+                conn, activity_id, student_id, lis_result_sourcedid, _norm_student_name(student_name)
+            )
             existing = conn.execute(
                 "SELECT * FROM mod_file_eval_student_submissions WHERE student_id=? AND activity_id=?",
                 (student_id, activity_id),
@@ -263,7 +246,9 @@ class FileEvalService:
         try:
             conn.row_factory = _dict_factory
             conn.execute("BEGIN IMMEDIATE")
-            display_name = _norm_student_name(student_name)
+            lis_result_sourcedid, display_name = learners.current_details(
+                conn, activity_id, student_id, lis_result_sourcedid, _norm_student_name(student_name)
+            )
 
             fs = conn.execute(
                 "SELECT * FROM mod_file_eval_submissions WHERE group_code = ? AND activity_id = ?",
@@ -328,7 +313,9 @@ class FileEvalService:
             conn.row_factory = _dict_factory
             conn.execute("BEGIN")
             file_subs = conn.execute(
-                "SELECT * FROM mod_file_eval_submissions WHERE activity_id = ? ORDER BY uploaded_at DESC",
+                """SELECT fs.*, a.heartbeat FROM mod_file_eval_submissions fs
+                     LEFT JOIN mod_file_eval_attempts a ON a.file_submission_id=fs.id
+                    WHERE fs.activity_id=? ORDER BY fs.uploaded_at DESC""",
                 (activity_id,),
             ).fetchall()
 
@@ -336,12 +323,22 @@ class FileEvalService:
                 """SELECT pr.* FROM mod_file_eval_previous_reviews pr JOIN mod_file_eval_submissions fs
                      ON fs.id=pr.file_submission_id WHERE fs.activity_id=?""", (activity_id,))}
             result = []
+            from .evaluation_service import expired
+            now = _now()
             for fs in file_subs:
+                if expired(fs, now):
+                    fs["evaluation_status"] = "timeout"
+                fs.pop("heartbeat")
                 grade = conn.execute("SELECT * FROM mod_file_eval_grades WHERE file_submission_id=?",
                                      (fs["id"],)).fetchone()
                 members = conn.execute(
-                    "SELECT * FROM mod_file_eval_student_submissions WHERE file_submission_id = ?",
-                    (fs["id"],),
+                    """SELECT ss.id, ss.file_submission_id, ss.activity_id, ss.student_id, ss.student_name,
+                              ss.joined_at, ss.sent_to_moodle, ss.sent_to_moodle_at,
+                              l.student_id IS NULL AS identity_review
+                         FROM mod_file_eval_student_submissions ss
+                         LEFT JOIN mod_file_eval_learners l
+                           ON ss.activity_id=l.activity_id AND ss.student_id=l.student_id
+                        WHERE ss.file_submission_id=?""", (fs["id"],),
                 ).fetchall()
                 result.append({
                     "file_submission": fs,
@@ -354,15 +351,23 @@ class FileEvalService:
         finally:
             conn.close()
 
-    def get_group_members(self, file_submission_id: str) -> List[Dict[str, Any]]:
+    def get_group_members(self, file_submission_id: str, *, member_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Only the activity instructor or an actual member may read a group's roster."""
         conn = self.db.get_connection()
         if not conn:
-            return []
+            raise RuntimeError("No DB connection")
         try:
             conn.row_factory = _dict_factory
             return conn.execute(
-                "SELECT * FROM mod_file_eval_student_submissions WHERE file_submission_id = ?",
-                (file_submission_id,),
+                """SELECT person.student_id, person.student_name
+                     FROM mod_file_eval_student_submissions person
+                     JOIN mod_file_eval_submissions fs
+                       ON fs.id=person.file_submission_id AND fs.activity_id=person.activity_id
+                    WHERE fs.id=? AND (? IS NULL OR (fs.group_code IS NOT NULL AND EXISTS (
+                          SELECT 1 FROM mod_file_eval_student_submissions mine
+                           WHERE mine.file_submission_id=fs.id AND mine.activity_id=fs.activity_id
+                             AND mine.student_id=?)))""",
+                (file_submission_id, member_id, member_id),
             ).fetchall()
         finally:
             conn.close()
@@ -407,6 +412,7 @@ class FileEvalService:
         fs = conn.execute("SELECT * FROM mod_file_eval_submissions WHERE id = ?", (fs_id,)).fetchone()
         ss = conn.execute("SELECT * FROM mod_file_eval_student_submissions WHERE id = ?", (ss_id,)).fetchone()
         grade = published_grade(conn, ss)
+        ss.pop("lis_result_sourcedid", None)
         member_count = conn.execute(
             "SELECT COUNT(*) AS c FROM mod_file_eval_student_submissions WHERE file_submission_id = ?",
             (fs_id,),

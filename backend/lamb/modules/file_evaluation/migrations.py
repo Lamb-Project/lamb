@@ -169,6 +169,30 @@ def ensure_mod_file_eval_student_name_column(conn: sqlite3.Connection) -> None:
 
 
 MIGRATION_SQL = [
+    """CREATE TABLE IF NOT EXISTS mod_file_eval_launches (
+        digest TEXT PRIMARY KEY,
+        activity_id INTEGER NOT NULL REFERENCES {table_prefix}lti_activities(id) ON DELETE CASCADE,
+        view_id TEXT NOT NULL,
+        claims TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_mod_fe_launch_expiry ON mod_file_eval_launches(expires_at)",
+
+    # Old submission labels alone cannot prove which LMS user owns the work.
+    # Preserve them unchanged and keep them out of automatic grade return.
+    """
+    CREATE TABLE IF NOT EXISTS mod_file_eval_learners (
+        activity_id      INTEGER NOT NULL REFERENCES {table_prefix}lti_activities(id) ON DELETE CASCADE,
+        installation     TEXT NOT NULL,
+        lms_user_id      TEXT NOT NULL,
+        student_id       TEXT NOT NULL UNIQUE,
+        student_name     TEXT,
+        protocol         TEXT NOT NULL CHECK (protocol IN ('1.1','1.3')),
+        sourcedid        TEXT,
+        PRIMARY KEY (activity_id, lms_user_id)
+    )
+    """,
+
     # ── File Submissions (one per individual or group upload) ──────────────
     """
     CREATE TABLE IF NOT EXISTS mod_file_eval_submissions (
@@ -193,6 +217,16 @@ MIGRATION_SQL = [
     "CREATE INDEX IF NOT EXISTS idx_mod_fe_sub_activity ON mod_file_eval_submissions(activity_id)",
     "CREATE INDEX IF NOT EXISTS idx_mod_fe_sub_eval_status ON mod_file_eval_submissions(evaluation_status)",
     "CREATE INDEX IF NOT EXISTS idx_mod_fe_sub_group_code ON mod_file_eval_submissions(group_code)",
+
+    # The heartbeat covers the entire live batch, including files still in its queue.
+    """
+    CREATE TABLE IF NOT EXISTS mod_file_eval_attempts (
+        file_submission_id TEXT PRIMARY KEY REFERENCES mod_file_eval_submissions(id) ON DELETE CASCADE,
+        batch_id TEXT NOT NULL,
+        heartbeat INTEGER NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_mod_fe_batch ON mod_file_eval_attempts(batch_id)",
 
     # ── Student Submissions (one per student – links student to a file submission) ─
     """

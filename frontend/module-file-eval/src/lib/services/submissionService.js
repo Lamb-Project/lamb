@@ -1,4 +1,4 @@
-import { buildApiError, apiFetch, apiUpload } from './api.js';
+import { apiDownload, apiFetch, apiUpload } from './api.js';
 
 /**
  * @param {number|string} activityId
@@ -41,12 +41,7 @@ export async function getGroupMembers(fileSubmissionId) {
 
 /** @param {number|string} activityId */
 export async function downloadMyFile(activityId) {
-	const token = new URLSearchParams(window.location.search).get('token') || '';
-	const cfg = /** @type {any} */ (window).LAMB_CONFIG || {};
-	const base = cfg.API_BASE_URL || '';
-	const url = `${base}/lamb/v1/modules/file_evaluation/submissions/my-file/download?activity_id=${activityId}&token=${token}`;
-	const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-	if (!res.ok) throw await buildApiError(res);
+	const res = await apiDownload(`/submissions/my-file/download?activity_id=${activityId}`);
 	const blob = await res.blob();
 	const a = document.createElement('a');
 	a.href = URL.createObjectURL(blob);

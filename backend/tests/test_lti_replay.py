@@ -19,9 +19,9 @@ NOW = 1_797_000_000
 @pytest.fixture(autouse=True)
 def empty_memory(monkeypatch):
     monkeypatch.delenv(lti_security.MAX_AGE_ENV, raising=False)
-    lti_security._seen.clear()
-    yield
-    lti_security._seen.clear()
+    # Both the entries and the pruning clock belong to this test's simulated time.
+    monkeypatch.setattr(lti_security, "_seen", {})
+    monkeypatch.setattr(lti_security, "_pruned_at", 0.0)
 
 
 def launch(age=0, nonce=None, key=KEY):
@@ -122,6 +122,7 @@ def test_a_copied_launch_does_not_enter_a_second_time(unified):
 
 
 def test_a_launch_kept_for_an_hour_does_not_enter(unified, caplog):
+    caplog.set_level("WARNING", logger="lamb.lti_router")
     form = signed(UNIFIED_URL, STRONG, roles="Instructor", oauth_timestamp=str(int(time.time()) - 3600))
     answer = unified.post("/v1/lti/launch", data=form)
     assert refused_as_stale(answer), answer.text

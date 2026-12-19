@@ -31,6 +31,9 @@ def env(tmp_path, monkeypatch):
             c.execute('INSERT INTO T_lti_activities VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (aid, f'resource-{aid}', ORG_A, 'Activity owner@example.test', 'Activity owner', f'Activity {aid}',
                  kind, 'course-1', 'Databases', 'active', '{}', 0, 1))
+        from lamb.modules.file_evaluation.migrations import MIGRATION_SQL
+        for sql in MIGRATION_SQL:
+            c.execute(sql.format(table_prefix='T_'))
         c.execute('CREATE TABLE T_assistants (id INTEGER PRIMARY KEY, name TEXT, description TEXT, owner TEXT, organization_id INTEGER, api_callback TEXT)')
         c.execute('CREATE TABLE T_assistant_publish (assistant_id INTEGER, oauth_consumer_name TEXT, group_id TEXT, group_name TEXT)')
         c.execute('CREATE TABLE T_assistant_shares (assistant_id INTEGER, shared_with_user_id INTEGER)')
@@ -68,10 +71,22 @@ def env(tmp_path, monkeypatch):
     return SimpleNamespace(db=db, users=users, current=current, client=TestClient(app))
 
 
+def assessment_token(env, url):
+    page = urlparse(url)
+    query = parse_qs(page.query)
+    assert 'token' not in query
+    data = {'view': query['view'][0], 'ticket': parse_qs(page.fragment)['launch'][0]}
+    reply = env.client.post('/fe/activities/2/session', data=data)
+    assert reply.status_code == 200 and reply.headers['cache-control'] == 'no-store'
+    return reply.json()['token']
+
+
 def bridge(env, activity=1, user=1):
     env.current['id'] = env.users[user]
     response = env.client.post(f'/activities/{activity}/open')
     assert response.status_code == 200, response.text
+    if activity == 2:
+        return assessment_token(env, response.json()['url'])
     return parse_qs(urlparse(response.json()['url']).query)['token'][0]
 
 
@@ -121,18 +136,17 @@ def test_verified_instructor_can_read_but_not_change_settings(env):
 def test_file_evaluation_instructor_keeps_view_but_only_activity_owner_can_edit(env):
     grant(env, activity=2)
     token = bridge(env, activity=2, user=2)
-    params = {'token': token}
-    view = env.client.get('/fe/activities/2/view', params=params)
+    view = env.client.get('/fe/activities/2/view', headers={'Authorization': 'Bearer ' + token})
     assert view.status_code == 200, view.text
     assert view.json()['activity_info']['is_owner'] is False
-    assert env.client.put('/fe/activities/2/setup-config', params=params, json={'description': 'changed'}).status_code == 403
+    assert env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + token}, json={'description': 'changed'}).status_code == 403
     owner = bridge(env, activity=2)
-    response = env.client.put('/fe/activities/2/setup-config', params={'token': owner}, json={'evaluator_id': '11', 'description': 'changed'})
+    response = env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + owner}, json={'evaluator_id': '11', 'description': 'changed'})
     assert response.status_code == 200, response.text
     cfg = json.loads(access.activity_by_id(env.db, 2)['setup_config'])
     assert cfg == {'evaluator_id': '11', 'description': 'changed'}
-    assert env.client.put('/fe/activities/2/setup-config', params={'token': owner}, json={'evaluator_id': 12}).status_code == 403
-    assert env.client.get('/fe/activities/1/view', params=params).status_code == 403
+    assert env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + owner}, json={'evaluator_id': 12}).status_code == 403
+    assert env.client.get('/fe/activities/1/view', headers={'Authorization': 'Bearer ' + token}).status_code == 403
 
 
 @pytest.mark.parametrize('change', ['disabled', 'moved', 'archived', 'grant_removed'])
@@ -283,7 +297,7 @@ def grading_launch(env, monkeypatch):
                          context_id='course-1', context_title='Databases', lms_instance=INSTANCE,
                          launched_at=int(time.time()) - age)
         page = module.on_instructor_launch(ctx)
-        return parse_qs(urlparse(page.headers['location']).query)['token'][0]
+        return assessment_token(env, page.headers['location'])
 
     return launch
 
@@ -293,7 +307,7 @@ def test_grading_offers_only_the_instructors_own_accounts_and_keeps_return_clock
     grant(env, activity=2)
     token = grading_launch()
     params = {'token': token}
-    view = env.client.get('/fe/activities/2/view', params=params)
+    view = env.client.get('/fe/activities/2/view', headers={'Authorization': 'Bearer ' + token})
     assert view.status_code == 200
     info = view.json()['activity_info']
     assert info['is_owner'] is False
@@ -311,7 +325,7 @@ def test_grading_offers_only_the_instructors_own_accounts_and_keeps_return_clock
     back = lti_onboarding.read_return(query['activity'][0])
     assert back['lti_resource_link_id'] == 'resource-2'
     assert back['lti_launched_at'] == auth.decode_token(token)['lti_launched_at']
-    assert env.client.put('/fe/activities/2/setup-config', params=params, json={'description': 'x'}).status_code == 403
+    assert env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + token}, json={'description': 'x'}).status_code == 403
     with env.db.get_connection() as c:
         c.execute('UPDATE T_Creator_users SET enabled=0 WHERE id=?', (env.users[2],))
     assert env.client.post('/lti/grading/creator', data=form, follow_redirects=False).status_code == 403
@@ -321,7 +335,7 @@ def test_first_grading_launch_can_redeem_a_creator_code_without_taking_ownership
     from lamb import auth, lti_onboarding
     from tests.test_lti_onboarding import ticket_in
     token = grading_launch('new-teacher')
-    info = env.client.get('/fe/activities/2/view', params={'token': token}).json()['activity_info']
+    info = env.client.get('/fe/activities/2/view', headers={'Authorization': 'Bearer ' + token}).json()['activity_info']
     assert info['creator_access'] == []
     page = env.client.post('/lti/grading/creator', data={'token': token})
     assert page.status_code == 200 and 'Creator code' in page.text
@@ -345,7 +359,7 @@ def test_grading_entry_requires_the_original_active_instructor_launch(env, gradi
     from lamb import auth, lti_onboarding
     expired = grading_launch(age=lti_onboarding.ACTIVITY_SESSION_SECONDS + 1)
     for token in (expired, bridge(env, activity=2)):
-        view = env.client.get('/fe/activities/2/view', params={'token': token})
+        view = env.client.get('/fe/activities/2/view', headers={'Authorization': 'Bearer ' + token})
         assert view.status_code == 200 and 'creator_access' not in view.json()['activity_info']
         assert env.client.post('/lti/grading/creator', data={'token': token}).status_code == 403
     claims = auth.decode_token(grading_launch())

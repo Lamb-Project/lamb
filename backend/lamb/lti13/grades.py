@@ -53,10 +53,15 @@ def access_token(registration, scopes, store=None):
     return token
 
 
-def send_score(resource_link_id, student_email, score, comment='', store=None):
+def send_score(resource_link_id, student_email, score, comment='', store=None, *,
+               expected_subject=None, expected_installation=None):
     store = store or Store()
     try:
         reg, subject, endpoint = store.grade_target(resource_link_id, student_email)
+        from lamb.lti_access import same_instance
+        if ((expected_subject is not None and subject != expected_subject)
+                or (expected_installation is not None and not same_instance(reg.get("installation"), expected_installation))):
+            raise ValueError("Verify the learner in the LMS before returning this grade.")
         if SCORE_SCOPE not in endpoint.get('scope', []):
             raise ValueError('The LMS did not grant AGS score permission; enable grades and relaunch')
         if not endpoint.get('lineitem'):

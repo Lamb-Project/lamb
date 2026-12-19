@@ -61,8 +61,15 @@ def current(conn, row):
     return conn.execute(
         """SELECT 1 FROM mod_file_eval_student_submissions ss
              JOIN mod_file_eval_grades g ON g.file_submission_id=ss.file_submission_id
-            WHERE ss.id=? AND ss.file_submission_id=? AND g.score IS ? AND g.comment IS ?""",
-        (row["ss_id"], row["file_submission_id"], row["score"], row["comment"]),
+             JOIN mod_file_eval_learners learner
+               ON learner.activity_id=ss.activity_id AND learner.student_id=ss.student_id
+            WHERE ss.id=? AND ss.file_submission_id=? AND g.score IS ? AND g.comment IS ?
+              AND learner.lms_user_id=? AND learner.installation=? AND learner.protocol=?
+              AND (learner.protocol='1.3' OR
+                   (learner.sourcedid IS ? AND ss.lis_result_sourcedid IS ?))""",
+        (row["ss_id"], row["file_submission_id"], row["score"], row["comment"],
+         row["lms_user_id"], row["installation"], row["protocol"],
+         row["lis_result_sourcedid"], row["lis_result_sourcedid"]),
     ).fetchone() is not None
 
 

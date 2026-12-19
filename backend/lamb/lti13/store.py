@@ -13,7 +13,7 @@ import json
 import secrets
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from . import PREFIX, is_scoped
 
@@ -317,8 +317,9 @@ class Store:
 
     # -- grade service of each learner ---------------------------------------------------
 
-    def save_grade_endpoint(self, resource_link_id, student_email, registration_id, deployment_id, subject, endpoint):
-        with self.connection() as c:
+    def save_grade_endpoint(self, resource_link_id, student_email, registration_id, deployment_id, subject, endpoint,
+                            *, connection=None):
+        with (self.connection() if connection is None else nullcontext(connection)) as c:
             c.execute(f'''INSERT INTO {self.p}lti13_grade_endpoints
                 (resource_link_id,student_email,registration_id,deployment_id,subject,endpoint,updated_at)
                 VALUES (?,?,?,?,?,?,?)
@@ -328,9 +329,9 @@ class Store:
                 (resource_link_id, student_email, registration_id, deployment_id, subject,
                  json.dumps(endpoint), int(time.time())))
 
-    def clear_grade_endpoint(self, resource_link_id, student_email):
+    def clear_grade_endpoint(self, resource_link_id, student_email, *, connection=None):
         """An LTI 1.1 launch makes Basic Outcomes the learner's current grade return."""
-        with self.connection() as c:
+        with (self.connection() if connection is None else nullcontext(connection)) as c:
             c.execute(f'DELETE FROM {self.p}lti13_grade_endpoints WHERE resource_link_id=? AND student_email=?',
                       (resource_link_id, student_email))
 

@@ -4,20 +4,53 @@ Pydantic schemas for the file_evaluation module API.
 Only module-specific models live here. Core LAMB models (users, activities,
 organisations) are defined elsewhere.
 """
-from typing import Optional, List, Literal
-from pydantic import BaseModel, field_validator, model_validator
+import math
+from typing import Annotated, Optional, List, Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
 
 # ── Grades ─────────────────────────────────────────────────────────────────
 
+def _finite_input(value):
+    # A huge JSON exponent becomes infinity. FastAPI's default validation response
+    # would echo it back as a JSON number and fail while encoding the error.
+    if isinstance(value, float) and not math.isfinite(value):
+        raise HTTPException(422, "Enter a grade from 0 to 10.")
+    return value
+
+
+Score = Annotated[float, Field(strict=True, ge=0, le=10, allow_inf_nan=False), BeforeValidator(_finite_input)]
+
+
 class GradeRequest(BaseModel):
     file_submission_id: str
-    score: float
+    score: Score
     comment: Optional[str] = None
 
+
 class GradeUpdate(BaseModel):
-    score: float
+    score: Score
     comment: Optional[str] = None
+
+
+class GradeProposal(BaseModel):
+    file_submission_id: str = Field(min_length=1)
+    ai_score: Score
+    ai_comment: Optional[str]
+
+
+class AcceptGrades(BaseModel):
+    proposals: List[GradeProposal] = Field(min_length=1)
+
+    @field_validator("proposals")
+    @classmethod
+    def once_per_submission(cls, proposals):
+        if len({item.file_submission_id for item in proposals}) != len(proposals):
+            raise ValueError("Select each submission only once.")
+        return proposals
+
 
 class GradeResponse(BaseModel):
     id: str
@@ -58,7 +91,6 @@ class StudentSubmissionResponse(BaseModel):
     file_submission_id: str
     student_id: str
     activity_id: int
-    lis_result_sourcedid: Optional[str] = None
     joined_at: Optional[int] = None
     sent_to_moodle: bool = False
     sent_to_moodle_at: Optional[int] = None
@@ -129,6 +161,7 @@ class FileEvalSetupConfig(BaseModel):
 
 class StartEvaluationRequest(BaseModel):
     file_submission_ids: List[str]
+    resume_only: bool = False
 
 class EvaluationStatusResponse(BaseModel):
     overall_status: str

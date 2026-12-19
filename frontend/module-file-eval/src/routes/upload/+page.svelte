@@ -11,6 +11,7 @@
 		getGroupMembers
 	} from '$lib/services/submissionService.js';
 	import { getLearnerView } from '$lib/services/gradingService.js';
+	import { learnerLabel } from '$lib/services/learnerLabel.js';
 	import { getActivityId } from '$lib/services/api.js';
 
 	let activityId = $state('');
@@ -348,7 +349,7 @@
 						<ul class="divide-y divide-gray-100">
 							{#each groupMembers as member}
 								<li class="flex items-center justify-between py-2 text-sm">
-									<span class="text-gray-800">{member.student_name || member.student_id}</span>
+									<span class="text-gray-800">{learnerLabel(member)}</span>
 									{#if isLeaderMember(member)}
 										<span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
 											{$_('fileEval.grading.leaderBadge')}
@@ -441,7 +442,7 @@
 						<ul class="divide-y divide-gray-100">
 							{#each groupMembers as member}
 								<li class="flex items-center justify-between py-2 text-sm">
-									<span class="text-gray-800">{member.student_name || member.student_id}</span>
+									<span class="text-gray-800">{learnerLabel(member)}</span>
 									{#if isLeaderMember(member)}
 										<span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
 											{$_('fileEval.grading.leaderBadge')}

@@ -67,7 +67,8 @@ def test_upload_accepts_pdf_only_and_refuses_everything_else_before_saving(filen
     app.include_router(routes.router)
     service = Mock()
     payload = {"lti_type": "file_eval", "lti_activity_id": 7, "lti_user_email": "student@example.test"}
-    with patch.object(routes, "_decode_jwt", return_value=payload), patch.object(routes, "_service", service):
+    with (patch.object(routes, "_decode_jwt", return_value=payload), patch.object(routes, "_service", service),
+          patch("lamb.modules.file_evaluation.learners.require_session")):
         with TestClient(app) as client:
             response = client.post("/activities/7/submissions", files={"file": (filename, docx_bytes() if content is None else content)})
     assert response.status_code == 400
@@ -82,9 +83,10 @@ def test_upload_passes_a_real_pdf_on_to_storage(filename):
     app = FastAPI()
     app.include_router(routes.router)
     service = Mock()
-    service.create_submission.return_value = {"id": 1, "file_name": filename}
+    service.create_submission.return_value = {"file_submission": {"id": 1, "file_name": filename}}
     payload = {"lti_type": "file_eval", "lti_activity_id": 7, "lti_user_email": "student@example.test"}
-    with patch.object(routes, "_decode_jwt", return_value=payload), patch.object(routes, "_service", service):
+    with (patch.object(routes, "_decode_jwt", return_value=payload), patch.object(routes, "_service", service),
+          patch("lamb.modules.file_evaluation.learners.require_session")):
         with TestClient(app) as client:
             client.post("/activities/7/submissions", files={"file": (filename, PDF_BYTES, "application/pdf")})
     service.create_submission.assert_called_once()

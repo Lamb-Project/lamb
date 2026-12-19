@@ -54,9 +54,12 @@ def open_activity(activity_id: int, auth: AuthContext = Depends(get_auth_context
         url = f'{lti.PREFIX}/manage?' + urlencode({'token': token})
     elif activity_type in ('chat', 'file_evaluation'):
         token = lamb_auth.create_token(claims, expires_delta=timedelta(hours=1))
-        path = '/m/chat/dashboard' if activity_type == 'chat' else '/m/file-eval/grading'
-        url = path + '?' + urlencode({'token': token, 'activity_id': activity_id,
-                                     'resource_link_id': activity['resource_link_id']})
+        if activity_type == 'file_evaluation':
+            from lamb.modules.file_evaluation.launch import page_url
+            url = page_url(db, '', activity_id, token, instructor=True)
+        else:
+            url = '/m/chat/dashboard?' + urlencode({'token': token, 'activity_id': activity_id,
+                                                   'resource_link_id': activity['resource_link_id']})
     else:
         raise HTTPException(400, 'This activity type has no management interface')
     return {'url': url}

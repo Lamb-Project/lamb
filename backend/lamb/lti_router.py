@@ -232,7 +232,6 @@ async def lti_launch(request: Request):
             # grades return through Basic Outcomes again.
             store = Store()
             resource_link_id = store.legacy_activity_key(lms_instance, resource_link_id)
-            store.clear_grade_endpoint(resource_link_id, manager.generate_student_email(username, resource_link_id))
             ctx = LTIContext(
                 resource_link_id=resource_link_id, lms_user_id=lms_user_id, lms_email=lms_email,
                 username=username, display_name=display_name, roles=roles,
@@ -258,10 +257,6 @@ async def lti_launch(request: Request):
         if workshop_launch:
             # A copied link cannot change the workshop's course or enroll its students.
             team_workshop.validate_launch(activity, lms_instance, context_id)
-        elif is_lti13:
-            Store().save_grade_endpoint(
-                resource_link_id, manager.generate_student_email(username, resource_link_id),
-                verified['registration_id'], verified['deployment_id'], lms_user_id, verified['grade_endpoint'])
 
         if activity:
             try:
@@ -681,10 +676,9 @@ async def lti_configure_activity(request: Request):
             fe_lang = str(payload.get("language", "en")).lower()
             if fe_lang not in ("en", "es", "ca", "eu"):
                 fe_lang = "en"
-            redirect_url = (
-                f"{public_base}/m/file-eval/grading?activity_id={activity['id']}"
-                f"&lang={fe_lang}&token={dashboard_token}"
-            )
+            from lamb.modules.file_evaluation.launch import page_url
+            redirect_url = page_url(db_manager, public_base, activity["id"], dashboard_token,
+                                    instructor=True, language=fe_lang)
         else:
             redirect_url = f"{public_base}/m/chat/dashboard?resource_link_id={resource_link_id}&token={dashboard_token}"
         return JSONResponse({
