@@ -75,6 +75,7 @@
     // Map of source:chat.id -> { loading: boolean, messages: [], error: string|null }
     /** @type {Record<string, {loading: boolean, messages: ChatMessage[], error: string | null}>} */
     let expandedChats = $state({});
+    const chatRows = $derived(chats.map(chat => ({ chat, chatDetail: expandedChats[chatKey(chat)] })));
     
     // Derived values
     let assistantId = $derived(assistant?.id);
@@ -497,22 +498,20 @@
                             </tr>
                         </thead>
                         <tbody class="bg-white divide-y divide-gray-200">
-                            {#each chats as chat}
-                                {@const expanded = !!expandedChats[chatKey(chat)]}
-                                {@const chatDetail = expandedChats[chatKey(chat)]}
+                            {#each chatRows as { chat, chatDetail } (chatKey(chat))}
                                 <!-- Main row -->
                                 <tr 
-                                    class="hover:bg-gray-50 cursor-pointer transition-colors {expanded ? 'bg-indigo-50' : ''}"
+                                    class="hover:bg-gray-50 cursor-pointer transition-colors {chatDetail ? 'bg-indigo-50' : ''}"
                                     onclick={() => toggleChatExpansion(chat)}
                                 >
                                     <td class="px-4 py-3 whitespace-nowrap text-center">
                                         <button
                                             type="button"
-                                            class="text-xl transition-all duration-200 hover:scale-110 {expanded ? 'text-indigo-600' : 'text-gray-400 hover:text-gray-600'}"
-                                            title={expanded ? 'Hide conversation' : 'Show conversation'}
-                                            aria-label={expanded ? 'Hide conversation' : 'Show conversation'}
+                                            class="text-xl transition-all duration-200 hover:scale-110 {chatDetail ? 'text-indigo-600' : 'text-gray-400 hover:text-gray-600'}"
+                                            title={chatDetail ? 'Hide conversation' : 'Show conversation'}
+                                            aria-label={chatDetail ? 'Hide conversation' : 'Show conversation'}
                                         >
-                                            {#if expanded}
+                                            {#if chatDetail}
                                                 <!-- Open eye - conversation visible -->
                                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -541,7 +540,7 @@
                                 </tr>
                                 
                                 <!-- Expandable content row -->
-                                {#if expanded}
+                                {#if chatDetail}
                                     <tr class="bg-slate-50">
                                         <td colspan="5" class="p-0">
                                             <div class="border-l-4 border-indigo-400 mx-4 my-3">
