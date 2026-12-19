@@ -165,7 +165,7 @@
 				"lms_refused_signature": "L’LMS ha rebutjat la qualificació. Si l’eina LAMB es va canviar a LTI 1.3 a l’LMS, cada estudiant ha de tornar a obrir l’activitat. Si no, el secret de l’LMS no és el de LAMB.",
 				"invalid_score": "Introdueix una nota entre 0 i 10.",
 				"identity_review": "Aquest lliurament no té cap destinatari verificat. Comprova el treball original i la identitat de l’estudiant a l’LMS abans de retornar la nota manualment.",
-				"stale_grade": "El lliurament o la nota ha canviat durant l’enviament de les notes. Revisa el lliurament actual abans de tornar-ho a provar.",
+				"stale_grade": "Durant l’enviament ha canviat el lliurament, la nota o la destinació al campus. Revisa el lliurament i el llibre de qualificacions abans de tornar-ho a provar.",
 				"student_must_reopen": "L’LMS encara no té un lloc per a la qualificació d’aquest estudiant. L’estudiant ha d’obrir l’activitat des de l’LMS.",
 				"grades_not_enabled": "L’LMS no permet que aquesta activitat enviï qualificacions. Permet-ho a l’LMS i obre l’activitat una vegada des de l’LMS.",
 				"detail": "Detall"

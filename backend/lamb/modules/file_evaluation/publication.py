@@ -57,27 +57,35 @@ def published_grade(conn, student):
     return json.loads(release["grade_json"]) if release else None
 
 
-def current(conn, row):
+def current(conn, row, prefix):
+    """Match the reviewed work and the exact LMS destination captured for this batch."""
     return conn.execute(
-        """SELECT 1 FROM mod_file_eval_student_submissions ss
+        f"""SELECT 1 FROM mod_file_eval_student_submissions ss
              JOIN mod_file_eval_grades g ON g.file_submission_id=ss.file_submission_id
              JOIN mod_file_eval_learners learner
                ON learner.activity_id=ss.activity_id AND learner.student_id=ss.student_id
+             JOIN {prefix}lti_activities activity ON activity.id=ss.activity_id
+             LEFT JOIN {prefix}lti13_grade_endpoints endpoint
+               ON endpoint.resource_link_id=activity.resource_link_id AND endpoint.student_email=ss.student_id
             WHERE ss.id=? AND ss.file_submission_id=? AND g.score IS ? AND g.comment IS ?
               AND learner.lms_user_id=? AND learner.installation=? AND learner.protocol=?
-              AND (learner.protocol='1.3' OR
-                   (learner.sourcedid IS ? AND ss.lis_result_sourcedid IS ?))""",
+              AND activity.resource_link_id=?
+              AND ((learner.protocol='1.3' AND endpoint.subject=learner.lms_user_id
+                    AND endpoint.registration_id=? AND endpoint.deployment_id=? AND endpoint.endpoint=?)
+                OR (learner.protocol='1.1' AND activity.lis_outcome_service_url IS ?
+                    AND learner.sourcedid IS ? AND ss.lis_result_sourcedid IS ?))""",
         (row["ss_id"], row["file_submission_id"], row["score"], row["comment"],
          row["lms_user_id"], row["installation"], row["protocol"],
-         row["lis_result_sourcedid"], row["lis_result_sourcedid"]),
+         row["resource_link_id"], row["ags_registration"], row["ags_deployment"], row["ags_endpoint"],
+         row["outcome_url"], row["lis_result_sourcedid"], row["lis_result_sourcedid"]),
     ).fetchone() is not None
 
 
-def confirm(conn, row, timestamp):
+def confirm(conn, row, timestamp, prefix):
     """Record the exact version sent, even if a teacher edited it during the LMS call."""
     with conn:
         conn.execute("BEGIN IMMEDIATE")
-        is_current = current(conn, row)
+        is_current = current(conn, row, prefix)
         updated = conn.execute(
             """UPDATE mod_file_eval_student_submissions
                   SET sent_to_moodle=?, sent_to_moodle_at=?

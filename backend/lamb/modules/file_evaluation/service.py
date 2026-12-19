@@ -4,7 +4,6 @@ Submission & group service for the file_evaluation module.
 Handles file uploads, group join flow, and query views.
 Activity config lives in ``lti_activities.setup_config`` JSON.
 """
-import sqlite3
 import uuid
 import secrets
 import string

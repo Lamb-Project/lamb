@@ -332,3 +332,22 @@ def test_withdrawing_the_login_clears_the_label_without_replacing_work(assessmen
     a.mark(before, 8)
     assert a.batch()["sent"] == 1
     assert a.sent == [("1.1", "updated", 8)]
+
+
+def test_grade_column_changes_while_waiting_for_the_grade_service(assessment, monkeypatch):
+    from lamb.lti13 import grades
+
+    a = assessment
+    pupil = a.launch("1.3", "42", "ada")
+    a.mark(a.upload(pupil), 8)
+    a.mark(a.upload(a.launch("1.1", "43", "bea", "dest43")), 7)
+
+    def column_change(*args):
+        with a.lms.db.get_connection() as conn:
+            conn.execute("UPDATE T_lti13_grade_endpoints SET endpoint='{}' WHERE student_email=?", (key(pupil),))
+        return "test"
+
+    monkeypatch.setattr(grades, "access_token", column_change)
+    batch = a.batch()
+    assert batch["error_code"] == "stale_grade" and batch["sent"] == batch["failed"] == 1
+    assert a.sent == [("1.1", "dest43", 7)]

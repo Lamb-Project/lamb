@@ -165,7 +165,7 @@
 				"lms_refused_signature": "LMSak kalifikazioa baztertu du. LAMB tresna LMSan LTI 1.3ra aldatu bazen, ikasle bakoitzak berriro ireki behar du jarduera. Bestela, LMSko sekretua ez da LAMBena.",
 				"invalid_score": "Sartu 0 eta 10 arteko nota.",
 				"identity_review": "Bidalketa honek ez du hartzaile egiaztaturik. Egiaztatu jatorrizko lana eta ikaslearen identitatea LMSan, nota eskuz itzuli aurretik.",
-				"stale_grade": "Bidalketa edo kalifikazioa aldatu da kalifikazioak bidali bitartean. Berrikusi uneko bidalketa berriro saiatu aurretik.",
+				"stale_grade": "Entrega, kalifikazioa edo LMSko helmuga aldatu da kalifikazioak bidali bitartean. Berrikusi entrega eta kalifikazio-liburua berriro saiatu aurretik.",
 				"student_must_reopen": "LMSak oraindik ez du ikasle honen kalifikaziorako lekurik. Ikasleak LMStik ireki behar du jarduera.",
 				"grades_not_enabled": "LMSak ez dio jarduera honi kalifikazioak bidaltzen uzten. Baimendu LMSan, eta ireki jarduera behin LMStik.",
 				"detail": "Xehetasuna"

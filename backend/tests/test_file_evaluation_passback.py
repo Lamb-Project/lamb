@@ -350,3 +350,22 @@ def test_another_learner_relaunches_while_the_instructor_is_sending_a_batch(deli
     assert result["sent"] == len(sent) == 2 and result["failed"] == 1
     assert result["error_code"] == "stale_grade"
     assert sum(delivery.flags().values()) == 2
+
+
+def test_the_lms_grade_destination_changes_during_the_batch(delivery):
+    sent = []
+
+    def send(student):
+        sent.append(student)
+        if len(sent) == 1:
+            with delivery.connect() as conn:
+                # The LMS replaces the grade column or the Basic Outcomes service.
+                conn.execute("UPDATE T_lti13_grade_endpoints SET endpoint=?", ('{"lineitem":"new"}',))
+                conn.execute("UPDATE T_lti_activities SET lis_outcome_service_url='https://moodle.example.test/new'")
+        return {"success": True, "status_code": 200}
+
+    delivery.transport(send)
+    result = LTIGradePassback.send_activity_grades(1)
+    assert len(sent) == 1
+    assert result["sent"] == 0 and result["failed"] == 3 and result["error_code"] == "stale_grade"
+    assert sum(delivery.flags().values()) == 0

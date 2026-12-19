@@ -227,7 +227,9 @@ class LTIGradePassback:
                        learner.lms_user_id, learner.installation, learner.protocol,
                        CASE WHEN learner.protocol='1.1' AND learner.sourcedid=ss.lis_result_sourcedid
                             THEN learner.sourcedid END AS lis_result_sourcedid,
-                       endpoint.subject AS ags_subject, g.score, g.comment, {publication.GRADE_JSON} AS grade_json
+                       endpoint.subject AS ags_subject, endpoint.registration_id AS ags_registration,
+                       endpoint.deployment_id AS ags_deployment, endpoint.endpoint AS ags_endpoint,
+                       g.score, g.comment, {publication.GRADE_JSON} AS grade_json
                   FROM mod_file_eval_student_submissions ss
                   JOIN mod_file_eval_submissions fs ON ss.file_submission_id = fs.id
                   JOIN mod_file_eval_grades g ON fs.id = g.file_submission_id
@@ -239,6 +241,8 @@ class LTIGradePassback:
                    AND g.score IS NOT NULL
             """, (activity["resource_link_id"], activity_id)).fetchall()
             for row in rows:
+                row["resource_link_id"] = activity["resource_link_id"]
+                row["outcome_url"] = lis_outcome_url
                 row["lti13"] = row["protocol"] == "1.3"
                 row["review"] = (
                     not row["lms_user_id"] or not same_instance(row["installation"], origin)
@@ -261,7 +265,7 @@ class LTIGradePassback:
 
             sent, failed, results = 0, 0, []
             for row in rows:
-                changed = "Submission or grade changed during grade return. Review the current submission before retrying."
+                changed = "Submission, grade or destination changed during grade return. Review the current submission before retrying."
                 if row["review"]:
                     res = {"success": False, "error_message": "Verify the learner in the LMS before returning this grade."}
                 elif not valid_score(row["score"]):
@@ -269,13 +273,14 @@ class LTIGradePassback:
                 elif ((row["lti13"] and not row["ags_subject"]) or
                       (not row["lti13"] and not (row["lis_result_sourcedid"] or "").strip())):
                     res = {"success": False, "error_message": "No grade target. The student must relaunch from the LMS."}
-                elif not publication.current(conn, row):
+                elif not publication.current(conn, row, pfx):
                     res = {"success": False, "error_message": changed}
                 elif row["lti13"]:
                     from lamb.lti13.grades import send_score
                     res = send_score(activity['resource_link_id'], row['student_id'],
                                      row['score'], row['comment'] or 'Grade sent automatically',
-                                     expected_subject=row['lms_user_id'], expected_installation=row['installation'])
+                                     expected_subject=row['lms_user_id'], expected_installation=row['installation'],
+                                     still_current=lambda item=row: publication.current(conn, item, pfx))
                 elif basic_outcomes_error:
                     res = {"success": False, "status_code": None, "error_message": basic_outcomes_error}
                 else:
@@ -289,7 +294,7 @@ class LTIGradePassback:
                     )
                 # Never hold the SQLite writer while waiting for an LMS. Commit
                 # each receipt before the next request, including in a group.
-                if res["success"] and not publication.confirm(conn, row, int(_time.time())):
+                if res["success"] and not publication.confirm(conn, row, int(_time.time()), pfx):
                     res = {"success": False, "status_code": res.get("status_code"), "error_message": changed}
                 err_detail = res.get("error_message")
                 results.append({
