@@ -15,6 +15,8 @@ from fastapi.templating import Jinja2Templates
 
 from lamb import auth as lamb_auth
 from lamb.logging_config import get_logger
+from lamb.lti_problem import supported_locale
+from lamb.modules.chat.notices import NOTICES
 from lamb.modules.base import module_public_base
 
 logger = get_logger(__name__, component="CHAT_MODULE")
@@ -43,6 +45,7 @@ def make_token(activity, ctx) -> str:
         'activity_id': activity['id'], 'resource_link_id': activity['resource_link_id'],
         'username': ctx.username, 'display_name': ctx.display_name, 'lms_user_id': ctx.lms_user_id,
         'lms_instance': getattr(ctx, 'lms_instance', ''),
+        'locale': supported_locale(getattr(ctx, 'launch_locale', '')),
     }, expires_delta=timedelta(seconds=TOKEN_TTL))
 
 
@@ -54,9 +57,11 @@ def read_token(token):
 
 
 def notice_page(activity, ctx) -> HTMLResponse:
-    # Rendered from module dispatch, without a request at hand.
+    code = (supported_locale(getattr(ctx, 'launch_locale', '')) or
+            supported_locale(getattr(ctx, 'browser_locale', '')) or 'en')
     return HTMLResponse(templates.get_template('chat_transcript_notice.html').render(
         identify=bool(activity.get("identify_chat_originator")),
+        lang=code, notice=NOTICES[code],
         title=activity.get('activity_name') or ctx.context_title or 'this activity',
         action=f'{module_public_base()}{PREFIX}/enter',
         token=make_token(activity, ctx),
@@ -79,4 +84,4 @@ async def enter(request: Request, token: str = Form('')):
         raise HTTPException(403, "Activity unavailable")
     from lamb.modules.chat.student import in_frame, launch
     return launch(activity, data["username"], data["display_name"], data["lms_user_id"], accepted=True,
-                  lms_instance=data.get("lms_instance", ""), embedded=in_frame(request))
+                  lms_instance=data.get("lms_instance", ""), embedded=in_frame(request), locale=data.get("locale"))

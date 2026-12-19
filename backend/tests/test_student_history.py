@@ -99,7 +99,9 @@ def test_removed_direct_grant_or_withdrawn_publication_stays_private(publication
         student.direct_login(response, {"user_id": uid, "email": email, "name": "Direct reader"})
     else:
         response = student.published_launch("Reader", key, "Learner", "School", "History")
-    token = SimpleCookie(response.headers["set-cookie"])[student.COOKIE].value
+    # Python before 3.14 cannot parse the HTTPS Partitioned attribute.
+    # test_chat_entry checks the attribute itself on the original header.
+    token = SimpleCookie(response.headers["set-cookie"].replace("; Partitioned", ""))[student.COOKIE].value
     client.cookies.set(student.COOKIE, token)
     api = f"{student.PREFIX}/{student.auth.decode_token(token)['activity']}"
     chat = client.post(f"{api}/chats", headers=PAGE, json={"assistant_id": aid}).json()["id"]

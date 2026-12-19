@@ -16,6 +16,7 @@
 <h1>LAMB</h1>
 <p role="status">Opening the chat…</p>
 <form action="{{ route }}/start" method="post" target="_blank" rel="noopener noreferrer">
+  <input type="hidden" name="lang" value="{{ lang }}">
   <input type="hidden" name="ticket" value="{{ ticket }}">
   <button type="submit" hidden>Open chat in a new tab</button>
   <noscript><button type="submit">Open chat in a new tab</button></noscript>
@@ -32,7 +33,7 @@
         es: ['Este navegador no puede mantener la sesión del chat dentro del curso. Abre otra pestaña para continuar.', 'Abrir el chat en otra pestaña', 'Para volver al chat, abre la actividad desde el curso.'],
         eu: ['Nabigatzaile honek ezin du txataren saioa ikastaro barruan mantendu. Ireki beste fitxa bat jarraitzeko.', 'Ireki txata beste fitxa batean', 'Txatera itzultzeko, ireki jarduera berriro ikastarotik.']
     };
-    const lang = (navigator.language || 'en').split('-')[0];
+    const lang = form.elements.namedItem('lang').value || (navigator.language || 'en').split('-')[0];
     const words = messages[lang] || messages.en;
     document.documentElement.lang = messages[lang] ? lang : 'en';
     const controller = new AbortController();

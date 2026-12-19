@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LAMB · Before you start</title>
+    <title>LAMB · {{ notice.heading }}</title>
     <style>
         body { font: 1rem/1.55 system-ui, sans-serif; background: #f5f7fa; color: #172a3d; margin: 0; padding: 1rem; }
         body > div { max-width: 40rem; margin: auto; padding: clamp(1rem, 3vw, 2rem); background: white; border-radius: .75rem; }
@@ -15,17 +15,17 @@
 </head>
 <body>
 <div>
-    <h1>Before you start · {{ title }}</h1>
+    <h1>{{ notice.heading }} · {{ title }}</h1>
     <div id="transcript-notice">
-        <p>Your teacher can read your conversations in this chat.</p>
-        <p>Teachers of this activity can read your messages and the assistant’s answers on the activity dashboard {% if identify %}with your course display name{% else %}with your account identity withheld{% endif %}.</p>
-        <p>The assistant’s owner and teachers who share the assistant can also read these conversations in Creator and analyse them with LEGATUS. These views hide your account name and ID. Anything you type can still identify you.</p>
-        <p>By entering the chat you accept this. If you do not agree, do not enter, and talk to your teacher.</p>
+        <p>{{ notice.intro }}</p>
+        <p>{{ notice.named if identify else notice.anonymous }}</p>
+        <p>{{ notice.creator }}</p>
+        <p>{{ notice.accept }}</p>
     </div>
-    <p>You see this notice only the first time you open this activity.</p>
+    <p>{{ notice.once }}</p>
     <form method="post" action="{{ action }}">
         <input type="hidden" name="token" value="{{ token }}">
-        <button type="submit" id="enter-chat">Enter the chat</button>
+        <button type="submit" id="enter-chat">{{ notice.enter }}</button>
     </form>
 </div>
 </body>

@@ -12,6 +12,20 @@ supportedLocales.forEach((lang) => {
 	register(lang, () => import(`./locales/${lang}.json`));
 });
 
+/**
+ * Keep a course preference local to this launch. Never write it into Creator.
+ * @param {string|null} requested
+ * @param {string|null} saved
+ * @param {readonly string[]} languages
+ */
+export function studentLanguage(requested, saved, languages) {
+	for (const tag of [requested, saved, ...languages]) {
+		const code = tag?.trim().toLowerCase().split(/[-_]/)[0];
+		if (code && supportedLocales.includes(code)) return code;
+	}
+	return fallbackLocale;
+}
+
 function getInitialLocale() {
 	if (!browser) return fallbackLocale;
 	let saved = null;
@@ -19,6 +33,10 @@ function getInitialLocale() {
 		saved = localStorage.getItem('lang');
 	} catch {
 		// A browser may deny storage to a page framed by another site, as an LMS frames this one.
+	}
+	const url = new URL(window.location.href);
+	if (/\/student\/?$/.test(url.pathname)) {
+		return studentLanguage(url.searchParams.get('lang'), saved, navigator.languages || [navigator.language]);
 	}
 	return saved && supportedLocales.includes(saved) ? saved : fallbackLocale;
 }
@@ -32,7 +50,11 @@ export function setupI18n() {
 /** @param {string} newLocale */
 export function setLocale(newLocale) {
 	if (!supportedLocales.includes(newLocale)) return;
-	if (browser) localStorage.setItem('lang', newLocale);
+	try {
+		if (browser) localStorage.setItem('lang', newLocale);
+	} catch {
+		// Use the choice in this frame even when browser storage is unavailable.
+	}
 	svelteLocale.set(newLocale);
 }
 

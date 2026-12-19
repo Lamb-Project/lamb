@@ -186,6 +186,7 @@
     "fileType": "Aquest tipus de fitxer no es pot adjuntar. Fes servir una imatge o un fitxer PDF, Word, de text, Markdown, JSON o CSV.",
     "imageRejected": "L’assistent no ha pogut llegir la imatge. Obre un xat nou sense la imatge o demana ajuda al professorat.",
     "noPictures": "Aquest assistent no llegeix imatges.",
+    "readerBusy": "El lector de documents està ocupat. Torna-ho a provar d’aquí a uns instants.",
     "noText": "No s’ha pogut llegir cap text d’aquest fitxer.",
     "tooManyFiles": "Envia els fitxers ja adjuntats abans d’afegir-ne més.",
     "conversationFull": "Aquesta conversa ja té tants fitxers com pot. Comença’n una de nova per adjuntar-ne més.",

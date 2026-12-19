@@ -63,7 +63,7 @@
 			});
 			if (signal.aborted) return;
 			if (!response.ok) {
-				fileUploadError = ({409:'duplicate',413:'tooLarge',415:'invalid',422:'noText'} as Record<number,string>)[response.status] || 'failed';
+				fileUploadError = ({409:'duplicate',413:'tooLarge',415:'invalid',422:'noText',503:'readerBusy'} as Record<number,string>)[response.status] || 'failed';
 				return;
 			}
 			const data = await response.json();

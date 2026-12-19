@@ -59,7 +59,7 @@
 	const tooLong = $derived(messageTooLong(draft));
 	const canSend = $derived(!waiting && !tooLong && !locked && !failedFile && (!pending.length || uploads.enabled) && !chat?.archived && !chat?.read_only && assistants.some(a => a.id === (chat?.assistant_id ?? assistant)) && !!draft.trim());
 	const knownErrors = ['invalidActivity','expired','unavailable','conflict','rate','failed','interrupted',
-		'uploadsOff','tooLarge','fileType','noPictures','imageRejected','noText','tooManyFiles','conversationFull'];
+		'uploadsOff','tooLarge','fileType','noPictures','imageRejected','noText','readerBusy','tooManyFiles','conversationFull'];
 	const selectedLimit = $derived(uploads.assistant_limits?.[String(chat?.assistant_id ?? assistant)] ?? uploads.limit_bytes);
 	const readsPictures = $derived(uploads.pictures.includes(chat?.assistant_id ?? assistant));
 	/** @param {string} id */

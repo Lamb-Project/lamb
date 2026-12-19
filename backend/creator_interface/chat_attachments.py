@@ -7,6 +7,7 @@ from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as FormError
 
 from lamb import conversations
+from lamb.attachment_text import ReaderUnavailable
 from lamb.attachment_rules import creator_policy
 
 # A question and previous turns can take up to 1 MiB in an attachment request.
@@ -45,7 +46,10 @@ def _prepare(files, question):
     prepared = []
     for name, mime, data in files:
         if mime not in conversations.IMAGE_TYPES:
-            content = conversations.document_preview(mime, data)
+            try:
+                content = conversations.document_preview(mime, data)
+            except ReaderUnavailable:
+                raise problem(503, "readerBusy") from None
             if not content.strip():
                 raise problem(422, "noText")
             if len(content) > conversations.MAX_ATTACHED_TEXT:

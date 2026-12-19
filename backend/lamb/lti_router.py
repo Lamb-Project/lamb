@@ -281,6 +281,9 @@ async def lti_launch(request: Request):
             if (activity.get("activity_type") or "chat") == "chat":
                 from lamb.modules.chat.student import in_frame
                 ctx.embedded = in_frame(request)
+                if not is_lti13:
+                    ctx.launch_locale = lti_problem.supported_locale(post_data.get("launch_presentation_locale"))
+                ctx.browser_locale = lti_problem.language(request, {})
             if ctx.is_instructor:
                 return await run_in_threadpool(module.on_instructor_launch, ctx)
             return await run_in_threadpool(module.on_student_launch, ctx)

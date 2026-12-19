@@ -48,7 +48,7 @@ class ChatModule(ActivityModule):
         if notice.needs_notice(self.db_manager, activity, ctx.lms_user_id):
             return notice.notice_page(activity, ctx)
         return student.launch(activity, ctx.username, ctx.display_name, ctx.lms_user_id, lms_instance=ctx.lms_instance,
-                              embedded=getattr(ctx, "embedded", False))
+                              embedded=getattr(ctx, "embedded", False), locale=getattr(ctx, "launch_locale", ""))
 
     def on_instructor_launch(self, ctx: LTIContext):
         """Called when an instructor launches an activity of this type."""
