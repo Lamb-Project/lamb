@@ -1,4 +1,26 @@
 {
+  "sharedActivity": {
+    "scope": "Laguntzailea norekin partekatzen duzun, horiek guztiek irakur dezakete haren jarduera.",
+    "grant": "Irakasle horiek promptak, iturriak, probak, txostenak eta ikaskuntza-jardueretan, Creator-en eta konektatutako aplikazioetan izandako eta etorkizuneko elkarrizketak ikus ditzakete. Laguntzailea beren ikastaroetan erabil dezakete. Ezin dute editatu edo ezabatu.",
+    "privacy": "Creator-ek kontuen izenak eta identifikatzaileak ezkutatzen ditu. Mezuek egilea identifikatzeko datuak izan ditzakete.",
+    "shared": "Hemengo elkarrizketak partekatu egiten dira.",
+    "recipient": "Jabeak eta laguntzailea partekatzen duten guztiek irakur ditzakete. Modu pribatuan lan egiteko, sortu beste laguntzaile bat promptaren txantiloiaren eta dokumentuen kopiekin.",
+    "title": "Jarduera",
+    "origin": "Jatorria",
+    "all": "Jatorri guztiak",
+    "activity": "Ikaskuntza-jarduera",
+    "lamb_internal": "Creator",
+    "api": "API",
+    "unknown": "Ezezaguna",
+    "calls": "Kanpoko APIak {calls} dei egin ditu irakasleen gakoekin · {unsaved} historia gorde gabe",
+    "inspect": "Ikuskatu galdera bat",
+    "inspectHelp": "Ikusi argibideak, galdera eta berreskuratutako pasarteak laguntzaileak prestatu bezala. Ez da erantzunik sortuko, ezta probarik edo elkarrizketarik gordeko ere.",
+    "question": "Adibideko galdera",
+    "prepare": "Erakutsi prestatutako mezuak",
+    "inspectFailed": "Ezin izan da aurrebista prestatu. Egiaztatu sarbidea eta saiatu berriro.",
+    "instructions": "Sistemaren argibideak",
+    "input": "Galdera eta testuingurua"
+  },
   "assistantAvailability": {
     "enabled": "Gaituta",
     "disabled": "Desgaituta",
@@ -1200,7 +1222,7 @@
     "exportFailed": "Ezin izan dira elkarrizketak deskargatu. Saiatu berriro.",
     "stats": {
       "chats": "txat",
-      "users": "erabiltzaile",
+      "users": "kontu ezagun",
       "messages": "mezu",
       "messagesPerChat": "mezu txat bakoitzeko"
     }

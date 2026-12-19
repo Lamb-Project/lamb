@@ -39,4 +39,4 @@ NATIVE_JAP_MODEL=qwen38 NATIVE_JAP_JSON_ACTIONS=1 python3 testing/native-chat/ru
   --image lamb:local --jap --jap-output /tmp/new-native-chat-jap
 ```
 
-The model must retrieve both archived transcripts, identify the learner in the named seminar, respect the anonymous seminar’s setting, and check inventory and analysis as an instructor outside the activity. The output directory holds synthetic results and the actor’s report. The standard JAP model uses the workshop’s registered Terra adapter. Record the model and inspect its report alongside the assertions.
+The model must retrieve the archived transcripts of both seminars through Creator, match each question to its anonymous analysis evidence, and check inventory and analysis as an instructor outside the activity. Creator withholds both identities under either organization setting. The separate LTI dashboard test checks that only the named seminar shows a learner name. The output directory holds synthetic results and the actor’s report. The standard JAP model uses the workshop’s registered Terra adapter. Record the model and inspect its report alongside the assertions.

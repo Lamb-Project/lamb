@@ -71,7 +71,7 @@ class AnalysisStore:
         turns, user_lengths, assistant_lengths = [], [], []
         remaining = 120000
         for index, summary in enumerate(listing['chats']):
-            detail = service.get_chat_detail(summary['id'], assistant_id, anonymize_users=True)
+            detail = service.get_chat_detail(summary['id'], assistant_id, source=summary.get('source'))
             if not detail:
                 failed.append(summary['id'])
                 continue
@@ -104,10 +104,6 @@ class AnalysisStore:
             ref = {'chat_id': summary['id'], 'label': f'Conversation {index + 1}', 'source': source,
                    'created_at': summary['created_at']}
             conversation = {**ref, 'messages': selected}
-            if source == 'activity' and detail.get('originator'):
-                # The receipt retains only whether the report could name the learner.
-                ref['identified'] = True
-                conversation['originator'] = detail['originator']
             evidence.append(ref)
             chats.append(conversation)
         receipt = {'id': str(uuid.uuid4()), 'assistant_id': assistant_id, 'prepared_at': time.time(),
@@ -132,8 +128,8 @@ class AnalysisStore:
                                    'Distinct learners and cohort participation rates are not established by this sample.',
                                    'Stored branches may not form a single dialogue trajectory.',
                                    'A newest-first sample may not represent the whole period.',
-                                   'Conversation text may contain personal information. Only an activity conversation with an '
-                                   'originator field identifies its author. Do not infer identity from text or other conversations.']}
+                                   'Creator omits author identities. Messages may contain personal information. '
+                                   'Do not identify people or infer authorship from the text.']}
         # Keep a complete, empty view distinct from a source outage. This
         # qualification is identical whether or not another class exists.
         if complete and listing['total'] == 0:

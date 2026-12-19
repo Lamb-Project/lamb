@@ -1,4 +1,26 @@
 {
+  "sharedActivity": {
+    "scope": "Everyone you share with can read this assistant’s activity.",
+    "grant": "These teachers can see the prompts, source material, tests, reports and past and future conversations from learning activities, Creator and connected apps. They can use the assistant in their courses. They cannot edit or delete it.",
+    "privacy": "Creator hides account names and IDs. People may still identify themselves in their messages.",
+    "shared": "Your conversations here are shared.",
+    "recipient": "The owner and everyone who shares this assistant can read them. For private work, make a separate assistant with your own copies of the prompt template and documents.",
+    "title": "Activity",
+    "origin": "Origin",
+    "all": "All origins",
+    "activity": "Learning activity",
+    "lamb_internal": "Creator",
+    "api": "API",
+    "unknown": "Unknown",
+    "calls": "{calls, plural, one {# external API call} other {# external API calls}} with teacher keys · {unsaved} without saved history",
+    "inspect": "Inspect a question",
+    "inspectHelp": "See the instructions, your question and any retrieved passages as the assistant prepares them. No answer is generated and no test or conversation is saved.",
+    "question": "Example question",
+    "prepare": "Show prepared messages",
+    "inspectFailed": "The preview could not be prepared. Check your access and try again.",
+    "instructions": "System instructions",
+    "input": "Question and context"
+  },
   "assistantAvailability": {
     "enabled": "Enabled",
     "disabled": "Disabled",
@@ -1199,9 +1221,9 @@
     "exporting": "Exporting…",
     "exportFailed": "Could not download the chats. Please try again.",
     "stats": {
-      "chats": "chats",
-      "users": "users",
-      "messages": "messages",
+      "chats": "{n, plural, one {chat} other {chats}}",
+      "users": "{n, plural, one {known account} other {known accounts}}",
+      "messages": "{n, plural, one {message} other {messages}}",
       "messagesPerChat": "messages per chat"
     }
   },

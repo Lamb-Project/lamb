@@ -52,6 +52,8 @@ def test_first_launch_shows_the_notice_and_does_not_enter(mod):
     assert isinstance(page, HTMLResponse)
     body = page.body.decode()
     assert 'Your teacher can read your conversations' in body and 'By entering the chat you accept' in body
+    assert 'activity dashboard' in body and 'teachers who share the assistant' in body
+    assert 'hide your account name and ID' in body and 'Anything you type can still identify you' in body
     assert 'action="' in body and '/lamb/v1/modules/chat/enter' in body
     assert mod.db.execute('SELECT COUNT(*) FROM lti_activity_users').fetchone()[0]==0
 

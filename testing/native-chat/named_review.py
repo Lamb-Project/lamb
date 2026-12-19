@@ -19,19 +19,19 @@ def review(command: str, *args: str) -> dict:
     return result["data"]
 
 
-def check_transcripts(named: bool) -> None:
+def check_transcripts() -> None:
     inventory = review("inventory")["chats"]
     for activity in ("named-seminar", "anonymous-seminar"):
         chats = [c for c in inventory if c["title"].startswith(activity + " exercise ")]
         assert len(chats) == 1, (activity, len(chats))
         chat = chats[0]
-        expected = "River Student" if named and activity == "named-seminar" else None
-        assert chat["user_name"] == expected
+        assert chat["source"] == "activity"
+        assert all(chat[key] is None for key in ("user_name", "user_email", "user_id"))
         detail = review("transcript", chat["id"])
         assert detail["id"] == chat["id"] and detail["messages"]
-        assert detail["user"]["name"] == expected
-        assert detail["user"]["email"] is None
-        assert "Grove Student" not in json.dumps(detail)
+        assert detail["source"] == "activity"
+        assert all(detail["user"][key] is None for key in ("name", "email", "id"))
+        assert all(name not in json.dumps([inventory, detail]) for name in ("River Student", "Grove Student"))
 
 
 def prepare_named_review() -> None:
@@ -43,12 +43,12 @@ def prepare_named_review() -> None:
     settings = db.get_organization_by_id(org_id)["config"]
     analytics = settings.setdefault("analytics", {})
     assert analytics.get("anonymize_users") is not False
-    check_transcripts(named=False)
+    check_transcripts()
     analytics["anonymize_users"] = False
     if not db.update_organization_config(org_id, settings):
         raise RuntimeError("Could not configure the synthetic teacher's organization")
-    check_transcripts(named=True)
-    print("Both organization settings verified for named and anonymous activities.")
+    check_transcripts()
+    print("Both organization settings verified for named and anonymous activities. Creator withholds both identities.")
 
 
 if __name__ == "__main__":

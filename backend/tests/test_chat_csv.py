@@ -113,16 +113,17 @@ def test_creator_all_pages_branch_cells_and_filters(lab):
     details = json.loads(logged[0][4])
     assert details['rows'] == 144 and details['status'] == 'complete'
     assert details['filters']['end_date'] == DAY and 'discarded' not in logged[0][4]
-    label = next(r['user'] for r in rows if r['chat_title'] == 'Creator only')
-    filtered = unpack(creator(lab, user_id=label, search_content='discarded'))
-    assert len(filtered) == 72 and all(r['user'] == label for r in filtered)
+    assert {row["user"] for row in rows} == {"Anonymous"}
+    filtered = unpack(creator(lab, source="lamb_internal", search_content="discarded"))
+    assert len(filtered) == 72 and all(r["chat_title"] == "Creator only" for r in filtered)
+    assert unpack(creator(lab, user_id="1")) == []
     assert unpack(creator(lab, search_content='no such conversation')) == []
 
 
-def test_creator_activity_only_and_denied(lab):
+def test_creator_shared_history_and_unrelated_colleague(lab):
     result = creator(lab, 'second')
     rows = unpack(result)
-    assert len(rows) == 73 and 'second course' not in result.text and 'Creator only' not in result.text
+    assert len(rows) == 146 and 'second course' in result.text and 'Creator only' in result.text
     assert creator(lab, 'colleague').status_code == 403
     assert creator(lab, start_date='invalid').status_code == 400
     assert creator(lab, format='xlsx').status_code == 422
@@ -168,10 +169,11 @@ def test_anonymized_creator_and_named_activity_are_independent(lab):
         assert 'Ana Student' not in creator(lab).text
         assert db.update_organization_config(a['organization_id'], {'analytics': {'anonymize_users': False}})
         visible = unpack(creator(lab, search_content='discarded'))
-        assert {r['user'] for r in visible} == {'owner', 'Ana Student'}
+        assert {r['user'] for r in visible} == {'Anonymous'}
         view = lab['client'].get(f"/creator/analytics/assistant/{lab['tutor']}/chats",
             headers=lab['people']['owner'][1], params={'per_page': 100, 'search_content': 'discarded'}).json()
-        assert {r['id']: r['user_name'] for r in view['chats']} == {r['chat_id']: r['user'] for r in visible}
+        assert {r['id'] for r in view['chats']} == {r['chat_id'] for r in visible}
+        assert all(r['user_name'] is None and r['user_id'] is None and r['user_email'] is None for r in view['chats'])
         assert 'Ana Student' not in creator(lab, search_content='second course').text
     finally:
         with closing(db.get_connection()) as c, c:

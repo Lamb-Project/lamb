@@ -413,9 +413,9 @@
                                         <div>
                                             <span class="font-medium text-gray-900">{f.label}</span>
                                             {#if selectedActivity === 'chat' && f.name === 'identify_chat_originator' && setupData.existing_activity?.chat_visibility_enabled !== false}
-                                                <p class="text-sm text-gray-500 mt-0.5">{step('chat_privacy', "Teachers can read the conversations and LEGATUS can analyse them. Select this option to include each student's course display name. Otherwise LAMB hides the account identity, though students may identify themselves in their messages. Students see a notice before entering. You cannot change this setting later.")}</p>
+                                                <p class="text-sm text-gray-500 mt-0.5">{step('chat_privacy', "Teachers of this activity can read the conversations. Select this option to show course display names on their dashboard. Creator and LEGATUS hide account identities when the assistant\u2019s owner or teachers with shared access review the chats. Students can still identify themselves in messages. Students see a notice before entering. You cannot change this setting later.")}</p>
                                             {:else if selectedActivity === 'chat' && f.name === 'chat_visibility_enabled'}
-                                                <p class="text-sm text-gray-500 mt-0.5">{step('chat_legacy', "If enabled, teachers can read the conversations with each student's course display name. A notice explains this before students enter the chat. Entering means they accept. You cannot change this setting later.")}</p>
+                                                <p class="text-sm text-gray-500 mt-0.5">{step('chat_legacy', "When enabled, teachers can read conversations with course display names on the activity dashboard. Creator and LEGATUS hide account identities. The assistant\u2019s owner and teachers with shared access can also read the messages. Students see a notice before entering. You cannot change this setting later.")}</p>
                                             {/if}
                                         </div>
                                     </label>

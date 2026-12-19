@@ -3,6 +3,26 @@
 import { apiJson as apiFetch } from '$lib/services/apiClient';
 
 /**
+ * Prepare one question through the normal prompt and retrieval pipeline.
+ * This never saves a scenario, chat, or run.
+ * @param {number|string} assistantId
+ * @param {string} question
+ */
+export async function inspectQuestion(assistantId, question) {
+	const response = await apiFetch('/assistant/' + assistantId + '/chat/completions', {
+		method: 'POST',
+		body: JSON.stringify({
+			messages: [{ role: 'user', content: question }],
+			stream: false, debug_bypass: true, persist_chat: false
+		})
+	});
+	if (response.model !== 'debug-bypass' || !Array.isArray(response.prepared_messages)) {
+		throw new Error('No prepared messages returned');
+	}
+	return response.prepared_messages;
+}
+
+/**
  * List test cases for an assistant.
  * @param {number} assistantId
  * @returns {Promise<Array>}

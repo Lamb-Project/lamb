@@ -214,11 +214,12 @@
         return !workspace?.support && (isOwner || accessLevel === 'read_only');
     });
     
-    // Can view analytics: owner (full), system admin (full), org admin (aggregate stats/timeline only)
-    let canViewAnalytics = $derived.by(() => {
-        return isOwner || accessLevel === 'read_only';
-    });
-    
+    // A same-organization chat link can also have access_level "shared".
+    // Only an explicit grant carries the assistant's history and saved tests.
+    let explicitlyShared = $derived(!workspace && selectedAssistantData?.explicitly_shared === true);
+    let canInspect = $derived(isOwner || explicitlyShared || (!workspace && $user.data?.role === 'admin'));
+    let canViewAnalytics = $derived(canInspect || accessLevel === 'read_only' || selectedAssistantData?.teaches_activity === true);
+
     // Can delete: owner or system admin
     let canDelete = $derived.by(() => {
         if (isOwner) return true;
@@ -1018,12 +1019,12 @@
                 {currentLocale ? $_('assistants.detail.activityTab', { default: 'Activity' }) : 'Activity'}
             </button>
         {/if}
-        {#if !workspace && (isOwner || $user.data?.role === 'admin')}
+        {#if !workspace && canInspect}
             <button class="py-2 px-4 text-sm font-medium rounded-t-md {detailSubView === 'analysis' ? 'bg-gray-100 border border-b-0 border-gray-300 text-brand' : 'text-gray-600 hover:text-gray-800'}" onclick={() => detailSubView = 'analysis'}>
                 {$_('assistants.detail.analysisTab', {default: 'Activity analysis'})}
             </button>
         {/if}
-        {#if isOwner}
+        {#if canInspect}
             <button
                 class="py-2 px-4 text-sm font-medium rounded-t-md {detailSubView === 'tests' ? 'bg-gray-100 border border-b-0 border-gray-300 text-brand' : 'text-gray-600 hover:text-gray-800'}"
                 onclick={() => detailSubView = 'tests'}
@@ -1064,6 +1065,12 @@
             <button class="ml-4 underline" onclick={showList}>{currentLocale ? $_('common.backToList') : 'Back to list'}</button>
         </div>
     {:else if selectedAssistantData}
+        {#if explicitlyShared}
+            <aside class="border-b border-blue-200 bg-blue-50 px-6 py-3 text-sm text-blue-900" data-testid="shared-activity-notice">
+                <strong>{$_('sharedActivity.shared')}</strong> {$_('sharedActivity.recipient')}
+            </aside>
+        {/if}
+
         <!-- Render content based on the active sub-tab -->
         {#if detailSubView === 'properties'}
             <!-- Header for Properties View -->
@@ -1487,7 +1494,7 @@
                         {currentLocale ? $_('assistants.sharing.title', { default: 'Shared Users' }) : 'Shared Users'}
                     </h2>
                     <p class="text-sm text-gray-600 mb-4">
-                        {currentLocale ? $_('assistants.sharing.description', { default: 'Manage who has access to this assistant' }) : 'Manage who has access to this assistant'}
+                        <strong>{$_('sharedActivity.scope')}</strong> {$_('sharedActivity.grant')} {$_('sharedActivity.privacy')}
                     </p>
                 </div>
 
@@ -1570,21 +1577,22 @@
                 <!-- Should not happen if configError is handled, but as fallback -->
                 <p>{currentLocale ? $_('assistants.chatLoadingConfig') : 'Loading chat configuration...'}</p>
             {/if}
-        {:else if !workspace && detailSubView === 'analysis'}
+        {:else if !workspace && detailSubView === 'analysis' && (canInspect || selectedAssistantData.teaches_activity)}
             <div data-aac-resource="assistant" data-aac-id={selectedAssistantData.id} data-aac-tab="analysis">
                 {#key selectedAssistantData.id}<ActivityAnalysis assistantId={selectedAssistantData.id} reportId={$page.url.searchParams.get('analysisReport') || ''} />{/key}
             </div>
-        {:else if !workspace && detailSubView === 'analytics'}
+        {:else if !workspace && detailSubView === 'analytics' && canViewAnalytics}
             <!-- Analytics Tab Content -->
             <div class="px-6 py-4">
                 {#key selectedAssistantData.id + ':' + $page.url.searchParams.get('aacRequest')}
-                <ChatAnalytics assistant={selectedAssistantData} />
+                <ChatAnalytics assistant={selectedAssistantData} aggregateOnly={!canInspect && !selectedAssistantData.teaches_activity} />
                 {/key}
             </div>
-        {:else if detailSubView === 'tests' && isOwner}
+        {:else if detailSubView === 'tests' && canInspect}
             <!-- Tests Tab -->
             {#key selectedAssistantData.id + ':' + $page.url.searchParams.get('aacRequest')}
             <AssistantTests
+                readOnly={!isOwner}
                 assistantId={selectedAssistantData.id}
                 onLaunchSkill={(skill) => launchAacSkill(skill)}
             />
