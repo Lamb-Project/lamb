@@ -225,7 +225,9 @@ def test_accounting_for_the_served_model_and_image_result(uploads, monkeypatch, 
     outcome, model, total, price = rows[0]
     messages = uploads["client"].get(f"{api}/chats/{cid}").json()["messages"]
     if mode == "picture_timeout":
-        assert (outcome, len(messages), charges) == ("failed", 1, [])
+        assert (outcome, messages, charges) == ("failed", [], [])
+        assert json.loads(response.text.splitlines()[-1]) == {"error": "interrupted"}
+        assert uploads["client"].get(f"{api}/chats/{cid}").json()["attachments"][0]["message_id"] == ""
         assert "fixture timeout" not in response.text
         return
     if mode == "save_error":
@@ -320,4 +322,7 @@ async def test_unusable_answer_does_not_finish_the_turn(chat, monkeypatch, event
     saved, _, pending, _ = stored(chat, cid)
     assert "private detail" not in json.dumps([received, saved]) and pending is None
     line = native_chat.selected_messages(saved)
-    assert len(line) == 1 or line[-1].get("interrupted") is True
+    if '"error"' in event:
+        assert line == []
+    else:
+        assert len(line) == 1 or line[-1].get("interrupted") is True

@@ -7,6 +7,7 @@ import config as app_config
 from lamb.logging_config import get_logger
 from lamb.completions.generation_options import resolve_temperature
 from lamb.completions.image_input import ImageInputRejected
+from lamb.completions.provider_error import IncompleteStream, MissingModelKey
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.completions.provider_config import effective_openai_config
 from utils.langsmith_config import traceable_llm_call, add_trace_metadata, is_tracing_enabled
@@ -318,8 +319,7 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
         if small_fast.get("provider") == "openai" and small_fast.get("model"):
             llm = small_fast["model"]
     if not api_key:
-        raise ValueError("OpenAI API key missing from organization configuration. "
-                         "Ask your organization administrator to set it in API Settings.")
+        raise MissingModelKey()
 
     # Phase 3: Model resolution and fallback logic
     resolved_model = llm or default_model
@@ -474,7 +474,7 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
                         finished = True
                     yield f"data: {raw}\n\n"
                 if not finished:
-                    raise RuntimeError("Incomplete provider stream")
+                    raise IncompleteStream("Incomplete provider stream")
                 yield "data: [DONE]\n\n"
             finally:
                 if hasattr(stream_obj, "close"):

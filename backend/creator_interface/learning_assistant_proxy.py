@@ -24,7 +24,8 @@ from creator_interface import chat_attachments
 from lamb.services.lamb_chats_service import LambChatsService
 import json
 import logging
-from typing import AsyncGenerator
+from creator_interface.chat_stream import saved_stream
+from lamb.native_chat import transcript
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -55,53 +56,6 @@ def verify_assistant_access_via_auth_context(auth: AuthContext, assistant_id: in
         return False
     logger.debug(f"User {auth.user.get('email')} has '{access}' access to assistant {assistant_id}")
     return True
-
-
-async def wrap_streaming_response_with_chat_save(
-    response_generator: AsyncGenerator,
-    chat_id: str,
-    chats_service: LambChatsService
-) -> AsyncGenerator:
-    """
-    Wrap a streaming response generator to capture the full content and save to chat.
-    Yields chunks as they come, then saves the complete response at the end.
-    """
-    full_content = []
-    
-    try:
-        async for chunk in response_generator:
-            yield chunk
-            
-            # Try to extract content from SSE chunk
-            if isinstance(chunk, bytes):
-                chunk_str = chunk.decode('utf-8')
-            else:
-                chunk_str = chunk
-            
-            # Parse SSE data lines
-            for line in chunk_str.split('\n'):
-                if line.startswith('data: ') and line != 'data: [DONE]':
-                    try:
-                        data = json.loads(line[6:])
-                        delta = data.get('choices', [{}])[0].get('delta', {})
-                        content = delta.get('content', '')
-                        if content:
-                            full_content.append(content)
-                    except (json.JSONDecodeError, IndexError, KeyError):
-                        pass
-        
-        # After streaming completes, save the full response
-        if full_content and chat_id:
-            complete_response = ''.join(full_content)
-            try:
-                chats_service.add_assistant_response(chat_id, complete_response)
-                logger.debug(f"Saved streaming response to chat {chat_id}")
-            except Exception as e:
-                logger.error(f"Failed to save streaming response to chat {chat_id}: {e}")
-                
-    except Exception as e:
-        logger.error(f"Error in streaming wrapper: {e}")
-        raise
 
 
 @router.get("/assistant/{assistant_id}/chat/attachments", dependencies=[Depends(security)])
@@ -245,8 +199,7 @@ async def proxy_assistant_chat(
                     or saved_chat.get("assistant_id") != assistant_id):
                 raise HTTPException(status_code=404, detail="Chat not found")
             if len(messages) == 1 and messages[0].get("role") == "user":
-                saved_messages = saved_chat.get("chat", {}).get("history", {}).get("messages", {})
-                history = sorted(saved_messages.values(), key=lambda m: m.get("timestamp", 0))
+                history = transcript(saved_chat.get("chat") or {})
                 body["messages"] = [
                     {"role": m["role"], "content": m.get("content", "")}
                     for m in history if m.get("role") in ("user", "assistant")
@@ -257,6 +210,7 @@ async def proxy_assistant_chat(
             body["messages"] = body["messages"][:-1] + temporary
 
         # 7. Save user message to chat (create new chat if needed)
+        reply_to = None
         if persist_chat and latest_user_message:
             try:
                 result = chats_service.add_user_message_and_create_if_needed(
@@ -266,6 +220,7 @@ async def proxy_assistant_chat(
                     chat_id=chat_id
                 )
                 chat_id = result["chat_id"]
+                reply_to = result.get("message_id")
                 logger.debug(f"Saved user message to chat {chat_id}")
             except Exception as e:
                 logger.error(f"Failed to save user message: {e}")
@@ -283,6 +238,7 @@ async def proxy_assistant_chat(
             headers=None,
             conversation=Conversation('creator', chat_id, str(user_id)) if chat_id else None,
             key=key,
+            defer_stream_finish=bool(stream_mode and persist_chat and chat_id),
         )
 
         # Preserve provider/configuration failures before wrapping a successful
@@ -297,19 +253,8 @@ async def proxy_assistant_chat(
         
         # 10. Handle response based on streaming mode
         if stream_mode and isinstance(response, StreamingResponse):
-            # Wrap streaming response to capture and save content
             if persist_chat and chat_id:
-                wrapped_generator = wrap_streaming_response_with_chat_save(
-                    response.body_iterator,
-                    chat_id,
-                    chats_service
-                )
-                # Return new StreamingResponse with chat_id in headers
-                return StreamingResponse(
-                    wrapped_generator,
-                    media_type="text/event-stream",
-                    headers={"X-Chat-Id": chat_id} if chat_id else {}
-                )
+                return await saved_stream(response, chats_service, chat_id, reply_to)
             return response
         else:
             # Non-streaming response - save assistant message directly
@@ -323,7 +268,7 @@ async def proxy_assistant_chat(
                     
                     assistant_content = response_body.get('choices', [{}])[0].get('message', {}).get('content', '')
                     if assistant_content:
-                        chats_service.add_assistant_response(chat_id, assistant_content)
+                        chats_service.add_assistant_response(chat_id, assistant_content, reply_to=reply_to)
                         logger.debug(f"Saved assistant response to chat {chat_id}")
                     
                     # Add chat_id to response

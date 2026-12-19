@@ -178,7 +178,10 @@ class LambChatsService:
         chat_id: str,
         role: str,
         content: str,
-        user_id: int = None
+        user_id: int = None,
+        *,
+        interrupted: bool = False,
+        reply_to: str | None = None,
     ) -> Optional[str]:
         """
         Add a message to an existing chat.
@@ -206,7 +209,9 @@ class LambChatsService:
             message_id=message_id,
             role=role,
             content=content,
-            timestamp=timestamp
+            timestamp=timestamp,
+            interrupted=interrupted,
+            reply_to=reply_to,
         )
         
         if success:
@@ -265,7 +270,10 @@ class LambChatsService:
     def add_assistant_response(
         self,
         chat_id: str,
-        content: str
+        content: str,
+        *,
+        interrupted: bool = False,
+        reply_to: str | None = None,
     ) -> Optional[str]:
         """
         Add assistant response to a chat.
@@ -281,7 +289,9 @@ class LambChatsService:
         return self.add_message(
             chat_id=chat_id,
             role="assistant",
-            content=content
+            content=content,
+            interrupted=interrupted,
+            reply_to=reply_to,
         )
 
     def archive_chat(

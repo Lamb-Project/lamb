@@ -6,7 +6,7 @@
     import { _ } from '$lib/i18n';
     import CreatorAttachments from '$lib/components/CreatorAttachments.svelte';
     import { uploadFailure, withAttachments } from '$lib/utils/chatAttachments';
-    import { chatEvent } from '$lib/utils/visionInput';
+    import { readReply } from '$lib/utils/creatorReply';
     import { onMount, onDestroy } from 'svelte';
     import { marked } from 'marked';
     import { renderMarkdownWithMath } from '$lib/utils/renderMarkdown.js';
@@ -54,6 +54,7 @@
      * @property {string} id - Unique ID for the message
      * @property {('user'|'assistant')} role - Role of the message sender
      * @property {string} content - Content of the message
+     * @property {boolean} [interrupted] - Partial answer after an interruption
      */
 
     /**
@@ -217,7 +218,8 @@
             const history = received.map((msg, idx) => ({
                 id: msg.id || `msg-${idx}`,
                 role: msg.role,
-                content: msg.content
+                content: msg.content,
+                interrupted: !!msg.interrupted
             }));
 
             attachments = [];
@@ -482,60 +484,15 @@
             const isStreamingResponse = contentType && contentType.includes('text/event-stream');
 
             if (isStreamingResponse) {
-                const reader = response.body.getReader();
-                const decoder = new TextDecoder();
-                let buffer = '';
-                logWithTime('Starting stream processing');
-
-                while (true) {
-                    if (signal.aborted) {
-                        try { await reader.cancel(); } catch (_) { /* noop */ }
-                        return;
-                    }
-                    const { done, value } = await reader.read();
-                    if (done) {
-                        logWithTime('Stream finished.');
-                        break;
-                    }
-
-                    buffer += decoder.decode(value, { stream: true });
-                    const lines = buffer.split('\n');
-                    buffer = lines.pop() || '';
-
-                    for (const line of lines) {
-                        if (line.trim() === '' || !line.startsWith('data: ')) continue;
-
-                        const jsonData = line.substring(5).trim();
-                        if (jsonData === '[DONE]') {
-                            logWithTime('Received [DONE] signal');
-                            continue;
-                        }
-
-                        const parsedData = chatEvent(jsonData);
-                        if (!parsedData) continue;
-                        if (parsedData.choices && parsedData.choices[0] && parsedData.choices[0].delta) {
-                            const deltaContent = parsedData.choices[0].delta.content;
-                            if (deltaContent) {
-                                currentAssistantContent += deltaContent;
-                                messages = messages.map(msg =>
-                                    msg.id === assistantMessageId
-                                    ? { ...msg, content: currentAssistantContent }
-                                    : msg
-                                );
-                            }
-                        }
-                        // Check for chat_id in response
-                        if (parsedData.chat_id && !currentChatId) {
-                            currentChatId = parsedData.chat_id;
-                            logWithTime(`Chat ID from stream: ${currentChatId}`);
-                        }
+                for await (const { delta, chatId } of readReply(response.body, signal)) {
+                    if (signal.aborted) return;
+                    if (chatId && !currentChatId) currentChatId = chatId;
+                    if (delta) {
+                        currentAssistantContent += delta;
+                        messages = messages.map(msg => msg.id === assistantMessageId
+                            ? { ...msg, content: currentAssistantContent } : msg);
                     }
                 }
-                messages = messages.map(msg =>
-                    msg.id === assistantMessageId
-                    ? { ...msg, content: currentAssistantContent }
-                    : msg
-                );
             } else {
                 logWithTime('Processing direct JSON response');
                 const responseData = await response.json();
@@ -584,7 +541,12 @@
             if (isMounted && messages.some(msg => msg.id === assistantMessageId)) {
                 chatError = error?.message === 'imageRejected' ? 'rejected' : 'failed';
                 // Keep actual text if a reply was interrupted. Never send an alert in later model context.
-                if (!currentAssistantContent) messages = messages.filter(msg => msg.id !== assistantMessageId);
+                if (!currentAssistantContent.trim()) {
+                    messages = messages.filter(msg => msg.id !== assistantMessageId);
+                } else {
+                    messages = messages.map(msg => msg.id === assistantMessageId
+                        ? { ...msg, interrupted: true } : msg);
+                }
             }
         } finally {
             if (isMounted) {
@@ -783,6 +745,9 @@
                         <div 
                             class="max-w-xs md:max-w-md lg:max-w-lg xl:max-w-xl px-4 py-2 rounded-lg shadow {message.role === 'user' ? 'bg-blue-500 text-white' : 'bg-gray-200 text-gray-800'}"
                         >
+                            {#if message.interrupted}
+                                <p class="mb-1 text-xs font-semibold text-amber-800">{$_('analytics.incompleteReply')}</p>
+                            {/if}
                             {#if message.role === 'assistant' && isStreaming && message.id === messages[messages.length - 1].id}
                                 <span class="italic">{message.content || 'Thinking...'}</span>
                             {:else}

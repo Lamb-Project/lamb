@@ -15,7 +15,7 @@ import json
 from lamb.logging_config import get_logger
 from lamb.auth_context import AuthContext, get_optional_auth_context
 from lamb.completions.task_routing import require_chat_request
-from lamb.completions.provider_error import ProviderFailure
+from lamb.completions.provider_error import IncompleteStream, MissingModelKey, ProviderFailure, upstream_error
 from utils.langsmith_config import traceable_llm_call
 import asyncio
 import time
@@ -440,6 +440,7 @@ async def run_lamb_assistant(
     *,
     key,
     scenario_snapshot: dict | None = None,
+    defer_stream_finish: bool = False,
 ):
     """
     Implements a non WS version of create completion.
@@ -526,14 +527,19 @@ async def run_lamb_assistant(
         sampling = {}
         if connector in ("openai", "ollama") and "temperature" in plugin_config:
             sampling["temperature_preset"] = plugin_config["temperature"]
-        llm_response = await connector_func(
-            messages=messages,
-            stream=stream,
-            body=request, # Pass the original request dict as body
-            llm=llm,
-            assistant_owner=assistant_details.owner,
-            **sampling,
-        )
+        try:
+            llm_response = await connector_func(
+                messages=messages,
+                stream=stream,
+                body=request, # Pass the original request dict as body
+                llm=llm,
+                assistant_owner=assistant_details.owner,
+                **sampling,
+            )
+        except (HTTPException, MissingModelKey, ProviderFailure):
+            raise
+        except Exception as problem:
+            raise upstream_error(problem) from None
 
         if stream:
             # Tracked connectors return (generator, usage_out); others return the generator directly
@@ -543,6 +549,9 @@ async def run_lamb_assistant(
                 generator, usage_out = llm_response, None
 
             durable = getattr(conversation, "source", None) == "core"
+            # Creator still receives sanitized SSE errors, but acknowledges storage before
+            # settling the call just like the native chat writer.
+            settle_after_save = durable or defer_stream_finish
 
             def finish_stream(outcome, detail=None):
                 """Persistent callers finalize after storage. The HTTP stream owns other calls."""
@@ -571,13 +580,15 @@ async def run_lamb_assistant(
                     yield "data: " + json.dumps({"error": {**problem.detail, "type": "invalid_request_error"}}) + "\n\n"
                 except Exception as problem:
                     outcome, detail = "failed", type(problem).__name__
-                    if durable:
+                    if durable and isinstance(problem, IncompleteStream):
                         raise
                     # Provider diagnostics can contain URLs, credentials or student material.
-                    error = problem if isinstance(problem, ProviderFailure) else ProviderFailure()
+                    error = upstream_error(problem)
+                    if durable:
+                        raise error from None
                     yield "data: " + json.dumps({"error": error.error()}) + "\n\n"
                 finally:
-                    if not durable:
+                    if not settle_after_save:
                         finish_stream(outcome, detail)
                     if hasattr(generator, "aclose"):
                         await generator.aclose()
@@ -590,7 +601,7 @@ async def run_lamb_assistant(
                 media_type="text/event-stream",
                 headers=final_headers
             )
-            if durable:
+            if settle_after_save:
                 streamed.finish_stream = finish_stream
                 streamed.usage_out = usage_out
             return streamed
@@ -641,20 +652,23 @@ async def run_lamb_assistant(
         raise
     except ProviderFailure as problem:
         call.finish("failed", detail=problem.code)
+        if getattr(conversation, "source", None) == "core":
+            # The saved conversation owns draft recovery and any retry.
+            raise
         return Response(content=json.dumps({"error": problem.error()}), media_type="application/json",
                         headers=final_headers, status_code=problem.status)
     except HTTPException as http_exc:
         # Re-raise known HTTP exceptions from helpers or connector
-        logger.warning(f"HTTPException caught in run_lamb_assistant: {http_exc.status_code} - {http_exc.detail}")
+        logger.warning("Completion refused (%s)", http_exc.status_code)
         call.finish("refused" if http_exc.status_code < 500 else "failed", detail=f"{http_exc.status_code}")
         raise http_exc
     except Exception as e:
-        logger.error(f"Error in run_lamb_assistant: {str(e)}", exc_info=True)
+        logger.error("Completion failed (%s)", type(e).__name__)
         call.finish("failed", detail=type(e).__name__)
         stream = request.get("stream", False) # Check stream flag again for error response
         error_detail = {
              "error": {
-                 "message": f"Internal server error: {str(e)}",
+                 "message": str(e) if isinstance(e, MissingModelKey) else "The assistant could not answer.",
                  "type": "internal_server_error",
                  "param": None,
                  "code": None

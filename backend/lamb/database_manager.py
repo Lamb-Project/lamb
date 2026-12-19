@@ -7189,62 +7189,37 @@ class LambDatabaseManager:
         message_id: str,
         role: str,
         content: str,
-        timestamp: int = None
+        timestamp: int = None,
+        *,
+        interrupted: bool = False,
+        reply_to: str | None = None,
     ) -> bool:
-        """
-        Add a message to an existing chat.
-
-        Args:
-            chat_id: UUID of the chat
-            message_id: UUID for the new message
-            role: Message role ('user' or 'assistant')
-            content: Message content
-            timestamp: Unix timestamp (defaults to now)
-
-        Returns:
-            True if message added successfully
-        """
+        """Append to the selected dialogue, preserving other tabs and imported branches."""
+        from contextlib import closing
         import time
 
-        # Get current chat
-        chat = self.get_lamb_chat(chat_id)
-        if not chat:
-            logger.error(f"Cannot add message: lamb_chat {chat_id} not found")
+        from lamb.native_chat import add_creator_message
+
+        connection = self.get_connection()
+        if not connection:
             return False
-
-        timestamp = timestamp or int(time.time())
-
-        # Get existing messages and find parent
-        messages = chat.get("chat", {}).get("history", {}).get("messages", {})
-
-        # Continue the selected line, including an imported chat with missing or equal times.
-        from lamb.native_chat import transcript_items
-        line = transcript_items(chat.get("chat") or {})
-        parent_id = line[-1][0] if line else None
-        if parent_id is not None:
-            messages[parent_id].setdefault("childrenIds", []).append(message_id)
-
-        # Create new message in OWI-compatible format
-        new_message = {
-            "id": message_id,
-            "parentId": parent_id,
-            "childrenIds": [],
-            "role": role,
-            "content": content,
-            "timestamp": timestamp
-        }
-
-        messages[message_id] = new_message
-
-        # Update chat with new messages
-        chat_data = chat.get("chat", {})
-        if "history" not in chat_data:
-            chat_data["history"] = {}
-        chat_data["history"]["messages"] = messages
-        if "currentId" in chat_data["history"]:
-            chat_data["history"]["currentId"] = message_id
-
-        return self.update_lamb_chat(chat_id, chat_json=chat_data)
+        table = f"{self.table_prefix}lamb_chats"
+        try:
+            with closing(connection) as conn, conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(f"SELECT chat FROM {table} WHERE id=?", (chat_id,)).fetchone()
+                if not row:
+                    return False
+                data = json.loads(row[0]) if row[0] else {}
+                now = int(time.time())
+                add_creator_message(data, message_id, role, content, timestamp or now,
+                                    interrupted=interrupted, reply_to=reply_to)
+                conn.execute(f"UPDATE {table} SET chat=?, updated_at=? WHERE id=?",
+                             (json.dumps(data), now, chat_id))
+                return True
+        except (sqlite3.Error, ValueError, TypeError, KeyError) as problem:
+            logger.error("Could not append a Creator message (%s)", type(problem).__name__)
+            return False
 
     def delete_lamb_chat(self, chat_id: str) -> bool:
         """

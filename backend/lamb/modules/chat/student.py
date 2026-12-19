@@ -319,7 +319,7 @@ def _participant_chats(db, p, uid, activity, assigned, cid=None):
     still be current even to read. Only a detail request loads the messages.
     """
     allowed = {item["id"] for item in assigned}
-    fields = ", c.chat AS chat, c.revision AS revision" if cid is not None else ""
+    fields = ", c.chat AS chat, c.revision AS revision, c.pending_since AS pending_since" if cid is not None else ""
     clause = "AND c.id=?" if cid is not None else ""
     args = (uid, activity, str(cid)) if cid is not None else (uid, activity)
     rows = db.execute(
@@ -502,6 +502,8 @@ def detail(activity: int, cid: UUID, request: Request):
             "title": r["title"],
             "assistant_id": r["assistant_id"],
             "revision": r["revision"],
+            "answer_pending": bool(r["pending_since"] and
+                                   conversations.NOW() - r["pending_since"] < conversations.LEASE_SECONDS),
             "archived": bool(r["archived"]),
             "read_only": r["read_only"],
             "messages": conversations.messages(r),

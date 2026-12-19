@@ -19,7 +19,7 @@ class Reply:
     def __init__(self):
         self.payloads = []
 
-    def post(self, url, json):
+    def post(self, url, json, *, timeout=None):
         assert url.endswith("/api/chat")
         self.payloads.append(json)
         return self

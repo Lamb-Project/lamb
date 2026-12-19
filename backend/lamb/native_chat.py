@@ -252,6 +252,39 @@ def transcript_items(chat):
     return list(nodes.items())
 
 
+def add_creator_message(chat, key, role, content, timestamp, *, interrupted=False, reply_to=None):
+    """Keep the answer by its own question when another tab has already posted a new one."""
+    history = chat.setdefault("history", {})
+    messages = history.setdefault("messages", {})
+    line = transcript_items(chat)
+    parent = line[-1][0] if line else None
+    following = None
+    if key in messages:
+        raise ValueError("duplicate_message")
+    if reply_to is not None:
+        questions = [i for i, (mid, item) in enumerate(line) if mid == reply_to and item.get("role") == "user"]
+        if role != "assistant" or not questions:
+            raise ValueError("missing_question")
+        parent = reply_to
+        index = questions[0] + 1
+        if index < len(line):
+            following, next_item = line[index]
+            if next_item.get("role") != "user" or next_item.get("parentId") != parent:
+                raise ValueError("already_answered")
+            next_item["parentId"] = key
+    if parent is not None:
+        children = messages[parent].setdefault("childrenIds", [])
+        if following in children:
+            children.remove(following)
+        children.append(key)
+    messages[key] = {"id": key, "parentId": parent, "childrenIds": [following] if following else [],
+                     "role": role, "content": content, "timestamp": timestamp}
+    if interrupted:
+        messages[key]["interrupted"] = True
+    if not following and "currentId" in history:
+        history["currentId"] = key
+
+
 def file_counts(query, prefix, chat_id):
     """Count attached files for a teacher without revealing filenames or file contents."""
     table = validate_prefix(prefix) + "conversation_attachments"
