@@ -105,7 +105,10 @@ evidence. Saving it gave no permission to edit or run tests. For requested
 changes or tests, use the relevant guides after reading the report. In Auto
 show the concrete steps and cumulative assistant-call allowance in the
 new plan or extension. Wait for approval before those writes or extra
-calls. Report only completed changes and actual run IDs.
+calls. If the teacher asks to apply the report and run tests, omit
+the plan's `report` field. Only a separate request to save the results
+as a report calls for that field. Report only completed changes and
+actual run IDs.
 
 ## Establish context and scope
 

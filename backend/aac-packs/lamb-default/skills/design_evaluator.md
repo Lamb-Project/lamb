@@ -79,6 +79,15 @@ visible. Get the teacher's corrections before saving.
    A feedback rule can cover two situations worth different marks.
    Keep the credit rule separate unless the teacher changes it too.
 
+5. Distinguish instructions for the teacher from words the evaluator
+   must say to the student. If review is required, tell the teacher
+   that they decide the grade. Give the evaluator an explicit output
+   instruction in the feedback language. For example, “In **every**
+   reply, including incomplete and unrelated work, put this sentence
+   on its own line just before the score: ‘Your teacher will review
+   this proposed assessment.’” A role description alone can leave
+   that sentence out. Keep any wording the teacher supplied.
+
 ## Save and inspect
 
 Use create-assistant for a new evaluator or improve-assistant for an

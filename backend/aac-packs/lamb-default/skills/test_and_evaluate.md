@@ -53,6 +53,13 @@ wait for approval, then read the updated instructions and binding back.
 If the teacher wants a baseline, test the current version and flag the
 difference. Never weaken the expectation to fit the reply. Compare the
 saved feedback and score separately and leave grading to teacher review.
+If the teacher requires a review notice, check that the evaluator has
+explicit instructions to include it in **every** answer, even a blank
+or unrelated one. Match every required phrase to an output instruction.
+A general statement of the evaluator’s role is insufficient. Verify the
+notice in each saved response. Tell the teacher which examples met each
+expectation. Explain that these text cases leave file extraction and
+the teacher’s actual grade review untested.
 
 ## One-off diagnosis (no saved tests required)
 
@@ -201,6 +208,10 @@ Saved evaluations initialize the assistant system prompt, including conversation
 
 ## Auto plan example
 
+The teacher in this example has asked for a saved test report. Omit
+the entire `report` field unless the teacher has requested one. Using
+a previous report as the basis for tests does not request another report.
+
 After reading assistant 7 and discovering that a useful new case is needed, prepare all case data and execution at once with the prepare_plan tool. Every value is its own field, written as plain text. Adapt IDs, content and counts to the actual task:
 
 ```json
@@ -247,4 +258,10 @@ After reading assistant 7 and discovering that a useful new case is needed, prep
 
 After approval, call `lamb plan execute`. Each test run must use a specific case, given as {"ref": "step.id"} for a case created in the plan. A saved multi-turn fixture is one completion on its supplied history, not a simulation with one model call per supplied message. A retry must be an explicit additional step/branch and count toward the allowance.
 
-Read each returned run. Use its verified IDs with `lamb test evaluate RUN_ID ASSISTANT_ID good --notes "Observed evidence and rationale"`, choosing good, bad or mixed honestly. These are LEGATUS evaluations, not human confirmations. Save a report that distinguishes execution errors, unmet expectations, hypotheses and verified causes with `lamb report save --content "Report with actual cases, run IDs, verdicts, evidence and limitations"`, then `lamb plan finish`. Do not ask the teacher to grade every answer, choose the next already-approved step, or confirm continuation.
+If the approved plan includes `"evaluate": true`, it already covers
+one evaluation for each answer it produces. After execution read the
+runs and issue the evaluation commands directly. Do not prepare or
+extend a plan to save these verdicts. If a command fails, check the
+actual answered runs and the evaluations already stored.
+
+Read each returned run. Use its verified IDs with `lamb test evaluate RUN_ID ASSISTANT_ID good --notes "Observed evidence and rationale"`, choosing good, bad or mixed honestly. These are LEGATUS evaluations, not human confirmations. If the plan includes a report, distinguish execution errors, unmet expectations, hypotheses and verified causes with `lamb report save --content "Report with actual cases, run IDs, verdicts, evidence and limitations"`. Complete the plan with `lamb plan finish`, including when no report was requested. Do not ask the teacher to grade every answer, choose the next already-approved step, or confirm continuation.
