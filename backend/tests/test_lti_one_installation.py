@@ -29,11 +29,14 @@ TEACHER = next(iter(protocol.INSTRUCTOR_ROLES))
 
 @pytest.fixture
 def lms(tmp_path, monkeypatch):
+    # The module has a process-wide service. Initialize it before installing a
+    # per-test LMS database, including when this fixture is collected first.
+    import lamb.modules.chat  # noqa: F401
     db = FakeDb(tmp_path / 'lamb.db')
     with db.get_connection() as c:
         c.execute('''CREATE TABLE T_lti_activities (id INTEGER PRIMARY KEY AUTOINCREMENT, resource_link_id TEXT UNIQUE,
             organization_id INTEGER, status TEXT, activity_type TEXT, owner_email TEXT, context_id TEXT, context_title TEXT,
-            lis_outcome_service_url TEXT)''')
+            lis_outcome_service_url TEXT, updated_at INTEGER)''')
         activity_access.migrate(c.cursor(), 'T_')
     db.get_lti_activity_by_resource_link = lambda key: db._one('SELECT * FROM T_lti_activities WHERE resource_link_id=?', (key,))
     def update(activity_id, **fields):

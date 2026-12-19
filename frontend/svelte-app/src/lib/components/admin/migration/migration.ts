@@ -4,7 +4,9 @@ export type Strategy = 'rename' | 'fail' | 'skip';
 export const kinds = ['users', 'assistants', 'templates', 'kbs', 'usage_logs'] as const;
 type Counts = Record<string, number>;
 type Clash = { id: number; name: string };
+export type PublicationPolicy = { destination_limit: number; source_overrides: number };
 export type Preview = {
+    publication_policy: PublicationPolicy;
     from: string;
     to: string;
     can_migrate: boolean;
@@ -37,6 +39,7 @@ export function preview(body: unknown, from: string, to: string): Preview {
     const data = body as Preview & { source_org_slug?: string };
     if (!from || !to || from === to || data?.source_org_slug !== from
         || typeof data.can_migrate !== 'boolean'
+        || !counts(data.publication_policy, ['destination_limit', 'source_overrides'])
         || !counts(data.resources, kinds) || !counts(data.retained_resources) || !counts(data.blocking_resources)
         || data.can_migrate === Boolean(Object.keys(data.blocking_resources).length)
         || !clashes(data.conflicts?.assistants) || !clashes(data.conflicts?.templates)

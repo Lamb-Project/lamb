@@ -218,6 +218,8 @@ def from_bearer(db, token: Optional[str]) -> Optional[Key]:
         if not organization:
             return None
         if row["origin"] == "teacher":
+            if owner["organization_id"] != row["organization_id"]:
+                return None
             try:
                 features = (json.loads(organization["config"] or "{}") or {}).get("features", {})
             except ValueError:
@@ -322,6 +324,27 @@ def opens(db, key: Optional[Key], assistant_id: int) -> bool:
 
 # --------------------------------------------------------------------- issuing and revoking
 
+class KeyScopeChanged(ValueError):
+    """The teacher or an assistant moved after the picker was loaded."""
+
+
+def _check_scope(c, p, origin, organization, owner_id, assistants):
+    owner = c.execute(f"SELECT id, enabled, organization_id, role FROM {p}Creator_users WHERE id=?",
+                      (owner_id,)).fetchone()
+    if (not owner or not owner["enabled"]
+            or (origin == "teacher" and owner["organization_id"] != organization)
+            or (origin == "org_admin" and not _holds_role(c, p, owner_id, organization))
+            or (origin == "system_admin" and not _is_system_admin(c, p, owner))):
+        raise KeyScopeChanged
+    for start in range(0, len(assistants), 500):
+        group = assistants[start:start + 500]
+        marks = ",".join("?" for _ in group)
+        count, = c.execute(f"SELECT COUNT(*) FROM {p}assistants WHERE organization_id=? AND id IN ({marks})",
+                           (organization, *group)).fetchone()
+        if count != len(group):
+            raise KeyScopeChanged
+
+
 def issue(db, *, origin: str, organization_id: int, owner_user_id: int, assistant_ids: Iterable[int],
           label: Optional[str] = None, expires_at: Optional[int] = None, created_by: Optional[int] = None):
     """A key with a secret, naming its assistants. Returns (row as dict, secret); the secret is shown once."""
@@ -335,6 +358,10 @@ def issue(db, *, origin: str, organization_id: int, owner_user_id: int, assistan
     secret = SECRET_PREFIX + secrets.token_urlsafe(32)
     p = db.table_prefix
     with closing(_connect(db)) as c, c:
+        # Serialize issuance with organization transfer. Whichever writes second
+        # sees either an active key or the new organizations of its resources.
+        c.execute("BEGIN IMMEDIATE")
+        _check_scope(c, p, origin, organization_id, owner_user_id, named)
         key_id = c.execute(f"""INSERT INTO {p}access_keys (origin, key_hash, key_prefix, label, organization_id, owner_user_id,
             created_at, created_by, expires_at) VALUES (?,?,?,?,?,?,?,?,?)""",
             (origin, digest(secret), secret[:12], label, organization_id, owner_user_id, _now(),
@@ -357,6 +384,19 @@ def describe(db, key_id: int) -> Optional[dict]:
         else:
             named = [r[0] for r in c.execute(f"SELECT assistant_id FROM {p}access_key_assistants WHERE key_id=? ORDER BY 1", (key_id,))]
     return {**dict(row), "assistant_ids": named}
+
+
+def teacher_published(db, organization_id, user_id, email):
+    """Offer the same personal and directly shared publications that a teacher key opens."""
+    from lamb.completions.image_access import blocked_assistants
+
+    p = db.table_prefix
+    with closing(_connect(db)) as c:
+        rows = c.execute(f"""SELECT id, name FROM {p}assistants
+            WHERE enabled=1 AND id IN ({_published_for_teacher_sql(p)}) ORDER BY name, id""",
+            (email, organization_id, user_id, organization_id)).fetchall()
+        blocked = blocked_assistants(c, p, (row["id"] for row in rows))
+        return [dict(row) for row in rows if row["id"] not in blocked]
 
 
 def organization_published(db, organization_id: int) -> list:
@@ -387,11 +427,15 @@ def owned_by(db, owner_user_id: int, origin: str = "teacher"):
     return [describe(db, i) for i in ids]
 
 
-def revoke(db, key_id: int, *, owner_user_id: Optional[int] = None, by: Optional[int] = None) -> bool:
-    """Revoke a key; with owner_user_id, only if that user owns it."""
+def revoke(db, key_id: int, *, owner_user_id: Optional[int] = None, by: Optional[int] = None,
+           origin: Optional[str] = None) -> bool:
+    """Apply owner and key type restrictions in the same update."""
     p = db.table_prefix
     with closing(_connect(db)) as c, c:
         clause, params = ("AND owner_user_id=?", (owner_user_id,)) if owner_user_id is not None else ("", ())
+        if origin is not None:
+            clause += " AND origin=?"
+            params += (origin,)
         changed = c.execute(f"""UPDATE {p}access_keys SET status='revoked', revoked_at=?, revoked_by=?
             WHERE id=? AND status='active' AND origin IN ('teacher','org_admin','system_admin') {clause}""",
             (_now(), by, key_id, *params)).rowcount

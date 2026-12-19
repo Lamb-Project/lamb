@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from lamb import notepads
-from lamb.auth_context import AuthContext, get_auth_context
+from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_context
 from lamb.database_manager import LambDatabaseManager
 from lamb.services.assistant_sharing_service import AssistantSharingService
 
@@ -54,7 +54,8 @@ def scope(auth):
 @router.get("")
 def list_notepads(auth: Caller, search: str = Query("", max_length=120),
                   page: int = Query(1, ge=1, le=2_147_483_647), per_page: int = Query(20, ge=1, le=100)):
-    return notepads.listing(db, *scope(auth), search, page, per_page)
+    return notepads.listing(db, *scope(auth), search, page, per_page,
+                            include_shared=allows_organization_shares(auth))
 
 
 @router.post("", status_code=201)
@@ -68,7 +69,7 @@ def create_notepad(body: Document, auth: Caller):
 @router.get("/{notepad_id}")
 def get_notepad(notepad_id: Identifier, auth: Caller):
     with notepads.session(db) as (c, p):
-        return notepads.get(c, p, *scope(auth), notepad_id)
+        return notepads.get(c, p, *scope(auth), notepad_id, include_shared=allows_organization_shares(auth))
 
 
 @router.put("/{notepad_id}")

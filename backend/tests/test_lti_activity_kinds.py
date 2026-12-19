@@ -201,7 +201,7 @@ def test_saving_an_offered_kind_still_works(page):
 
 def test_an_existing_activity_can_still_be_saved_when_its_kind_is_no_longer_offered(page, monkeypatch):
     page.dealer.settings[4] = Settings(**ON, policy='pool', teacher_allowance_tokens=0)
-    page.created['rl-new'] = {'id': 9, 'resource_link_id': 'rl-new', 'activity_type': 'llm_access', 'organization_id': 4, 'owner_email': USERS[6]['user_email']}
+    page.created['rl-new'] = {'id': 9, 'resource_link_id': 'rl-new', 'status': 'active', 'activity_type': 'llm_access', 'organization_id': 4, 'owner_email': USERS[6]['user_email']}
     monkeypatch.setattr(lti_router.manager, 'reconfigure_activity', lambda activity, ids: ([], []))
     monkeypatch.setattr(get_module('llm_access'), 'on_activity_reconfigured', lambda *a: None)
     r = page.save(organization_id=4, activity_type='llm_access', pool_tokens='100')

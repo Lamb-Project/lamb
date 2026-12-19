@@ -19,7 +19,7 @@ from tests.test_token_dealer import Db, FakeProxy
 SETTINGS = Settings(enabled=True, proxy_url='http://proxy', proxy_admin_key='k', public_url='https://llm.x/v1',
                     policy='both', teacher_allowance_tokens=100000, models=['course-model'], timezone='Europe/Madrid')
 LTI_ACTIVITY = {'id': 7, 'resource_link_id': 'rl-9', 'organization_id': 1, 'owner_email': 't@x.edu', 'owner_name': 'Teacher',
-                'context_id': 'c1', 'context_title': 'Databases', 'activity_type': 'llm_access'}
+                'context_id': 'c1', 'context_title': 'Databases', 'activity_type': 'llm_access', 'status': 'active'}
 PREFIX = '/lamb/v1/modules/llm_access'
 
 

@@ -9,7 +9,9 @@ def test_counts_are_per_organization():
     conn = sqlite3.connect(":memory:")
     for table in ("T_Creator_users", "T_assistants", "T_kb_registry"):
         conn.execute(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY, organization_id INTEGER)")
-    conn.executemany("INSERT INTO T_Creator_users (organization_id) VALUES (?)", [(7,), (7,), (7,), (8,)])
+    conn.execute("ALTER TABLE T_Creator_users ADD COLUMN auth_provider TEXT")
+    conn.executemany("INSERT INTO T_Creator_users (organization_id,auth_provider) VALUES (?,?)",
+                     [(7, None), (7, "password"), (7, "lti_creator"), (7, "team"), (8, "password")])
     conn.executemany("INSERT INTO T_assistants (organization_id) VALUES (?)", [(7,), (8,), (8,)])
     conn.executemany("INSERT INTO T_kb_registry (organization_id) VALUES (?)", [(7,), (7,)])
     db = LambDatabaseManager.__new__(LambDatabaseManager)

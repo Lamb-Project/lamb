@@ -345,7 +345,14 @@ def test_direct_post_cannot_dispatch_or_create_activity(api, env):
 @pytest.mark.parametrize('module_name', ['chat','file_evaluation','llm_access'])
 @pytest.mark.parametrize('teacher', [False,True])
 def test_valid_launch_dispatches_every_module(api, env, monkeypatch, module_name, teacher):
-    env.db.get_lti_activity_by_resource_link = lambda rid: {'id':2,'resource_link_id':rid,'organization_id':1,'status':'active','activity_type':module_name}
+    resource = env.store.object_id(env.rid, 'deployment-1', 'resource', 'same-resource')
+    with env.db.get_connection() as conn:
+        conn.execute('''INSERT INTO T_lti_activities
+            (id, resource_link_id, organization_id, status, activity_type) VALUES (2, ?, 1, 'active', ?)''',
+            (resource, module_name))
+    env.db.get_lti_activity_by_resource_link = lambda rid: {
+        'id': 2, 'resource_link_id': resource, 'organization_id': 1, 'status': 'active', 'activity_type': module_name,
+    } if rid == resource else None
     module = SimpleNamespace(on_instructor_launch=lambda ctx: JSONResponse({'instructor':True,'type':module_name,'version':ctx.lti_version}),
                              on_student_launch=lambda ctx: JSONResponse({'instructor':False,'type':module_name,'version':ctx.lti_version}))
     monkeypatch.setattr(api.router,'get_module',lambda _:module)

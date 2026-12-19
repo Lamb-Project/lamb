@@ -8,6 +8,7 @@ import time
 from fastapi import HTTPException
 
 from lamb.organization_migration import _same_kb_server, move_named
+from lamb.publication_quotas import transfer_policy
 
 
 class _Inventory:
@@ -180,6 +181,7 @@ def _plan(inv, options):
         "source": dict(inv.source),
         "destination": dict(inv.target),
         "counts": counts, "conflicts": conflicts,
+        "publication_policy": transfer_policy(inv.cursor, inv.prefix, inv.ids["src"], inv.ids["dst"], inv.ids["uid"]),
         "blockers": inv.blockers, "can_move": not inv.blockers,
         **roles,
     }

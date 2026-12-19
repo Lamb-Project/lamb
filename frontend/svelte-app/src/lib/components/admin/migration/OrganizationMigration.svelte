@@ -1,5 +1,6 @@
 <script lang="ts">
     import { onMount } from 'svelte';
+    import TransferLimits from './TransferLimits.svelte';
     import { _ } from '$lib/i18n';
     import { apiFetch } from '$lib/services/apiClient';
     import { kinds, mayMove, mayRemove, preview, receipt,
@@ -80,7 +81,8 @@
     }
 
     async function execute() {
-        if (!canMove || submitting) return;
+        if (!canMove || submitting || !plan) return;
+        const policy = plan.publication_policy;
         submitting = true;
         const retire = deleting;
         // A preview authorizes one attempt. A lost response must never repeat an acknowledged write.
@@ -88,7 +90,7 @@
         try {
             const response = await request('migrate', {
                 target_organization_slug: target, conflict_strategy: strategy,
-                preserve_admin_roles: preserve, delete_source: retire
+                preserve_admin_roles: preserve, delete_source: retire, publication_policy: policy
             });
             if (response.status === 409 || response.status === 400 || response.status === 422) {
                 problem = 'conflict';
@@ -108,7 +110,7 @@
         ...kinds, 'roles', 'assistants_renamed', 'templates_renamed', 'assistants_skipped', 'templates_skipped',
         'lti_activities', 'lti_creator_accounts', 'token_dealer_activities', 'creator_teams', 'rubrics', 'collections',
         'libraries', 'library_items', 'notepads', 'kb_server_mismatch', 'lti13_registrations', 'access_keys',
-        'call_log', 'prompt_filter_states'
+        'publication_limits', 'teacher_keys', 'org_admin_keys', 'system_admin_keys', 'call_log', 'prompt_filter_states'
     ]);
 </script>
 
@@ -172,11 +174,13 @@
                 <section role="alert" class="rounded bg-amber-50 p-4 text-amber-900">
                     <p class="font-semibold">{$_('admin.organizations.transfer.blocked')}</p>
                     {@render counts(plan.blocking_resources, Object.keys(plan.blocking_resources))}
+                    <TransferLimits policy={plan.publication_policy} />
                 </section>
             {:else if plan}
                 <section class="rounded bg-blue-50 p-4">
                     <h3 class="font-semibold">{$_('admin.organizations.transfer.move', { values: { from: plan.from, to: plan.to } })}</h3>
                     {@render counts(plan.resources, kinds)}
+                    <TransferLimits policy={plan.publication_policy} />
                     {#if Object.keys(plan.retained_resources).length}
                         <h4 class="mt-4 font-medium">{$_('admin.organizations.transfer.retained')}</h4>
                         {@render counts(plan.retained_resources, Object.keys(plan.retained_resources))}

@@ -16,7 +16,7 @@ from lamb.assistant_model_config import InvalidModelRole, validate_model_role
 from lamb.services.organization_service import OrganizationService
 from creator_interface.assistant_defaults import read_defaults, require_defaults_admin
 from creator_interface.request_data import assistant_input, invalid, read_object
-from lamb.auth_context import AuthContext, get_auth_context
+from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_context
 from lamb.publication_quotas import PublicationLimitReached
 from lamb.assistant_availability import InvalidAvailability, set_enabled
 from creator_interface.list_page import ListPage
@@ -175,7 +175,8 @@ def preview_prompt_filters(body: Dict[str, Any], auth: AuthContext = Depends(get
     items = validated_items(metadata, text)
     assigned = []
     preview = run_filters(text, items, owner=auth.user.get("email"), org=auth.organization.get("id"),
-                          assigned=assigned, validate_only=body.get("validate_only") is True)
+                          assigned=assigned, validate_only=body.get("validate_only") is True,
+                          include_shared=allows_organization_shares(auth))
     if body.get('validate_only') is True:
         return {'valid': True}
     return {'system_prompt': preview, **({"assigned_pages": assigned} if assigned else {})}
@@ -755,7 +756,7 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
         from lamb.uploaded_files import validate_file_binding
         validate_file_binding(new_body["api_callback"], creator_user["email"])
         from lamb.completions.prompt_filters import check_notepads
-        check_notepads(new_body, creator_user)
+        check_notepads(new_body, creator_user, include_shared=allows_organization_shares(auth))
 
         # 6. Create Assistant in DB
         assistant_id = None
@@ -1318,7 +1319,7 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
         from lamb.uploaded_files import validate_file_binding
         validate_file_binding(new_body["api_callback"], current.owner)
         from lamb.completions.prompt_filters import check_notepads
-        check_notepads(new_body, creator_user, current)
+        check_notepads(new_body, creator_user, current, include_shared=allows_organization_shares(auth))
 
         # Checked only when the configuration changes, so an unrelated edit never fails
         # on settings saved before these rules existed (#335).

@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from lamb.database_manager import LambDatabaseManager
 from typing import Optional, List, Dict, Any, Union, Literal
 from pydantic import BaseModel, Field
-from lamb.auth_context import _build_auth_context, AuthContext, get_auth_context, workspace_context
+from lamb.auth_context import allows_organization_shares, _build_auth_context, AuthContext, get_auth_context, workspace_context
 from .kb_pages import owned_page
 from .kb_file_edits import Citation, UpdatedCitation, RebuildFile, RebuiltFile, update_file
 from .list_page import ListPage
@@ -524,6 +524,8 @@ async def get_shared_knowledge_bases(request: Request):
     try:
         # Authenticate creator user first to get organization context
         creator_user = await authenticate_creator_user(request)
+        if not allows_organization_shares(getattr(request.state, "team_auth", None)):
+            return {"knowledge_bases": []}
         
         # Check if KB server is available (using user's organization config)
         kb_available = await kb_server_manager.is_kb_server_available(creator_user)

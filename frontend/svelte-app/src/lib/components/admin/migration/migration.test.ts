@@ -3,6 +3,7 @@ import { mayMove, mayRemove, preview, receipt } from './migration';
 
 const resources = { users: 2, assistants: 3, templates: 1, kbs: 2, usage_logs: 5 };
 const sample = { can_migrate: true, source_org_slug: 'a', resources,
+    publication_policy: { destination_limit: 1, source_overrides: 0 },
     retained_resources: {}, blocking_resources: {},
     conflicts: { assistants: [{ id: 21, name: 'Seminar' }], templates: [] } };
 const signed = { success: true, source_deleted: true, resources_migrated: { ...resources, roles: 2 },
@@ -40,6 +41,7 @@ describe('organization migration previews', () => {
     });
 
     it.each([
+        { publication_policy: undefined }, { publication_policy: { destination_limit: 1, source_overrides: -1 } },
         { blocking_resources: undefined }, { retained_resources: undefined }, { can_migrate: 1 },
         { blocking_resources: { creator_teams: 2 } }, { retained_resources: { call_log: -1 } },
         { resources: { ...resources, kbs: '0' } }, { conflicts: { assistants: false } },

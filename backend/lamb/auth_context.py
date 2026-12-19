@@ -45,6 +45,13 @@ _db = LambDatabaseManager()
 # AuthContext dataclass
 # ---------------------------------------------------------------------------
 
+def allows_organization_shares(auth) -> bool:
+    """A Team pays through its host. The person still needs a Creator there to browse its shares."""
+    if getattr(auth, "team", None) is not None:
+        return bool(getattr(auth, "is_host_creator", False))
+    return (getattr(auth, "user", None) or {}).get("auth_provider") != "team"
+
+
 @dataclass
 class AuthContext:
     """Complete authentication and authorization context for a request.
@@ -235,6 +242,8 @@ class AuthContext:
             return "none"
 
         can_access, access_type = _db.user_can_access_library(library_id, user_id)
+        if access_type == "shared" and not allows_organization_shares(self):
+            return "none"
         if can_access:
             return access_type
 

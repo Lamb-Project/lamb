@@ -105,7 +105,7 @@ def session(db, *, write=False):
 def _source(p):
     return f"""FROM {p}notepads n JOIN {p}Creator_users u
            ON u.id=n.owner_id AND u.organization_id=n.organization_id
-           WHERE n.organization_id=? AND (n.owner_id=? OR n.is_shared=1)"""
+           WHERE n.organization_id=? AND (n.owner_id=? OR (? AND n.is_shared=1))"""
 
 
 def _view(row, owner):
@@ -117,9 +117,9 @@ def _view(row, owner):
     return data
 
 
-def listing(db, org, owner, search, page, per_page):
+def listing(db, org, owner, search, page, per_page, *, include_shared=True):
     where = _source(db.table_prefix)
-    args = [org, owner]
+    args = [org, owner, include_shared]
     if search:
         where += " AND instr(lower(n.name), lower(?))>0"
         args.append(search.strip())
@@ -133,9 +133,9 @@ def listing(db, org, owner, search, page, per_page):
                 "total": total, "limits": limits()}
 
 
-def get(c, p, org, owner, uid):
+def get(c, p, org, owner, uid, *, include_shared=True):
     row = c.execute(f"SELECT n.*,u.user_name AS owner_name {_source(p)} AND n.id=?",
-                    (org, owner, uid)).fetchone()
+                    (org, owner, include_shared, uid)).fetchone()
     if not row:
         raise HTTPException(404, "Notepad unavailable.")
     return _view(row, owner)

@@ -1096,7 +1096,14 @@ async def delete_organization(
 class MigrationValidateRequest(BaseModel):
     target_organization_slug: str = Field(..., description="Target organization slug")
 
+class MigrationPublicationPolicy(BaseModel):
+    destination_limit: int = Field(strict=True, ge=0)
+    source_overrides: int = Field(strict=True, ge=0)
+
+
 class MigrationRequest(BaseModel):
+    publication_policy: Optional[MigrationPublicationPolicy] = Field(
+        default=None, description="Publication limits shown at preview. Recheck them when the administrator confirms.")
     target_organization_slug: str = Field(..., description="Target organization slug")
     conflict_strategy: Literal["rename", "skip", "fail"] = Field(default="rename", description="Conflict resolution strategy: 'rename', 'skip', or 'fail'")
     preserve_admin_roles: StrictBool = Field(default=False, description="Keep old organization admins as admins in target organization")
@@ -1276,6 +1283,8 @@ async def migrate_organization(
             conflict_strategy=migration_data.conflict_strategy,
             preserve_admin_roles=migration_data.preserve_admin_roles,
             delete_source=migration_data.delete_source,
+            publication_policy=(migration_data.publication_policy.model_dump()
+                                if migration_data.publication_policy else None),
         )
 
     except HTTPException:
@@ -2647,9 +2656,12 @@ async def issue_admin_key(request: Request, body: AdminKeyBody, org: Optional[st
         raise HTTPException(status_code=400, detail=f"Not published in this organization: {sorted(named - published)}")
     origin = "system_admin" if admin_info.get('role') == 'system_admin' else "org_admin"
     expires_at = int(time.time()) + body.expires_in_days * 86400
-    created, secret = access_keys.issue(db_manager, origin=origin, organization_id=org_id,
-                                        owner_user_id=admin_info['user_id'], assistant_ids=named, label=body.label,
-                                        expires_at=expires_at, created_by=admin_info['user_id'])
+    try:
+        created, secret = access_keys.issue(db_manager, origin=origin, organization_id=org_id,
+                                            owner_user_id=admin_info['user_id'], assistant_ids=named, label=body.label,
+                                            expires_at=expires_at, created_by=admin_info['user_id'])
+    except access_keys.KeyScopeChanged as exc:
+        raise HTTPException(409, "The organization or selection changed. Review the assistants again.") from exc
     logger.info(f"{origin} key {created['id']} issued for organization {org_id}, {len(named)} assistants")
     return {**_admin_key_view(created), "api_key": secret}
 
@@ -4471,19 +4483,13 @@ async def get_system_stats(request: Request):
             cursor = connection.cursor()
             table_prefix = db_manager.table_prefix
             
-            # User statistics
-            cursor.execute(f"SELECT COUNT(*) FROM {table_prefix}Creator_users")
-            total_users = cursor.fetchone()[0]
-            
-            cursor.execute(f"SELECT COUNT(*) FROM {table_prefix}Creator_users WHERE enabled = 1")
-            enabled_users = cursor.fetchone()[0]
-            
-            cursor.execute(f"SELECT COUNT(*) FROM {table_prefix}Creator_users WHERE user_type = 'creator'")
-            creator_users = cursor.fetchone()[0]
-            
-            cursor.execute(f"SELECT COUNT(*) FROM {table_prefix}Creator_users WHERE user_type = 'end_user'")
-            end_users = cursor.fetchone()[0]
-            
+            # Match the user directory. A Team identity exists to own resources.
+            cursor.execute(f"""SELECT COUNT(*), COUNT(*) FILTER (WHERE enabled=1),
+                    COUNT(*) FILTER (WHERE user_type='creator'), COUNT(*) FILTER (WHERE user_type='end_user')
+                FROM {table_prefix}Creator_users
+                WHERE COALESCE(auth_provider,'password')!='team'""")
+            total_users, enabled_users, creator_users, end_users = cursor.fetchone()
+
             # Organization statistics
             cursor.execute(f"SELECT COUNT(*) FROM {table_prefix}organizations")
             total_orgs = cursor.fetchone()[0]

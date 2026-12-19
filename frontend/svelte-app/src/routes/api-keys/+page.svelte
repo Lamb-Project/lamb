@@ -21,14 +21,20 @@
     const apiBase = (getConfig().api?.lambServer || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/$/, '') + '/v1';
 
     async function load() {
-        loading = true; error = '';
+        loading = true; error = ''; enabled = false; keys = [];
         try {
-            keys = await listApiKeys(); enabled = true;
+            keys = await listApiKeys();
             const known = chosen.length ? new Set(chosen) : null;
             assistants = await listKeyAssistants();
+            enabled = true;
             chosen = assistants.map(a => a.id).filter(id => !known || known.has(id));
         }
-        catch (e) { if (e instanceof Error && /not enabled/i.test(e.message)) enabled = false; else error = text.error; }
+        catch (e) {
+            created = null;
+            assistants = [];
+            chosen = [];
+            if (!(e instanceof Error && /not enabled/i.test(e.message))) error = text.error;
+        }
         finally { loading = false; }
     }
     onMount(load);
@@ -70,9 +76,10 @@
 
     {#if loading}
         <p role="status">{text.loading}</p>
-    {:else if !enabled}
+    {:else if !enabled && !error}
         <p class="notice" role="status" data-api-keys-disabled>{text.disabled}</p>
-    {:else}
+    {/if}
+    {#if !loading && enabled}
         {#if created}
             <section class="created" aria-live="polite" data-new-key>
                 <p><strong>{text.created}</strong></p>
@@ -98,6 +105,8 @@
             <button type="submit" disabled={busy || !chosen.length}>{text.create}</button>
         </form>
 
+    {/if}
+    {#if !loading && (enabled || keys.length)}
         {#if !keys.length}
             <p>{text.none}</p>
         {:else}
@@ -122,6 +131,8 @@
             </div>
         {/if}
 
+    {/if}
+    {#if !loading && enabled}
         <section class="usage">
             <h2>{text.usage}</h2>
             <pre><code>curl {apiBase}/models \

@@ -120,8 +120,11 @@ def _public(member):
 
 
 def _allowed(db, actor, row):
-    # A guest launch cannot replace an unavailable personal Creator or inherit ownership.
-    if actor.user_id is None and (row["role"] == "owner" or row["creator_user_id"] is not None):
+    # A Moodle account can have multiple Creators. Each membership stays with
+    # the Creator that joined, even across organization switches and renewals.
+    if row["creator_user_id"] != actor.user_id or row["kind"] != actor.kind:
+        return False
+    if row["role"] == "owner" and actor.user_id is None:
         return False
     return _may_enter(db, actor, row["organization_id"])
 
@@ -230,6 +233,8 @@ def join(db, actor, code):
         team_id = item["team_id"]
         existing = c.execute(f"SELECT * FROM {p}team_members WHERE team_id=? AND actor_key=?",
                              (team_id, actor.key)).fetchone()
+        if existing and existing["creator_user_id"] != actor.user_id:
+            raise failure
         if existing and existing["removed_at"] is None:
             return _public(membership(db, c, p, actor, team_id))
         if existing and item["id"] <= existing["blocked_through"]:

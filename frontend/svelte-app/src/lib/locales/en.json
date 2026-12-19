@@ -1904,6 +1904,12 @@
         "notepads": "Notepads",
         "kb_server_mismatch": "Knowledge bases on a different server. Both organizations must use the same KB server.",
         "lti13_registrations": "LTI 1.3 registrations",
+        "publication_limits": "Publication limits",
+        "destinationLimit": "The destination allows {n} published assistants per Creator by default. Existing links keep working even if a teacher exceeds this limit.",
+        "localLimits": "Personal limits that stay in the original organization ({n}) do not apply at the destination.",
+        "teacher_keys": "Active teacher keys. Revoke them before moving.",
+        "org_admin_keys": "Active organization administrator keys. Revoke them before moving.",
+        "system_admin_keys": "Active system administrator keys for this move. Revoke them first.",
         "access_keys": "Access keys",
         "call_log": "Model call history",
         "prompt_filter_states": "Conversation settings"

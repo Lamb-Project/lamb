@@ -66,7 +66,7 @@ def _require_api_access(auth: AuthContext) -> None:
 
 def _usable(auth: AuthContext):
     """The published assistants this teacher may name in a key: owned or shared, of the organization."""
-    return db.get_published_assistants_for_org_user(
+    return access_keys.teacher_published(db,
         auth.organization["id"], auth.user["id"], auth.user.get("email") or auth.user.get("user_email") or "")
 
 
@@ -99,9 +99,12 @@ async def create_key(body: CreateKeyBody,
     if body.expires_in_days and body.expires_in_days > 0:
         expires_at = int(time.time()) + body.expires_in_days * 86400
 
-    created, raw = access_keys.issue(db, origin="teacher", organization_id=auth.organization["id"],
-                                     owner_user_id=auth.user["id"], assistant_ids=named, label=body.label,
-                                     expires_at=expires_at, created_by=auth.user["id"])
+    try:
+        created, raw = access_keys.issue(db, origin="teacher", organization_id=auth.organization["id"],
+                                         owner_user_id=auth.user["id"], assistant_ids=named, label=body.label,
+                                         expires_at=expires_at, created_by=auth.user["id"])
+    except access_keys.KeyScopeChanged as exc:
+        raise HTTPException(409, "The organization or selection changed. Review the assistants again.") from exc
     logger.info(f"API key {created['id']} created for user {auth.user.get('email')}, {len(named)} assistants")
     return CreatedKey(id=created["id"], api_key=raw, key_prefix=created["key_prefix"],
                       label=body.label, expires_at=expires_at, assistant_ids=created["assistant_ids"])
@@ -110,14 +113,17 @@ async def create_key(body: CreateKeyBody,
 @router.get("", response_model=List[KeyInfo], dependencies=[Depends(security)])
 async def list_keys(auth: AuthContext = Depends(get_auth_context)):
     """List the current user's API keys (metadata only)."""
-    _require_api_access(auth)
-    return access_keys.owned_by(db, auth.user["id"], origin="teacher")
+    keys = access_keys.owned_by(db, auth.user["id"], origin="teacher")
+    # Keep the management page reachable for an existing key holder even if
+    # their current organization has stopped issuing keys.
+    if not keys:
+        _require_api_access(auth)
+    return keys
 
 
 @router.delete("/{key_id}", status_code=204, dependencies=[Depends(security)])
 async def revoke_key(key_id: int, auth: AuthContext = Depends(get_auth_context)):
     """Revoke one of the current user's API keys."""
-    _require_api_access(auth)
-    if not access_keys.revoke(db, key_id, owner_user_id=auth.user["id"], by=auth.user["id"]):
+    if not access_keys.revoke(db, key_id, owner_user_id=auth.user["id"], by=auth.user["id"], origin="teacher"):
         raise HTTPException(status_code=404, detail="Key not found.")
     return None

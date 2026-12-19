@@ -253,6 +253,9 @@ async def lti_launch(request: Request):
 
         activity = db_manager.get_lti_activity_by_resource_link(resource_link_id)
 
+        if activity and activity.get("status") != "active":
+            return lti_problem.page(request, post_data, "activity_unavailable", 403)
+
         workshop_launch = activity and activity.get("activity_type") == "teams"
         if workshop_launch:
             # A copied link cannot change the workshop's course or enroll its students.
@@ -269,19 +272,8 @@ async def lti_launch(request: Request):
             activity_access.record_launch(db_manager, activity, {
                 "lti_lms_user_id": lms_user_id, "lti_lms_instance": lms_instance,
                 "lti_context_id": context_id, "lti_context_title": context_title,
-            }, instructor=ctx.is_instructor)
+            }, instructor=ctx.is_instructor, outcome_url=None if workshop_launch else lis_outcome_service_url)
 
-        # Persist lis_outcome_service_url if we have it and activity exists
-        if activity and not workshop_launch and lis_outcome_service_url:
-            current_url = activity.get('lis_outcome_service_url')
-            if current_url != lis_outcome_service_url:
-                db_manager.update_lti_activity(
-                    activity['id'],
-                    lis_outcome_service_url=lis_outcome_service_url
-                )
-                logger.info(f"Updated lis_outcome_service_url for activity {resource_link_id}")
-
-        if activity and activity['status'] == 'active':
             public_base = manager.get_public_base_url(request)
 
             module = _get_activity_module(activity)
@@ -559,6 +551,9 @@ async def lti_configure_activity(request: Request):
 
         # Check if activity already exists (reconfiguration case)
         existing_activity = db_manager.get_lti_activity_by_resource_link(resource_link_id)
+
+        if existing_activity and existing_activity.get("status") != "active":
+            raise HTTPException(403, "This activity is no longer available")
 
         # The page offers only the kinds this teacher can create in this organization; the
         # server holds the same line for a new activity, whatever the page sent.
