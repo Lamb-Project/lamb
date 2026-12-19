@@ -1,7 +1,7 @@
 """Offline checks for the native-chat teacher. No Docker or provider needed."""
 import unittest
 from copy import deepcopy
-from jap_evidence import pending_evidence, remaining_reads
+from jap_evidence import anonymous_sources, pending_evidence, remaining_reads
 
 
 def event(operation, data, chat_id="", actor="teacher", ok=True):
@@ -80,6 +80,39 @@ class TeacherReads(unittest.TestCase):
         self.assertTrue(pending_evidence([]))
         for bad in (None, {}, {"total": 0, "chats": []}, {"total": 2, "chats": [{}, {}]}):
             self.assertIn("inventory", pending_evidence([event("inventory", bad)])["teacher"])
+
+
+
+class AnonymousTeacherEvidence(unittest.TestCase):
+    def setUp(self):
+        chats, rows = [], []
+        self.calls = [event("inventory", {"chats": chats}), event("analysis", {"conversations": rows})]
+        for uid in ("named", "anonymous"):
+            text = uid + "-seminar exercise unique"
+            chats.append(dict(id=uid, title=text, user_id=None, user_name=None, user_email=None))
+            messages = [dict(role="user", content=text)]
+            rows.append(dict(chat_id=uid, source="activity", label="Conversation", messages=messages))
+            self.calls.append(event("transcript", dict(id=uid, messages=deepcopy(messages),
+                                                       user=dict(id=None, name=None, email=None)), uid))
+
+    def test_questions_stay_attached_to_the_correct_source(self):
+        self.assertTrue(anonymous_sources(self.calls))
+        rows = self.calls[1]["response"]["data"]["conversations"]
+        rows[0]["chat_id"], rows[1]["chat_id"] = rows[1]["chat_id"], rows[0]["chat_id"]
+        self.assertFalse(anonymous_sources(self.calls))
+
+    def test_an_actor_field_in_any_read_breaks_anonymity(self):
+        for index in range(3):
+            with self.subTest(read=index):
+                calls = deepcopy(self.calls)
+                data = calls[index]["response"]["data"]
+                if index == 0:
+                    data["chats"][0]["user_email"] = "student@example.invalid"
+                elif index == 1:
+                    data["conversations"][0]["user_name"] = "Student"
+                else:
+                    data["user"]["id"] = "learner"
+                self.assertFalse(anonymous_sources(calls))
 
 
 if __name__ == "__main__":
