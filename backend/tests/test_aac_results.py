@@ -362,12 +362,14 @@ def test_analysis_pages_recheck_full_access_and_reject_aggregate_roles(analytics
     with patch.object(auth, 'can_access_assistant', return_value='shared'), patch('lamb.teacher_access.teaches', return_value=True):
         with pytest.raises(PermissionError, match='full analytics access'):
             read()
-    # Assistant ownership is unchanged. Losing just one course invalidates the
-    # whole page, even a pointer into an earlier, still-authorized part of it.
+    # A new teacher does not change assistant ownership. Moving a course
+    # outside this organization invalidates the entire saved page.
     update("UPDATE QA_lti_activities SET owner_email='other' WHERE id=2")
+    assert read()
+    update("UPDATE QA_lti_activities SET organization_id=2 WHERE id=2")
     with pytest.raises(PermissionError):
         read()
-    update("UPDATE QA_lti_activities SET owner_email='teacher' WHERE id=2")
+    update("UPDATE QA_lti_activities SET organization_id=1 WHERE id=2")
     assert read()
 
 
@@ -395,7 +397,7 @@ def test_recheck_after_page_is_rendered_and_before_return(analytics_pages):
 
     def change_assignment(*args, **kwargs):
         page = make_page(*args, **kwargs)
-        update("UPDATE QA_lti_activities SET owner_email='other' WHERE id=2")
+        update("UPDATE QA_lti_activities SET status='inactive' WHERE id=2")
         return page
 
     with patch.object(result_reader, 'page', side_effect=change_assignment):
@@ -408,7 +410,8 @@ def test_report_and_draft_recheck_their_identified_sources(analytics_pages):
     from fastapi import HTTPException
     auth, _, update, _ = analytics_pages
     report = {'evidence': [{'source': 'activity', 'chat_id': 'first', 'identified': True}]}
-    require_report_activity_access(auth, 42, report)
+    with pytest.raises(HTTPException):
+        require_report_activity_access(auth, 42, report)
     update("UPDATE QA_activity_chat_reports SET display_name=NULL WHERE id='first'")
     with pytest.raises(HTTPException) as denied:
         require_report_activity_access(auth, 42, report)
@@ -417,18 +420,18 @@ def test_report_and_draft_recheck_their_identified_sources(analytics_pages):
     require_report_activity_access(auth, 42, report)
 
 
-def test_current_organization_privacy_applies_to_cached_creator_names(analytics_pages):
+def test_old_cached_identity_fields_require_fresh_anonymous_results(analytics_pages):
     auth, save, _, _ = analytics_pages
-    privacy = auth.organization['config']['analytics'] = {'anonymize_users': False}
-    read = save('analytics.chat-detail', {'id': 'internal',
-                'user': {'id': '1', 'name': 'Teacher', 'email': None}})
-    assert read()
-    privacy['anonymize_users'] = True
-    with pytest.raises(PermissionError):
-        read()
-    anonymized = save('analytics.chat-detail', {'id': 'internal',
-                      'user': {'id': 'Creator_1', 'name': 'Creator_1', 'email': None}})
-    assert anonymized()
+    for setting in (False, True):
+        auth.organization['config']['analytics'] = {'anonymize_users': setting}
+        for who in ('1', 'Creator_1'):
+            read = save('analytics.chat-detail', {'id': 'internal', 'source': 'lamb_internal',
+                        'user': {'id': who, 'name': who, 'email': None}})
+            with pytest.raises(PermissionError):
+                read()
+        anonymous = save('analytics.chat-detail', {'id': 'internal', 'source': 'lamb_internal',
+                         'user': {'id': None, 'name': None, 'email': None}})
+        assert anonymous()
 
 
 def test_saved_page_rechecks_references_beyond_first_batch(analytics_pages):
@@ -451,7 +454,8 @@ def test_cached_names_need_current_permission(analytics_pages):
     context = pages['analytics.analysis-context']
     context['conversations'][0]['originator'] = 'Learner'
     read = save('analytics.analysis-context', context)
-    assert read()
+    with pytest.raises(PermissionError):
+        read()
     update("UPDATE QA_activity_chat_reports SET display_name=NULL WHERE id='first'")
     with pytest.raises(PermissionError):
         read()
@@ -555,7 +559,11 @@ def test_saved_test_evidence_requires_the_current_assistant_grant(store, command
              is_system_admin=False, is_org_admin=False)
     with patch("lamb.aac.brief.role_axes", return_value={"layers": ["creator"]}):
         auth.can_access_assistant = lambda resource: "shared" if resource == 42 else "none"
-        assert read_result(auth, ref, "/data/id", 0)["value"] == 7
+        with patch("lamb.teacher_access.explicitly_shared", return_value=True):
+            assert read_result(auth, ref, "/data/id", 0)["value"] == 7
+        # Same-org chat is still allowed after the grant is removed.
+        with patch("lamb.teacher_access.explicitly_shared", return_value=False), pytest.raises(PermissionError):
+            read_result(auth, ref, "/data/id", 0)
         auth.can_access_assistant = lambda resource: "owner" if resource == 7 else "none"
         with pytest.raises(PermissionError):
             read_result(auth, ref, "/data/id", 0)

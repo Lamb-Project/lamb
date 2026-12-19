@@ -52,7 +52,10 @@ def test_dashboard_creator_analysis_and_student_agree_on_selected_line(files, wh
     creator = result.json()["messages"]
     analysis = place["client"].get(f"{prefix}/analysis-context", headers=auth)
     assert analysis.status_code == 200
-    context = analysis.json()["conversations"][0]["messages"]
+    # The explicit share now includes other courses and Creator conversations.
+    thread = next(row for row in analysis.json()["conversations"]
+                  if row["source"] == "activity" and row["chat_id"] == cid)
+    context = thread["messages"]
     for messages in [dashboard, creator, context]:
         assert messages[0]["attachment_count"] == 1
         assert "identifying-student" not in json.dumps(messages)

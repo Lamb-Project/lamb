@@ -181,10 +181,18 @@
 		onclick={(e) => e.stopPropagation()}
 		onkeydown={(e) => { if (e.key === 'Escape') close(); e.stopPropagation(); }}
 		aria-labelledby="sharing-title"
+		aria-describedby="sharing-scope"
 	>
 		<div class="modal-header">
 			<h2 id="sharing-title">{$_('assistants.sharing.manageButton')}</h2>
 			<button class="close-btn" onclick={close} disabled={saving} aria-label={$_('assistants.sharing.close')}>×</button>
+		</div>
+
+
+		<div id="sharing-scope" class="sharing-notice">
+			<strong>{$_('sharedActivity.scope')}</strong>
+			<p>{$_('sharedActivity.grant')}</p>
+			<p>{$_('sharedActivity.privacy')}</p>
 		</div>
 
 		{#if loading}
@@ -365,6 +373,19 @@
 	.close-btn:hover {
 		color: #374151;
 	}
+
+	.sharing-notice {
+		background: #eff6ff;
+		color: #1e3a8a;
+		padding: 1rem 1.5rem;
+		line-height: 1.45;
+		font-size: 0.9rem;
+		max-height: 30vh;
+		overflow: auto;
+		flex-shrink: 0;
+	}
+
+	.sharing-notice p { margin: 0.25rem 0 0; }
 
 	.modal-body {
 		display: grid;

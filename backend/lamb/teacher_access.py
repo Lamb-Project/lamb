@@ -1,22 +1,9 @@
-"""Who reads an activity's conversations through Creator and LEGATUS.
+"""Read access to an assistant's anonymized history in Creator and LEGATUS.
 
-Access design of 13 December 2026: teachers always have access to the conversations of their
-activity, with the author hidden when the activity is confidential (decision 11); a teacher of
-an activity is whoever the LMS sends with the instructor role (13); existing activities are
-covered too (14); access through Creator and LEGATUS lasts 180 days after the teacher's last
-entry into that activity as instructor (37).
-
-The LTI dashboard follows the LMS role at each entry. Creator and LEGATUS gave chat content
-only to the assistant's owner, so a second instructor of the course read on the dashboard and
-was refused by LEGATUS (found by Juanan on 13 December). Now they admit, for that activity's
-conversations only:
-
-- the activity's owner, as before;
-- a Creator account that entered the activity from the LMS as instructor in the last 180 days
-  (``activity_instructors``, written by ``lamb.activity_access.record_launch``).
-
-The assistant's owner keeps the rest: its own Creator chats, and every activity it teaches.
+An explicit share includes the assistant's history. A course instructor without a
+share reads only the activities they teach. LTI dashboard rights are independent.
 """
+
 import time
 from contextlib import closing
 
@@ -46,16 +33,48 @@ def teaches(db, auth, assistant_id: int) -> bool:
     return row is not None
 
 
+def explicitly_shared(db, auth, assistant_id: int) -> bool:
+    """Check the grant itself. The generic 'shared' label also covers same-org chat."""
+    user = auth.user or {}
+    org = (auth.organization or {}).get("id")
+    if not user.get("id") or not org or user.get("auth_provider") == "team":
+        return False
+    p = db.table_prefix
+    with closing(db.get_connection()) as c:
+        return bool(c.execute(f"""SELECT 1 FROM {p}assistant_shares s
+            JOIN {p}assistants a ON a.id=s.assistant_id
+            JOIN {p}Creator_users u ON u.id=s.shared_with_user_id
+            WHERE s.assistant_id=? AND s.shared_with_user_id=?
+              AND a.organization_id=? AND u.organization_id=a.organization_id AND u.enabled=1""",
+            (assistant_id, user["id"], org)).fetchone())
+
+
+def _full_access(auth, assistant_id, access):
+    from lamb.database_manager import LambDatabaseManager
+    if access == "owner" or (access == "org_admin" and auth.is_system_admin):
+        return True
+    return access in ("shared", "org_admin") and explicitly_shared(LambDatabaseManager(), auth, assistant_id)
+
+
+def can_inspect(auth, assistant_id: int) -> bool:
+    return _full_access(auth, assistant_id, auth.can_access_assistant(assistant_id))
+
+
 def level(auth, assistant_id: int) -> str:
-    """'full' (owner, system administrator), 'activity' (a teacher of an activity that uses it:
-    those activities' conversations only), 'aggregate' (organization administrator: counts only),
-    or 'none'."""
+    """Return full history, taught activities only, aggregate counts or no access."""
     from lamb.database_manager import LambDatabaseManager
     access = auth.can_access_assistant(assistant_id)
-    if access == "owner" or (access == "org_admin" and auth.is_system_admin):
+    if _full_access(auth, assistant_id, access):
         return "full"
     if teaches(LambDatabaseManager(), auth, assistant_id):
         return "activity"
     if access == "org_admin":
         return "aggregate"
     return "none"
+
+
+def require_inspection(auth, assistant_id: int):
+    """The actual instructions and retrieved material are part of an explicit share."""
+    from fastapi import HTTPException
+    if not can_inspect(auth, assistant_id):
+        raise HTTPException(403, "The assistant owner or an explicit share is required to inspect this test.")

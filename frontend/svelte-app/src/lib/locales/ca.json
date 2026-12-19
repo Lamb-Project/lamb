@@ -1,4 +1,26 @@
 {
+  "sharedActivity": {
+    "scope": "Tothom amb qui comparteixes l’assistent en pot llegir l’activitat.",
+    "grant": "Podran veure els prompts, les fonts, les proves, els informes i les converses passades i futures de les activitats d’aprenentatge, de Creator i de les aplicacions connectades. Podran fer servir l’assistent als seus cursos. No el podran editar ni suprimir.",
+    "privacy": "Creator amaga els noms i els identificadors dels comptes. Els missatges poden contenir dades que identifiquin qui els escriu.",
+    "shared": "Les converses que tinguis aquí es comparteixen.",
+    "recipient": "Les poden llegir el propietari i totes les persones amb qui es comparteix l’assistent. Per treballar en privat, crea un altre assistent amb còpies pròpies de la plantilla del prompt i dels documents.",
+    "title": "Activitat",
+    "origin": "Origen",
+    "all": "Tots els orígens",
+    "activity": "Activitat d’aprenentatge",
+    "lamb_internal": "Creator",
+    "api": "API",
+    "unknown": "Desconegut",
+    "calls": "{calls, plural, one {# crida externa a l’API} other {# crides externes a l’API}} amb claus de docents · {unsaved} sense historial desat",
+    "inspect": "Inspecciona una pregunta",
+    "inspectHelp": "Consulta les instruccions, la pregunta i els fragments recuperats tal com els prepara l’assistent. No es genera cap resposta ni es desa cap prova o conversa.",
+    "question": "Pregunta d’exemple",
+    "prepare": "Mostra els missatges preparats",
+    "inspectFailed": "No s’ha pogut preparar la previsualització. Comprova que hi tens accés i torna-ho a provar.",
+    "instructions": "Instruccions del sistema",
+    "input": "Pregunta i context"
+  },
   "assistantAvailability": {
     "enabled": "Activat",
     "disabled": "Desactivat",
@@ -1199,9 +1221,9 @@
     "exporting": "S’està exportant…",
     "exportFailed": "No s’han pogut baixar les converses. Torna-ho a provar.",
     "stats": {
-      "chats": "xats",
-      "users": "usuaris",
-      "messages": "missatges",
+      "chats": "{n, plural, one {xat} other {xats}}",
+      "users": "{n, plural, one {compte conegut} other {comptes coneguts}}",
+      "messages": "{n, plural, one {missatge} other {missatges}}",
       "messagesPerChat": "missatges per xat"
     }
   },

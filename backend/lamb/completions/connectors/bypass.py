@@ -96,8 +96,10 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
             yield "data: [DONE]\n\n"
         return generate_stream()
     else:
-        # Regular response
+        # Keep the text format for the CLI. The inspection UI only needs
+        # messages, without parsing translated labels or rendering the request body.
         return {
+            **({"prepared_messages": messages} if llm == "debug-bypass" else {}),
             "id": "chatcmpl-123",
             "object": "chat.completion",
             "created": 1694268762,

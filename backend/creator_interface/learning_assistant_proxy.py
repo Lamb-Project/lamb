@@ -216,6 +216,10 @@ async def proxy_assistant_chat(
             access_keys.refuse(db_manager, key, assistant_id)
             raise HTTPException(403, detail="This assistant is unavailable.")
 
+        if body.get("debug_bypass"):
+            from lamb.teacher_access import require_inspection
+            require_inspection(auth, assistant_id)
+
         # 5. Extract chat persistence parameters
         chat_id = body.pop("chat_id", None)  # Remove from body before passing to LLM
         persist_chat = body.pop("persist_chat", True)  # Default to persisting

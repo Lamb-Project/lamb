@@ -1,11 +1,7 @@
-"""Teachers read their activity's conversations in Creator and LEGATUS (access design of 13 December 2026).
+"""An explicit assistant share and a verified course role are independent.
 
-Decisions 11, 13, 14 and 37, and Juanan's finding of the same day: a second instructor of the
-course, with a Creator account and the assistant shared, read the conversations on the LTI
-dashboard and was refused by LEGATUS. Now the activity's instructor reads that activity's
-conversations in Creator too, whoever owns the assistant; never those of another course that
-uses the same assistant, nor the owner's own Creator chats; and the access lapses 180 days
-after the last entry into the activity as instructor.
+Both teachers can read an explicitly shared tutor in Creator. An instructor
+without a share reads only their own activities. Neither view identifies students.
 """
 import json
 from pathlib import Path
@@ -72,21 +68,29 @@ def listed(place, who):
     return answer.status_code, ({c["id"] for c in answer.json()["chats"]} if answer.status_code == 200 else set())
 
 
-def test_the_second_instructor_reads_that_course_and_nothing_else(place):
-    status, ids = listed(place, "second")
-    first, second = place["courses"]["first course"][1], place["courses"]["second course"][1]
-    assert status == 200
-    assert first in ids and second not in ids and place["creator_chat"] not in ids
-    detail = place["client"].get(f"/creator/analytics/assistant/{place['tutor']}/chats/{first}", headers=place["people"]["second"][1])
-    assert detail.status_code == 200 and "A question in the first course" in detail.text
-    assert "Ana Student" not in detail.text            # confidential by default: no author
-    for other in (second, place["creator_chat"]):
-        refused = place["client"].get(f"/creator/analytics/assistant/{place['tutor']}/chats/{other}", headers=place["people"]["second"][1])
-        assert refused.status_code == 404
+def test_explicit_share_and_teaching_access_are_independent(place):
+    db, people = place["db"], place["people"]
+    first, second = [course[1] for course in place["courses"].values()]
+    other = people["second"][0]["id"]
+    headers, tutor = people["second"][1], place["tutor"]
+    base = f"/creator/analytics/assistant/{tutor}/chats/"
+    assert listed(place, "second") == (200, {first, second, place["creator_chat"]})
+    for cid in (first, second, place["creator_chat"]):
+        detail = place["client"].get(base + cid, headers=headers)
+        assert detail.is_success and detail.json()["user"] == dict(id=None, name=None, email=None)
+        assert "Ana Student" not in detail.text
+    assert db.unshare_assistant(tutor, other)
+    try:
+        assert listed(place, "second") == (200, {first})
+        for cid in (second, place["creator_chat"]):
+            assert place["client"].get(base + cid, headers=headers).status_code == 404
+        assert place["client"].get(base + first, headers=headers).is_success
+    finally:
+        assert db.share_assistant(tutor, other, people["owner"][0]["id"])
 
 
 def test_imported_history_follows_the_activity_even_with_two_assistant_owners(place, tmp_path):
-    """Two assistant reports, one confidential transcript, no new readers."""
+    """Both owners see the whole anonymous exchange. They have separate dashboards."""
     db, client, people = place["db"], place["client"], place["people"]
     p, tag = db.table_prefix, uuid.uuid4().hex[:8]
     teacher, headers = people["second"]
@@ -151,13 +155,13 @@ def test_imported_history_follows_the_activity_even_with_two_assistant_owners(pl
         # The assistant is shared with the teacher. Its owner doesn't teach this class.
         owner_headers = people[who][1]
         listing = client.get(f"{url}/chats", headers=owner_headers)
-        assert listing.status_code == 200 and listing.json()["chats"] == []
-        assert client.get(f"{url}/chats/{cid}", headers=owner_headers).status_code == 404
-        context = client.get(f"{url}/analysis-context", headers=owner_headers)
-        assert context.status_code == 200 and "First answer" not in context.text and "Second answer" not in context.text
+        assert listing.status_code == 200 and [chat["id"] for chat in listing.json()["chats"]] == [cid]
+        for path in (f"chats/{cid}", "analysis-context"):
+            answer = client.get(f"{url}/{path}", headers=owner_headers)
+            assert answer.is_success and "First answer" in answer.text and "Second answer" in answer.text
+            assert "Confidential Learner" not in answer.text
 
-    # A verified instructor can read both parts, including the other teacher's assistant.
-    # Only the activity's own setting can reveal the author's name.
+    # A verified instructor can also read a course through the other assistant.
     instructor, instructor_headers = people["owner"]
     with closing(db.get_connection()) as c, c:
         c.execute(f"INSERT INTO {p}activity_instructors VALUES (?,?,?)",
@@ -167,25 +171,25 @@ def test_imported_history_follows_the_activity_even_with_two_assistant_owners(pl
     assert response.status_code == 200 and "Confidential Learner" not in response.text
     with closing(db.get_connection()) as c, c:
         c.execute(f"UPDATE {p}lti_activities SET identify_chat_originator=1 WHERE id=?", (activity["id"],))
-    # Creator keeps its organization-wide anonymization setting even in a named activity.
+    # Enabling names on the LTI dashboard does not enable them in Creator or LEGATUS.
     assert client.get(detail, headers=instructor_headers).json()["user"]["name"] is None
     named = client.get(f"/creator/analytics/assistant/{tutors['colleague']}/analysis-context", headers=instructor_headers)
     assert named.status_code == 200
     [record] = named.json()["conversations"]
-    assert record["chat_id"] == cid and record["originator"] == "Confidential Learner"
+    assert record["chat_id"] == cid and "originator" not in record and "Confidential Learner" not in named.text
     with closing(db.get_connection()) as c, c:
         c.execute(f"DELETE FROM {p}activity_instructors WHERE activity_id=? AND creator_user_id=?",
                   (activity["id"], instructor["id"]))
     assert client.get(detail, headers=instructor_headers).status_code == 403
     own_detail = f"/creator/analytics/assistant/{tutors['owner']}/chats/{cid}"
-    assert client.get(own_detail, headers=instructor_headers).status_code == 404
+    assert client.get(own_detail, headers=instructor_headers).status_code == 200
 
 
 def test_legatus_analysis_follows_the_same_rule(place):
     context = place["client"].get(f"/creator/analytics/assistant/{place['tutor']}/analysis-context", headers=place["people"]["second"][1])
     assert context.status_code == 200
     text = context.text
-    assert "A question in the first course" in text and "A question in the second course" not in text
+    assert "A question in the first course" in text and "A question in the second course" in text
 
 
 def test_a_colleague_who_never_entered_reads_nothing(place):
@@ -199,7 +203,7 @@ def test_the_owner_still_reads_every_course_and_its_own_creator_chats(place):
     assert status == 200 and {place["courses"]["first course"][1], place["courses"]["second course"][1], place["creator_chat"]} <= ids
 
 
-def test_the_access_lapses_180_days_after_the_last_entry(place):
+def test_course_expiry_does_not_revoke_a_separate_share(place):
     db, p = place["db"], place["db"].table_prefix
     activity = place["courses"]["first course"][0]
     second = place["people"]["second"][0]
@@ -207,9 +211,12 @@ def test_the_access_lapses_180_days_after_the_last_entry(place):
     with closing(db.get_connection()) as c, c:
         c.execute(f"UPDATE {p}activity_instructors SET verified_at=? WHERE activity_id=? AND creator_user_id=?",
                   (stale, activity["id"], second["id"]))
+    assert listed(place, "second")[0] == 200
+    assert db.unshare_assistant(place["tutor"], second["id"])
     try:
         assert listed(place, "second")[0] == 403
     finally:
+        assert db.share_assistant(place["tutor"], second["id"], place["people"]["owner"][0]["id"])
         with closing(db.get_connection()) as c, c:
             c.execute(f"UPDATE {p}activity_instructors SET verified_at=? WHERE activity_id=? AND creator_user_id=?",
                       (int(time.time()), activity["id"], second["id"]))

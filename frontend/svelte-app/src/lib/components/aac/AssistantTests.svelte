@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import {
 		getScenarios, createScenario, deleteScenario,
-		runTests, getRuns, evaluateRun, getEvaluations
+		runTests, getRuns, evaluateRun, getEvaluations, inspectQuestion
 	} from '$lib/services/testService';
 	import { _ } from 'svelte-i18n';
 	import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
@@ -11,8 +11,8 @@
     import { executionText } from '$lib/utils/aacExecutionText';
     const evaluationLabels = $derived(executionText($locale));
 
-	/** @type {{ assistantId: number, onLaunchSkill?: (skill: string) => void }} */
-	let { assistantId, onLaunchSkill = () => {} } = $props();
+	/** @type {{ assistantId: number, readOnly?: boolean, onLaunchSkill?: (skill: string) => void }} */
+	let { assistantId, readOnly = false, onLaunchSkill = () => {} } = $props();
 
 	/** @type {Array} */
 	let scenarios = $state([]);
@@ -31,6 +31,25 @@
 	let newMessage = $state('');
 	let newType = $state('single_turn');
 	let newExpected = $state('');
+
+	let question = $state('');
+	let inspecting = $state(false);
+	let inspectError = $state(false);
+	/** @type {Array<{role: string, content: unknown}>} */
+	let prepared = $state([]);
+
+	async function preview() {
+		inspecting = true;
+		inspectError = false;
+		prepared = [];
+		try {
+			prepared = await inspectQuestion(assistantId, question);
+		} catch {
+			inspectError = true;
+		} finally {
+			inspecting = false;
+		}
+	}
 
 	// Evaluation form
 	let evaluatingRunId = $state(null);
@@ -77,7 +96,13 @@
 			if (!isMounted || run !== loadId) return;
 			[scenarios, runs, evaluations] = data;
 		} catch (e) {
-			if (isMounted && run === loadId) error = e instanceof Error ? e.message : String(e);
+			if (isMounted && run === loadId) {
+				scenarios = [];
+				runs = [];
+				evaluations = [];
+				prepared = [];
+				error = e instanceof Error ? e.message : String(e);
+			}
 		} finally {
 			if (isMounted && run === loadId) loading = false;
 		}
@@ -196,12 +221,36 @@
 	{#if loading}
 		<p class="text-gray-500">{$_('assistantTestCases.loading')}</p>
 	{:else}
+		<details class="rounded-lg border border-gray-200 bg-white p-4" data-testid="prompt-preview">
+			<summary class="cursor-pointer font-semibold text-gray-800">{$_('sharedActivity.inspect')}</summary>
+			<p class="my-2 text-sm text-gray-600">{$_('sharedActivity.inspectHelp')}</p>
+			<label class="block text-sm font-medium">
+				{$_('sharedActivity.question')}
+				<textarea class="my-2 block w-full rounded-md border-gray-300 text-sm" rows="2"
+					bind:value={question} disabled={inspecting} oninput={() => { prepared = []; inspectError = false; }}></textarea>
+			</label>
+			<button type="button" class="rounded-md border border-blue-200 bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-800 disabled:opacity-50"
+				disabled={!question.trim() || inspecting} onclick={preview}>
+				{inspecting ? $_('assistantTestCases.loading') : $_('sharedActivity.prepare')}
+			</button>
+			{#if inspectError}<p class="mt-2 text-red-700" role="alert">{$_('sharedActivity.inspectFailed')}</p>{/if}
+			<div aria-live="polite">
+				{#each prepared as message}
+					<div class="mt-3 rounded-md border-l-4 p-3 text-gray-900 {message.role === 'system' ? 'border-violet-500 bg-violet-50' : 'border-teal-500 bg-teal-50'}">
+						<strong class="text-sm">{message.role === 'system' ? $_('sharedActivity.instructions') : message.role === 'user' ? $_('sharedActivity.input') : message.role}</strong>
+						<div class="mt-1 whitespace-pre-wrap break-words text-sm">{typeof message.content === 'string' ? message.content : JSON.stringify(message.content, null, 2)}</div>
+					</div>
+				{/each}
+			</div>
+		</details>
+
 		<!-- Scenarios Section -->
 		<div>
 			<div class="flex items-center justify-between mb-3">
 				<h3 class="text-lg font-semibold text-gray-800">
 					{$_('assistantTestCases.title')} ({scenarios.length})
 				</h3>
+				{#if !readOnly}
 				<div class="flex gap-2">
 					<button
 						onclick={() => showAddForm = !showAddForm}
@@ -210,9 +259,10 @@
 						+ {$_('assistantTestCases.add')}
 					</button>
 				</div>
+				{/if}
 			</div>
 
-			{#if showAddForm}
+			{#if !readOnly && showAddForm}
 				<div data-aac-edit-form class="bg-gray-50 border rounded-lg p-4 mb-4 space-y-3">
 					<input bind:value={newTitle} aria-label={$_('assistantTestCases.caseTitle')} placeholder={$_('assistantTestCases.titlePrompt')}
 						class="w-full px-3 py-2 border rounded text-sm" />
@@ -250,7 +300,7 @@
 								<th class="px-4 py-2 text-left text-gray-600 font-medium">{$_('assistantTestCases.caseTitle')}</th>
 								<th class="px-4 py-2 text-left text-gray-600 font-medium">{$_('assistantTestCases.caseType')}</th>
 								<th class="px-4 py-2 text-left text-gray-600 font-medium">{$_('assistantTestCases.caseMessage')}</th>
-								<th class="px-4 py-2 text-right text-gray-600 font-medium">{$_('assistantTestCases.actions')}</th>
+								{#if !readOnly}<th class="px-4 py-2 text-right text-gray-600 font-medium">{$_('assistantTestCases.actions')}</th>{/if}
 							</tr>
 						</thead>
 						<tbody>
@@ -260,9 +310,12 @@
 									<td class="px-4 py-2">
 										<span class="px-2 py-0.5 rounded text-xs {(TYPE_BADGES[s.scenario_type] || TYPE_BADGES.single_turn).color}">{(TYPE_BADGES[s.scenario_type] || TYPE_BADGES.single_turn).label}</span>
 									</td>
-									<td class="px-4 py-2 text-gray-500 truncate max-w-[300px]">
-										{s.messages?.[0]?.content || ''}
+									<td class="px-4 py-2 text-gray-600 whitespace-pre-wrap break-words max-w-[300px]">
+										{#each s.messages || [] as message}
+											<div>{message.content}</div>
+										{/each}
 									</td>
+									{#if !readOnly}
 									<td class="px-4 py-2 text-right">
 										<button onclick={() => handleRunSingle(s.id, false)}
 											disabled={running}
@@ -275,12 +328,14 @@
 										<button onclick={() => handleDeleteScenario(s.id)} aria-label={$_('assistantTestCases.delete') + ' ' + s.title}
 											class="text-xs text-red-500 hover:underline">✕</button>
 									</td>
+									{/if}
 								</tr>
 							{/each}
 						</tbody>
 					</table>
 				</div>
 
+				{#if !readOnly}
 				<div class="flex gap-2 mt-3">
 					<button onclick={() => handleRunAll(false)}
 						disabled={running || scenarios.length === 0}
@@ -297,6 +352,7 @@
 						🤖 {$_('assistantTestCases.withAgent')}
 					</button>{/if}
 				</div>
+				{/if}
 			{/if}
 		</div>
 
@@ -326,7 +382,7 @@
 									{/if}
 								</div>
 								<div class="flex items-center gap-2">
-									{#if !evalResult}
+									{#if !readOnly && !evalResult}
 										<button onclick={(e) => { e.stopPropagation(); evaluatingRunId = run.id; }}
 											class="text-xs text-blue-600 hover:underline">
 											{$_('assistantTestCases.evaluate')}
@@ -364,7 +420,7 @@
 		{/if}
 
 		<!-- Evaluation Modal -->
-		{#if evaluatingRunId}
+		{#if !readOnly && evaluatingRunId}
 			<dialog open class="fixed inset-0 z-50 bg-transparent m-0 p-0 w-full h-full max-w-none max-h-none">
 				<div class="fixed inset-0 bg-black/30 flex items-center justify-center">
 					<form method="dialog" class="bg-white rounded-lg p-6 w-96 shadow-xl space-y-3"

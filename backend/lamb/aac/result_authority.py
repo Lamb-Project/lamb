@@ -44,7 +44,7 @@ def _require_analysis_sources(auth, assistant_id, command, payload):
     """Check all sources in the saved result, even for a pointer into just one row."""
     import sqlite3
     from fastapi import HTTPException
-    from creator_interface.analytics_router import analytics_service, get_anonymize_setting
+    from creator_interface.analytics_router import analytics_service
     from lamb.services.activity_analysis import AnalysisStore
 
     denied = 'Saved analysis sources changed or cannot be verified. Request a fresh analysis read.'
@@ -64,6 +64,8 @@ def _require_analysis_sources(auth, assistant_id, command, payload):
         elif command == 'analytics.analysis-context':
             if data['assistant_id'] != assistant_id or not isinstance(data['conversations'], list):
                 raise PermissionError(denied)
+            if any(ref.get('identified') for ref in data['evidence']):
+                raise PermissionError(denied)
             for chat in data['conversations']:
                 references.append({'source': chat['source'], 'chat_id': chat['chat_id'],
                                    'identified': bool(chat.get('originator'))})
@@ -71,27 +73,21 @@ def _require_analysis_sources(auth, assistant_id, command, payload):
                     (r['source'], r['chat_id']) for r in data['evidence']]:
                 raise PermissionError(denied)
         elif command in ('analytics.chats', 'analytics.chat-detail'):
-            anonymize = get_anonymize_setting(auth.organization)
             if command == 'analytics.chat-detail':
-                # The detail endpoint omits source. Only Creator chats have a user id.
                 user = data['user']
-                chats = [{'id': data['id'], 'source': 'activity' if user['id'] is None else 'lamb_internal',
+                # Older detail pages omitted source and used a null id for activity chats.
+                chats = [{'id': data['id'], 'source': data.get('source', 'activity'),
                           'user_id': user['id'], 'user_name': user.get('name'), 'user_email': user.get('email')}]
+                if data.get('originator'):
+                    raise PermissionError(denied)
             else:
                 chats = data['chats']
             if not isinstance(chats, list):
                 raise PermissionError(denied)
             for chat in chats:
-                named = bool(chat.get('user_name'))
-                if anonymize:
-                    user_id = chat.get('user_id')
-                    if chat.get('user_email') or (chat['source'] == 'activity' and (named or user_id)):
-                        raise PermissionError(denied)
-                    if chat['source'] == 'lamb_internal' and (user_id or named):
-                        if (not isinstance(user_id, str) or not user_id.startswith('Creator_')
-                                or not user_id[8:].isdecimal() or chat.get('user_name') != user_id):
-                            raise PermissionError(denied)
-                references.append({'source': chat['source'], 'chat_id': chat['id'], 'identified': named})
+                if any(chat.get(field) is not None for field in ('user_id', 'user_name', 'user_email', 'originator')):
+                    raise PermissionError(denied)
+                references.append({'source': chat['source'], 'chat_id': chat['id']})
         else:
             raise PermissionError(denied)
         if not analytics_service.for_auth(auth).can_read_references(assistant_id, references):
@@ -121,6 +117,11 @@ def require_current_authority(auth, origin, *, payload=None):
             if check_assistant_access_for_analytics(auth, resource['id']) != 'full':
                 raise PermissionError('Analysis evidence requires current full analytics access')
             _require_analysis_sources(auth, resource['id'], key, payload)
+            continue
+        if key in TEST_DETAILS or key in TEST_LISTS:
+            from lamb.teacher_access import can_inspect
+            if not can_inspect(auth, resource['id']):
+                raise PermissionError('Saved tests require current access to inspect this assistant')
             continue
         access = (auth.can_access_assistant(resource['id']) if expected == 'assistant'
                   else auth.can_access_kb(str(resource['id'])))
