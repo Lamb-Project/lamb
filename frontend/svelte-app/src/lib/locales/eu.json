@@ -12,7 +12,7 @@
     "lamb_internal": "Creator",
     "api": "API",
     "unknown": "Ezezaguna",
-    "calls": "Kanpoko aplikazioek {calls} dei egin dituzte irakasleen gakoekin. Horietatik {unsaved} deik ez dute historia gordeta.",
+    "calls": "Kanpoko APIak {calls} dei egin ditu irakasleen gakoekin · {unsaved} historia gorde gabe",
     "inspect": "Ikuskatu galdera bat",
     "inspectHelp": "Ikusi argibideak, galdera eta berreskuratutako pasarteak laguntzaileak prestatu bezala. Ez da erantzunik sortuko, ezta probarik edo elkarrizketarik gordeko ere.",
     "question": "Adibideko galdera",
@@ -1222,7 +1222,7 @@
     "exportFailed": "Ezin izan dira elkarrizketak deskargatu. Saiatu berriro.",
     "stats": {
       "chats": "txat",
-      "users": "erabiltzaile",
+      "users": "kontu ezagun",
       "messages": "mezu",
       "messagesPerChat": "mezu txat bakoitzeko"
     }

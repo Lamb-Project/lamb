@@ -12,7 +12,7 @@
     "lamb_internal": "Creator",
     "api": "API",
     "unknown": "Desconocido",
-    "calls": "Las aplicaciones externas hicieron {calls} llamadas con claves de docentes. De ellas, {unsaved} no tienen historial guardado.",
+    "calls": "{calls, plural, one {# llamada externa a la API} other {# llamadas externas a la API}} con claves de docentes · {unsaved} sin historial guardado",
     "inspect": "Inspeccionar una pregunta",
     "inspectHelp": "Consulta las instrucciones, la pregunta y los fragmentos recuperados tal como los prepara el asistente. No se genera ninguna respuesta ni se guarda una prueba o conversación.",
     "question": "Pregunta de ejemplo",
@@ -1221,9 +1221,9 @@
     "exporting": "Exportando…",
     "exportFailed": "No se han podido descargar las conversaciones. Vuelve a intentarlo.",
     "stats": {
-      "chats": "chats",
-      "users": "usuarios",
-      "messages": "mensajes",
+      "chats": "{n, plural, one {chat} other {chats}}",
+      "users": "{n, plural, one {cuenta conocida} other {cuentas conocidas}}",
+      "messages": "{n, plural, one {mensaje} other {mensajes}}",
       "messagesPerChat": "mensajes por chat"
     }
   },

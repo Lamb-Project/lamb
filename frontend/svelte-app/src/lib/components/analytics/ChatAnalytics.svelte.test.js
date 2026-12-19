@@ -33,7 +33,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 it('keeps conversations with matching ids separate and exports only the selected origin', async () => {
     const view = render(ChatAnalytics, { assistant });
     expect(await view.findByText('Class question')).toBeTruthy();
-    expect(view.getByText(/External apps made 3 calls/)).toBeTruthy();
+    expect(view.getByText(/3 external API calls/)).toBeTruthy();
     const waiting = Promise.withResolvers();
     vi.mocked(getChatDetail).mockReturnValueOnce(waiting.promise);
     await fireEvent.click(view.getByText('Class question'));
@@ -52,9 +52,25 @@ it('keeps conversations with matching ids separate and exports only the selected
     expect(exportAssistantChats).toHaveBeenCalledWith(8, expect.objectContaining({ source: 'api' }));
 });
 
+it('refreshes search while typing and never exports a stale selection', async () => {
+    const view = render(ChatAnalytics, { assistant });
+    await view.findByText('Class question');
+    await fireEvent.click(view.getByText('Click to expand'));
+    const search = view.getByLabelText('Search Content');
+    await fireEvent.input(search, { target: { value: 'sq' } });
+    await fireEvent.input(search, { target: { value: 'square' } });
+    const csv = view.getByRole('button', { name: /CSV/ });
+    expect(csv).toBeDisabled();
+    await waitFor(() => expect(csv).toBeEnabled());
+    expect(getAssistantChats).toHaveBeenCalledTimes(2);
+    expect(getAssistantChats).toHaveBeenLastCalledWith(8, expect.objectContaining({ searchContent: 'square' }));
+    await fireEvent.click(csv);
+    expect(exportAssistantChats).toHaveBeenCalledWith(8, expect.objectContaining({ searchContent: 'square' }));
+});
+
 it('loads counts without requesting transcripts or offering export in aggregate mode', async () => {
     const view = render(ChatAnalytics, { assistant, aggregateOnly: true });
-    expect(await view.findByText(/External apps made 3 calls/)).toBeTruthy();
+    expect(await view.findByText(/3 external API calls/)).toBeTruthy();
     expect(getAssistantChats).not.toHaveBeenCalled();
     expect(view.queryByRole('button', { name: /CSV/ })).toBeNull();
 });

@@ -12,7 +12,7 @@
     "lamb_internal": "Creator",
     "api": "API",
     "unknown": "Unknown",
-    "calls": "External apps made {calls} calls with teacher keys. Of these, {unsaved} have no saved history.",
+    "calls": "{calls, plural, one {# external API call} other {# external API calls}} with teacher keys · {unsaved} without saved history",
     "inspect": "Inspect a question",
     "inspectHelp": "See the instructions, your question and any retrieved passages as the assistant prepares them. No answer is generated and no test or conversation is saved.",
     "question": "Example question",
@@ -1221,9 +1221,9 @@
     "exporting": "Exporting…",
     "exportFailed": "Could not download the chats. Please try again.",
     "stats": {
-      "chats": "chats",
-      "users": "users",
-      "messages": "messages",
+      "chats": "{n, plural, one {chat} other {chats}}",
+      "users": "{n, plural, one {known account} other {known accounts}}",
+      "messages": "{n, plural, one {message} other {messages}}",
       "messagesPerChat": "messages per chat"
     }
   },

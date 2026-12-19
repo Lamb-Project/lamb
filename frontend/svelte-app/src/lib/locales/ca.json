@@ -12,7 +12,7 @@
     "lamb_internal": "Creator",
     "api": "API",
     "unknown": "Desconegut",
-    "calls": "Les aplicacions externes han fet {calls} crides amb claus de docents. D’aquestes, {unsaved} no tenen historial desat.",
+    "calls": "{calls, plural, one {# crida externa a l’API} other {# crides externes a l’API}} amb claus de docents · {unsaved} sense historial desat",
     "inspect": "Inspecciona una pregunta",
     "inspectHelp": "Consulta les instruccions, la pregunta i els fragments recuperats tal com els prepara l’assistent. No es genera cap resposta ni es desa cap prova o conversa.",
     "question": "Pregunta d’exemple",
@@ -1221,9 +1221,9 @@
     "exporting": "S’està exportant…",
     "exportFailed": "No s’han pogut baixar les converses. Torna-ho a provar.",
     "stats": {
-      "chats": "xats",
-      "users": "usuaris",
-      "messages": "missatges",
+      "chats": "{n, plural, one {xat} other {xats}}",
+      "users": "{n, plural, one {compte conegut} other {comptes coneguts}}",
+      "messages": "{n, plural, one {missatge} other {missatges}}",
       "messagesPerChat": "missatges per xat"
     }
   },

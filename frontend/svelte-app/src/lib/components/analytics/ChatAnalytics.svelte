@@ -64,6 +64,8 @@
     let showFilters = $state(false);
     const origins = ['activity', 'lamb_internal', 'api'];
     let requestId = 0;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let pendingFilter = $state();
     /** @param {ChatSummary} chat */
     const chatKey = chat => chat.source + ':' + chat.id;
     /** @param {string} source */
@@ -76,7 +78,7 @@
     
     // Derived values
     let assistantId = $derived(assistant?.id);
-    let assistantName = $derived(assistant?.name || 'Assistant');
+    let assistantName = $derived(assistant?.name?.replace(/^\d+_/, '') || 'Assistant');
     let hasActiveFilters = $derived(startDate || endDate || selectedSource || searchContent);
     // Only show timeline if we have at least 3 days with activity - otherwise it's not meaningful
     let hasTimelineData = $derived(
@@ -88,7 +90,10 @@
         if (assistantId) {
             untrack(() => loadData());
         }
-        return () => { requestId += 1; };
+        return () => {
+            requestId += 1;
+            clearTimeout(pendingFilter);
+        };
     });
     
     async function downloadChats() {
@@ -103,7 +108,16 @@
         }
     }
 
+    // Retain live filtering, but do not reload on every keystroke or
+    // export the previous selection while the new query is waiting.
+    function scheduleFilter() {
+        clearTimeout(pendingFilter);
+        pendingFilter = setTimeout(handleFilter, 250);
+    }
+
     async function loadData() {
+        clearTimeout(pendingFilter);
+        pendingFilter = undefined;
         const revision = ++requestId;
         loading = true;
         error = '';
@@ -262,17 +276,19 @@
                 <div class="flex items-center gap-1.5">
                     <span class="text-gray-400">💬</span>
                     <span class="font-semibold text-gray-900">{stats.total_chats}</span>
-                    <span class="text-gray-500">{$_('analytics.stats.chats')}</span>
+                    <span class="text-gray-500">{$_('analytics.stats.chats', { values: { n: stats.total_chats } })}</span>
                 </div>
+                {#if stats.unique_users > 0}
                 <div class="flex items-center gap-1.5">
                     <span class="text-gray-400">👥</span>
                     <span class="font-semibold text-gray-900">{stats.unique_users}</span>
-                    <span class="text-gray-500">{$_('analytics.stats.users')}</span>
+                    <span class="text-gray-500">{$_('analytics.stats.users', { values: { n: stats.unique_users } })}</span>
                 </div>
+                {/if}
                 <div class="flex items-center gap-1.5">
                     <span class="text-gray-400">✉️</span>
                     <span class="font-semibold text-gray-900">{stats.total_messages}</span>
-                    <span class="text-gray-500">{$_('analytics.stats.messages')}</span>
+                    <span class="text-gray-500">{$_('analytics.stats.messages', { values: { n: stats.total_messages } })}</span>
                 </div>
                 <div class="flex items-center gap-1.5 text-gray-500">
                     <span class="text-gray-400">⌀</span>
@@ -360,13 +376,14 @@
                                 type="text"
                                 id="content-search"
                                 bind:value={searchContent}
+                                oninput={scheduleFilter}
                                 placeholder="Search in chat messages..."
                                 class="flex-1 px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:ring-indigo-500 focus:border-indigo-500 bg-white"
                             />
                             <div class="flex gap-1">
                                 <button
                                     type="button"
-                                    onclick={() => searchContent += '%'}
+                                    onclick={() => { searchContent += '%'; scheduleFilter(); }}
                                     title="Insert wildcard (%) - matches any characters"
                                     class="px-2 py-1.5 text-xs bg-gray-100 hover:bg-gray-200 border border-gray-300 rounded text-gray-700"
                                 >
@@ -374,7 +391,7 @@
                                 </button>
                                 <button
                                     type="button"
-                                    onclick={() => searchContent += '_'}
+                                    onclick={() => { searchContent += '_'; scheduleFilter(); }}
                                     title="Insert single char wildcard (_) - matches one character"
                                     class="px-2 py-1.5 text-xs bg-gray-100 hover:bg-gray-200 border border-gray-300 rounded text-gray-700"
                                 >
@@ -398,7 +415,7 @@
                                 <input
                                     type="date"
                                     id="start-date"
-                                    bind:value={startDate}
+                                    bind:value={startDate} onchange={scheduleFilter}
                                     class="px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:ring-indigo-500 focus:border-indigo-500 bg-white"
                                 />
                             </div>
@@ -410,7 +427,7 @@
                                 <input
                                     type="date"
                                     id="end-date"
-                                    bind:value={endDate}
+                                    bind:value={endDate} onchange={scheduleFilter}
                                     class="px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:ring-indigo-500 focus:border-indigo-500 bg-white"
                                 />
                             </div>
@@ -444,7 +461,7 @@
         <div class="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden">
             <div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-200">
                 <h3 class="text-sm font-medium text-gray-700">Chat History</h3>
-                <button type="button" onclick={downloadChats} disabled={loading || exporting || !totalItems}
+                <button type="button" onclick={downloadChats} disabled={loading || !!pendingFilter || exporting || !totalItems}
                     class="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 disabled:opacity-50">
                     {exporting ? $_('analytics.exporting') : $_('analytics.exportCsv')}
                 </button>
