@@ -69,6 +69,20 @@ def command_context(key, args, kwargs, state):
 
 
 class SkillRouting:
+    def activity_scope_note(self, key, payload):
+        """A pack may remind the active analyst to settle scope after checking a scenario."""
+        if (key != 'learning-scenario.selected' or not payload.get('success') or payload.get('skill_loaded')
+                or (self.skill_state or {}).get('skill_id') != 'inspect-activity'):
+            return None
+        pack = getattr(self, 'pack', None)
+        if not pack:
+            return None
+        try:
+            note = pack.data('routing.yaml').get('ACTIVITY_SCOPE_NOTE')
+        except (OSError, ValueError, AttributeError):
+            return None
+        return note if isinstance(note, str) and note.strip() else None
+
     def announce_linked_context(self):
         """Expose a free-form session's linked target once, preserving prior bytes."""
         state = self.skill_state

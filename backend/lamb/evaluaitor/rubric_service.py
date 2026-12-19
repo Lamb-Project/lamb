@@ -74,6 +74,42 @@ def get_user_organization(user: Dict[str, Any]) -> Dict[str, Any]:
 
 # Business Logic Functions
 
+def prepare_new_rubric(title: str, description: str, metadata: Dict[str, Any],
+                       criteria: List[Dict[str, Any]], scoring_type: str, max_score: float) -> Dict[str, Any]:
+    """Build and check the same new rubric for a plan preview and for the Creator write."""
+    for position, criterion in enumerate(criteria):
+        if not isinstance(criterion, dict):
+            raise ValueError(f"Criterion {position} must be a JSON object")
+        levels = criterion.get("levels")
+        if isinstance(levels, list) and not all(isinstance(level, dict) for level in levels):
+            raise ValueError(f"Criterion {position} levels must be JSON objects")
+    # Prepare full rubric data
+    now = datetime.now().isoformat()
+
+    # Ensure criteria have IDs (auto-generate if missing)
+    criteria_with_ids = ensure_criterion_ids(criteria)
+
+    full_rubric_data = {
+        "rubricId": title.lower().replace(" ", "-") + "-" + str(int(datetime.now().timestamp())),
+        "title": title,
+        "description": description,
+        "metadata": {
+            **metadata,
+            "createdAt": now,
+            "modifiedAt": now
+        },
+        "criteria": criteria_with_ids,
+        "scoringType": scoring_type,
+        "maxScore": max_score
+    }
+
+    # Validate rubric structure
+    is_valid, error_msg = RubricValidator.validate_rubric_structure(full_rubric_data)
+    if not is_valid:
+        raise ValueError(f"Invalid rubric structure: {error_msg}")
+    return full_rubric_data
+
+
 def create_rubric_logic(
     title: str,
     description: str,
@@ -106,30 +142,7 @@ def create_rubric_logic(
     try:
         db_manager = RubricDatabaseManager()
         
-        # Prepare full rubric data
-        now = datetime.now().isoformat()
-        
-        # Ensure criteria have IDs (auto-generate if missing)
-        criteria_with_ids = ensure_criterion_ids(criteria)
-        
-        full_rubric_data = {
-            "rubricId": title.lower().replace(" ", "-") + "-" + str(int(datetime.now().timestamp())),
-            "title": title,
-            "description": description,
-            "metadata": {
-                **metadata,
-                "createdAt": now,
-                "modifiedAt": now
-            },
-            "criteria": criteria_with_ids,
-            "scoringType": scoring_type,
-            "maxScore": max_score
-        }
-
-        # Validate rubric structure
-        is_valid, error_msg = RubricValidator.validate_rubric_structure(full_rubric_data)
-        if not is_valid:
-            raise ValueError(f"Invalid rubric structure: {error_msg}")
+        full_rubric_data = prepare_new_rubric(title, description, metadata, criteria, scoring_type, max_score)
 
         # Create rubric
         result = db_manager.create_rubric(

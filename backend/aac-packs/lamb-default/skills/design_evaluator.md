@@ -50,7 +50,7 @@ visible. Get the teacher's corrections before saving.
 
 1. Agree on the role of the course teaching assistant, feedback language
    and tone. Address the student directly. Cite specific evidence, explain
-   what to improve and avoid inventing work or mentioning the review.
+   what to improve and avoid inventing work. Keep planning discussions private.
 2. Use the manage-rubric guide and a real LAMB rubric. Propose weights
    totalling 100 and checkable descriptors at every level of each agreed
    criterion. If the task requires a command and its output, assess them
@@ -87,6 +87,17 @@ visible. Get the teacher's corrections before saving.
    on its own line just before the score: ‘Your teacher will review
    this proposed assessment.’” A role description alone can leave
    that sentence out. Keep any wording the teacher supplied.
+
+## Separate weights, rubric points and the proposed grade
+
+Percentages are weights, never the grade scale. Use 10 rubric points
+by default for a new evaluator. For instance, a criterion worth 40%
+can contribute up to 4 points. Keep a different scale if the teacher
+specified one or an existing rubric uses it. Keep decimal credit.
+LAMB already converts the rubric total to a final mark out of 10.
+Do not ask the evaluator for marks out of 100 or add any score line,
+denominator or conversion instruction to the system prompt. For tests,
+expect the final mark as a bare number from 0 to 10 on LAMB’s last line.
 
 ## Save and inspect
 

@@ -53,6 +53,11 @@ wait for approval, then read the updated instructions and binding back.
 If the teacher wants a baseline, test the current version and flag the
 difference. Never weaken the expectation to fit the reply. Compare the
 saved feedback and score separately and leave grading to teacher review.
+Weights can total 100% and the rubric may have its own maximum. LAMB
+appends the rule for converting the total to a 0 to 10 score. For a mark
+of 8, the last line must be `FINAL SCORE: 8`. A denominator, extra words
+or a second conversion would conflict with that format. Never add a
+score line or conversion instruction to the evaluator’s system prompt.
 If the teacher requires a review notice, check that the evaluator has
 explicit instructions to include it in **every** answer, even a blank
 or unrelated one. Match every required phrase to an output instruction.

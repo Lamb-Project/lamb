@@ -334,6 +334,11 @@ class AutoWork:
         refusal = plan_step_refusal(key, help_requested)
         if refusal:
             raise ValueError(refusal)
+        # Values supplied by an earlier step are only known at execution.
+        # Let the normal server validation handle those once they exist.
+        if key == 'rubric.create' and not any(REF.fullmatch(t) for t in shlex.split(command)):
+            from lamb.aac.liteshell.commands import check_new_rubric
+            check_new_rubric(args[0], kwargs)
         if key == 'test.run' and not any(k in kwargs for k in ('case', 'scenario', 's')):
             raise ValueError('Plan test runs need --case ID or --case @earlier_step.id; list cases first. This freezes the selected set.')
         if key == 'test.run':

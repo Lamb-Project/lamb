@@ -908,6 +908,16 @@ def _rubric_form(current, changes):
     return form
 
 
+def check_new_rubric(title, options):
+    """Validate a concrete plan step locally without creating anything or editing its inputs."""
+    from lamb.evaluaitor.rubric_service import prepare_new_rubric
+
+    form = _rubric_form({}, {**options, 'title': title})
+    metadata = {'subject': form['subject'], 'gradeLevel': form['gradeLevel']}
+    prepare_new_rubric(form['title'], form['description'], metadata, json.loads(form['criteria']),
+                       form['scoringType'], float(form['maxScore']))
+
+
 @register("rubric.create")
 async def rubric_create(ctx, args, kwargs):
     """Create rubric: rubric create TITLE --criteria JSON [--description TEXT] [--max-score N]. Server validates levels and weights. Use @step.id for --rubric-id."""

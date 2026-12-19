@@ -17,6 +17,12 @@ Criteria is a full replacement array: retain every criterion/level/ID the user d
 Read the saved rubric again and explain the actual criteria, levels and scoring. Bind it to an assistant with --rag-processor rubric_rag --rubric-id ID --rubric-format markdown and the prompt template {user_input}, nothing else: LAMB adds the rubric at the end of the system prompt, followed by the instruction for the final score line. Put the assignment and every other instruction in the system prompt; do not write a score line yourself. Read back the assistant configuration. Use test-and-evaluate to assess strong, weak and partial sample submissions, storing runs and justified evaluations. A generated response is not proof that a rubric was saved or bound.
 
 
+For a Supervised Assessment evaluator, the criterion weights total 100%.
+Use a 10-point rubric unless the teacher wants another scale. Give each
+criterion **and** each of its levels a short, concrete description.
+LAMB supplies the format and the 0 to 10 scale for the final proposed
+mark. Keep competing score instructions out of the evaluator prompt.
+
 ## Complete create example
 
 This example has one criterion and three nonempty levels. Adapt its content to the user's approved rubric, keep unique criterion/level IDs, and ensure normal new weights total 100. Never omit level descriptions or use a level label as its description without considering the actual assessment.
