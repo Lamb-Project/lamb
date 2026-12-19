@@ -4,6 +4,9 @@
 export function assessmentMessage(error, translate) {
 	const message = error instanceof Error ? error.message : '';
 	const status = error instanceof Error && 'status' in error ? error.status : null;
+	const code = error instanceof Error && 'code' in error ? error.code : null;
+	if (code === 'assessment_closed') return translate('fileEval.interface.closed');
+	if (code === 'pdf_too_large') return translate('fileEval.interface.tooLarge');
 	if (status === 401) return translate('fileEval.interface.expired');
 	if (status === 403) return translate('fileEval.interface.launch');
 	if (typeof status === 'number' && status >= 500) return translate('fileEval.interface.unavailable');

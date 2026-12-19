@@ -1,4 +1,5 @@
 <script>
+	import { parseDeadline } from '$lib/services/deadline.js';
 	import ReleasedGrade from '$lib/ReleasedGrade.svelte';
 	import { onMount } from 'svelte';
 	import { _, locale } from 'svelte-i18n';
@@ -28,19 +29,6 @@
 	let success = $state('');
 	let codeCopied = $state(false);
 
-	/** Unix seconds, ms, or ISO date string → Date | null */
-	/** @param {import('$lib/services/assessment').Deadline} deadline */
-	function parseDeadline(deadline) {
-		if (deadline == null || deadline === '') return null;
-		if (typeof deadline === 'number') {
-			const ms = deadline > 1e12 ? deadline : deadline * 1000;
-			const d = new Date(ms);
-			return Number.isNaN(d.getTime()) ? null : d;
-		}
-		const d = new Date(deadline);
-		return Number.isNaN(d.getTime()) ? null : d;
-	}
-
 	/** @param {import('$lib/services/assessment').Deadline} deadline */
 	function formatDeadlineLong(deadline) {
 		const d = parseDeadline(deadline);
@@ -62,9 +50,11 @@
 
 	/** @param {import('$lib/services/assessment').Deadline} deadline */
 	function isDeadlinePast(deadline) {
+		if (activityView?.activity_info?.deadline_needs_review) return false;
+		if (closed) return true;
 		const d = parseDeadline(deadline);
 		if (!d) return false;
-		return Date.now() > d.getTime();
+		return Date.now() >= d.getTime();
 	}
 
 	function isGroupActivity() {
@@ -102,6 +92,9 @@
 	/** @type {File | null} */
 	let selectedFile = $state(null);
 	let studentNote = $state('');
+	let closed = $state(false);
+	const uploadLimit = $derived.by(() => activityView?.activity_info?.upload_limit_bytes ?? 0);
+	const tooLarge = $derived.by(() => !!selectedFile && uploadLimit > 0 && selectedFile.size > uploadLimit);
 	let groupCodeInput = $state('');
 	let dragOver = $state(false);
 
@@ -120,6 +113,7 @@
 
 		try {
 			activityView = await getLearnerView(activityId);
+			closed = !!activityView.activity_info.submissions_closed;
 			const actLang = activityView?.setup_config?.language?.toLowerCase();
 			if (actLang && supportedLocales.includes(actLang)) {
 				setLocale(actLang);
@@ -149,7 +143,7 @@
 	function handleDrop(e) {
 		e.preventDefault();
 		dragOver = false;
-		if (e.dataTransfer?.files?.length) {
+		if (!closed && e.dataTransfer?.files?.length) {
 			selectedFile = e.dataTransfer.files[0];
 		}
 	}
@@ -162,7 +156,7 @@
 	}
 
 	async function handleUpload() {
-		if (!selectedFile) return;
+		if (closed || tooLarge || !selectedFile || uploading) return;
 		uploading = true;
 		error = '';
 		success = '';
@@ -181,7 +175,8 @@
 			selectedFile = null;
 			studentNote = '';
 		} catch (e) {
-			error = assessmentMessage(e, $_);
+			if (e instanceof Error && 'code' in e && e.code === 'assessment_closed') closed = true;
+			else error = assessmentMessage(e, $_);
 		}
 		uploading = false;
 	}
@@ -195,7 +190,7 @@
 	};
 
 	async function handleJoinGroup() {
-		if (!groupCodeInput.trim()) return;
+		if (closed || joining || !groupCodeInput.trim()) return;
 		joining = true;
 		error = '';
 		try {
@@ -212,7 +207,8 @@
 		} catch (e) {
 			const code = e instanceof Error && 'code' in e && typeof e.code === 'string' ? e.code : '';
 			const key = code && joinErrorI18nMap[code];
-			error = key ? $_(key) : (assessmentMessage(e, $_));
+			if (code === 'assessment_closed') closed = true;
+			else error = key ? $_(key) : assessmentMessage(e, $_);
 		}
 		joining = false;
 	}
@@ -283,6 +279,20 @@
 					<p class="text-gray-400 italic text-sm">{$_('fileEval.upload.noDescription')}</p>
 				{/if}
 			</div>
+
+			{#if !closed && activityView?.activity_info?.deadline_needs_review}
+				<p role="status" class="mb-4 text-sm text-gray-700">{$_('fileEval.interface.deadlineUnknown')}</p>
+			{/if}
+			{#if closed}
+				<div role="status" class="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950" data-submissions-closed>
+					{$_('fileEval.interface.closed')}
+					<button class="ml-2 underline" onclick={loadView}>{$_('fileEval.interface.checkDeadline')}</button>
+				</div>
+			{:else if uploadLimit > 0 && !isGroupMemberOnly()}
+				<p class="mb-4 text-sm text-gray-700" data-pdf-limit>
+					{$_('fileEval.interface.pdfLimit', { values: { limit: formatFileSize(uploadLimit) } })}
+				</p>
+			{/if}
 
 			<!-- Group banner -->
 			{#if isGroupActivity() && maxGroupSize() !== null}
@@ -460,7 +470,7 @@
 						<h2 class="text-lg font-semibold text-gray-900">
 							{$_('fileEval.upload.sectionGroupSubmission')}
 						</h2>
-						{#if activityView?.activity_info?.deadline}
+						{#if activityView?.activity_info?.deadline != null && activityView.activity_info.deadline !== '' && !activityView.activity_info.deadline_needs_review}
 							<p class="mt-1 text-sm flex items-center gap-2">
 								<span class="font-medium text-gray-600">{$_('fileEval.upload.deadlineLabel')}:</span>
 								<span class="{isDeadlinePast(activityView.activity_info.deadline) ? 'text-red-600 font-medium' : 'text-green-600'}">
@@ -489,12 +499,15 @@
 						{#if selectedFile}
 							<p class="text-lg font-medium text-gray-800">{selectedFile.name}</p>
 							<p class="text-sm text-gray-500">{formatFileSize(selectedFile.size)}</p>
+							{#if tooLarge}
+								<p role="alert" class="mt-1 text-sm text-red-700">{$_('fileEval.interface.tooLarge')}</p>
+							{/if}
 						{:else}
 							<svg class="mx-auto mb-2 h-10 w-10 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
 							<p class="text-gray-500">{$_('fileEval.upload.dropzone')}</p>
 							<p class="mt-1 text-xs text-gray-400">{$_('fileEval.upload.formats')}</p>
 						{/if}
-						<input type="file" class="mt-3" onchange={handleFileSelect} accept=".pdf,application/pdf" />
+						<input type="file" disabled={closed} class="mt-3" onchange={handleFileSelect} accept=".pdf,application/pdf" />
 					</div>
 
 					<label for="student-note-leader-replace" class="mb-1 block text-sm font-medium text-gray-700">
@@ -510,7 +523,7 @@
 
 					<button
 						onclick={handleUpload}
-						disabled={!selectedFile || uploading}
+						disabled={closed || tooLarge || !selectedFile || uploading}
 						class="mt-4 w-full rounded-lg bg-blue-600 px-6 py-3 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
 					>
 						{uploading ? $_('fileEval.upload.submitting') : $_('fileEval.upload.submit')}
@@ -524,7 +537,7 @@
 				<div class="bg-white rounded-xl shadow-sm border p-6">
 					<div class="mb-5">
 						<h2 class="text-lg font-semibold text-gray-900">{$_('fileEval.upload.sectionGroupSubmission')}</h2>
-						{#if activityView?.activity_info?.deadline}
+						{#if activityView?.activity_info?.deadline != null && activityView.activity_info.deadline !== '' && !activityView.activity_info.deadline_needs_review}
 							<p class="mt-1 text-sm flex items-center gap-2">
 								<span class="font-medium text-gray-600">{$_('fileEval.upload.deadlineLabel')}:</span>
 								<span class="{isDeadlinePast(activityView.activity_info.deadline) ? 'text-red-600 font-medium' : 'text-green-600'}">
@@ -557,12 +570,15 @@
 								{#if selectedFile}
 									<p class="font-medium text-gray-800">{selectedFile.name}</p>
 									<p class="text-xs text-gray-500">{formatFileSize(selectedFile.size)}</p>
+									{#if tooLarge}
+										<p role="alert" class="mt-1 text-sm text-red-700">{$_('fileEval.interface.tooLarge')}</p>
+									{/if}
 								{:else}
 									<svg class="mx-auto mb-2 h-8 w-8 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
 									<p class="text-sm text-gray-500">{$_('fileEval.upload.dropzone')}</p>
 									<p class="mt-1 text-xs text-gray-400">{$_('fileEval.upload.formats')}</p>
 								{/if}
-								<input type="file" class="mt-3 text-sm" onchange={handleFileSelect} accept=".pdf,application/pdf" />
+								<input type="file" disabled={closed} class="mt-3 text-sm" onchange={handleFileSelect} accept=".pdf,application/pdf" />
 							</div>
 
 							<label for="student-note-leader" class="block text-sm font-medium text-gray-700 mb-1">
@@ -578,7 +594,7 @@
 
 							<button
 								onclick={handleUpload}
-								disabled={!selectedFile || uploading}
+								disabled={closed || tooLarge || !selectedFile || uploading}
 								class="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
 							>
 								{uploading ? $_('fileEval.upload.submitting') : $_('fileEval.upload.submitCreateGroup')}
@@ -594,7 +610,7 @@
 								{$_('fileEval.upload.groupCodeLabel')}
 							</label>
 							<input
-								id="join-code-input"
+								id="join-code-input" disabled={closed}
 								type="text"
 								class="w-full rounded-lg border border-gray-200 px-4 py-2.5 font-mono uppercase tracking-widest text-sm mb-1"
 								placeholder={$_('fileEval.interface.groupExample')}
@@ -605,7 +621,7 @@
 
 							<button
 								onclick={handleJoinGroup}
-								disabled={joining || !groupCodeInput.trim()}
+								disabled={closed || joining || !groupCodeInput.trim()}
 								class="w-full rounded-lg bg-green-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50"
 							>
 								{joining ? $_('fileEval.upload.joining') : $_('fileEval.upload.joinGroup')}
@@ -660,7 +676,7 @@
 						<h2 class="text-lg font-semibold text-gray-900">
 							{$_('fileEval.upload.sectionIndividualSubmission')}
 						</h2>
-						{#if activityView?.activity_info?.deadline}
+						{#if activityView?.activity_info?.deadline != null && activityView.activity_info.deadline !== '' && !activityView.activity_info.deadline_needs_review}
 							<p class="mt-1 text-sm flex items-center gap-2">
 								<span class="font-medium text-gray-600">{$_('fileEval.upload.deadlineLabel')}:</span>
 								<span class="{isDeadlinePast(activityView.activity_info.deadline) ? 'text-red-600 font-medium' : 'text-green-600'}">
@@ -692,12 +708,15 @@
 						{#if selectedFile}
 							<p class="text-lg font-medium text-gray-800">{selectedFile.name}</p>
 							<p class="text-sm text-gray-500">{formatFileSize(selectedFile.size)}</p>
+							{#if tooLarge}
+								<p role="alert" class="mt-1 text-sm text-red-700">{$_('fileEval.interface.tooLarge')}</p>
+							{/if}
 						{:else}
 							<svg class="mx-auto mb-2 h-10 w-10 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
 							<p class="text-gray-500">{$_('fileEval.upload.dropzone')}</p>
 							<p class="mt-1 text-xs text-gray-400">{$_('fileEval.upload.formats')}</p>
 						{/if}
-						<input type="file" class="mt-3" onchange={handleFileSelect} accept=".pdf,application/pdf" />
+						<input type="file" disabled={closed} class="mt-3" onchange={handleFileSelect} accept=".pdf,application/pdf" />
 					</div>
 
 					<label for="student-note-individual" class="mb-1 block text-sm font-medium text-gray-700">
@@ -713,7 +732,7 @@
 
 					<button
 						onclick={handleUpload}
-						disabled={!selectedFile || uploading}
+						disabled={closed || tooLarge || !selectedFile || uploading}
 						class="mt-4 w-full rounded-lg bg-blue-600 px-6 py-3 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
 					>
 						{uploading ? $_('fileEval.upload.submitting') : $_('fileEval.upload.submit')}

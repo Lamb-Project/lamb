@@ -38,6 +38,10 @@ def activity(request, tmp_path, monkeypatch):
                      (json.dumps({'submission_type': 'individual'}),))
         conn.execute("INSERT INTO T_lti_activities VALUES (2,?,'two','https://fixture.invalid')",
                      (json.dumps({'submission_type': 'group', 'max_group_size': 3}),))
+        conn.execute("ALTER TABLE T_lti_activities ADD COLUMN organization_id INTEGER DEFAULT 1")
+        conn.execute("ALTER TABLE T_lti_activities ADD COLUMN status TEXT DEFAULT 'active'")
+        conn.execute("CREATE TABLE T_organizations(id INTEGER PRIMARY KEY, slug TEXT, config TEXT)")
+        conn.execute("INSERT INTO T_organizations VALUES(1, 'lamb', '{}')")
         for sql in migrations.MIGRATION_SQL:
             conn.execute(sql.format(table_prefix='T_'))
         migrate(conn.cursor(), 'T_')

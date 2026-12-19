@@ -55,6 +55,9 @@ interface ActivityView {
 		org_name?: string;
 		lms_origin?: string;
 		deadline?: Deadline;
+		submissions_closed?: boolean;
+		deadline_needs_review?: boolean;
+		upload_limit_bytes?: number;
 		is_owner: boolean;
 		creator_access?: { creator_user_id: number; organization_name?: string; user_name: string }[];
 		created_at?: string | number;

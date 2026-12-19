@@ -66,6 +66,7 @@ def test_upload_accepts_pdf_only_and_refuses_everything_else_before_saving(filen
     app = FastAPI()
     app.include_router(routes.router)
     service = Mock()
+    service.submission_limit.return_value = 2 * 1024 * 1024
     payload = {"lti_type": "file_eval", "lti_activity_id": 7, "lti_resource_link_id": "paper",
                "lti_user_email": "student@example.test"}
     with (patch.object(routes, "_decode_jwt", return_value=payload), patch.object(routes, "_service", service),
@@ -85,6 +86,7 @@ def test_upload_passes_a_real_pdf_on_to_storage(filename):
     app = FastAPI()
     app.include_router(routes.router)
     service = Mock()
+    service.submission_limit.return_value = 2 * 1024 * 1024
     service.create_submission.return_value = {"file_submission": {"id": 1, "file_name": filename}}
     payload = {"lti_type": "file_eval", "lti_activity_id": 7, "lti_resource_link_id": "paper",
                "lti_user_email": "student@example.test"}
