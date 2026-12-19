@@ -71,6 +71,27 @@ If filters are enabled, a missing scenario still returns 409 asking for a new
 conversation, to avoid silently drawing new random values. Existing retained
 prompts and realized scenarios are never overwritten by this compatibility path.
 
+### When an answer stops
+
+The classroom saves the question while the answer is being written. Opening
+the chat during this interval returns `answer_pending: true`. If the connection
+drops, the chat checks the saved conversation before offering a retry. **Check
+saved answer** repeats only that read. It never submits the question again.
+
+* **Stop** keeps any answer text already received and marks it incomplete. A
+  transport that ends without a completion marker can also leave an interrupted
+  answer. A question with no answer remains visible if the learner stopped it.
+* **Provider failure** restores the previous student or API conversation. The
+  draft and uploaded files are available for a deliberate retry in the student
+  tab. The failed exchange stays out of the next model request. The call log
+  records the failure. An upstream refusal returns 502, a timeout 504. After an
+  HTTP stream starts, look for the error event and the absence of a success
+  marker. Ollama uses the configured timeout for connection and read inactivity
+  while streaming, so a long answer can continue while data arrives.
+* **Creator tests** retain the teacher's question and any actual answer text.
+  Incomplete replies carry a warning in the reopened transcript. The warning
+  and provider diagnostics stay out of subsequent model requests.
+
 ## Calls without a saved conversation ID
 
 A fresh single-turn completion works without an ID, including enabled filters.

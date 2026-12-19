@@ -136,7 +136,7 @@ async def test_ollama_outbound(monkeypatch, model, preset, expected, stream):
     seen = []
 
     class Reply:
-        def post(self, url, json):
+        def post(self, url, json, *, timeout=None):
             assert url.endswith("/api/chat")
             seen.append(json)
             return self

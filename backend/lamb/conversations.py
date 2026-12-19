@@ -7,9 +7,9 @@ own index of whose conversation is whose: the student chat in ``activity_convers
 an outside application in its own store. The core answers only to the key a conversation
 belongs to; the application answers for its participants (Juanan's internal interface).
 
-A question is stored when it arrives, before the model is called, so that an answer the
-student stops, or that fails, leaves the question on record; a partial answer is kept and
-marked as interrupted.
+The question is pending while the model answers. Stopping a reply retains the question
+and marks any partial answer as interrupted. A rejected request or provider failure
+restores the draft and unsent files, keeping the failed exchange out of subsequent prompts.
 """
 import base64
 import hashlib
@@ -26,6 +26,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 
 from lamb.completions.provider_error import ProviderFailure
+from lamb.completions.stream_text import ErrorEvent, ReplyText
 
 from lamb.native_chat import (historical_file_id, message_text, normalize_file_parts, pack,
                               selected_line, selected_messages, validate_prefix)
@@ -457,9 +458,8 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
     ("delta", text) while the answer arrives, then ("done", None) or ("error", "interrupted").
 
     ``guard(c, p, row)`` runs inside the same transaction as the checks, for the application's
-    own conditions (whose conversation, archived, rate). The question is on record from the
-    moment this returns; an answer that is stopped or fails is kept as far as it came, marked
-    interrupted.
+    own conditions (whose conversation, archived, rate). A student stop preserves the
+    partial answer. Explicit provider failures restore the previous conversation.
     """
     import sqlite3
     from lamb.completions.conversation_state import Conversation
@@ -542,16 +542,27 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
         said = await run_in_threadpool(what_was_said) if attached else what_was_said()
         answer = await run_lamb_assistant({"messages": said, "stream": True},
                                           assistant_id, conversation=Conversation("core", row["id"], str(key.id)), key=key)
-        if getattr(answer, "status_code", 500) != 200 or not hasattr(answer, "body_iterator"):
+        status = getattr(answer, "status_code", 500)
+        if status >= 500:
+            raise ProviderFailure(timeout=status == 504)
+        if status != 200 or not hasattr(answer, "body_iterator"):
             raise HTTPException(502, "The assistant could not answer")
+    except ProviderFailure as problem:
+        settle(rejected=True)
+        if receipt is not None:
+            receipt.failure = ProviderFailure(timeout=problem.status == 504)
+
+        async def rejected_turn():
+            yield ("error", "interrupted")
+
+        return rejected_turn()
     except BaseException:
         settle()
         raise
 
     async def events():
         # A consumer may stop before the first byte or between any two deltas.
-        pieces, pending = [], b""
-        terminal = incomplete = False
+        reply = ReplyText()
         outcome, detail = "interrupted", None
         rejection = None
         renewed = NOW()
@@ -566,32 +577,21 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
                     if not changed:
                         raise RuntimeError("The conversation now has another writer")
                     renewed = now
-                pending += chunk if isinstance(chunk, bytes) else chunk.encode("utf-8")
-                while b"\n" in pending:
-                    raw, pending = pending.split(b"\n", 1)
-                    if not raw.startswith(b"data:"):
-                        continue
-                    payload = raw[5:].strip()
-                    if payload == b"[DONE]":
-                        terminal = True
-                        continue
-                    data = json.loads(payload)
-                    if data.get("error"):
-                        raise RuntimeError("The assistant returned an error")
-                    choices = data.get("choices") or []
-                    if choices:
-                        finish = choices[0].get("finish_reason")
-                        if finish is not None:
-                            terminal = True
-                            incomplete |= finish != "stop"
-                        value = (choices[0].get("delta") or {}).get("content")
-                        if isinstance(value, str) and value:
-                            pieces.append(value)
-                            yield ("delta", value)
-            if terminal and any(piece.strip() for piece in pieces) and not incomplete and not pending.strip():
+                for value in reply.feed(chunk):
+                    yield ("delta", value)
+            if reply.complete:
                 outcome = "completed"
         except ImageInputRejected:
             outcome, detail = "refused", ImageInputRejected.code
+        except ErrorEvent as event:
+            if event.refused:
+                outcome, detail = "refused", ImageInputRejected.code
+            else:
+                failure = ProviderFailure(timeout=event.timeout)
+                outcome, detail = "failed", failure.code
+                rejection = failure.code
+                if receipt is not None:
+                    receipt.failure = failure
         except Exception as problem:
             # Store only real deltas, never a provider diagnostic masquerading as a reply.
             outcome, detail = "failed", type(problem).__name__
@@ -602,7 +602,7 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
                     receipt.failure = ProviderFailure(timeout=problem.status == 504)
         finally:
             try:
-                if not settle("".join(pieces), interrupted=outcome != "completed", rejected=bool(rejection)):
+                if not settle(reply.text, interrupted=outcome != "completed", rejected=bool(rejection)):
                     outcome, detail = "interrupted", "writer_replaced"
             except Exception as problem:
                 logger.error("Could not save an assistant reply (%s)", type(problem).__name__)

@@ -211,7 +211,14 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
 
     def open_chat():
         session = _get_ollama_session(base_url)
-        return session.post(f"{base_url.rstrip('/')}/api/chat", json=payload)
+        url = f"{base_url.rstrip('/')}/api/chat"
+        if stream:
+            # Progress resets the read timeout. A slow but steadily answering
+            # model should not lose the entire turn at a fixed wall-clock limit.
+            delay = app_config.OLLAMA_REQUEST_TIMEOUT
+            return session.post(url, json=payload, timeout=aiohttp.ClientTimeout(
+                total=None, connect=delay, sock_read=delay))
+        return session.post(url, json=payload)
 
     if stream:
         usage = _Result(resolved_model)
