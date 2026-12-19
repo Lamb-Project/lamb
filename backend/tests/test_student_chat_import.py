@@ -569,34 +569,62 @@ class ChatImportTests(unittest.TestCase):
         self.assertEqual(self.command("--apply")["imported"], 1)
         self.assertEqual(self.command("--apply")["already_imported"], 1)
 
-    def test_multi_assistant_history_retains_each_prompt_only_under_a_common_owner(
-        self,
-    ):
+    def two_assistants_in_activity(self):
         with sqlite3.connect(self.new) as c:
             c.execute("UPDATE X_assistants SET owner='teacher-a'")
             c.execute("INSERT INTO X_assistants VALUES (8,9,'teacher-b')")
             c.execute("INSERT INTO X_lti_activity_assistants VALUES (1,8)")
         self.graph["models"].append("lamb_assistant.8")
-        self.graph["history"]["messages"]["c"]["model"] = "lamb_assistant.8"
+        history = self.graph["history"]
+        messages = history["messages"]
+        messages["c"].update(model="lamb_assistant.7", childrenIds=["d"])
+        messages["d"] = dict(id="d", parentId="c", childrenIds=["e"], role="user", content="follow-up")
+        messages["e"] = dict(id="e", parentId="d", childrenIds=[], role="assistant",
+                             model="lamb_assistant.8", content="second answer")
+        history["currentId"] = "e"
         with sqlite3.connect(self.old) as c:
             c.execute("UPDATE chat SET chat=?", (json.dumps(self.graph),))
             c.execute(
                 "INSERT INTO lamb_prompt_filter_states VALUES ('one',8,'origin',9,'second instructions','{}')"
             )
-        self.assertEqual(
-            self.command("--apply", status=2)["review_multiple_assistant_owners"], 1
-        )
-        with sqlite3.connect(self.new) as c:
-            self.assertEqual(
-                c.execute("SELECT COUNT(*) FROM X_conversations").fetchone()[0], 0
-            )
-            c.execute("UPDATE X_assistants SET owner='teacher-a' WHERE id=8")
+
+    def test_activity_keeps_one_history_when_assistants_have_different_owners(self):
+        self.two_assistants_in_activity()
+        source = self.old.read_bytes()
+        destination = self.new.read_bytes()
+        self.assertEqual(self.command()["would_import"], 1)
+        self.assertEqual(self.new.read_bytes(), destination)
         self.assertEqual(self.command("--apply")["imported"], 1)
+        self.assertEqual(self.command("--apply")["already_imported"], 1)
+        self.assertEqual(self.old.read_bytes(), source)
         with sqlite3.connect(self.new) as c:
-            cid, key, aid = c.execute(
-                "SELECT id,key_id,assistant_id FROM X_conversations"
-            ).fetchone()
+            [(cid, key, aid, raw)] = c.execute(
+                "SELECT id,key_id,assistant_id,chat FROM X_conversations"
+            ).fetchall()
             self.assertEqual(aid, 8)
+            self.assertEqual(
+                [m["content"] for m in selected_messages(json.loads(raw))],
+                ["question", "selected", "follow-up", "second answer"],
+            )
+            self.assertEqual(
+                c.execute("SELECT id,origin,activity_id,organization_id FROM X_access_keys").fetchall(),
+                [(key, "activity", 1, 9)],
+            )
+            self.assertEqual(
+                c.execute("SELECT conversation_id,activity_user_id FROM X_activity_conversations").fetchall(),
+                [(cid, 11)],
+            )
+            # Both assistant reports reference the one activity conversation.
+            self.assertEqual(
+                c.execute(
+                    "SELECT id,user_id,activity_id,assistant_id FROM X_activity_chat_reports ORDER BY assistant_id"
+                ).fetchall(),
+                [(cid, 11, 1, 7), (cid, 11, 1, 8)],
+            )
+            self.assertEqual(
+                c.execute("SELECT id,owner FROM X_assistants ORDER BY id").fetchall(),
+                [(7, "teacher-a"), (8, "teacher-b")],
+            )
             self.assertEqual(
                 c.execute(
                     "SELECT assistant_id,owner,system_prompt FROM X_conversation_prompts ORDER BY assistant_id"
@@ -609,6 +637,40 @@ class ChatImportTests(unittest.TestCase):
                 ).fetchall(),
                 [(cid, 7), (cid, 8)],
             )
+
+    def test_each_earlier_assistant_must_belong_to_the_same_activity_and_organization(self):
+        self.two_assistants_in_activity()
+        with sqlite3.connect(self.new) as c:
+            c.execute("INSERT INTO X_lti_activities (id,organization_id) VALUES (2,9)")
+            c.execute("UPDATE X_lti_activity_assistants SET activity_id=2 WHERE assistant_id=7")
+        for flags in ([], ["--apply"]):
+            self.assertEqual(self.command(*flags, status=2)["review_assistant_binding_needs_review"], 1)
+        with sqlite3.connect(self.new) as c:
+            c.execute("UPDATE X_lti_activity_assistants SET activity_id=1 WHERE assistant_id=7")
+            c.execute("UPDATE X_assistants SET organization_id=10 WHERE id=7")
+        self.assertEqual(self.command("--apply", status=2)["review_assistant_binding_needs_review"], 1)
+        with sqlite3.connect(self.new) as c:
+            c.execute("UPDATE X_assistants SET organization_id=9,owner='' WHERE id=7")
+        self.assertEqual(self.command("--apply", status=2)["review_unknown_assistant_owner"], 1)
+        with sqlite3.connect(self.new) as c:
+            c.execute("UPDATE X_assistants SET owner='teacher-b' WHERE id=7")
+            for table in ("conversations", "conversation_assistants", "activity_conversations",
+                          "conversation_prompts", "chat_imports"):
+                self.assertEqual(c.execute(f"SELECT count(*) FROM X_{table}").fetchone()[0], 0)
+        self.assertEqual(self.command("--apply")["imported"], 1)
+
+    def test_different_owners_do_not_relax_the_participant_or_prompt_checks(self):
+        self.two_assistants_in_activity()
+        with sqlite3.connect(self.new) as c:
+            c.execute("INSERT INTO X_lti_activity_users (id,activity_id,owi_user_id) VALUES (12,1,'origin')")
+        self.assertEqual(self.command("--apply", status=2)["review_ambiguous_participant"], 1)
+        with sqlite3.connect(self.new) as c:
+            c.execute("UPDATE X_lti_activity_users SET owi_user_id='other' WHERE id=12")
+        with sqlite3.connect(self.old) as c:
+            c.execute("UPDATE lamb_prompt_filter_states SET owner='other' WHERE assistant_id=7")
+        self.assertEqual(self.command("--apply", status=2)["review_prompt_state_binding_needs_review"], 1)
+        with sqlite3.connect(self.new) as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM X_conversations").fetchone()[0], 0)
 
     def test_paired_snapshot_restore_and_tamper_detection(self):
         tool = CLI.with_name("snapshot_student_chat.py")

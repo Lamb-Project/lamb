@@ -8,6 +8,10 @@ uses the same assistant, nor the owner's own Creator chats; and the access lapse
 after the last entry into the activity as instructor.
 """
 import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
 import time
 import uuid
 from contextlib import closing
@@ -79,6 +83,102 @@ def test_the_second_instructor_reads_that_course_and_nothing_else(place):
     for other in (second, place["creator_chat"]):
         refused = place["client"].get(f"/creator/analytics/assistant/{place['tutor']}/chats/{other}", headers=place["people"]["second"][1])
         assert refused.status_code == 404
+
+
+def test_imported_history_follows_the_activity_even_with_two_assistant_owners(place, tmp_path):
+    """Two assistant reports, one confidential transcript, no new readers."""
+    db, client, people = place["db"], place["client"], place["people"]
+    p, tag = db.table_prefix, uuid.uuid4().hex[:8]
+    teacher, headers = people["second"]
+    org = teacher["organization_id"]
+    tutors = {}
+    for who in ("owner", "colleague"):
+        owner = people[who][0]
+        aid = db.add_assistant(Assistant(
+            name=f"{who}-{tag}", organization_id=org, owner=owner["email"], api_callback="{}",
+            description="", system_prompt="Teach.", prompt_template="{user_input}",
+            pre_retrieval_endpoint="", post_retrieval_endpoint="", RAG_endpoint="", RAG_Top_k=0, RAG_collections="",
+        ))
+        db.share_assistant(aid, teacher["id"], owner["id"])
+        tutors[who] = aid
+    activity = LtiActivityManager().configure_activity(
+        f"joint-{tag}", org, list(tutors.values()), teacher["email"],
+        activity_name="Joint seminar", chat_visibility_enabled=True,
+    )
+    uid = db.create_lti_activity_user(
+        activity["id"], f"student-{tag}@lti.invalid", user_name="learner",
+        user_display_name="Confidential Learner", lms_user_id=f"learner-{tag}",
+    )
+    with closing(db.get_connection()) as c, c:
+        c.execute(f"UPDATE {p}lti_activity_users SET owi_user_id=? WHERE id=?", (tag, uid))
+
+    old = tmp_path / "webui.db"
+    first, last = [f"lamb_assistant.{aid}" for aid in tutors.values()]
+    messages = {
+        "q": dict(id="q", parentId=None, childrenIds=["a"], role="user", content="First question"),
+        "a": dict(id="a", parentId="q", childrenIds=["r"], role="assistant", model=first, content="First answer"),
+        "r": dict(id="r", parentId="a", childrenIds=["b"], role="user", content="Second question"),
+        "b": dict(id="b", parentId="r", childrenIds=[], role="assistant", model=last, content="Second answer"),
+    }
+    chat = {"models": [first, last], "history": {"currentId": "b", "messages": messages}}
+    with closing(sqlite3.connect(old)) as c, c:
+        c.execute("CREATE TABLE chat(id TEXT PRIMARY KEY, user_id, title, chat, archived, created_at, updated_at)")
+        c.execute("INSERT INTO chat VALUES (?,?,?,?,0,100,101)", (tag, tag, "Seminar", json.dumps(chat)))
+    script = Path(__file__).resolve().parents[1] / "scripts" / "migrate_student_chats.py"
+    for expected in ("imported", "already_imported"):
+        result = subprocess.run(
+            [sys.executable, str(script), "--webui-db", str(old), "--lamb-db", db.db_path,
+             "--prefix", p, "--source-id", tag, "--apply"],
+            capture_output=True, text=True,
+        )
+        assert result.returncode == 0, (result.stderr, result.stdout)
+        assert json.loads(result.stdout)[expected] == 1
+    with closing(db.get_connection()) as c:
+        [(cid,)] = c.execute(
+            f"SELECT conversation_id FROM {p}activity_conversations WHERE activity_user_id=?", (uid,)
+        ).fetchall()
+
+    for who, aid in tutors.items():
+        url = f"/creator/analytics/assistant/{aid}"
+        listing = client.get(f"{url}/chats", headers=headers)
+        assert listing.status_code == 200 and [chat["id"] for chat in listing.json()["chats"]] == [cid]
+        assert "Confidential Learner" not in listing.text
+        for path in (f"chats/{cid}", "analysis-context"):
+            answer = client.get(f"{url}/{path}", headers=headers)
+            assert answer.status_code == 200
+            assert "First answer" in answer.text and "Second answer" in answer.text
+            assert "Confidential Learner" not in answer.text
+        # The assistant is shared with the teacher. Its owner doesn't teach this class.
+        owner_headers = people[who][1]
+        listing = client.get(f"{url}/chats", headers=owner_headers)
+        assert listing.status_code == 200 and listing.json()["chats"] == []
+        assert client.get(f"{url}/chats/{cid}", headers=owner_headers).status_code == 404
+        context = client.get(f"{url}/analysis-context", headers=owner_headers)
+        assert context.status_code == 200 and "First answer" not in context.text and "Second answer" not in context.text
+
+    # A verified instructor can read both parts, including the other teacher's assistant.
+    # Only the activity's own setting can reveal the author's name.
+    instructor, instructor_headers = people["owner"]
+    with closing(db.get_connection()) as c, c:
+        c.execute(f"INSERT INTO {p}activity_instructors VALUES (?,?,?)",
+                  (activity["id"], instructor["id"], int(time.time())))
+    detail = f"/creator/analytics/assistant/{tutors['colleague']}/chats/{cid}"
+    response = client.get(detail, headers=instructor_headers)
+    assert response.status_code == 200 and "Confidential Learner" not in response.text
+    with closing(db.get_connection()) as c, c:
+        c.execute(f"UPDATE {p}lti_activities SET identify_chat_originator=1 WHERE id=?", (activity["id"],))
+    # Creator keeps its organization-wide anonymization setting even in a named activity.
+    assert client.get(detail, headers=instructor_headers).json()["user"]["name"] is None
+    named = client.get(f"/creator/analytics/assistant/{tutors['colleague']}/analysis-context", headers=instructor_headers)
+    assert named.status_code == 200
+    [record] = named.json()["conversations"]
+    assert record["chat_id"] == cid and record["originator"] == "Confidential Learner"
+    with closing(db.get_connection()) as c, c:
+        c.execute(f"DELETE FROM {p}activity_instructors WHERE activity_id=? AND creator_user_id=?",
+                  (activity["id"], instructor["id"]))
+    assert client.get(detail, headers=instructor_headers).status_code == 403
+    own_detail = f"/creator/analytics/assistant/{tutors['owner']}/chats/{cid}"
+    assert client.get(own_detail, headers=instructor_headers).status_code == 404
 
 
 def test_legatus_analysis_follows_the_same_rule(place):
@@ -169,7 +269,6 @@ def test_creator_catalogue_keeps_drafts_and_records_one_list_per_session(place, 
 
 
 def test_strict_catalogue_surfaces_storage_failure(place, monkeypatch):
-    import sqlite3
     db = place["db"]
     monkeypatch.setattr(db, "get_connection", lambda: sqlite3.connect(":memory:"))
     with pytest.raises(sqlite3.OperationalError):
