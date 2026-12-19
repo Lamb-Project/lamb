@@ -74,14 +74,22 @@ def require_owner(db, activity, payload):
 
 
 def valid_creator_token(db, payload):
-    """Recheck Creator bridge grants on every use; ordinary LTI tokens keep their contract."""
-    if 'activity_creator_id' not in payload:
+    """Match the live activity on each dashboard or assessment request.
+
+    Setup has no activity yet. A Creator bridge also depends on the current
+    account and its relationship with the activity.
+    """
+    bridge = "activity_creator_id" in payload
+    if not bridge and payload.get("lti_type") not in ("dashboard", "file_eval"):
         return True
-    activity = activity_by_id(db, payload.get('lti_activity_id'))
-    creator = creator_by_id(db, payload['activity_creator_id'])
-    return bool(activity and activity['status'] == 'active'
-                and payload.get('lti_resource_link_id') == activity['resource_link_id']
-                and relationship(db, activity, creator) in ('owner', 'instructor'))
+    activity = activity_by_id(db, payload.get("lti_activity_id"))
+    if (not activity or activity.get("status") != "active"
+            or payload.get("lti_resource_link_id") != activity.get("resource_link_id")):
+        return False
+    if not bridge:
+        return True
+    creator = creator_by_id(db, payload["activity_creator_id"])
+    return relationship(db, activity, creator) in ("owner", "instructor")
 
 
 def validate_assistants(db, activity, creator, assistant_ids, *, evaluator=False):
@@ -146,15 +154,20 @@ def _seen_on_lti11(scope):
     return isinstance(value, list) and len(value) == 2 and value[0] == '1.1'
 
 
-def record_launch(db, activity, payload, *, instructor=True):
+def record_launch(db, activity, payload, *, instructor=True, outcome_url=None):
     """Call only after an authenticated launch/setup, never with unsigned form identity."""
     if 'activity_creator_id' in payload:
         return
     origin, scope = launch_scope(db, activity['resource_link_id'], payload.get('lti_lms_instance', ''))
     accounts = creators_for_payload(db, payload) if instructor else []
     with closing(db.get_connection()) as conn, conn:
-        current = conn.execute(f'SELECT lms_origin, lms_scope FROM {db.table_prefix}lti_activities WHERE id=?', (activity['id'],)).fetchone()
-        recorded = (current[1] if current else '') or ''
+        conn.execute("BEGIN IMMEDIATE")
+        current = conn.execute(f"""SELECT lms_origin, lms_scope FROM {db.table_prefix}lti_activities
+            WHERE id=? AND resource_link_id=? AND status='active'""",
+            (activity["id"], activity["resource_link_id"])).fetchone()
+        if not current:
+            raise HTTPException(403, "This activity is no longer available")
+        recorded = current[1] or ""
         if recorded and not same_scope(recorded, scope, db):
             raise HTTPException(403, 'This activity belongs to another LMS installation')
         # That the installation was seen on LTI 1.1 stays on record when LTI 1.3 launches follow.
@@ -163,6 +176,11 @@ def record_launch(db, activity, payload, *, instructor=True):
                          (origin, scope, activity['id']))
         elif recorded:
             origin, scope = current[0] or origin, recorded
+        if outcome_url:
+            conn.execute(f'''UPDATE {db.table_prefix}lti_activities SET lis_outcome_service_url=?, updated_at=?
+                WHERE id=? AND lis_outcome_service_url IS NOT ?''',
+                (outcome_url, int(time.time()), activity["id"], outcome_url))
+            activity["lis_outcome_service_url"] = outcome_url
         for field in ('context_id', 'context_title'):
             value = payload.get('lti_' + field)
             if value:

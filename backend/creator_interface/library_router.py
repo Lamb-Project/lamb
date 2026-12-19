@@ -16,7 +16,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from lamb import library_import_limit
-from lamb.auth_context import AuthContext, get_auth_context
+from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_context
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.database_manager import LambDatabaseManager, LibraryStoreError
 
@@ -198,12 +198,11 @@ async def list_libraries(
     auth: AuthContext = Depends(get_auth_context),
 ):
     """List libraries accessible to the current user (owned + shared)."""
-    return {
-        "libraries": _db.get_accessible_libraries(
-            user_id=auth.user.get("id"),
-            organization_id=auth.organization.get("id"),
-        )
-    }
+    uid = auth.user["id"]
+    libraries = _db.get_accessible_libraries(user_id=uid, organization_id=auth.organization["id"])
+    if not allows_organization_shares(auth):
+        libraries = [item for item in libraries if item["owner_user_id"] == uid]
+    return {"libraries": libraries}
 
 
 @router.get("/{library_id}")

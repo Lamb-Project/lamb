@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse, Response
 from lamb.evaluaitor import rubric_service
 from lamb.evaluaitor.ai_generator import generate_rubric_ai
 from creator_interface.request_data import invalid, read_object, text_fields
-from lamb.auth_context import AuthContext, get_auth_context
+from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_context
 
 # Initialize security context for dependency injection
 security = HTTPBearer()
@@ -134,7 +134,8 @@ def list_public_rubrics(
     organization_id = auth.user.get("organization_id")
     if not organization_id:
         raise HTTPException(status_code=400, detail="User not associated with an organization")
-    return rubric_service.list_public_rubrics_logic(organization_id=organization_id, **query.model_dump())
+    return rubric_service.list_public_rubrics_logic(
+        organization_id=organization_id, include_organization=allows_organization_shares(auth), **query.model_dump())
 
 
 @router.get("/accessible")
@@ -157,7 +158,8 @@ def get_accessible_rubrics(
     try:
         return rubric_service.accessible_rubrics(
             auth.user["email"], organization_id, limit=limit, search=search, offset=offset,
-            sort_by=sort_by, sort_order=sort_order, page_info=page_info, selected_id=selected_id
+            sort_by=sort_by, sort_order=sort_order, page_info=page_info, selected_id=selected_id,
+            include_organization=allows_organization_shares(auth)
         )
     except HTTPException:
         raise

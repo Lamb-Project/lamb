@@ -18,6 +18,7 @@ class Workspace(AuthContext):
     session_digest: str
     expires_at: int
     creator_user_id: int | None
+    is_host_creator: bool = False
     created_id: str | None = None
     support_id: str | None = None
 
@@ -80,10 +81,11 @@ def resolve(db, token):
         raise expired()
     fingerprint = teams.digest(token)
     with teams.connection(db) as (c, p):
-        session = c.execute(f"""SELECT s.creator_user_id,s.lms_instance,s.expires_at,
+        session = c.execute(f"""SELECT s.creator_user_id,s.lms_instance,s.expires_at,personal.organization_id AS home_org,
             m.actor_key,m.team_id,m.kind,m.activity_id,m.display_name,u.user_email
             FROM {p}team_sessions s JOIN {p}team_members m ON m.id=s.member_id
             JOIN {p}Creator_users u ON u.id=m.team_id
+            LEFT JOIN {p}Creator_users personal ON personal.id=s.creator_user_id AND personal.enabled=1
             WHERE s.digest=? AND s.expires_at>? AND m.removed_at IS NULL""",
             (fingerprint, teams.now())).fetchone()
         if not session:
@@ -110,6 +112,7 @@ def resolve(db, token):
     return Workspace(user=user, token_payload={}, organization=org, organization_role="member",
                      features=(org.get("config") or {}).get("features") or {},
                      team=dict(member), session_digest=fingerprint, expires_at=session["expires_at"],
+                     is_host_creator=session["home_org"] == member["organization_id"],
                      creator_user_id=actor.user_id, support_id=support_id or None)
 
 

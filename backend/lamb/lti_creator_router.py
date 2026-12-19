@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, JSONResponse
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
+from lamb.lti_activity_manager import LtiActivityManager
 import hmac
 from lamb.lti_oauth import signing_key as oauth_signing_key
 import hashlib
@@ -222,6 +223,12 @@ async def lti_creator_launch(request: Request):
         except ValueError as exc:
             raise HTTPException(403, str(exc)) from exc
         
+        # LMS placement can change. Check the current course role on every launch,
+        # including a return by a teacher who already has a Creator account.
+        if not LtiActivityManager.is_instructor(post_data.get("roles", "")):
+            from lamb import lti_problem
+            return lti_problem.page(request, post_data, "not_instructor", 403)
+
         # Extract user identity from LTI
         lti_user_id = post_data.get("user_id")
         if not lti_user_id:

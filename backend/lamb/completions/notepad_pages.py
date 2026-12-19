@@ -45,7 +45,7 @@ def _index(book, selector):
     raise HTTPException(400, "A selected Notepad page is unavailable. Check its number or title.")
 
 
-def _load(cursor, prefix, org, owner, bindings):
+def _load(cursor, prefix, org, owner, bindings, include_shared):
     # The assistant owns the references. The person chatting must never choose
     # a document or acquire permission to browse a Creator's other documents.
     c = cursor.connection.cursor()
@@ -54,15 +54,16 @@ def _load(cursor, prefix, org, owner, bindings):
         WHERE organization_id=? AND user_email=? AND user_type='creator'""", (org, owner)).fetchone()
     if not user:
         raise HTTPException(404, "Notepad unavailable.")
-    return {alias: notepads.get(c, prefix, org, user[0], uid) for alias, uid in bindings.items()}
+    return {alias: notepads.get(c, prefix, org, user[0], uid, include_shared=include_shared)
+            for alias, uid in bindings.items()}
 
 
-def load(text, options, random_pattern, org, owner, cursor=None, prefix=""):
+def load(text, options, random_pattern, org, owner, cursor=None, prefix="", *, include_shared=True):
     if cursor is None:
         from lamb.database_manager import LambDatabaseManager
         with notepads.session(LambDatabaseManager()) as (c, p):
-            return load(text, options, random_pattern, org, owner, c, p)
-    books = _load(cursor, prefix, org, owner, options["notepads"])
+            return load(text, options, random_pattern, org, owner, c, p, include_shared=include_shared)
+    books = _load(cursor, prefix, org, owner, options["notepads"], include_shared)
     # Fail before drawing if *any* possible number is missing or a combination
     # could break the prompt limit. Do not retry until a convenient draw appears.
     remainder = MARKER.sub("", text)

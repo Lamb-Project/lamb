@@ -100,17 +100,21 @@ class LtiActivityManager:
 
     @staticmethod
     def is_instructor(roles_str: str) -> bool:
-        """Check if the LTI roles string indicates an instructor."""
+        """Recognize whole teaching roles in the comma-separated LTI 1.1 list."""
         if not roles_str:
             return False
-        roles_lower = roles_str.lower()
-        instructor_indicators = [
-            'instructor', 'teacher', 'contentdeveloper',
-            'administrator', 'teachingassistant',
-            'urn:lti:role:ims/lis/instructor',
-            'urn:lti:instrole:ims/lis/instructor',
-        ]
-        return any(indicator in roles_lower for indicator in instructor_indicators)
+        from lamb.lti13.protocol import INSTRUCTOR_ROLES
+        names = {"instructor", "teacher", "contentdeveloper", "administrator", "teachingassistant"}
+        for role in roles_str.split(","):
+            role = role.strip()
+            if role in INSTRUCTOR_ROLES:
+                return True
+            name = re.sub(r"^urn:lti:(?:role|instrole|sysrole):ims/lis/", "", role.lower())
+            if name in names or re.fullmatch(
+                r"instructor[/#](?:teachingassistant|lecturer|primaryinstructor|guestinstructor)", name
+            ):
+                return True
+        return False
 
     # =========================================================================
     # Instructor Identification
@@ -243,7 +247,7 @@ class LtiActivityManager:
         if to_add:
             self.db_manager.add_assistants_to_activity(activity_id, to_add)
 
-        self.db_manager.update_lti_activity(activity_id, status='active')
+        # Changing a class list must never reactivate a disabled activity.
         return to_add, to_remove
 
     # =========================================================================

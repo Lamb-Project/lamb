@@ -174,12 +174,19 @@ def authorize(db, token, endpoint, params):
             assistant = db.get_assistant_by_id_with_publication(assistant_id)
             if assistant and assistant["published"]:
                 raise HTTPException(403, "Ask the Team owner to unpublish this assistant first")
+    if "rubric_id" in params and not auth.is_host_creator:
+        from lamb.evaluaitor.rubric_database import RubricDatabaseManager
+        rubric = RubricDatabaseManager().get_rubric_by_id(params["rubric_id"], auth.user["email"])
+        if not rubric or rubric["owner_email"] != auth.user["email"]:
+            raise HTTPException(404, "Rubric unavailable")
     if "kb_id" in params:
         access = auth.can_access_kb(params["kb_id"])
         if access == "none":
             raise HTTPException(404, "Knowledge base unavailable")
         if access != "owner" and not (endpoint.endswith("/query") or endpoint == "GET /knowledgebases/kb/{kb_id}"):
             raise HTTPException(403, "Shared knowledge base is read only")
+        if access == "shared" and not auth.is_host_creator:
+            raise HTTPException(404, "Knowledge base unavailable")
     return auth
 
 

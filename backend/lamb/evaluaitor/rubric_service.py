@@ -261,7 +261,8 @@ def _rubric_page(scope, limit, offset, subject, grade_level, search, is_shared, 
 
 
 def accessible_rubrics(user_email: str, organization_id: int, *, limit: int, search: Optional[str],
-                       offset=0, sort_by="updated_at", sort_order="desc", page_info=False, selected_id=None):
+                       offset=0, sort_by="updated_at", sort_order="desc", page_info=False, selected_id=None,
+                       include_organization=True):
     """Assistant picker, with a compact combined page for new clients."""
     from lamb.list_query import page_data
 
@@ -269,15 +270,17 @@ def accessible_rubrics(user_email: str, organization_id: int, *, limit: int, sea
     if page_info:
         rows, total, selected = db.picker_page(
             user_email, organization_id, limit=limit, offset=offset, search=search, selected_id=selected_id,
-            sort_by=sort_by, sort_order=sort_order
+            sort_by=sort_by, sort_order=sort_order, include_organization=include_organization
         )
         result = page_data(rows, total, limit, offset, {"search": search}, sort_by, sort_order)
         return {**result, "selected": selected}
 
     # Older clients expect full records, up to limit per source and owned first.
     owned, _ = db.rubric_page(owner_email=user_email, limit=limit, filters={"search": search})
-    shared, _ = db.rubric_page(organization_id=organization_id, include_system_org=False,
-                               limit=limit, filters={"search": search})
+    shared = []
+    if include_organization:
+        shared, _ = db.rubric_page(organization_id=organization_id, include_system_org=False,
+                                   limit=limit, filters={"search": search})
     seen, rubrics = set(), []
     for row in owned + shared:
         if row["rubric_id"] not in seen:
@@ -301,11 +304,11 @@ def list_public_rubrics_logic(
     organization_id: int, limit: int = 10, offset: int = 0, subject: Optional[str] = None,
     grade_level: Optional[str] = None, search: Optional[str] = None, *,
     is_shared: Optional[bool] = None, sort_by: Optional[str] = None, sort_order: str = "desc",
-    page_info: bool = False
+    page_info: bool = False, include_organization: bool = True
 ) -> Dict[str, Any]:
     """List public templates from the organization and system gallery."""
-    return _rubric_page({"organization_id": organization_id}, limit, offset, subject, grade_level, search,
-                        is_shared, sort_by, sort_order, page_info)
+    scope = {"organization_id": organization_id, "include_organization": include_organization}
+    return _rubric_page(scope, limit, offset, subject, grade_level, search, is_shared, sort_by, sort_order, page_info)
 
 
 def delete_rubric_logic(rubric_id: str, user_email: str) -> bool:

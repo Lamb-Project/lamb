@@ -77,12 +77,12 @@ def validate_definition(metadata, system_prompt):
 
 
 def run_filters(text, items, *, owner=None, org=None, cursor=None, prefix="", assigned=None,
-                validate_only=False):
+                validate_only=False, include_shared=True):
     page = next((item for item in items if item["enabled"] and item["type"] == "page"), None)
     if page:
         random_enabled = any(item["enabled"] and item["type"] == "random" for item in items)
         books = notepad_pages.load(text, page["options"], RANDOM if random_enabled else None,
-                                   org, owner, cursor, prefix)
+                                   org, owner, cursor, prefix, include_shared=include_shared)
     if validate_only:
         return text
     for item in items:
@@ -103,7 +103,7 @@ def validated_items(metadata, text):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def check_notepads(body, editor, current=None):
+def check_notepads(body, editor, current=None, *, include_shared=True):
     """Verify access at save and again during the actual first turn."""
     metadata = body["api_callback"]
     if isinstance(metadata, str):
@@ -115,7 +115,8 @@ def check_notepads(body, editor, current=None):
     if any(item["enabled"] and item["type"] == "page" for item in items):
         if "{{PAGE" in (body.get("prompt_template") or ""):
             raise HTTPException(400, "Notepad pages belong in the system prompt only.")
-        run_filters(text, items, owner=editor["email"], org=editor.get("organization_id"), validate_only=True)
+        run_filters(text, items, owner=editor["email"], org=editor.get("organization_id"), validate_only=True,
+                    include_shared=include_shared)
         if current and current.owner != editor["email"]:
             # An administrator cannot bind a document only the administrator can read.
             run_filters(text, items, owner=current.owner, org=current.organization_id, validate_only=True)

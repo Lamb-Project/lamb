@@ -34,7 +34,8 @@ def _select(p):
                org.max_published_assistants AS org_default,
                (SELECT COUNT(*) FROM {p}assistants a
                 JOIN {p}assistant_publish pub ON pub.assistant_id=a.id
-                WHERE a.owner=u.user_email AND pub.oauth_consumer_name IS NOT NULL
+                WHERE a.owner=u.user_email AND a.organization_id=u.organization_id
+                  AND pub.oauth_consumer_name IS NOT NULL
                   AND pub.oauth_consumer_name != 'null') AS published
         FROM {p}Creator_users u
         LEFT JOIN {p}organization_roles r ON r.organization_id=u.organization_id AND r.user_id=u.id
@@ -95,6 +96,16 @@ def set_limit(c, p, organization_id, user_id, value):
         c.execute(f"""INSERT INTO {p}publication_limits
             (organization_id, creator_id, max_published_assistants) VALUES (?,?,?)""",
             (organization_id, user_id, value))
+
+
+def transfer_policy(c, p, source, destination, creator_id=None):
+    """Publication links keep working. New slots use the destination's policy."""
+    row = c.execute(f"""SELECT max_published_assistants FROM {p}publication_limits
+                        WHERE organization_id=? AND creator_id IS NULL""", (destination,)).fetchone()
+    count, = c.execute(f"""SELECT COUNT(*) FROM {p}publication_limits
+                           WHERE organization_id=? AND creator_id IS NOT NULL
+                             AND (? IS NULL OR creator_id=?)""", (source, creator_id, creator_id)).fetchone()
+    return {"destination_limit": row[0] if row else config.MAX_PUBLISHED_ASSISTANTS, "source_overrides": count}
 
 
 def organization(c, p, organization_id, offset=0, limit=50, search=""):

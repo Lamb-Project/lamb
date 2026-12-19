@@ -1,5 +1,6 @@
 """Operations that must see one locked snapshot of an organization transfer."""
 import json
+import time
 
 
 class MigrationConflict(ValueError):
@@ -24,6 +25,29 @@ def _has_chat(prefix, state):
                           AND CAST(c.{identity} AS TEXT)=s.owner)"""
 
 
+def _managed_session(prefix):
+    return f"""origin='creator_session' AND organization_id=?
+        AND owner_user_id IN (SELECT id FROM {prefix}Creator_users WHERE organization_id=?)"""
+
+
+def _active_keys(cursor, prefix, source):
+    """Count each live key once, even if several of its assistants are moving.
+
+    A source key, its owner and its assistants need not all have the same
+    organization. Temporary loss of a role or API access is not revocation.
+    """
+    rows = cursor.execute(f"""SELECT k.origin, COUNT(*) FROM {prefix}access_keys k
+        WHERE k.origin IN ('teacher','org_admin','system_admin') AND k.status='active'
+          AND (k.expires_at IS NULL OR k.expires_at=0 OR k.expires_at>=?)
+          AND (k.organization_id=?
+            OR k.owner_user_id IN (SELECT id FROM {prefix}Creator_users WHERE organization_id=?)
+            OR EXISTS (SELECT 1 FROM {prefix}access_key_assistants ak
+                JOIN {prefix}assistants a ON a.id=ak.assistant_id
+                WHERE ak.key_id=k.id AND a.organization_id=?))
+        GROUP BY k.origin""", (int(time.time()), source, source, source))
+    return {f"{origin}_keys": count for origin, count in rows}
+
+
 def retained_resources(cursor, prefix, source, *, preview=False):
     """Report source associations, including app extensions and rows without a foreign key.
 
@@ -46,6 +70,10 @@ def retained_resources(cursor, prefix, source, *, preview=False):
             condition = " OR ".join(f"{_quote(key)}=?" for key in sorted(keys))
             count, = cursor.execute(f"SELECT COUNT(*) FROM {table} WHERE {condition}",
                                     (source,) * len(keys)).fetchone()
+            if count and preview and name == prefix + "access_keys":
+                follows, = cursor.execute(f"SELECT COUNT(*) FROM {table} WHERE {_managed_session(prefix)}",
+                                          (source, source)).fetchone()
+                count -= follows
             if count and preview and name.startswith(prefix) and short in _CHAT_OWNERS:
                 follows, = cursor.execute(f"""SELECT count(*) FROM {table} AS s
                     JOIN {prefix}assistants a ON s.assistant_id=a.id
@@ -84,10 +112,13 @@ def _same_kb_server(cursor, prefix, source, target):
 
 def restrictions(cursor, prefix, source, target):
     """Distinguish source history from dependencies that a partial move would split."""
+    from lamb.publication_quotas import transfer_policy
+
     retained = retained_resources(cursor, prefix, source, preview=True)
     split = {"lti_activities", "token_dealer_activities", "creator_teams", "rubrics", "libraries",
              "library_items", "collections", "notepads"}
     blockers = {table: count for table, count in retained.items() if table.lower() in split}
+    blockers.update(_active_keys(cursor, prefix, source))
     # LMS identities are selected by (organization, LMS user), and the destination
     # may not have the same LMS registration. A blind update breaks this binding.
     accounts, = cursor.execute(f"""SELECT COUNT(*) FROM {prefix}Creator_users
@@ -98,7 +129,8 @@ def restrictions(cursor, prefix, source, target):
     kbs, = cursor.execute(f"SELECT COUNT(*) FROM {prefix}kb_registry WHERE organization_id=?", (source,)).fetchone()
     if kbs and not _same_kb_server(cursor, prefix, source, target):
         blockers["kb_server_mismatch"] = kbs
-    result = {"retained_resources": retained, "blocking_resources": blockers, "can_migrate": not blockers}
+    result = {"retained_resources": retained, "blocking_resources": blockers, "can_migrate": not blockers,
+              "publication_policy": transfer_policy(cursor, prefix, source, target)}
     if blockers:
         result["error"] = "Source contains resources that cannot move with their owners. Review the migration preview."
     return result
@@ -163,7 +195,8 @@ def move_named(cursor, prefix, source, target, slug, strategy, now, *, templates
     return moved, renamed, skipped
 
 
-def transfer(cursor, prefix, source, target, slug, strategy, preserve_admin_roles, delete_source, now):
+def transfer(cursor, prefix, source, target, slug, strategy, preserve_admin_roles, delete_source, now,
+             *, publication_policy=None):
     """Called inside a single transaction. Recheck mutable preconditions after acquiring the write lock."""
     cursor.execute("BEGIN IMMEDIATE")
     if source == target or strategy not in ("rename", "fail", "skip"):
@@ -177,10 +210,15 @@ def transfer(cursor, prefix, source, target, slug, strategy, preserve_admin_role
     plan = restrictions(cursor, prefix, source, target)
     if not plan["can_migrate"]:
         raise MigrationConflict(plan["error"])
+    if publication_policy is not None and publication_policy != plan["publication_policy"]:
+        raise MigrationConflict("Publication limits changed. Review the migration preview again.")
     if delete_source and plan["retained_resources"]:
         raise MigrationConflict("Some records must stay in the source organization. No resources moved.")
 
     sizes, conflicts, warnings = {}, {}, []
+    # Only managed sessions follow a Creator. Their ids keep the chat history intact.
+    cursor.execute(f"UPDATE {prefix}access_keys SET organization_id=? WHERE {_managed_session(prefix)}",
+                   (target, source, source))
     cursor.execute(f"UPDATE {prefix}Creator_users SET organization_id=?, updated_at=? WHERE organization_id=?",
                    (target, now, source))
     sizes["users"] = cursor.rowcount

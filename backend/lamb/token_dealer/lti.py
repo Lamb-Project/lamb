@@ -67,7 +67,7 @@ def _linked_activity(db, activity):
     if not activity or activity['status'] != 'active':
         raise HTTPException(404, 'Activity not found')
     unified = db.get_lti_activity_by_resource_link(activity['resource_link_id'])
-    if (not unified or unified.get('activity_type') != 'llm_access'
+    if (not unified or unified.get('status') != 'active' or unified.get('activity_type') != 'llm_access'
             or unified.get('organization_id') != activity['organization_id']):
         raise HTTPException(404, 'Activity not found')
     return unified

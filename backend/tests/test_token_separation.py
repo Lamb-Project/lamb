@@ -76,8 +76,10 @@ def test_file_evaluation_accepts_only_its_own_tokens():
 
 
 def test_file_evaluation_binds_every_role_to_the_token_activity():
-    student = {'lti_type': 'file_eval', 'lti_activity_id': 7}
-    file_eval._assert_activity(student, 7)
+    student = {'lti_type': 'file_eval', 'lti_activity_id': 7, 'lti_resource_link_id': 'paper'}
+    with patch.object(file_eval.activity_access, 'activity_by_id',
+                      return_value={'status': 'active', 'resource_link_id': 'paper'}):
+        file_eval._assert_activity(student, 7)
     for payload, activity in ((student, 8), ({'lti_type': 'file_eval'}, 7)):
         with pytest.raises(HTTPException) as refused:
             file_eval._assert_activity(payload, activity)

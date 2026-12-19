@@ -276,6 +276,7 @@ class LambDatabaseManager:
             # Get table counts
             cursor.execute(f"""
                 SELECT COUNT(*) FROM {self.table_prefix}Creator_users
+                WHERE COALESCE(auth_provider,'password')!='team'
             """)
             stats['user_count'] = cursor.fetchone()[0]
             
@@ -1252,6 +1253,7 @@ class LambDatabaseManager:
                 # Count resources
                 cursor.execute(f"""
                     SELECT COUNT(*) FROM {self.table_prefix}Creator_users WHERE organization_id = ?
+                      AND COALESCE(auth_provider,'password')!='team'
                 """, (source_org_id,))
                 user_count = cursor.fetchone()[0]
 
@@ -1646,7 +1648,8 @@ class LambDatabaseManager:
     def migrate_organization_comprehensive(self, source_org_id: int, target_org_id: int,
                                            source_org_slug: str, conflict_strategy: str = "rename",
                                            preserve_admin_roles: bool = False,
-                                           delete_source: bool = False) -> Dict[str, Any]:
+                                           delete_source: bool = False,
+                                           publication_policy: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
         """Move resources and optionally retire an empty source in one transaction."""
         connection = self.get_connection()
         if not connection:
@@ -1654,7 +1657,8 @@ class LambDatabaseManager:
         try:
             with connection:
                 return transfer(connection.cursor(), self.table_prefix, source_org_id, target_org_id,
-                                source_org_slug, conflict_strategy, preserve_admin_roles, delete_source, int(time.time()))
+                                source_org_slug, conflict_strategy, preserve_admin_roles, delete_source, int(time.time()),
+                                publication_policy=publication_policy)
         finally:
             connection.close()
 
@@ -1746,7 +1750,8 @@ class LambDatabaseManager:
             for key, table in (('users_count', f"{self.table_prefix}Creator_users"),
                                ('assistants_count', self._get_table_name('assistants')),
                                ('collections_count', f"{self.table_prefix}kb_registry")):
-                cursor.execute(f"SELECT COUNT(*) FROM {table} WHERE organization_id = ?", (organization_id,))
+                people = " AND COALESCE(auth_provider,'password')!='team'" if key == 'users_count' else ""
+                cursor.execute(f"SELECT COUNT(*) FROM {table} WHERE organization_id = ?{people}", (organization_id,))
                 counts[key] = cursor.fetchone()[0]
             return counts
         finally:

@@ -151,7 +151,7 @@ class RubricDatabaseManager:
                 connection.close()
 
     def picker_page(self, owner_email: str, organization_id: int, *, limit, offset, search=None,
-                    selected_id=None, sort_by="updated_at", sort_order="desc"):
+                    selected_id=None, sort_by="updated_at", sort_order="desc", include_organization=True):
         """Match get_rubric_by_id. An assistant can use an owned rubric or a public
         one in the same organization. Gallery membership alone grants no extra access.
         """
@@ -166,7 +166,7 @@ class RubricDatabaseManager:
                       " r.owner_email=? AS is_mine")
         scope = (f" FROM {table}rubrics r JOIN {table}organizations o ON o.id=r.organization_id"
                  " WHERE (r.owner_email=? OR (r.organization_id=? AND r.is_public=1))")
-        scope_args = (owner_email, organization_id)
+        scope_args = (owner_email, organization_id if include_organization else None)
         order = order_clause({"name": "r.title COLLATE NOCASE", "created_at": "r.created_at",
                               "updated_at": "r.updated_at"}, sort_by, sort_order, "r.id")
 
@@ -190,7 +190,7 @@ class RubricDatabaseManager:
                                      (owner_email, *scope_args, selected_id)).fetchone()
         return [summary(row) for row in rows], total, summary(selected) if selected else None
 
-    def rubric_page(self, *, owner_email=None, organization_id=None, include_system_org=True,
+    def rubric_page(self, *, owner_email=None, organization_id=None, include_system_org=True, include_organization=True,
                     limit=10, offset=0, filters=None, sort_by=None, sort_order="desc"):
         """Read a filtered page and its total in the same owner or public scope."""
         from contextlib import closing
@@ -205,7 +205,7 @@ class RubricDatabaseManager:
         if owner_email:
             conditions, args = ["r.owner_email=?"], [owner_email]
         else:
-            conditions, args = ["r.is_public=1"], [organization_id]
+            conditions, args = ["r.is_public=1"], [organization_id if include_organization else None]
             if include_system_org:
                 conditions.append("(r.organization_id=? OR (o.slug='lamb' AND o.is_system=1))")
             else:

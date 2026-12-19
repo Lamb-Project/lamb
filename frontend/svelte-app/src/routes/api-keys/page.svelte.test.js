@@ -36,6 +36,32 @@ describe('personal API keys', () => {
         expect(await screen.findByText('lamb_ak_secretvalue')).toBeInTheDocument();
     });
 
+    it('allows retiring a personal key when the organization disables new ones', async () => {
+        let retired = false;
+        apiJson.mockImplementation(async (path, options) => {
+            if (path === '/api-keys' && !options) return [{ ...key, status: retired ? 'revoked' : 'active' }];
+            if (path === '/api-keys/assistants') throw new Error('API access is not enabled for this organization.');
+            if (path === '/api-keys/1' && options?.method === 'DELETE') {
+                retired = true;
+                return null;
+            }
+            throw new Error('unexpected ' + path);
+        });
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+        try {
+            render(Page);
+            const revoke = await screen.findByRole('button', { name: 'Revoke' });
+            expect(screen.queryByRole('button', { name: 'Create key' })).not.toBeInTheDocument();
+            expect(screen.getByText('judge')).toBeInTheDocument();
+            await fireEvent.click(revoke);
+            expect(await screen.findByText('Revoked')).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
+            expect(retired).toBe(true);
+        } finally {
+            confirm.mockRestore();
+        }
+    });
+
     it('offers no key when nothing is ticked', async () => {
         apiJson.mockImplementation(async (path) => (path === '/api-keys/assistants' ? assistants.slice(0, 1) : []));
         render(Page);

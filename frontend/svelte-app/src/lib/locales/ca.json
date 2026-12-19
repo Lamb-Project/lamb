@@ -1904,6 +1904,12 @@
         "notepads": "Blocs de notes",
         "kb_server_mismatch": "Bases de coneixement en un altre servidor. Totes dues organitzacions han d’utilitzar el mateix servidor de bases de coneixement.",
         "lti13_registrations": "Registres LTI 1.3",
+        "publication_limits": "Límits de publicació",
+        "destinationLimit": "L’organització de destinació permet per defecte que cada creador tingui {n} assistents publicats. Els enllaços existents funcionen encara que el docent superi aquest límit.",
+        "localLimits": "Els límits personals que queden a l’organització d’origen ({n}) no s’apliquen a la de destinació.",
+        "teacher_keys": "Claus actives del professorat. Revoqueu-les abans del trasllat.",
+        "org_admin_keys": "Claus actives dels administradors de l’organització. Revoqueu-les abans del trasllat.",
+        "system_admin_keys": "Claus actives dels administradors del sistema afectades pel trasllat. Revoqueu-les primer.",
         "access_keys": "Claus d’accés",
         "call_log": "Historial de crides a models",
         "prompt_filter_states": "Configuració de les converses"

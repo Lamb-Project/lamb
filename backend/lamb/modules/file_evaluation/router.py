@@ -64,9 +64,6 @@ def _decode_jwt(request: Request) -> dict:
     if payload.get("lti_type") not in FILE_EVAL_TOKEN_TYPES:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
-    if not activity_access.valid_creator_token(_service.db, payload):
-        raise HTTPException(status_code=403, detail="Activity access is no longer available")
-
     return payload
 
 
@@ -97,6 +94,10 @@ def _assert_activity(payload: dict, activity_id: int):
     tid = payload.get("lti_activity_id")
     if tid is None or int(tid) != int(activity_id):
         raise HTTPException(status_code=403, detail="Activity does not match token")
+    if not payload.get("lti_resource_link_id"):
+        raise HTTPException(status_code=401, detail="Please reopen the assessment from the LMS.")
+    if not activity_access.valid_creator_token(_service.db, payload):
+        raise HTTPException(status_code=403, detail="Activity access is no longer available")
 
 
 def _lookup_submission_activity_id(file_submission_id: str) -> int:

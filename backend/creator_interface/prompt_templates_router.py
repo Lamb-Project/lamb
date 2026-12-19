@@ -17,7 +17,7 @@ from lamb.list_query import page_data
 import time
 from pydantic import BaseModel, Field
 from lamb.database_manager import LambDatabaseManager
-from lamb.auth_context import AuthContext, get_auth_context
+from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_context
 from lamb.logging_config import get_logger
 
 # Configure logging
@@ -119,7 +119,9 @@ def _list_templates(auth: AuthContext, query: TemplateListQuery, *, shared_view:
         raise HTTPException(status_code=404, detail="Organization not found")
     db = LambDatabaseManager()
     options = query.model_dump(exclude={"page_info"})
-    if shared_view:
+    if shared_view and not allows_organization_shares(auth):
+        templates, total = [], 0
+    elif shared_view:
         templates, total = db.get_organization_shared_templates(organization["id"], auth.user["email"], **options)
     else:
         templates, total = db.get_user_prompt_templates(auth.user["email"], organization["id"], **options)
@@ -174,7 +176,8 @@ async def get_template(
         organization = auth.organization if auth.organization else get_user_organization(creator_user)
         if template['owner_email'] != creator_user['email']:
             # Not the owner, check if it's shared in same org
-            if not template['is_shared'] or template['organization_id'] != organization['id']:
+            if (not allows_organization_shares(auth) or not template['is_shared']
+                    or template['organization_id'] != organization['id']):
                 raise HTTPException(status_code=403, detail="Access denied")
         
         return PromptTemplateResponse(**template)
@@ -378,7 +381,8 @@ async def duplicate_template(
         
         # Check access (must be owner or shared in same org)
         if original['owner_email'] != creator_user['email']:
-            if not original['is_shared'] or original['organization_id'] != organization['id']:
+            if (not allows_organization_shares(auth) or not original['is_shared']
+                    or original['organization_id'] != organization['id']):
                 raise HTTPException(status_code=403, detail="Access denied")
         
         # Duplicate template
@@ -498,7 +502,8 @@ async def export_templates(
             if template:
                 # Check access
                 if template['owner_email'] == creator_user['email'] or \
-                   (template['is_shared'] and template['organization_id'] == organization['id']):
+                   (allows_organization_shares(auth) and template['is_shared']
+                    and template['organization_id'] == organization['id']):
                     # Export only relevant fields
                     exported_templates.append({
                         "name": template['name'],

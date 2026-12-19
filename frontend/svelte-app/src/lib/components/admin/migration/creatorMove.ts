@@ -9,6 +9,7 @@ export const kinds = ['assistants', 'prompt_templates', 'kb_registry', 'chats', 
     'collections', 'libraries', 'library_items', 'lti_activities'] as const;
 type Count = Record<string, number>;
 export type Review = {
+    publication_policy: import('./migration').PublicationPolicy;
     user_id: number; email: string; preview_id: string;
     source: School; destination: School; source_role: Role; destination_role: Role;
     last_admin: boolean; can_move: boolean; counts: Count; conflicts: Count; blockers: Count;
@@ -34,6 +35,7 @@ export function review(value: unknown, account: Account, choice: Choice, target:
         || row.destination_role !== (choice.preserve_admin_role ? row.source_role : 'member')
         || typeof row.preview_id !== 'string' || !/^[a-f0-9]{64}$/.test(row.preview_id)
         || typeof row.last_admin !== 'boolean' || typeof row.can_move !== 'boolean'
+        || !counts(row.publication_policy, ['destination_limit', 'source_overrides'])
         || !counts(row.counts, kinds) || !counts(row.conflicts, ['assistants', 'prompt_templates'])
         || row.conflicts.assistants > row.counts.assistants
         || row.conflicts.prompt_templates > row.counts.prompt_templates || !counts(row.blockers)
