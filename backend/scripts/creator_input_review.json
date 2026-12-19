@@ -82,8 +82,8 @@
     "creator_interface.analytics_router": [
       "Analytics and reports",
       "lib/services/analyticsService.js",
-      "The browser builds the activity, date and conversation filters. Pagination and exports can use different controls.",
-      "Bind queries and exports to the same accessible assistant and activity. Apply the same range and naming rules to each page. Missing evidence is different from an empty result."
+      "The conversation list and CSV share the same date, text and origin filters. When opening a conversation, send its source with its ID.",
+      "The owner and explicit recipients can read assistant history. Activity teachers retain their own activity scope. Organization administration alone gives counts only. Creator omits participant names, even when the LTI dashboard can show them. Recheck access to saved reports."
     ],
     "creator_interface.activities_router": [
       "Learning activities",
@@ -131,7 +131,7 @@
       "Assistant test cases",
       "lib/services/testService.js",
       "The form requires a nonblank title and message. The CLI and embedded shell also accept a list of role and content pairs.",
-      "Bind the case and run to the assistant. Accept the single-message shorthand or a list. A malformed selector must never dispatch all tests. Validate verdict and evaluator before saving."
+      "Explicit recipients can read cases, runs and evaluations and preview a question without saving a run. Only editors can change cases, run saved tests or record evaluations. Bind the case and run to the assistant. Accept the single-message shorthand or a list. A malformed selector must never dispatch all tests. Validate verdict and evaluator before saving."
     ],
     "creator_interface.library_router": [
       "Libraries",
