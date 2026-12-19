@@ -67,11 +67,11 @@ def _published_organization(consumer_key):
         return None
 
 
-async def open_published_assistant(username, oauth_consumer_name, *, subject, installation, resource, session_instance=None, embedded=False):
+async def open_published_assistant(username, oauth_consumer_name, *, subject, installation, resource, session_instance=None, embedded=False, locale=""):
     """Reuse the native student app for a verified single-publication launch."""
     from lamb.modules.chat.student import published_launch
     return await run_in_threadpool(published_launch, username, oauth_consumer_name,
-                                   subject, installation, resource, session_instance=session_instance, embedded=embedded)
+                                   subject, installation, resource, session_instance=session_instance, embedded=embedded, locale=locale)
 
 
 @router.post("/lti")
@@ -161,7 +161,7 @@ async def process_lti_connection(request: Request):
         from lamb.modules.chat.student import in_frame
         return await open_published_assistant(username, post_data.get("oauth_consumer_key", ""),
             subject=post_data.get("user_id"), installation=instance, resource=post_data.get("resource_link_id"),
-            embedded=in_frame(request))
+            embedded=in_frame(request), locale=post_data.get("launch_presentation_locale", ""))
 
     except HTTPException:
         raise

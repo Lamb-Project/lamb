@@ -186,13 +186,21 @@ TEXTS = {
 }
 
 
+def supported_locale(value) -> str:
+    """A supported base language, or no preference for an unsupported or missing tag."""
+    if not isinstance(value, str):
+        return ""
+    code = value.strip().lower().replace("_", "-").split("-")[0]
+    return code if code in TEXTS else ""
+
+
 def language(request, post_data) -> str:
     """The language of the launch (`launch_presentation_locale`), else the browser's, else English."""
     wanted = [str((post_data or {}).get("launch_presentation_locale") or "")]
     wanted += [part.split(";")[0] for part in request.headers.get("accept-language", "").split(",")]
     for tag in wanted:
-        code = tag.strip().lower().replace("_", "-").split("-")[0]
-        if code in TEXTS:
+        code = supported_locale(tag)
+        if code:
             return code
     return "en"
 

@@ -38,5 +38,5 @@ export function withAttachments(payload: unknown, files: File[]) {
 
 export function uploadFailure(value: unknown): string {
     return typeof value === 'string' && ['tooManyFiles', 'uploadsOff', 'tooLarge', 'noPictures',
-        'fileType', 'noText', 'tooMuchText', 'invalidUpload', 'missingSize'].includes(value) ? value : ''
+        'fileType', 'noText', 'readerBusy', 'tooMuchText', 'invalidUpload', 'missingSize'].includes(value) ? value : ''
 }

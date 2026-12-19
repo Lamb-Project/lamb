@@ -27,6 +27,8 @@ class LTIContext(BaseModel):
     embedded: bool = False  # Derived from browser navigation headers after launch verification.
     # When the LMS launch happened (unix time): tokens issued from it carry it on
     launched_at: int = 0
+    launch_locale: str = ""  # Language requested by the verified LMS launch.
+    browser_locale: str = ""  # For server-rendered notices without a launch preference.
 
 def module_public_base() -> str:
     """Public base URL for module redirects made without a request at hand (student launches).

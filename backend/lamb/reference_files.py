@@ -99,7 +99,10 @@ def save(owner, name, stream):
     else:
         if not data.startswith(b"%PDF-" if suffix == ".pdf" else b"PK\x03\x04"):
             raise HTTPException(415, "File contents do not match the document type")
-        text = attachment_text.extract(suffix[1:], data, MAX_CHARS + 1)
+        try:
+            text = attachment_text.extract(suffix[1:], data, MAX_CHARS + 1)
+        except attachment_text.ReaderUnavailable:
+            raise HTTPException(503, "The document reader is busy. Please try again.") from None
         if not text.strip():
             raise HTTPException(422, "No readable text. Choose a PDF with selectable text or a DOCX.")
         if len(text) > MAX_CHARS:

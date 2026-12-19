@@ -62,6 +62,7 @@ def test_child_does_not_inherit_the_application_environment(monkeypatch):
         return SimpleNamespace(returncode=1 if len(calls) == 2 else 0, stdout=b"contents")
 
     monkeypatch.setattr(reader.subprocess, "run", spy)
-    assert not reader.extract("pdf", b"example", 4)
+    with pytest.raises(reader.ReaderUnavailable):
+        reader.extract("pdf", b"example", 4)
     assert not reader.extract("pdf", b"example", 4)
     assert reader.extract("pdf", b"example", 4) == "cont"

@@ -58,6 +58,23 @@ def picture(fmt="PNG"):
     return stream.getvalue()
 
 
+def test_temporary_reader_failure_does_not_publish_an_empty_reference(lesson, monkeypatch):
+    from unittest.mock import Mock
+    gate = Mock()
+    gate.acquire.return_value = False
+    monkeypatch.setattr(reference_files.attachment_text, "_WORKERS", gate)
+    raw = pdf()
+    name = "forests.pdf"
+    busy = upload(lesson, name, raw)
+    assert busy.status_code == 503 and "try again" in busy.json()["detail"]
+    assert name not in inventory(lesson)
+    gate.acquire.return_value = True
+    second = upload(lesson, name, raw)
+    assert second.status_code in (200, 201)
+    preview = request(lesson, "content", second.json()["path"], params={"preview": True})
+    assert preview.text == "Study trees."
+
+
 def source(lesson, ref, vision=False):
     return SimpleNamespace(owner=lesson["user"]["email"], id=lesson["assistants"]["draft"],
                            system_prompt="Teach.", prompt_template="Source {context}\n{user_input}",

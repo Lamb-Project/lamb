@@ -61,8 +61,8 @@ def legacy_student_client(db, monkeypatch, organization_id):
     monkeypatch.setattr(db, 'get_assistant_by_id', lambda _: SimpleNamespace(organization_id=organization_id), raising=False)
     monkeypatch.setattr(db, 'get_lti_user_by_email', lambda _: {'id': 9}, raising=False)
     from fastapi.responses import RedirectResponse
-    async def open_chat(username, publication, *, subject, installation, resource, embedded):
-        assert embedded is False
+    async def open_chat(username, publication, *, subject, installation, resource, embedded, locale):
+        assert embedded is False and locale == 'eu_ES'
         assert subject == 'student-1' and resource == 'course-link'
         return RedirectResponse('/m/chat/student', status_code=303)
     monkeypatch.setattr(lti_users_router, 'open_published_assistant', open_chat)
@@ -70,7 +70,8 @@ def legacy_student_client(db, monkeypatch, organization_id):
     app.include_router(lti_users_router.router, prefix='/legacy')
     test_client = TestClient(app, follow_redirects=False)
     def send(instance):
-        data = {'oauth_consumer_key': 'key', 'resource_link_id': 'course-link', 'user_id': 'student-1', 'tool_consumer_instance_guid': instance}
+        data = {'oauth_consumer_key': 'key', 'resource_link_id': 'course-link', 'user_id': 'student-1',
+                'tool_consumer_instance_guid': instance, 'launch_presentation_locale': 'eu_ES'}
         data['oauth_signature'] = lti_creator_router.generate_oauth_signature(data, 'POST', 'http://testserver/legacy/lti', 'fixture-lti-secret-0123456789')
         return test_client.post('/legacy/lti', data=data).status_code
     return send

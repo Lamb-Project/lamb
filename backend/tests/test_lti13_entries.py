@@ -19,8 +19,8 @@ def entries(lms, monkeypatch):
                         lambda key: lms.db.get_organization_by_id({'pub-alpha': ORG_A, 'pub-beta': ORG_B}[key]))
     opened = []
 
-    async def open_published_assistant(username, key, *, subject, installation, resource, session_instance, embedded):
-        assert embedded is False
+    async def open_published_assistant(username, key, *, subject, installation, resource, session_instance, embedded, locale):
+        assert embedded is False and locale == ''
         opened.append((username, key, subject, installation, resource, session_instance))
         return JSONResponse({'opened': key})
     monkeypatch.setattr(lti_users_router, 'open_published_assistant', open_published_assistant)
@@ -89,12 +89,12 @@ def test_without_custom_parameters_the_launch_is_an_activity_as_before(entries):
 async def test_one_published_assistant_signs_in_the_same_student_on_both_versions(monkeypatch):
     from lamb.modules.chat import student
     seen = []
-    def native_launch(username, key, subject, installation, resource, *, session_instance, embedded):
-        seen.append((subject, installation, resource, embedded))
+    def native_launch(username, key, subject, installation, resource, *, session_instance, embedded, locale):
+        seen.append((subject, installation, resource, embedded, locale))
         return session_instance or installation
     monkeypatch.setattr(student, 'published_launch', native_launch)
     args = dict(subject='42', installation='school', resource='lesson')
     old = await lti_users_router.open_published_assistant('ana', 'pub-alpha', **args)
-    modern = await lti_users_router.open_published_assistant('ana', 'pub-alpha', **args, session_instance='registered-handle', embedded=True)
-    assert seen == [('42', 'school', 'lesson', False), ('42', 'school', 'lesson', True)]
+    modern = await lti_users_router.open_published_assistant('ana', 'pub-alpha', **args, session_instance='registered-handle', embedded=True, locale='ca')
+    assert seen == [('42', 'school', 'lesson', False, ''), ('42', 'school', 'lesson', True, 'ca')]
     assert (old, modern) == ('school', 'registered-handle')

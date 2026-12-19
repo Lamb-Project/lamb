@@ -18,12 +18,16 @@ TIMEOUT = 15
 _WORKERS = threading.BoundedSemaphore(2)
 
 
+class ReaderUnavailable(RuntimeError):
+    """The reader had no available worker or failed to finish in time."""
+
+
 def extract(kind, content, limit):
     if (kind not in ("pdf", "docx") or not content or len(content) > MAX_INPUT
             or type(limit) is not int or not 1 <= limit <= MAX_CHARS):
         return ""
     if not _WORKERS.acquire(timeout=TIMEOUT):
-        return ""
+        raise ReaderUnavailable()
     try:
         # Keep interpreter dependencies. Do not copy model keys, user settings or search paths.
         environment = {k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR") if k in os.environ}
@@ -33,7 +37,9 @@ def extract(kind, content, limit):
             env=environment, timeout=TIMEOUT, check=False,
         )
         return run.stdout.decode("utf-8")[:limit] if run.returncode == 0 else ""
-    except (OSError, UnicodeError, subprocess.SubprocessError):
+    except (OSError, subprocess.TimeoutExpired):
+        raise ReaderUnavailable() from None
+    except (UnicodeError, subprocess.SubprocessError):
         return ""
     finally:
         _WORKERS.release()

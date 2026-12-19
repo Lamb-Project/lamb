@@ -12,10 +12,11 @@ const secret = process.env.NATIVE_FIXTURE_SECRET;
 assert(secret, 'Set the secret for the disposable LTI fixture');
 const encode = value => encodeURIComponent(value).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 const launchUrl = new URL('/lamb/v1/lti/launch',base).href;
-function sign(resource, role, subject, url=launchUrl, consumer='native-chat-fixture') {
+function sign(resource, role, subject, url=launchUrl, consumer='native-chat-fixture', locale='') {
     const fields = {
         oauth_consumer_key:consumer, oauth_nonce:randomUUID(),
         oauth_signature_method:'HMAC-SHA1', oauth_timestamp:String(Math.floor(Date.now()/1000)),oauth_version:'1.0',
+        ...(locale ? {launch_presentation_locale: locale} : {}),
         resource_link_id:resource, roles:role, user_id:subject,lis_person_name_full:subject,
         lis_person_contact_email_primary:subject.toLowerCase().replaceAll(' ','-')+'@example.invalid',
         lti_message_type:'basic-lti-launch-request',lti_version:'LTI-1p0',
@@ -25,7 +26,7 @@ function sign(resource, role, subject, url=launchUrl, consumer='native-chat-fixt
     const signature = ['POST',url,parameters].map(encode).join('&');
     return {...fields, oauth_signature:createHmac('sha1',encode(secret)+'&').update(signature).digest('base64')};
 }
-async function launch(page, resource, role, subject) {
+async function launch(page, resource, role, subject, locale='') {
     await page.goto(base.href);
     await page.evaluate(({action,fields}) => {
         const form=document.createElement('form');
@@ -34,11 +35,21 @@ async function launch(page, resource, role, subject) {
             const field=document.createElement('input');field.type='hidden';field.name=name;field.value=value;form.append(field);
         }
         document.body.append(form); form.submit();
-    },{action:launchUrl,fields:sign(resource,role,subject)});
+    },{action:launchUrl,fields:sign(resource,role,subject,launchUrl,undefined,locale)});
     if(role==='Learner'){
         await page.waitForURL(url=>url.pathname.endsWith('/student') || url.pathname.endsWith('/launch'));
-        const accept=page.getByRole('button',{name:'Enter the chat'});
-        if(!page.url().includes('/student')) await accept.click();
+        if(!page.url().includes('/student')) {
+            const accept=page.locator('#enter-chat');
+            if (locale) {
+                await accept.waitFor();
+                const lang=locale.split(/[-_]/)[0];
+                assert.equal(await page.locator('html').getAttribute('lang'),lang);
+                assert.equal(await accept.textContent(),{
+                    ca:'Entra al xat', es:'Entrar en el chat', eu:'Sartu txatean', en:'Enter the chat'
+                }[lang]);
+            }
+            await accept.click();
+        }
         await page.waitForURL('**/student?activity=*');
     } else await page.waitForURL('**/dashboard?**');
 }
@@ -98,10 +109,12 @@ try {
         ['en','New chat','Message','Send'], ['ca','Xat nou','Missatge','Envia'],
         ['es','Nuevo chat','Mensaje','Enviar'], ['eu','Txat berria','Mezua','Bidali']
     ]) {
-        const ctx = await browser.newContext();
-        await ctx.addInitScript(lang => localStorage.setItem('lang', lang), locale);
+        const ctx = await browser.newContext({locale:locale === 'en' ? 'es-ES' : 'en-US'});
         const page = await ctx.newPage();
-        await launch(page, 'named-seminar', 'Learner', 'Language fixture ' + locale);
+        const language = { en:'en-US', es:'es_MX', ca:'ca-ES', eu:'eu_ES' }[locale];
+        await launch(page, 'named-seminar', 'Learner', 'Language fixture ' + locale, language);
+        assert.equal(new URL(page.url()).searchParams.get('lang'), locale);
+        console.log('The launch, disclosure and chat used', locale, 'without a saved preference.');
         const compose = page.getByRole('textbox', {name:message, exact:true});
         await page.getByRole('button', {name:newChat, exact:true}).waitFor();
         await compose.waitFor();
@@ -130,7 +143,7 @@ try {
         assert.equal(await compose.inputValue(), 'One\nTwo');
         await compose.press('Tab');
         assert(await page.getByRole('button', {name:send, exact:true}).evaluate(button => document.activeElement === button));
-        await launch(page, 'changed-tutors', 'Learner', 'History reader');
+        await launch(page, 'changed-tutors', 'Learner', 'History reader', language);
         await page.getByRole('button', {name:'Past conversation', exact:true}).click();
         await page.getByText('My earlier work', {exact:true}).waitFor();
         await page.getByRole('status').filter({hasText:{

@@ -26,6 +26,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 
 from lamb.completions.provider_error import ProviderFailure
+from lamb.attachment_text import ReaderUnavailable
 from lamb.completions.stream_text import ErrorEvent, ReplyText
 
 from lamb.native_chat import (historical_file_id, message_text, normalize_file_parts, pack,
@@ -324,7 +325,7 @@ def document_text(mime, content, digest=None) -> str:
                 _TEXT_CACHE.move_to_end(digest)
                 return _TEXT_CACHE[digest]
     text = document_preview(mime, content)[:MAX_ATTACHED_TEXT]
-    if digest:
+    if digest and text.strip():
         with _TEXT_LOCK:
             _TEXT_CACHE[digest] = text
             while len(_TEXT_CACHE) > 64:
@@ -499,7 +500,10 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
                 c.execute(f"UPDATE {p}conversation_attachments SET message_id=? WHERE id=?", (request_id, file_id))
             c.execute(f"""UPDATE {p}conversations SET chat=?, revision=revision+1, updated_at=?, pending_key=?, pending_since=?
                 WHERE id=?""", (pack(chat), NOW(), lease, NOW(), row["id"]))
-            attached = _files_by_message(c, p, row["id"])
+            has_files = c.execute(
+                f"SELECT 1 FROM {p}conversation_attachments WHERE conversation_id=? AND message_id!='' LIMIT 1",
+                (row["id"],),
+            ).fetchone() is not None
     assistant_id = row["assistant_id"]
 
     def settle(answer_text=None, interrupted=False, *, rejected=False):
@@ -529,6 +533,12 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
         return True
 
     def what_was_said():
+        attached = {}
+        if has_files:
+            # The turn has bound the files to the question. Read the actual bytes
+            # after releasing SQLite's write lock, outside the async event loop.
+            with closing(db.get_connection()) as conn:
+                attached = _files_by_message(conn, p, row["id"])
         said = []
         for m in line:
             if m["role"] == "user" and m["id"] in attached:
@@ -539,7 +549,7 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
 
     try:
         from starlette.concurrency import run_in_threadpool
-        said = await run_in_threadpool(what_was_said) if attached else what_was_said()
+        said = await run_in_threadpool(what_was_said) if has_files else what_was_said()
         answer = await run_lamb_assistant({"messages": said, "stream": True},
                                           assistant_id, conversation=Conversation("core", row["id"], str(key.id)), key=key)
         status = getattr(answer, "status_code", 500)
@@ -547,6 +557,9 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
             raise ProviderFailure(timeout=status == 504)
         if status != 200 or not hasattr(answer, "body_iterator"):
             raise HTTPException(502, "The assistant could not answer")
+    except ReaderUnavailable:
+        settle(rejected=True)
+        raise HTTPException(503, {"code": "readerBusy", "message": "The document reader is busy. Please try again."}) from None
     except ProviderFailure as problem:
         settle(rejected=True)
         if receipt is not None:

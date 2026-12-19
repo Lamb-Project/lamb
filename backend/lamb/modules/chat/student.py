@@ -14,6 +14,8 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, Response
 from pydantic import BaseModel, Field
 from lamb import auth
+from lamb.lti_problem import supported_locale
+from lamb.attachment_text import ReaderUnavailable
 from lamb.database_manager import LambDatabaseManager
 from lamb.modules.base import module_public_base
 from lamb.native_chat import pack
@@ -95,6 +97,7 @@ def launch(
     lms_instance="",
     back=None,
     embedded=False,
+    locale="",
 ):
     uid = enrollment(activity, lms_user_id, username, display_name, is_instructor)
     aid = activity["id"]
@@ -105,8 +108,8 @@ def launch(
                 (int(time.time()), uid, aid),
             )
     if embedded:
-        return _entry_page(aid, uid, is_instructor, lms_instance, back)
-    return _signed_in(aid, uid, lms_instance, back)
+        return _entry_page(aid, uid, is_instructor, lms_instance, back, supported_locale(locale))
+    return _signed_in(aid, uid, lms_instance, back, locale)
 
 
 # What an instructor who entered from the dashboard needs to go back to it (claims of its token).
@@ -143,8 +146,10 @@ def _chat_cookie(response, aid, *, name=COOKIE, value=None, probe=False):
         response.raw_headers[-1] = (key, header + b"; Partitioned")
 
 
-def _signed_in(aid, uid, lms_instance, back):
-    response = RedirectResponse(f"{module_public_base()}/m/chat/student?activity={aid}", status_code=303)
+def _signed_in(aid, uid, lms_instance, back, locale=""):
+    code = supported_locale(locale)
+    target = f"{module_public_base()}/m/chat/student?activity={aid}"
+    response = RedirectResponse(f"{target}&lang={code}" if code else target, status_code=303)
     set_session_cookie(response, aid, uid, lms_instance, back=back)
     return response
 
@@ -153,7 +158,7 @@ PROBE = "lamb_chat_check"
 TICKET_SECONDS = 120
 
 
-def _entry_page(aid, uid, is_instructor, lms_instance, back):
+def _entry_page(aid, uid, is_instructor, lms_instance, back, locale=""):
     """A frame can test its cookie before the only usable session is issued.
 
     An opaque code crosses the form POST once. No account data, signed session,
@@ -172,7 +177,7 @@ def _entry_page(aid, uid, is_instructor, lms_instance, back):
             (hashlib.sha256(ticket.encode()).hexdigest(), aid, uid, int(is_instructor), lms_instance or "",
              dashboard, now + TICKET_SECONDS))
     response = HTMLResponse(templates.get_template("chat_entry.html").render(
-        route=f"{PREFIX}/{aid}", ticket=ticket, nonce=nonce), headers={
+        route=f"{PREFIX}/{aid}", ticket=ticket, nonce=nonce, lang=locale), headers={
         "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
         "Content-Security-Policy": f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
                                    "connect-src 'self'; form-action 'self'; base-uri 'none'",
@@ -191,7 +196,7 @@ def probe(activity: int, request: Request):
 
 
 @router.post("/{activity}/start")
-def start(activity: int, request: Request, ticket: str = Form("", max_length=128)):
+def start(activity: int, request: Request, ticket: str = Form("", max_length=128), lang: str = Form("")):
     """Redeem an embedded launch atomically in this frame or in a new first-party tab."""
     if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(403, "Open the chat from your course")
@@ -209,7 +214,7 @@ def start(activity: int, request: Request, ticket: str = Form("", max_length=128
                             status_code=403, headers={"Cache-Control": "no-store"})
     _require_participant(row["participant"], activity)
     return _signed_in(activity, row["participant"], row["lms_instance"],
-                      json.loads(row["dashboard"]) if row["dashboard"] else None)
+                      json.loads(row["dashboard"]) if row["dashboard"] else None, lang)
 
 
 def set_session_cookie(response, aid, uid, lms_instance="", back=None):
@@ -576,7 +581,10 @@ async def upload(activity: int, cid: UUID, request: Request):
     _check_file(policy, len(data), kind[0] == "image")
     truncated = False
     if kind[0] != "image":
-        preview = await run_in_threadpool(conversations.document_preview, kind[1], data)
+        try:
+            preview = await run_in_threadpool(conversations.document_preview, kind[1], data)
+        except ReaderUnavailable:
+            raise _upload_problem(503, "readerBusy", "The document reader is busy. Please try again.") from None
         if kind[0] == "document" and not preview[:conversations.MAX_ATTACHED_TEXT].strip():
             raise _upload_problem(422, "noText", "No text could be read from this file")
         truncated = len(preview) > conversations.MAX_ATTACHED_TEXT
@@ -678,7 +686,7 @@ async def turn(activity: int, cid: UUID, body: Turn, request: Request):
 
 
 def published_launch(
-    username, key, subject, installation, resource, *, session_instance=None, embedded=False
+    username, key, subject, installation, resource, *, session_instance=None, embedded=False, locale=""
 ):
     if not subject or not resource:
         raise HTTPException(403, "Incomplete publication launch")
@@ -700,5 +708,6 @@ def published_launch(
         username,
         subject,
         lms_instance=session_instance or installation,
+        locale=locale,
         embedded=embedded,
     )

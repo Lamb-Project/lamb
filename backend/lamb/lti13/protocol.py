@@ -223,7 +223,11 @@ def validate_launch(form, store=None):
     # LMS says, the activity is the one already set up from this installation, and the
     # session carries a handle that names the registration it came through.
     installation = store.installation_for(reg, guid)
-    return {'resource_link_id': store.activity_key(reg, deployment, installation, resource_id),
+    from lamb.lti_problem import supported_locale
+    presentation = claims.get(CLAIM + 'launch_presentation')
+    locale = supported_locale(presentation.get('locale')) if isinstance(presentation, dict) else ""
+    return {'launch_locale': locale or supported_locale(claims.get('locale')),
+            'resource_link_id': store.activity_key(reg, deployment, installation, resource_id),
             'external_resource_link_id': resource_id, 'installation': installation,
             'lms_user_id': subject, 'username': login or subject,
             'lms_instance': store.instance_handle(reg['id'], deployment, installation),
