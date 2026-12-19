@@ -20,6 +20,8 @@ class LTIContext(BaseModel):
     lti_version: str = "1.1"
     registration_id: Optional[int] = None
     deployment_id: Optional[str] = None
+    # Validated LTI 1.3 Assignment and Grade Services endpoint, server side only.
+    grade_endpoint: Optional[Dict[str, Any]] = None
     # LTI 1.1: the LMS instance as it names itself in the launch (tool_consumer_instance_guid)
     lms_instance: str = ""
     embedded: bool = False  # Derived from browser navigation headers after launch verification.

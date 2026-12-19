@@ -42,7 +42,8 @@ def move_members(conn, old, new_id, owner_id, sourcedid, student_name):
             WHERE id=? AND file_submission_id=?""", (sourcedid or None, student_name, owner_id, new_id),
     )
     # Some deployed SQLite connections do not enable FK cascades.
-    for table in ("mod_file_eval_releases", "mod_file_eval_grades", "mod_file_eval_previous_reviews"):
+    for table in ("mod_file_eval_attempts", "mod_file_eval_releases", "mod_file_eval_grades",
+                  "mod_file_eval_previous_reviews"):
         conn.execute(f"DELETE FROM {table} WHERE file_submission_id=?", (previous_id,))
     conn.execute("DELETE FROM mod_file_eval_submissions WHERE id=?", (previous_id,))
 

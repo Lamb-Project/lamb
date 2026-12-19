@@ -1,4 +1,4 @@
-import { buildApiError, apiFetch } from './api.js';
+import { apiDownload, apiFetch } from './api.js';
 
 /**
  * @param {number|string} activityId
@@ -29,12 +29,16 @@ export async function getSubmissions(activityId) {
 	return apiFetch(`/activities/${activityId}/submissions`);
 }
 
-/** @param {number|string} activityId @param {string[]} fileSubmissionIds */
-export async function startEvaluation(activityId, fileSubmissionIds) {
+/**
+ * @param {number|string} activityId
+ * @param {string[]} fileSubmissionIds
+ * @param {boolean} resumeOnly
+ */
+export async function startEvaluation(activityId, fileSubmissionIds, resumeOnly = false) {
 	return apiFetch(`/activities/${activityId}/evaluate`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ file_submission_ids: fileSubmissionIds })
+		body: JSON.stringify({ file_submission_ids: fileSubmissionIds, resume_only: resumeOnly })
 	});
 }
 
@@ -55,9 +59,16 @@ export async function updateGrade(fileSubmissionId, score, comment) {
 	});
 }
 
-/** @param {number|string} activityId */
-export async function acceptAiGrades(activityId) {
-	return apiFetch(`/grades/activity/${activityId}/accept-ai-grades`, { method: 'POST' });
+/**
+ * @param {number|string} activityId
+ * @param {Array<{file_submission_id:string, ai_score:number, ai_comment:string|null}>} proposals
+ */
+export async function acceptAiGrades(activityId, proposals) {
+	return apiFetch('/grades/activity/' + activityId + '/accept-ai-grades', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ proposals })
+	});
 }
 
 /**
@@ -74,12 +85,7 @@ export async function syncGradesToMoodle(activityId) {
  * @param {string} fileName
  */
 export async function downloadSubmission(fileSubmissionId, fileName) {
-	const token = new URLSearchParams(window.location.search).get('token') || '';
-	const cfg = /** @type {any} */ (window).LAMB_CONFIG || {};
-	const base = cfg.API_BASE_URL || '';
-	const url = `${base}/lamb/v1/modules/file_evaluation/submissions/${fileSubmissionId}/download?token=${token}`;
-	const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-	if (!res.ok) throw await buildApiError(res);
+	const res = await apiDownload(`/submissions/${fileSubmissionId}/download`);
 	const blob = await res.blob();
 	const a = document.createElement('a');
 	a.href = URL.createObjectURL(blob);

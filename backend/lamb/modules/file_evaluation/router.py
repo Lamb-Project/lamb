@@ -5,7 +5,8 @@ Mounted at ``/lamb/v1/modules/file_evaluation/`` by the module system.
 JWT auth uses the same ``lamb.auth`` tokens issued by ``lti_router.py``.
 """
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, BackgroundTasks, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from .launch import redeem
 from typing import Optional
 import os
 import json
@@ -20,6 +21,7 @@ from .grade_service import GradeService
 from .evaluation_service import EvaluationService
 from .lti_passback import LTIGradePassback
 from .schemas import (
+    AcceptGrades,
     GradeUpdate,
     GroupCodeSubmission,
     StartEvaluationRequest,
@@ -39,13 +41,19 @@ _eval_svc = EvaluationService()
 FILE_EVAL_TOKEN_TYPES = ("file_eval", "dashboard")
 
 
-def _decode_jwt(request: Request, token: Optional[str] = None) -> dict:
-    """Extract and validate a LAMB JWT from Authorization header or query param."""
-    raw_token = token
-    if not raw_token:
-        auth = request.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
-            raw_token = auth[7:]
+@router.post("/activities/{activity_id}/session")
+def redeem_session(activity_id: int, request: Request,
+                   view: str = Form(..., max_length=64), ticket: str = Form(..., max_length=128)):
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "Reopen the assessment from your course.")
+    token = redeem(_service.db, activity_id, view, ticket)
+    return JSONResponse({"token": token}, headers={"Cache-Control": "no-store"})
+
+
+def _decode_jwt(request: Request) -> dict:
+    """Assessment clients keep the reusable credential in the Authorization header."""
+    auth = request.headers.get("Authorization", "")
+    raw_token = auth[7:] if auth.startswith("Bearer ") else ""
     if not raw_token:
         raise HTTPException(status_code=401, detail="Missing token")
 
@@ -65,6 +73,23 @@ def _decode_jwt(request: Request, token: Optional[str] = None) -> dict:
 def _require_instructor(payload: dict):
     if not payload.get("is_instructor") and payload.get("lti_type") != "dashboard":
         raise HTTPException(status_code=403, detail="Instructor access required")
+
+
+def _require_learner(payload: dict) -> str:
+    if payload.get("lti_type") != "file_eval" or payload.get("is_instructor") or not payload.get("lti_user_email"):
+        raise HTTPException(403, "Learner access required")
+    from .learners import require_session
+    require_session(_service.db, payload)
+    return payload["lti_user_email"]
+
+
+def _student_view(result):
+    if not result:
+        return result
+    # The download endpoint resolves the path on the server.
+    return {**result, "file_submission": {
+        field: value for field, value in result["file_submission"].items() if field not in ("file_path", "evaluation_error")
+    }}
 
 
 def _assert_activity(payload: dict, activity_id: int):
@@ -95,15 +120,15 @@ def _lookup_submission_activity_id(file_submission_id: str) -> int:
 # ── Activity view (for student or instructor) ─────────────────────────────
 
 @router.get("/activities/{activity_id}/view")
-async def get_activity_view(activity_id: int, request: Request, token: str = ""):
-    payload = _decode_jwt(request, token)
+async def get_activity_view(activity_id: int, request: Request):
+    payload = _decode_jwt(request)
     is_instructor = payload.get("is_instructor") or payload.get("lti_type") in ("dashboard",)
 
     if is_instructor:
         _require_instructor(payload)
     _assert_activity(payload, activity_id)
 
-    student_id = payload.get("lti_user_email", "")
+    student_id = None if is_instructor else _require_learner(payload)
     cfg = _service.get_setup_config(activity_id)
     activity_info = _service.get_activity_info(activity_id)
 
@@ -122,7 +147,7 @@ async def get_activity_view(activity_id: int, request: Request, token: str = "")
         return {"activity_id": activity_id, "setup_config": cfg, "activity_info": activity_info, "submissions": subs, "stats": stats}
 
     sub = _service.get_student_submission(activity_id, student_id)
-    return {"activity_id": activity_id, "setup_config": cfg, "activity_info": activity_info, "submission": sub, "can_submit": sub is None}
+    return {"activity_id": activity_id, "setup_config": cfg, "activity_info": activity_info, "submission": _student_view(sub), "can_submit": sub is None}
 
 
 @router.put("/activities/{activity_id}/setup-config")
@@ -130,10 +155,9 @@ async def update_setup_config(
     activity_id: int,
     request: Request,
     body: dict,
-    token: str = "",
 ):
     """Update setup_config for an activity (evaluator_id, deadline, submission_type, etc.)."""
-    payload = _decode_jwt(request, token)
+    payload = _decode_jwt(request)
     _require_instructor(payload)
     _assert_activity(payload, activity_id)
 
@@ -201,15 +225,11 @@ async def upload_submission(
     request: Request,
     file: UploadFile = File(...),
     student_note: Optional[str] = Form(None),
-    token: str = Form(""),
 ):
-    payload = _decode_jwt(request, token)
-    student_id = payload.get("lti_user_email", "")
-    lis_sourcedid = payload.get("lis_result_sourcedid")
-    display_name = (payload.get("lti_display_name") or "").strip() or None
-
-    # The path must name the activity the token was issued for.
+    payload = _decode_jwt(request)
     _assert_activity(payload, activity_id)
+    student_id = _require_learner(payload)
+    display_name = (payload.get("lti_display_name") or "").strip() or None
 
     # Submissions are PDF only (Marc, 10 and 14 November 2026): by name and by content.
     if not (file.filename or "").lower().endswith(".pdf"):
@@ -225,7 +245,6 @@ async def upload_submission(
             file_name=file.filename or "upload",
             file_bytes=content,
             file_type=file.content_type or "application/octet-stream",
-            lis_result_sourcedid=lis_sourcedid,
             student_note=student_note,
             student_name=display_name,
         )
@@ -248,41 +267,39 @@ async def upload_submission(
     except Exception:
         logger.exception("file_eval unexpected error on submission")
         raise
-    return {"success": True, "submission": result}
+    return {"success": True, "submission": _student_view(result)}
 
 
 @router.get("/activities/{activity_id}/submissions")
-async def list_submissions(activity_id: int, request: Request, token: str = ""):
-    payload = _decode_jwt(request, token)
+async def list_submissions(activity_id: int, request: Request):
+    payload = _decode_jwt(request)
     _require_instructor(payload)
     _assert_activity(payload, activity_id)
     return _service.get_submissions_by_activity(activity_id)
 
 
 @router.get("/submissions/me")
-async def my_submission(request: Request, token: str = "", activity_id: int = Query(...)):
-    payload = _decode_jwt(request, token)
+async def my_submission(request: Request, activity_id: int = Query(...)):
+    payload = _decode_jwt(request)
     _assert_activity(payload, activity_id)
-    student_id = payload.get("lti_user_email", "")
+    student_id = _require_learner(payload)
     sub = _service.get_student_submission(activity_id, student_id)
     if not sub:
         raise HTTPException(status_code=404, detail="No submission found")
-    return sub
+    return _student_view(sub)
 
 
 @router.post("/submissions/join")
-async def join_group(request: Request, body: GroupCodeSubmission, token: str = "", activity_id: int = Query(...)):
-    payload = _decode_jwt(request, token)
+async def join_group(request: Request, body: GroupCodeSubmission, activity_id: int = Query(...)):
+    payload = _decode_jwt(request)
     _assert_activity(payload, activity_id)
-    student_id = payload.get("lti_user_email", "")
-    lis_sourcedid = payload.get("lis_result_sourcedid")
+    student_id = _require_learner(payload)
     display_name = (payload.get("lti_display_name") or "").strip() or None
     try:
         result = _service.join_group(
             activity_id=activity_id,
             group_code=body.group_code,
             student_id=student_id,
-            lis_result_sourcedid=lis_sourcedid,
             student_name=display_name,
         )
     except ValueError as e:
@@ -295,21 +312,25 @@ async def join_group(request: Request, body: GroupCodeSubmission, token: str = "
         }
         status, code = _join_error_map.get(msg, (409, "join_error"))
         raise HTTPException(status_code=status, detail={"code": code, "message": msg}) from e
-    return {"success": True, "submission": result}
+    return {"success": True, "submission": _student_view(result)}
 
 
 @router.get("/submissions/{file_submission_id}/members")
-async def get_members(file_submission_id: str, request: Request, token: str = ""):
-    payload = _decode_jwt(request, token)
+async def get_members(file_submission_id: str, request: Request):
+    payload = _decode_jwt(request)
     _assert_activity(payload, _lookup_submission_activity_id(file_submission_id))
-    return _service.get_group_members(file_submission_id)
+    teacher = payload.get("is_instructor") or payload.get("lti_type") == "dashboard"
+    members = _service.get_group_members(file_submission_id, member_id=None if teacher else _require_learner(payload))
+    if not members:
+        raise HTTPException(status_code=404, detail="Group not found")
+    return members
 
 
 @router.get("/submissions/my-file/download")
-async def download_file(request: Request, token: str = "", activity_id: int = Query(...)):
-    payload = _decode_jwt(request, token)
+async def download_file(request: Request, activity_id: int = Query(...)):
+    payload = _decode_jwt(request)
     _assert_activity(payload, activity_id)
-    student_id = payload.get("lti_user_email", "")
+    student_id = _require_learner(payload)
     sub = _service.get_student_submission(activity_id, student_id)
     if not sub:
         raise HTTPException(status_code=404, detail="No submission")
@@ -332,9 +353,9 @@ async def download_file(request: Request, token: str = "", activity_id: int = Qu
 
 
 @router.get("/submissions/{file_submission_id}/download")
-async def download_submission_by_id(file_submission_id: str, request: Request, token: str = ""):
+async def download_submission_by_id(file_submission_id: str, request: Request):
     """Download a specific submission file by file_submission_id (for instructors)."""
-    payload = _decode_jwt(request, token)
+    payload = _decode_jwt(request)
     _require_instructor(payload)
 
     conn = _service.db.get_connection()
@@ -384,9 +405,8 @@ async def start_evaluation(
     body: StartEvaluationRequest,
     background_tasks: BackgroundTasks,
     request: Request,
-    token: str = "",
 ):
-    payload = _decode_jwt(request, token)
+    payload = _decode_jwt(request)
     _require_instructor(payload)
     _assert_activity(payload, activity_id)
 
@@ -395,20 +415,21 @@ async def start_evaluation(
     if not evaluator_id:
         raise HTTPException(status_code=400, detail="No evaluator configured for this activity")
 
-    start_result = _eval_svc.start_evaluation(activity_id, body.file_submission_ids)
+    start_result = _eval_svc.start_evaluation(activity_id, body.file_submission_ids, resume_only=body.resume_only)
     if not start_result.get("success"):
         raise HTTPException(status_code=400, detail=start_result.get("message", "Failed"))
 
     queued_ids = start_result.get("queued_ids", [])
+    batch_id = start_result.pop("batch_id")
     if queued_ids:
-        background_tasks.add_task(_eval_svc.process_evaluation_batch, activity_id, queued_ids, evaluator_id)
+        background_tasks.add_task(_eval_svc.process_evaluation_batch, activity_id, queued_ids, evaluator_id, batch_id)
 
     return start_result
 
 
 @router.get("/activities/{activity_id}/evaluation-status")
-async def evaluation_status(activity_id: int, request: Request, token: str = ""):
-    payload = _decode_jwt(request, token)
+async def evaluation_status(activity_id: int, request: Request):
+    payload = _decode_jwt(request)
     _require_instructor(payload)
     _assert_activity(payload, activity_id)
     return _eval_svc.get_evaluation_status(activity_id)
@@ -417,8 +438,8 @@ async def evaluation_status(activity_id: int, request: Request, token: str = "")
 # ── Grades ────────────────────────────────────────────────────────────────
 
 @router.post("/grades/{file_submission_id}")
-async def update_grade(file_submission_id: str, body: GradeUpdate, request: Request, token: str = ""):
-    payload = _decode_jwt(request, token)
+async def update_grade(file_submission_id: str, body: GradeUpdate, request: Request):
+    payload = _decode_jwt(request)
     _require_instructor(payload)
     _assert_activity(payload, _lookup_submission_activity_id(file_submission_id))
     from .replacement import SubmissionReplaced
@@ -430,19 +451,19 @@ async def update_grade(file_submission_id: str, body: GradeUpdate, request: Requ
 
 
 @router.post("/grades/activity/{activity_id}/accept-ai-grades")
-async def accept_ai_grades(activity_id: int, request: Request, token: str = ""):
-    payload = _decode_jwt(request, token)
+async def accept_ai_grades(activity_id: int, body: AcceptGrades, request: Request):
+    payload = _decode_jwt(request)
     _require_instructor(payload)
     _assert_activity(payload, activity_id)
-    count = _grade_svc.accept_ai_grades_for_activity(activity_id)
-    return {"success": True, "accepted": count}
+    count = _grade_svc.accept_ai_grades_for_activity(activity_id, body.proposals)
+    return {"success": True, "accepted": count, "skipped": len(body.proposals) - count}
 
 
 # ── Grade sync to Moodle ─────────────────────────────────────────────────
 
 @router.post("/activities/{activity_id}/grades/sync")
-def sync_grades(activity_id: int, request: Request, token: str = ""):
-    payload = _decode_jwt(request, token)
+def sync_grades(activity_id: int, request: Request):
+    payload = _decode_jwt(request)
     _require_instructor(payload)
     _assert_activity(payload, activity_id)
     result = LTIGradePassback.send_activity_grades(activity_id)

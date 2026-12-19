@@ -53,10 +53,15 @@ def access_token(registration, scopes, store=None):
     return token
 
 
-def send_score(resource_link_id, student_email, score, comment='', store=None):
+def send_score(resource_link_id, student_email, score, comment='', store=None, *,
+               expected_subject=None, expected_installation=None, still_current=None):
     store = store or Store()
     try:
         reg, subject, endpoint = store.grade_target(resource_link_id, student_email)
+        from lamb.lti_access import same_instance
+        if ((expected_subject is not None and subject != expected_subject)
+                or (expected_installation is not None and not same_instance(reg.get("installation"), expected_installation))):
+            raise ValueError("Verify the learner in the LMS before returning this grade.")
         if SCORE_SCOPE not in endpoint.get('scope', []):
             raise ValueError('The LMS did not grant AGS score permission; enable grades and relaunch')
         if not endpoint.get('lineitem'):
@@ -68,6 +73,9 @@ def send_score(resource_link_id, student_email, score, comment='', store=None):
         if not math.isfinite(value) or not 0 <= value <= 10:
             raise ValueError('Supervised Assessment grades must be between 0 and 10')
         token = access_token(reg, {SCORE_SCOPE}, store)
+        # Acquiring the token can involve another network round trip.
+        if still_current is not None and not still_current():
+            raise ValueError('Submission, grade or destination changed during grade return. Review before retrying.')
         network.request('POST', url,
             headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/vnd.ims.lis.v1.score+json'},
             payload={'userId': subject, 'scoreGiven': value, 'scoreMaximum': 10,

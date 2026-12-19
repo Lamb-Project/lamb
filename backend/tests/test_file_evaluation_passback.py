@@ -36,6 +36,9 @@ def delivery(tmp_path, monkeypatch, request):
         conn.execute("INSERT INTO T_lti_activities VALUES (1, ?, ?)",
                      (resource, "https://moodle.example.test/outcomes"))
         for n in range(3):
+            conn.execute("""INSERT INTO mod_file_eval_learners
+                (activity_id,installation,lms_user_id,student_id,protocol,sourcedid) VALUES (1,'',?,?,?,?)""",
+                (f"subject-{n}", f"student-{n}", "1.3" if request.param == "lti13" else "1.1", f"target-{n}"))
             conn.execute("""INSERT INTO mod_file_eval_submissions
                 (id, activity_id, file_name, file_path, uploaded_by, uploaded_at)
                 VALUES (?, 1, 'sample.pdf', 'sample.pdf', ?, 10)""", (f"file-{n}", f"student-{n}"))
@@ -47,8 +50,8 @@ def delivery(tmp_path, monkeypatch, request):
                 (id, file_submission_id, score, comment, created_at)
                 VALUES (?, ?, 8, 'Reviewed', 12)""", (f"grade-{n}", f"file-{n}"))
             if request.param == "lti13":
-                conn.execute("INSERT INTO T_lti13_grade_endpoints VALUES (?,?,1,'d','subject','{}',1)",
-                             ("activity", f"student-{n}"))
+                conn.execute("INSERT INTO T_lti13_grade_endpoints VALUES (?,?,1,'d',?,'{}',1)",
+                             ("activity", f"student-{n}", f"subject-{n}"))
         conn.commit()
     finally:
         conn.close()
@@ -61,7 +64,7 @@ def delivery(tmp_path, monkeypatch, request):
     def transport(callback):
         if request.param == "lti13":
             monkeypatch.setattr(grades, "send_score",
-                                lambda resource, student, score, comment: callback(student))
+                                lambda resource, student, score, comment, **kw: callback(student))
         else:
             monkeypatch.setattr(LTIGradePassback, "send_grade_to_moodle",
                                 lambda **kw: callback(kw["lis_result_sourcedid"].replace("target-", "student-")))
@@ -171,6 +174,7 @@ def test_a_submission_handed_in_on_lti13_gets_its_basic_outcomes_target_from_a_l
     try:
         with conn:
             conn.execute("UPDATE mod_file_eval_student_submissions SET lis_result_sourcedid=NULL")
+            conn.execute("UPDATE mod_file_eval_learners SET sourcedid=NULL")
     finally:
         conn.close()
     sent = []
@@ -178,8 +182,11 @@ def test_a_submission_handed_in_on_lti13_gets_its_basic_outcomes_target_from_a_l
     assert LTIGradePassback.send_activity_grades(1)["error"] == "No graded submissions with a grade-return target"
     service = FileEvalService.__new__(FileEvalService)
     service.db = SimpleNamespace(table_prefix="T_", get_connection=delivery.connect)
-    service.remember_grade_target(1, "student-1", "target-1")
-    service.remember_grade_target(1, "student-2", "  ")  # a launch without one changes nothing
+    from lamb.modules.file_evaluation import learners
+    for subject, target in (("subject-1", "target-1"), ("subject-2", "  ")):
+        launch = SimpleNamespace(is_instructor=False, lms_user_id=subject, lms_instance="", display_name="",
+                                 resource_link_id="activity", lti_version="1.1", lis_result_sourcedid=target)
+        learners.record_launch(service.db, {"id": 1}, launch)
     result = LTIGradePassback.send_activity_grades(1)
     assert result["sent"] == 1 and sent == ["student-1"]
     assert not result["success"] and result["failed"] == 2
@@ -322,3 +329,43 @@ def test_legacy_release_upgrade_is_idempotent_and_excludes_later_changes(deliver
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("DELETE FROM T_lti_activities WHERE id=1")
         assert conn.execute("SELECT COUNT(*) FROM mod_file_eval_releases").fetchone()[0] == 0
+
+
+def test_another_learner_relaunches_while_the_instructor_is_sending_a_batch(delivery):
+    sent = []
+
+    def send(student):
+        sent.append(student)
+        if len(sent) == 1:
+            # One student switches LTI version before the teacher reaches their row.
+            with delivery.connect() as conn:
+                other, = conn.execute("""SELECT student_id FROM mod_file_eval_learners
+                                         WHERE student_id != ? ORDER BY student_id LIMIT 1""", (student,)).fetchone()
+                conn.execute("""UPDATE mod_file_eval_learners SET protocol=CASE protocol
+                                  WHEN '1.1' THEN '1.3' ELSE '1.1' END WHERE student_id=?""", (other,))
+        return {"success": True, "status_code": 200}
+
+    delivery.transport(send)
+    result = LTIGradePassback.send_activity_grades(1)
+    assert result["sent"] == len(sent) == 2 and result["failed"] == 1
+    assert result["error_code"] == "stale_grade"
+    assert sum(delivery.flags().values()) == 2
+
+
+def test_the_lms_grade_destination_changes_during_the_batch(delivery):
+    sent = []
+
+    def send(student):
+        sent.append(student)
+        if len(sent) == 1:
+            with delivery.connect() as conn:
+                # The LMS replaces the grade column or the Basic Outcomes service.
+                conn.execute("UPDATE T_lti13_grade_endpoints SET endpoint=?", ('{"lineitem":"new"}',))
+                conn.execute("UPDATE T_lti_activities SET lis_outcome_service_url='https://moodle.example.test/new'")
+        return {"success": True, "status_code": 200}
+
+    delivery.transport(send)
+    result = LTIGradePassback.send_activity_grades(1)
+    assert len(sent) == 1
+    assert result["sent"] == 0 and result["failed"] == 3 and result["error_code"] == "stale_grade"
+    assert sum(delivery.flags().values()) == 0

@@ -1,6 +1,8 @@
 <script>
 	import { onMount } from 'svelte';
 	import { _, locale } from 'svelte-i18n';
+	import { learnerLabel as memberLabel } from '$lib/services/learnerLabel.js';
+	import { proposalsOnPage, validGrade } from '$lib/services/gradeReview.js';
 	import { assessmentMessage } from '$lib/services/assessmentMessage.js';
 	import { setLocale, supportedLocales } from '$lib/i18n.js';
 	import {
@@ -49,6 +51,11 @@
 	/** @type {import('$lib/services/assessment').Status | null} */
 	let evalStatus = $state(null);
 	let syncing = $state(false);
+	let accepting = $state(false);
+	/** @type {HTMLDialogElement} */
+	let proposalDialog;
+	/** @type {ReturnType<typeof proposalsOnPage>} */
+	let review = $state([]);
 
 	/** @type {string | null} */
 	let editingGrade = $state(null);
@@ -151,16 +158,10 @@
 		return d.getTime() < Date.now();
 	}
 
-	/** @param {import('$lib/services/assessment').Member | undefined} m */
-	function memberLabel(m) {
-		if (!m) return '-';
-		return (m.student_name || m.student_id || '').trim() || '-';
-	}
-
 	/** @param {import('$lib/services/assessment').Review} sub */
 	function studentSortKey(sub) {
 		const m = sub.members?.[0];
-		return (m?.student_name || m?.student_id || '').toLowerCase();
+		return memberLabel(m).toLowerCase();
 	}
 
 	/** @param {number | null | undefined} bytes */
@@ -325,6 +326,10 @@
 		try {
 			data = await getInstructorView(activityId);
 			selectedIds = new Set(allSubmissionIds());
+			if (active && !evaluating && data.submissions.some(({ file_submission: file }) =>
+				['pending', 'processing'].includes(file.evaluation_status ?? ''))) {
+				retryStatus();
+			}
 			return true;
 		} catch (e) {
 			data = null;
@@ -335,15 +340,19 @@
 		}
 	}
 
+	const interrupted = $derived.by(() => (data?.submissions || []).filter(({ file_submission: file }) =>
+		selectedIds.has(file.id) && file.evaluation_status === 'timeout').map(s => s.file_submission.id));
+
 	async function handleEvaluateSelected() {
-		const ids = [...selectedIds];
+		const resumeOnly = interrupted.length > 0;
+		const ids = resumeOnly ? interrupted : [...selectedIds];
 		if (!ids.length) return;
 		evaluating = true;
 		pollFailed = false;
 		evalStatus = null;
 		resetMessages();
 		try {
-			await startEvaluation(activityId, ids);
+			await startEvaluation(activityId, ids, resumeOnly);
 			if (active) pollInterval = setTimeout(pollEvalStatus, 3000);
 		} catch (e) {
 			error = assessmentMessage(e, $_);
@@ -390,6 +399,10 @@
 	/** @param {string} fsId */
 	async function saveGrade(fsId) {
 		resetMessages();
+		if (!validGrade(editScore)) {
+			error = $_('fileEval.grading.syncProblems.invalid_score');
+			return;
+		}
 		try {
 			await updateGrade(fsId, editScore, editComment);
 			editingGrade = null;
@@ -399,13 +412,33 @@
 		}
 	}
 
-	async function handleAcceptAll() {
+	const proposals = $derived(proposalsOnPage(getPaginatedSubmissions(), selectedIds));
+	const reviewBusy = $derived.by(() => Boolean(evaluating || syncing || accepting || editingGrade || pollFailed ||
+		data?.submissions.some(({ file_submission }) =>
+			['processing', 'pending'].includes(file_submission.evaluation_status ?? ''))));
+
+	function reviewSelected() {
+		if (reviewBusy || proposals.length === 0) return;
+		review = proposals;
+		proposalDialog.showModal();
+	}
+
+	async function confirmGrades() {
+		if (reviewBusy || review.length === 0) return;
+		accepting = true;
+		proposalDialog.close();
 		resetMessages();
 		try {
-			await acceptAiGrades(activityId);
+			const result = await acceptAiGrades(activityId, review.map(row => row.proposal));
+			success = $_('fileEval.grading.reviewResult', {
+				values: { accepted: result.accepted, skipped: result.skipped }
+			});
 			await refresh();
 		} catch (e) {
 			error = assessmentMessage(e, $_);
+		} finally {
+			accepting = false;
+			review = [];
 		}
 	}
 
@@ -449,6 +482,7 @@
 	function statusBadgeClass(status) {
 		switch (status) {
 			case 'completed': return 'bg-green-100 text-green-800';
+			case 'timeout':
 			case 'error': return 'bg-red-100 text-red-800';
 			case 'processing': return 'bg-yellow-100 text-yellow-800';
 			default: return 'bg-gray-100 text-gray-800';
@@ -463,6 +497,34 @@
 		return !!String(data?.setup_config?.evaluator_id ?? '').trim();
 	}
 </script>
+
+<dialog bind:this={proposalDialog} aria-labelledby="confirm-reviewed-grades"
+	class="m-auto w-11/12 max-w-2xl rounded-xl p-6 text-gray-900 shadow-xl backdrop:bg-black/40">
+	<h2 id="confirm-reviewed-grades" class="text-xl font-semibold">{$_('fileEval.grading.reviewTitle')}</h2>
+	<p class="mt-2 text-sm text-gray-700">{$_('fileEval.grading.reviewHint')}</p>
+	<ul class="my-4 max-h-[50vh] divide-y overflow-auto">
+		{#each review as row (row.proposal.file_submission_id)}
+			<li class="py-3">
+				<div class="flex items-start justify-between gap-4">
+					<strong class="min-w-0 break-words">{row.label} · {row.filename}</strong>
+					<span class="font-semibold">{row.proposal.ai_score}/10</span>
+				</div>
+				{#if row.proposal.ai_comment}
+					<p class="mt-2 whitespace-pre-wrap break-words text-sm">{row.proposal.ai_comment}</p>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+	<div class="flex flex-wrap justify-end gap-3">
+		<button type="button" class="rounded-lg bg-gray-100 px-4 py-2" onclick={() => proposalDialog.close()}>
+			{$_('fileEval.grading.cancel')}
+		</button>
+		<button type="button" class="rounded-lg bg-green-700 px-4 py-2 text-white disabled:opacity-50"
+			disabled={reviewBusy || !review.length} onclick={confirmGrades}>
+			{$_('fileEval.grading.reviewConfirm', { values: { count: review.length } })}
+		</button>
+	</div>
+</dialog>
 
 <div class="bg-gray-50 min-h-screen">
 	<div class="max-w-5xl mx-auto px-4 py-6">
@@ -645,22 +707,24 @@
 						<div class="flex flex-wrap gap-2">
 							<button
 								onclick={handleEvaluateSelected}
-								disabled={evaluating || !hasEvaluator() || selectedIds.size === 0}
+								disabled={evaluating || accepting || syncing || pollFailed || !hasEvaluator() || selectedIds.size === 0}
 								class="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white hover:bg-purple-700 disabled:opacity-50"
 							>
 								<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" /></svg>
-								{evaluating ? $_('fileEval.grading.evaluating') : $_('fileEval.grading.aiEvaluation')}
+								{evaluating ? $_('fileEval.grading.evaluating') : interrupted.length ? $_('fileEval.grading.resume', { values: { count: interrupted.length } }) : $_('fileEval.grading.aiEvaluation')}
 							</button>
 							<button
-								onclick={handleAcceptAll}
-								class="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"
+								onclick={reviewSelected}
+								disabled={reviewBusy || proposals.length === 0}
+								title={$_('fileEval.grading.reviewHint')}
+								class="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50"
 							>
 								<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-								{$_('fileEval.grading.acceptAll')}
+								{$_('fileEval.grading.reviewSelected', { values: { count: proposals.length } })}
 							</button>
 							<button
 								onclick={handleSyncMoodle}
-								disabled={syncing}
+								disabled={syncing || accepting}
 								class="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50"
 							>
 								<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" /></svg>
@@ -751,8 +815,13 @@
 							{@const fs = sub.file_submission}
 							{@const grade = sub.grade}
 							{@const isEditing = editingGrade === fs?.id}
-							<div class="rounded-lg border border-gray-200 bg-gray-50 overflow-hidden">
-								<!-- Card header -->
+							<div data-review-submission class="rounded-lg border border-gray-200 bg-gray-50 overflow-hidden">
+								{#if sub.members?.some(m => m.identity_review)}
+								<p class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
+									{$_('fileEval.grading.syncProblems.identity_review')}
+								</p>
+							{/if}
+							<!-- Card header -->
 								<div class="flex items-center justify-between px-5 py-3 bg-white border-b border-gray-100">
 									<div class="flex items-center gap-3">
 										<input

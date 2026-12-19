@@ -5,6 +5,7 @@ export type AssignmentPlacement = 'system_prompt' | 'submission' | 'none';
 export interface Member {
 	student_id: string;
 	student_name?: string | null;
+	identity_review?: boolean | number;
 	joined_at?: number;
 	sent_to_moodle?: number;
 }

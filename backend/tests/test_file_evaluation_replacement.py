@@ -12,6 +12,7 @@ import pytest
 import config
 from lamb import access_keys, database_manager, lti_activity_manager
 from lamb.lti13.store import migrate
+from lamb.modules.file_evaluation.schemas import GradeProposal
 from lamb.modules.file_evaluation import evaluation_service, grade_service, migrations, service
 from lamb.modules.file_evaluation.document_extractor import DocumentExtractor
 from lamb.modules.file_evaluation.evaluator_client import EvaluatorClient
@@ -49,6 +50,11 @@ def activity(request, tmp_path, monkeypatch):
     fixture = service.FileEvalService()
 
     def submit(name='same.pdf', who='owner', course=1, data=b'first', target='owner-target'):
+        with closing(connect()) as conn, conn:
+            conn.execute("""INSERT INTO mod_file_eval_learners
+                (activity_id, installation, lms_user_id, student_id, protocol, sourcedid)
+                VALUES (?, '', ?, ?, '1.1', ?) ON CONFLICT(student_id) DO UPDATE SET sourcedid=excluded.sourcedid""",
+                         (course, who, who, target))
         return fixture.create_submission(course, who, name, b'%PDF-1.6 ' + data,
                                          'application/pdf', target, student_name=who)
 
@@ -76,7 +82,8 @@ def test_replacing_reviewed_pdf_starts_ungraded_and_keeps_prior_review_only_for_
     assert fresh['grade'] is None and not fresh['student_submission']['sent_to_moodle']
     assert 'Old review' not in json.dumps(fresh) and 'Proposed text' not in json.dumps(fresh)
     assert Passback.send_activity_grades(1)['sent'] == 0
-    assert activity.grade.accept_ai_grades_for_activity(1) == 0
+    stale = GradeProposal(file_submission_id=file_id, ai_score=6, ai_comment='Proposed text')
+    assert activity.grade.accept_ai_grades_for_activity(1, [stale]) == 0
     assert activity.svc.get_dashboard_stats(1) == {'total_submissions': 1, 'evaluated': 0, 'graded': 0, 'sent_to_moodle': 0}
     assert activity.submit('third.pdf')['grade'] is None
     reviewed, = activity.svc.get_submissions_by_activity(1)
@@ -94,6 +101,10 @@ def test_replacing_reviewed_pdf_starts_ungraded_and_keeps_prior_review_only_for_
 def test_group_identity_and_each_grade_destination_survive_replacement(activity):
     first = activity.submit(course=2)
     old = first['file_submission']
+    with closing(activity.connect()) as conn, conn:
+        conn.execute("""INSERT INTO mod_file_eval_learners
+            (activity_id, installation, lms_user_id, student_id, protocol, sourcedid)
+            VALUES (2, '', 'second', 'second', '1.1', 'member-target')""")
     activity.svc.join_group(2, old['group_code'], 'second', 'member-target')
     activity.grade.create_or_update_grade(old['id'], 8)
     assert Passback.send_activity_grades(2)['sent'] == 2
@@ -107,7 +118,10 @@ def test_group_identity_and_each_grade_destination_survive_replacement(activity)
     assert new['member_count'] == 2
     for who, dest in [('owner', 'latest-owner'), ('second', 'member-target')]:
         view = activity.svc.get_student_submission(2, who)
-        assert view['student_submission']['lis_result_sourcedid'] == dest
+        assert "lis_result_sourcedid" not in view["student_submission"]
+        with closing(activity.connect()) as conn:
+            assert conn.execute("SELECT lis_result_sourcedid FROM mod_file_eval_student_submissions WHERE student_id=?",
+                                (who,)).fetchone()[0] == dest
         assert view['file_submission']['id'] == file['id'] and view['grade'] is None
     activity.svc.join_group(2, old['group_code'], 'third', 'third-target')
     assert len(activity.svc.get_group_members(file['id'])) == 3
@@ -162,7 +176,8 @@ def test_replacement_during_model_wait_does_not_grade_new_file_or_abort_batch(ac
     monkeypatch.setattr(EvaluatorClient, 'evaluate_text', evaluate)
     monkeypatch.setattr(EvaluatorClient, 'parse_evaluation_response', lambda x: x)
     batch = evaluation_service.EvaluationService()
-    result = asyncio.run(batch.process_evaluation_batch(1, [old, other], '5'))
+    request = batch.start_evaluation(1, [old, other])
+    result = asyncio.run(batch.process_evaluation_batch(1, request["queued_ids"], '5', request["batch_id"]))
     assert [error['id'] for error in result['errors']] == [old]
     assert result['created'] == 1
     assert activity.grade.get_grade_by_submission(other)['ai_score'] == 7
