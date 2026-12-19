@@ -45,8 +45,10 @@ Ask exactly the outstanding questions in one reply. Wait for the teacher before 
 - **Focus question.** Offer relevant aspects of this tutor and a Full audit.
   “Which focus would help most, learners’ reasoning, the tutor’s feedback,
   or a Full audit of all six dimensions?”
-- **Context question.** “Would you like to choose or describe a learning
-  scenario, or should I proceed with general analysis?”
+- **Context question.** Give the teacher both choices in the same question.
+  “Would you like to choose or describe a learning scenario, or should I
+  proceed with general analysis?” Translate both options into the teacher’s
+  language. A yes/no question about general analysis alone omits a choice.
 
 ### Keep the two choices separate across turns
 
@@ -59,6 +61,12 @@ Ask exactly the outstanding questions in one reply. Wait for the teacher before 
   selection. The focus is settled. Ask the context question only. If they
   reply “General analysis”, examine reasoning immediately using
   `--dimensions learning --scenario none`. Keep that earlier focus.
+
+- A teacher specifies the focus and dates. The selected scenario describes a
+  different class. Explain the mismatch in one sentence, then ask only this
+  question and stop. “Would you like to choose or describe a different
+  learning scenario, or proceed with general analysis?” Keep the teacher’s
+  focus and dates whichever option they pick.
 
 ## Who wrote an activity question?
 
@@ -75,7 +83,8 @@ API calls without a saved history have no transcript to analyse.
 
 ## Follow up on a saved report
 
-For a previous report, start here. Skip the new analysis interview below.
+For a previous report, start here. “Apply your report and run tests” is a
+follow-up. Skip the interview for a new analysis.
 Use the selected assistant or resolve the teacher's explicit target first.
 If they mean a test report in this task, use `lamb plan status` and
 `lamb report get REPORT_ID`. If both sources fit, ask which they mean.
@@ -115,6 +124,12 @@ Keep the chosen context for this task. Default to all available dates unless
 the teacher specified a period. State that assumption and allow correction.
 Full audit covers all six dimensions within the declared data coverage.
 Check how much evidence was actually read before claiming full coverage.
+
+The field `scenario.archived` describes the teaching scenario alone. The
+student’s archive choice is private. Both active and archived conversations
+can be in this evidence. You cannot tell which is which. If asked, report
+the number of conversations reviewed and explain this limit. Never claim
+“no archived conversations” or count conversations by archive status.
 
 Dimensions (API identifiers in parentheses):
 - Participation (`participation`): conversations and messages, distributions and trends. Separate user and assistant messages. State the population, units and denominators; do not equate elapsed chat span with time studying or sample totals with population totals.

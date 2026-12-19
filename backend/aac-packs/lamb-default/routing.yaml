@@ -686,7 +686,7 @@
       },
       {
         "skill": "inspect-activity",
-        "pattern": "\\b(?:(?:(?:last|latest|most recent|previous)(?: saved)?|saved) (?:(?:activity|activity analysis|analysis) )?report|(?:ultimo|ultim|anterior) informe|informe (?:guardado|desat) (?:de actividad|d['’]activitat)|(?:azken|aurreko|gordetako) (?:jarduera[- ])?txosten(?:a|aren|ean|etik|eko)?)\\b",
+        "pattern": "\\b(?:(?:(?:last|latest|most recent|previous)(?: saved)?|saved) (?:(?:activity|activity analysis|analysis) )?report|(?:ultimo|ultim|anterior) informe|informe (?:guardado|desat) (?:de actividad|d['’]activitat)|(?:azken|aurreko|gordetako) (?:jarduera[- ])?txosten(?:a|aren|ean|etik|eko)?)\\b|\\b(?:(?:apply|use|follow|implement) (?:the (?:changes|recommendations|advice) (?:from|in) )?your (?:activity )?report|(?:aplica|utilitza|usa|sigue|segueix) (?:(?:las recomendaciones|los cambios) de tu (?:informe)|(?:les recomanacions|els canvis) del teu informe|tu informe|el teu informe)|(?:(?:aplikatu|erabili) zure txostena|zure txostena (?:aplikatu|erabili)))\\b",
         "all_facts": [
           "linked_assistant"
         ],

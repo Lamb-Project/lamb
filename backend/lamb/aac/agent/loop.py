@@ -855,7 +855,9 @@ class AgentLoop(SkillRouting):
             self._record_audit(action["command"], action.get("action_key"), False, 0, result)
             self.conversation.append({"role": "user", "content": f"[System: Removed invalid pending action; nothing executed. {error}]"})
             return None
-        classification = self.approval_decision or classify_user_confirmation(user_message)
+        classification = self.approval_decision or classify_user_confirmation(
+            user_message, action.get("action_key") or self.authorizer.resolve_action_key(action["command"]) or ""
+        )
         self.approval_decision = None
         if classification in {'reject', 'edit'} and action.get('moodle_review') and getattr(self.shell, 'moodle', None):
             from lamb.moodle.imports import discard_preparation

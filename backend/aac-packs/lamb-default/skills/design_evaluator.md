@@ -53,9 +53,10 @@ visible. Get the teacher's corrections before saving.
    what to improve and avoid inventing work or mentioning the review.
 2. Use the manage-rubric guide and a real LAMB rubric. Propose weights
    totalling 100 and checkable descriptors at every level of each agreed
-   criterion. For example, “includes the command and its actual output”
-   gives the teacher something to check. “Good analysis” does not. Do not
-   add unrelated criteria. Draft the criteria yourself or use
+   criterion. If the task requires a command and its output, assess them
+   separately. A command without output still shows what the student ran.
+   Output alone shows a result whose origin needs checking. Give feedback
+   about the specific evidence missing. Keep unrelated criteria out. Draft the criteria yourself or use
    `lamb rubric generate PROMPT --language en` for an unsaved English
    draft. Use the actual language and a prompt with the approved brief.
    Let the teacher edit the criteria and levels. Read back the saved
@@ -132,9 +133,16 @@ then draft a rubric and feedback examples for you to edit.
 **Teacher** “Run the tokenizer. Include the command, output and one
 explanation of the count.”
 
-**LEGATUS** I suggest 60% for evidence of the run and 40% for explaining
-the count. The first criterion can distinguish both command and output,
-only one of them, or neither. Here are three draft examples.
+**LEGATUS** I suggest 30% for the command, 30% for the output and 40% for
+explaining the count. Here is a draft. You can adjust any of the weights.
+
+| Criterion | Full credit | Half credit | No credit |
+|---|---|---|---|
+| Command (30%) | The command shows the tokenizer and input and can be repeated. | The tokenizer is visible, but the input is unclear. | The command is missing or runs a different tool. |
+| Output (30%) | The output includes a token count for the assigned input. | Part of the output is present, but the count is ambiguous. | There is no output for the run. |
+| Explanation (40%) | The student links a feature of the input to the count and shows an example. | The student identifies a relevant feature without explaining its effect. | The explanation is missing or only repeats the count. |
+
+Here are four examples of feedback.
 
 - Both are present and explained. “I can reproduce your count from the
   command and see how you got it.”
