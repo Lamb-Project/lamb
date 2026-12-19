@@ -9,6 +9,8 @@ import re
 import subprocess
 import time
 
+import native_backup
+
 ROOT = Path(__file__).resolve().parents[1]
 SERVICES = ("lamb", "kb", "library-manager")
 REVISION_LABEL = '{{index .Config.Labels "org.opencontainers.image.revision"}}'
@@ -125,6 +127,9 @@ def main():
     parser.add_argument("-f", "--file", type=Path, action="append", default=[], help="Additional Compose override.")
     parser.add_argument("--expected-revision", help="Full 40-character commit ID.")
     parser.add_argument("--existing", action="store_true", help="Require a previously installed native project.")
+    parser.add_argument("--backup-dir", type=Path,
+                        help="Private parent for verified stopped-volume copies on the Docker host. "
+                             "Defaults to ~/.local/state/lamb/backups. Back up configuration and keys separately.")
     parser.add_argument("--wait", type=int, help="Seconds to retry health checks after startup.")
     args = parser.parse_args()
     expected = args.expected_revision
@@ -148,6 +153,13 @@ def main():
             print(f"Building LAMB revision {expected}", flush=True)
             subprocess.run([*command, "build", *SERVICES], cwd=ROOT, check=True)
             checkout_revision(expected)
+            school = native_backup.existing_school(command)
+            if args.existing and not school:
+                raise ValueError("The installed school could not be located for backup.")
+            if school:
+                if output("docker", "image", "inspect", "--format", REVISION_LABEL, school.image) != expected:
+                    raise ValueError("The backup image differs from the selected revision.")
+                native_backup.preserve(command, school, args.backup_dir)
             subprocess.run([*command, "up", "-d", "--no-build"], cwd=ROOT, check=True)
         wait = args.wait if args.wait is not None else (600 if deploy else 0)
         verify(command, expected, wait)

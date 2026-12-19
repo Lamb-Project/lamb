@@ -6,26 +6,21 @@ import os
 from pathlib import Path
 import tempfile
 
+from lamb.data_path import configured_root, validate_private_path
+
 
 def private_directory(path):
-    path = Path(path).absolute()
-    if any(p.is_symlink() for p in (path, *path.parents)):
-        raise ValueError('Unsafe private storage path')
-    public = (Path(__file__).resolve().parents[1] / 'static').resolve()
-    resolved = path.resolve()
-    if str(resolved).casefold() == str(public).casefold() or str(resolved).casefold().startswith(str(public).casefold() + '/'):
-        raise ValueError('Private storage must be outside static')
+    path = validate_private_path(Path(path).absolute())
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.chmod(0o700)
     return path
 
 
 def data_root():
-    """Require a stable configured root; never silently put source data in cwd."""
-    value = os.environ.get('LAMB_DB_PATH', '')
-    if not value or not Path(value).is_absolute():
-        raise ValueError('Set LAMB_DB_PATH to an absolute private persistent directory')
-    return private_directory(value)
+    """Leave existing installation permissions alone. Protect newly created stores."""
+    root = configured_root()
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return root
 
 
 @contextmanager

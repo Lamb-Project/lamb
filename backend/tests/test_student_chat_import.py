@@ -1443,9 +1443,11 @@ class ChatImportTests(unittest.TestCase):
                 c.execute("INSERT INTO X_conversation_attachments VALUES (?,?,?,?,?,?)",
                           (file_id, cid, mid, "picture.png", "image/png", digest))
             draft = conversations.add_attachment(c, "X_", cid, "draft.txt", "text/plain", b"pending")
-            conversations.align_imports(c.cursor(), "X_")
+            totals = conversations.align_imports(c.cursor(), "X_")
+            self.assertEqual(totals, dict(conversations=1, omitted_messages=1, omitted_files=2,
+                                          duplicate_files=0, files_kept_with_chat=1, blobs_released=1))
             changes = c.total_changes
-            conversations.align_imports(c.cursor(), "X_")
+            self.assertIsNone(conversations.align_imports(c.cursor(), "X_"))
             self.assertEqual(c.total_changes, changes)
             raw, revision = c.execute("SELECT chat,revision FROM X_conversations").fetchone()
             self.assertEqual(revision, 5)

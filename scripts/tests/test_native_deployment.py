@@ -13,6 +13,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import native_stack as stack
+import native_backup as backup
 import setup_native as setup
 
 
@@ -129,6 +130,144 @@ class Installation(unittest.TestCase):
         services = self.interactive("ollama", ["http://models.example.test:11434", "local-model"], ["", ""])
         self.assertNotIn("ollama", services)
         self.assertEqual(services["lamb"]["environment"]["OLLAMA_BASE_URL"], "http://models.example.test:11434")
+
+
+class RecoveryCopy(unittest.TestCase):
+    def setUp(self):
+        self.command = ["docker", "compose", "-p", "school"]
+        self.config = {"name": "school", "volumes": {}, "services": {}}
+        for name, targets in backup.STORES.items():
+            mounts = []
+            for target, label in targets.items():
+                source = "store-" + label
+                self.config["volumes"][source] = {"name": "custom-" + label}
+                mounts.append({"target": target, "source": source, "type": "volume"})
+            self.config["services"][name] = {"image": "teacher:revision", "volumes": mounts}
+        self.school = backup.layout(self.config)
+        self.names = list(self.school.volumes.values())
+
+    def discover(self, names, containers=False):
+        def read(*cmd):
+            if "config" in cmd:
+                return json.dumps(self.config)
+            if "volume" in cmd:
+                return "\n".join(names)
+            if "{{json .Config.Env}}" in cmd:
+                return "[]"
+            if "inspect" in cmd:
+                return json.dumps([{"Destination": target, "Type": "volume", "Name": "custom-" + label}
+                                   for target, label in backup.STORES[cmd[-1]].items()])
+            return cmd[-1] if containers else ""
+        with patch.object(backup, "read", side_effect=read):
+            return backup.existing_school(self.command)
+
+    def test_existing_stores_after_compose_down_are_not_a_fresh_school(self):
+        self.assertIsNone(self.discover(["another-project"]))
+        self.assertEqual(self.discover(self.names), self.school)
+        self.assertEqual(self.discover(self.names, containers=True), self.school)
+        with self.assertRaisesRegex(ValueError, "part"):
+            self.discover(self.names[:-1])
+        self.config["volumes"]["store-lamb"]["name"] = "other-project"
+        with self.assertRaisesRegex(ValueError, "mounts differ"):
+            self.discover(self.names + ["other-project"], containers=True)
+
+    def test_check_the_configuration_even_with_no_running_school(self):
+        for prefix in ("", "T_", "school2_"):
+            self.config["services"]["lamb"]["environment"] = {"LAMB_DB_PREFIX": prefix}
+            school = self.discover(self.names)
+            command = backup.snapshot_command(school, Path("/recovery"))
+            self.assertIn("--check-prefix=" + prefix, command)
+        with self.assertRaisesRegex(ValueError, "LAMB_DB_PREFIX"):
+            self.discover(self.names, containers=True)
+
+    def test_duplicates_and_nonstandard_stores_are_not_skipped(self):
+        self.config["volumes"]["store-lamb"]["name"] = "custom-kb-data"
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            backup.layout(self.config)
+        self.config["services"]["lamb"]["volumes"][0]["type"] = "bind"
+        with self.assertRaisesRegex(ValueError, "bind-mounted"):
+            backup.layout(self.config)
+
+    def test_only_stopped_stores_are_copied_with_a_private_offline_container(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(backup, "read", side_effect=[
+                "old-lamb\nold-kb", "", "", "", "", ""]), patch.object(backup, "run") as run:
+            def simulate(*args):
+                if args[:2] == ("docker", "run"):
+                    work, = Path(root).iterdir()
+                    (work / "snapshot").mkdir()
+            run.side_effect = simulate
+            folder = backup.preserve(self.command, self.school, Path(root))
+            self.assertTrue(folder.is_relative_to(Path(root).resolve()))
+            self.assertEqual(folder.parent.stat().st_mode & 0o777, 0o700)
+            stop, execute = run.call_args_list
+            self.assertEqual(stop.args, (*self.command, "stop", *backup.STORES))
+            self.assertIn("none", execute.args)
+            self.assertIn("--read-only", execute.args)
+            for name in self.names:
+                self.assertTrue(any(f"source={name}," in arg and ",readonly," in arg for arg in execute.args))
+            self.assertNotIn("--webui", execute.args)
+
+    def test_copy_failure_or_a_second_writer_resumes_only_the_previous_containers(self):
+        for external in (True, False):
+            with self.subTest(external=external), tempfile.TemporaryDirectory() as root, \
+                    patch.object(backup, "read", side_effect=["old-lamb\nold-kb"] + ["other" if external else ""] * 5), \
+                    patch.object(backup, "run") as run:
+                if not external:
+                    run.side_effect = [None, subprocess.CalledProcessError(1, ["backup"]), None]
+                with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                    backup.preserve(self.command, self.school, Path(root))
+                self.assertEqual(run.call_args.args, ("docker", "start", "old-lamb", "old-kb"))
+                self.assertEqual(run.call_count, 2 if external else 3)
+
+    def test_an_extra_mount_or_changed_storage_root_cannot_be_ignored(self):
+        for service, path in (("lamb", "/data/lamb/uploads"), ("kb", "/app/backend/data/collections"),
+                              ("library-manager", "/app/data/courses")):
+            config = json.loads(json.dumps(self.config))
+            config["services"][service]["volumes"].append(
+                {"type": "volume", "target": path, "source": "store-lamb"})
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "nested"):
+                backup.layout(config)
+        for service, variable in (("lamb", "LAMB_DB_PATH"), ("kb", "KB_CONFIG_PATH"),
+                                  ("library-manager", "DATA_DIR")):
+            config = json.loads(json.dumps(self.config))
+            config["services"][service]["environment"] = {variable: "/outside"}
+            with self.subTest(service=service), self.assertRaisesRegex(ValueError, variable):
+                backup.layout(config)
+        self.config["services"]["lamb"]["volumes"][0]["volume"] = {"subpath": "second-school"}
+        with self.assertRaisesRegex(ValueError, "subdirectory"):
+            backup.layout(self.config)
+
+    def test_missing_local_backup_reopens_old_school(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(backup, "read", side_effect=[
+                "old-lamb", "", "", "", "", ""]), patch.object(backup, "run") as run:
+            with self.assertRaisesRegex(ValueError, "backup directory"):
+                backup.preserve(self.command, self.school, Path(root))
+            self.assertEqual(run.call_args.args, ("docker", "start", "old-lamb"))
+
+    def test_restart_failure_includes_the_copy_failure_and_lists_containers(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(backup, "read", side_effect=[
+                "old-lamb\nold-library", "", "", "", "", ""]), patch.object(backup, "run") as run:
+            run.side_effect = [None, OSError("no space"), subprocess.CalledProcessError(1, ["start"])]
+            with self.assertRaisesRegex(ValueError, "old-lamb old-library") as failed:
+                backup.preserve(self.command, self.school, Path(root))
+            self.assertIsInstance(failed.exception.__cause__, OSError)
+            self.assertIn("no space", str(failed.exception))
+
+    def test_deploy_cannot_start_the_new_release_after_a_backup_failure(self):
+        expected = "a" * 40
+        with tempfile.TemporaryDirectory() as root, patch.object(stack, "checkout_revision", return_value=expected), \
+                patch.object(stack, "output", return_value=expected), patch.object(stack.subprocess, "run") as run, \
+                patch.object(backup, "existing_school", return_value=self.school), \
+                patch.object(backup, "preserve", side_effect=ValueError("Backup failed")), \
+                patch.dict(os.environ), patch("sys.stderr"), patch.object(stack, "verify") as verify:
+            env = Path(root) / "settings"
+            env.touch()
+            with patch.object(sys, "argv", ["native_stack.py", "deploy", "--env-file", str(env)]):
+                with self.assertRaises(SystemExit) as failure:
+                    stack.main()
+            self.assertEqual(failure.exception.code, 1)
+            self.assertFalse(any("up" in call.args[0] for call in run.call_args_list))
+            verify.assert_not_called()
 
 
 class Verification(unittest.TestCase):

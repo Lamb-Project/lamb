@@ -2,12 +2,32 @@
 
 ## Install the native release
 
-For a fresh deployment use [the 0.9 installation guide](installation/native-09.md). The backend serves Creator, chat and assessment on the same origin. On a populated deployment, retain the existing administrator address and follow the snapshot procedure below before starting the new writer.
+For a fresh deployment use [the native installation guide](installation/native-09.md). If the school already uses native chat, follow [the existing project procedure](installation/native-09.md#update-a-native-installation) and the [native recovery checks](#recover-a-native-school). If the school still uses Open WebUI, follow the paired rehearsal below. Retain the administrator address and keep both original stores intact.
 
-Open the configured LAMB URL. Teachers create a chat activity from the existing LMS tool, choose its assistants and select whether conversation review and student identification are enabled. Learners can revisit, rename and archive their conversations. The teacher dashboard and delegated LEGATUS retain access to archived chats under those activity settings.
+LAMB serves Creator, chat and assessment on the same origin. Students enter course chat at `/m/chat/student` and can archive and restore conversations. Before opening the course, check the review and identification choices with the teacher. The learning activity dashboard may show students’ course display names when the teacher chose named review and the LMS supplied them. Creator’s assistant activity, exports and LEGATUS analysis use anonymous account labels. The assistant owner and teachers sharing that assistant can read its history, including archived conversations. The words people type may identify them.
 
+## Recover a native school
 
-LAMB serves student conversations in the existing LTI app at `/m/chat/student`. Teachers assign assistants in activity setup. At creation they choose whether to review transcripts and whether the dashboard and delegated LEGATUS analysis may identify their originators. A student can archive and restore conversations. Archived conversations remain available to authorized reviewers. An existing activity whose teachers could read its transcripts before the upgrade keeps showing each student's name, as before; every other existing activity becomes readable by its teachers without names.
+Use the snapshot path printed by the deployment script. Run these commands as an operator with access to the private backup. Replace the sample paths. The destination must be new.
+
+```sh
+python3 backend/scripts/snapshot_student_chat.py verify /backup/campus/snapshot
+python3 backend/scripts/snapshot_student_chat.py restore /backup/campus/snapshot /rehearsal/stores
+```
+
+For a manual copy with all writers stopped, arrange the five directories under one private root using [the documented names](installation/native-09.md#update-a-native-installation). Create a separate snapshot with
+
+```sh
+python3 backend/scripts/snapshot_student_chat.py backup --native-root /copy/stores /backup/campus/snapshot
+```
+
+Allow extra temporary space beside the snapshot for the largest SQLite database and its transaction log. When the main database needs its write-ahead log or rollback journal, the tool copies them to a private working directory first. SQLite can then recover the last committed work without writing to the original volume. Keep all writers stopped throughout the copy.
+
+The restore command verifies and recreates directories. Provision five new volumes in a separate project, copy each directory to its corresponding volume and check ownership for each service. Keep the restored project off the live network. Use the recorded settings, credentials and database prefix. Start the previous revision first. Compare the last pre-cutoff message and file, counts, a teacher login, a course launch and the gradebook with the inventory. Then rehearse the intended revision on a second restored copy. Do not mount the original snapshot as a live volume.
+
+The backend requires an explicit absolute `LAMB_DB_PATH` outside public static files. The supplied Compose file sets `/data/lamb`. When a populated file database needs migrations or a legacy version identity repair, startup also creates a private directory under `LAMB_DB_PATH/pre-migration/`. It holds a verified `lamb_v4.db` and a `manifest.json` with the checksum and planned versions. This copy covers SQLite only. Restoring it without matching files can leave a school inconsistent.
+
+A `prepared` receipt records the plan. Check `schema_version` on a copy if startup stopped or the receipt could not be updated. A `committed` receipt records a successful migration commit. Check any `conversation_adjustments` against the older snapshot, including alternate messages and attachments omitted from the selected conversation path. Investigate any count of enabled Creator accounts without a local password before reopening sign-in. Verify the affected accounts through the institution before restoring access.
 
 ## Rehearse on a copy
 

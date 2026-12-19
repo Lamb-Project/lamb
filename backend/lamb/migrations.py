@@ -68,22 +68,34 @@ class MigrationRunner:
         any number of times from any number of processes/workers."""
         connection = self.db.get_connection()
         if not connection:
-            logger.error(
-                "Could not establish database connection for migrations")
-            return
+            raise RuntimeError("Could not establish database connection for migrations")
 
         try:
             with connection:
+                # sqlite3 can autocommit DDL before the first DML statement. Serialize
+                # startup before reading versions and roll back schema, rows and receipts together.
+                if not connection.in_transaction:
+                    connection.execute("BEGIN IMMEDIATE")
                 cursor = connection.cursor()
 
-                self._ensure_schema_version_table(cursor)
-                self._verify_applied_identities(cursor)
-                self._repair_unnamed_collisions(cursor)
-                applied = self._get_applied_versions(cursor)
+                from lamb import upgrade_guard
+                applied = self._get_applied_versions(cursor) if self._table_exists(cursor, "schema_version") else set()
                 pending = [v for v in self._defined_versions()
                            if v not in applied and v <= LATEST_VERSION]
 
-                if not pending:
+                # Even a complete set of version numbers can need a table
+                # repair when an old release recorded a different migration.
+                repairs = sorted(set(COLLIDED_VERSIONS).intersection(applied))
+                if repairs and self._column_exists(cursor, 'schema_version', 'name'):
+                    unnamed = {row[0] for row in cursor.execute(
+                        f"SELECT version FROM {self.db.table_prefix}schema_version WHERE name IS NULL")}
+                    repairs = [v for v in repairs if v in unnamed]
+                snapshot = upgrade_guard.before_upgrade(cursor, self.db.table_prefix, pending, applied, repairs)
+                self._ensure_schema_version_table(cursor)
+                self._verify_applied_identities(cursor)
+                self._repair_unnamed_collisions(cursor)
+                if not pending and not repairs:
+                    self._warn_unreconciled_accounts(cursor)
                     logger.debug(
                         f"Schema up to date (v{self._get_current_version(cursor)}), "
                         f"no migrations needed")
@@ -92,14 +104,22 @@ class MigrationRunner:
                 logger.info(
                     f"Running migrations: pending={pending}, latest=v{LATEST_VERSION}")
 
+                adjustments = {}
                 for version in pending:
                     method = getattr(self, f'_migration_{version}')
                     logger.info(f"Applying migration {version}...")
-                    method(cursor)
+                    result = method(cursor)
+                    if version in (43, 47) and result:
+                        adjustments[str(version)] = result
                     self._record_version(cursor, version)
                     logger.info(f"Migration {version} complete")
 
+                self._warn_unreconciled_accounts(cursor)
+                upgrade_guard.record_changes(snapshot, adjustments)
                 connection.commit()
+                upgrade_guard.committed(snapshot)
+                for version, totals in adjustments.items():
+                    logger.warning("Migration %s, selected conversation histories. %s", version, totals)
                 logger.info(
                     f"All migrations applied. Schema now at v{LATEST_VERSION}.")
 
@@ -110,6 +130,21 @@ class MigrationRunner:
             connection.close()
 
     # ── Schema version tracking ─────────────────────────────────────────
+
+    def _warn_unreconciled_accounts(self, cursor):
+        """Migration 19 could be recorded even when the old service was unavailable."""
+        table = self.db.table_prefix + "Creator_users"
+        columns = {r[1] for r in cursor.execute(f"PRAGMA table_info({table})")}
+        if not {"password_hash", "auth_provider", "user_type", "enabled"} <= columns:
+            return
+        count, = cursor.execute(f"""SELECT COUNT(*) FROM {table}
+            WHERE enabled=1 AND user_type='creator' AND COALESCE(auth_provider, 'password')='password'
+              AND (password_hash IS NULL OR trim(password_hash)='')""").fetchone()
+        if count:
+            logger.warning(
+                "%d enabled Creator password accounts have no local password. Before cutover, "
+                "verify the affected accounts with the institution and reset access through user administration.",
+                count)
 
     def _ensure_schema_version_table(self, cursor):
         """Create the schema_version tracking table if it doesn't exist."""
@@ -1356,7 +1391,7 @@ class MigrationRunner:
     def _migration_43(self, cursor):
         """One store for what was said: conversations under key and id, with no person; the activity keeps its index (access design, 2026-12-13)."""
         from lamb.conversations import migrate
-        migrate(cursor, self.db.table_prefix)
+        return migrate(cursor, self.db.table_prefix)
 
     def _migration_44(self, cursor):
         """One participant per LMS user and activity: doubled lines merge, earlier lines kept as aliases (access design, 2026-12-13)."""
@@ -1379,7 +1414,7 @@ class MigrationRunner:
             return
         # A dashboard instructor need not have a Creator account. Keep the Creator
         # foreign key for every other action, and preserve the original event IDs.
-        cursor.execute(f"""CREATE TABLE {p}audit_log_v46 (
+        definition = f"""CREATE TABLE {p}audit_log_v46 (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             organization_id INTEGER NOT NULL REFERENCES {p}organizations(id),
             actor_user_id INTEGER REFERENCES {p}Creator_users(id),
@@ -1388,7 +1423,18 @@ class MigrationRunner:
             CHECK ((actor_user_id IS NOT NULL AND actor_lti_user_id IS NULL) OR
                    (actor_user_id IS NULL AND actor_lti_user_id IS NOT NULL AND length(actor_lti_user_id)>0
                     AND target_type='activity'))
-        )""")
+        )"""
+        staged = cursor.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                                (f"{p}audit_log_v46",)).fetchone()
+        if not staged:
+            cursor.execute(definition)
+        elif (" ".join(staged[0].split()) != " ".join(definition.split())
+              or cursor.execute(f"SELECT 1 FROM {p}audit_log_v46 LIMIT 1").fetchone()
+              or cursor.execute("SELECT 1 FROM sqlite_master WHERE tbl_name=? AND type IN ('trigger','index')",
+                                (f"{p}audit_log_v46",)).fetchone()):
+            # A pre-transaction build could leave precisely the empty staging table.
+            # An unfamiliar or populated table must be reconciled by the operator.
+            raise RuntimeError("Review the existing audit_log_v46 staging table before upgrading. No rows moved.")
         fields = 'id, organization_id, actor_user_id, action, target_type, target_id, details, created_at'
         cursor.execute(f"INSERT INTO {p}audit_log_v46 ({fields}) SELECT {fields} FROM {p}audit_log")
         cursor.execute(f"DROP TABLE {p}audit_log")
@@ -1398,7 +1444,7 @@ class MigrationRunner:
     def _migration_47(self, cursor):
         """Keep the live selected dialogue and distinguish old chat files from pending uploads."""
         from lamb.conversations import align_imports
-        align_imports(cursor, self.db.table_prefix)
+        return align_imports(cursor, self.db.table_prefix)
 
     def _migration_48(self, cursor):
         """Short-lived embedded chat launches. Only store the digest of each one-time code."""

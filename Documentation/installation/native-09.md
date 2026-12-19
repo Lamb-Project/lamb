@@ -1,4 +1,4 @@
-# Install LAMB 0.9 from a checkout
+# Install native LAMB from a checkout
 
 This guide covers a fresh Compose installation. **For an existing service, first follow the [backup and migration procedure](../native-student-chat-upgrade.md).** Keep the original credentials, project name, volume names and database prefix. Start with a restored copy in a separate project. A different project can present an empty database.
 
@@ -27,6 +27,37 @@ bash scripts/deploy-native.sh --production
 ```
 
 The overlay exposes the proxy, removes the host bindings for the application services and enables production settings. When using an existing host proxy instead, use the base file, set the two public URLs to the HTTPS origin and set `LAMB_ENVIRONMENT=production`. Retain the generated JWT and matching KB secrets. Keep the application ports on loopback. Forward the complete LAMB origin to the local LAMB port, preserving the public host and scheme and allowing streamed responses. If you publish the KB API at `/kb/`, use the same path handling as [Caddyfile.next](../../Caddyfile.next).
+
+## Update a native installation
+
+Use this route if the school already runs native student chat with the standard five named Compose volumes. For a school still using Open WebUI, start with [the paired backup and history conversion](../native-student-chat-upgrade.md#rehearse-on-a-copy). Follow that route for older 0.7 and 0.8 installations that still use the separate chat store.
+
+Plan a maintenance window. Record the previous revision, project name, env file, overlays and image IDs. Back up these settings, the secrets and any additional stores separately. Allow room for all five volumes and a second copy of the main database. Keep an independent backup away from this host. Stop incoming work, scheduled jobs and any other writers. First rehearse the update with a restored school.
+
+From the clean checkout on the Docker host, use the same project and overlay options as the installation. For example, for an existing production project named `campus` with Caddy, run
+
+```sh
+bash scripts/deploy-native.sh --production --existing -p campus \
+  --expected-revision "$(git rev-parse HEAD)" --backup-dir /srv/private/lamb-recovery
+```
+
+The `--existing` check requires the previous LAMB container to exist, including a stopped container. It guards against a mistaken project name. If the project was taken down and only volumes remain, stop and confirm all five volume names and the restore plan. The normal deployment command also detects existing volumes.
+
+The deploy script builds the images before interrupting the school. It checks the configured and installed storage paths, then stops the application, KB and Library services. A temporary offline container reads the five stores through read-only volume mounts. It checks the main SQLite copy, verifies file checksums and prints the host directory. The default parent is `~/.local/state/lamb/backups`. Preserve the printed copy even after verification succeeds.
+
+| Snapshot directory | Contents |
+|---|---|
+| `lamb` | LAMB database, private files and other data in `/data/lamb` |
+| `lamb-static` | LAMB static files |
+| `kb-data` | KB server data |
+| `kb-static` | KB static files |
+| `library-manager-data` | Library service data |
+
+A bind mount, a volume subdirectory, an extra nested mount, a changed data location or a partial set of volumes requires a separate offline backup and rehearsal. Include separately hosted storage. For a custom deployment, use its own deployment procedure. Calling Compose directly skips the deployment script’s backup.
+
+Keep the installed `LAMB_DB_PREFIX`, including an empty prefix. Before replacing the old containers, the installer checks that prefix and the existing assessment links on the verified copy. It checks the activity for each submission and the upload for each student record and grade. If the records cannot be matched, keep the backup. Confirm the prefix and the original course records with the school. Do not assign an orphan submission to a new activity by guessing its ID. These checks cover known prerequisites for the assessment repair. Rehearse the full upgrade separately.
+
+If making or checking the copy fails, deployment stops and tries to restart just the services that were running. Check their status. If the new release has already started and fails verification, keep traffic closed. Save the new state before attempting [recovery](../native-student-chat-upgrade.md#recover-a-native-school).
 
 ## Verify the selected project
 

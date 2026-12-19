@@ -1,16 +1,11 @@
 """Optional citation lookup for single-file RAG. Standard library only."""
 import hashlib
 import json
-import os
-from pathlib import Path
+from lamb.data_path import configured_root
 
 
 def private_root():
-    root = Path(os.getenv('LAMB_DB_PATH', '.')).resolve() / 'moodle'
-    public = (Path(__file__).resolve().parents[1] / 'static').resolve()
-    if str(root).casefold().startswith(str(public).casefold() + '/') or root == public:
-        raise ValueError('Provenance storage must be private')
-    return root
+    return configured_root() / 'moodle'
 
 
 def digest(value):
