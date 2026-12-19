@@ -492,9 +492,14 @@ async def lti_configure_activity(request: Request):
             fe_title = (payload.get("title") or "").strip()
             if not fe_title:
                 return JSONResponse({"detail": "Activity title is required"}, status_code=400)
-            fe_deadline = (payload.get("deadline") or "").strip()
-            if not fe_deadline:
+            from lamb.modules.file_evaluation.submission_policy import validate_deadline
+            fe_deadline = payload.get("deadline")
+            if fe_deadline in (None, ""):
                 return JSONResponse({"detail": "Deadline is required"}, status_code=400)
+            try:
+                validate_deadline(fe_deadline)
+            except ValueError as exc:
+                return JSONResponse({"detail": str(exc)}, status_code=400)
             fe_sub_type = payload.get("submission_type", "individual")
             if fe_sub_type == "group":
                 try:

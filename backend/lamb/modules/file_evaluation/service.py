@@ -11,6 +11,7 @@ import time as _time
 import json
 from typing import Optional, Dict, Any, List
 from lamb.database_manager import LambDatabaseManager
+from . import submission_policy as policy
 from lamb.logging_config import get_logger
 from . import learners
 from .storage_service import FileStorageService
@@ -82,6 +83,19 @@ class FileEvalService:
         finally:
             conn.close()
 
+    def submission_limit(self, activity_id, conn=None, size=0):
+        """Check the current activity before reading a PDF and again under the write lock."""
+        if conn is None:
+            from contextlib import closing
+            with closing(self.db.get_connection()) as reader:
+                reader.row_factory = _dict_factory
+                return self.submission_limit(activity_id, reader, size)
+        tbl = f"{self.db.table_prefix}lti_activities"
+        row = conn.execute(f"SELECT setup_config FROM {tbl} WHERE id=? AND status='active'", (activity_id,)).fetchone()
+        if not row:
+            raise ValueError("Activity not found")
+        return policy.check(conn, self.db.table_prefix, activity_id, _parse_setup_config(row), size)
+
     def get_activity_info(self, activity_id: int) -> Dict[str, Any]:
         """Return activity info including description, deadline, course, owner, and org.
 
@@ -93,7 +107,7 @@ class FileEvalService:
             {
                 "title":          str,
                 "description":    str | None,
-                "deadline":       int | None,   # Unix seconds
+                "deadline":       str | int | None,  # ISO date or epoch timestamp
                 "course_name":    str,
                 "context_title":  str,
                 "created_at":     int | None,    # Unix seconds
@@ -129,6 +143,8 @@ class FileEvalService:
             return {
                 "description": cfg.get("description"),
                 "deadline": cfg.get("deadline"),
+                **policy.state(cfg),
+                "upload_limit_bytes": policy.limit_bytes(conn, self.db.table_prefix, activity_id),
                 "course_name": row.get("context_title") or "",
                 "context_title": row.get("context_title") or "",
                 "title": row.get("activity_name"),
@@ -162,17 +178,17 @@ class FileEvalService:
         try:
             conn.row_factory = _dict_factory
             tbl = f"{self.db.table_prefix}lti_activities"
-            if not conn.execute(f"SELECT 1 FROM {tbl} WHERE id=?", (activity_id,)).fetchone():
-                raise ValueError("Activity not found")
+            self.submission_limit(activity_id, conn, len(file_bytes))
             # Stage durably before taking the shared SQLite write lock.
             stored = FileStorageService.save_submission_file(
                 activity_id=activity_id, submission_id=fs_id,
                 file_name=file_name, file_bytes=file_bytes,
             )
             conn.execute("BEGIN IMMEDIATE")
-            activity = conn.execute(f"SELECT * FROM {tbl} WHERE id=?", (activity_id,)).fetchone()
+            activity = conn.execute(f"SELECT * FROM {tbl} WHERE id=? AND status='active'", (activity_id,)).fetchone()
             if not activity:
                 raise ValueError("Activity not found")
+            policy.check(conn, self.db.table_prefix, activity_id, _parse_setup_config(activity), len(file_bytes))
             lis_result_sourcedid, display_name = learners.current_details(
                 conn, activity_id, student_id, lis_result_sourcedid, _norm_student_name(student_name)
             )
@@ -245,6 +261,7 @@ class FileEvalService:
         try:
             conn.row_factory = _dict_factory
             conn.execute("BEGIN IMMEDIATE")
+            self.submission_limit(activity_id, conn)
             lis_result_sourcedid, display_name = learners.current_details(
                 conn, activity_id, student_id, lis_result_sourcedid, _norm_student_name(student_name)
             )

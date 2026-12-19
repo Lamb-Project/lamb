@@ -4,10 +4,10 @@ API router for the file_evaluation module.
 Mounted at ``/lamb/v1/modules/file_evaluation/`` by the module system.
 JWT auth uses the same ``lamb.auth`` tokens issued by ``lti_router.py``.
 """
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, BackgroundTasks, Query, Request
+from fastapi import APIRouter, HTTPException, Form, BackgroundTasks, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from .launch import redeem
-from typing import Optional
+from . import submission_policy as policy
 import os
 import json
 import sqlite3
@@ -148,7 +148,8 @@ async def get_activity_view(activity_id: int, request: Request):
         return {"activity_id": activity_id, "setup_config": cfg, "activity_info": activity_info, "submissions": subs, "stats": stats}
 
     sub = _service.get_student_submission(activity_id, student_id)
-    return {"activity_id": activity_id, "setup_config": cfg, "activity_info": activity_info, "submission": _student_view(sub), "can_submit": sub is None}
+    return {"activity_id": activity_id, "setup_config": cfg, "activity_info": activity_info, "submission": _student_view(sub), "can_submit":
+            sub is None and not activity_info.get("submissions_closed")}
 
 
 @router.put("/activities/{activity_id}/setup-config")
@@ -173,6 +174,11 @@ async def update_setup_config(
     allowed_fields = {"evaluator_id", "description", "deadline", "submission_type", "max_group_size", "language",
                       "assignment_to_evaluator"}
     updates = {k: v for k, v in body.items() if k in allowed_fields}
+    if "deadline" in updates:
+        try:
+            policy.validate_deadline(updates["deadline"])
+        except ValueError as exc:
+            raise HTTPException(400, detail=str(exc)) from exc
     if "assignment_to_evaluator" in updates and updates["assignment_to_evaluator"] not in ("system_prompt", "submission", "none"):
         raise HTTPException(status_code=400, detail="assignment_to_evaluator must be system_prompt, submission or none")
 
@@ -186,8 +192,11 @@ async def update_setup_config(
         conn.row_factory = lambda c, r: dict(zip([col[0] for col in c.description], r))
         tbl = f"{_service.db.table_prefix}lti_activities"
 
-        # Get current setup_config
-        row = conn.execute(f"SELECT setup_config FROM {tbl} WHERE id = ?", (activity_id,)).fetchone()
+        # Serialize partial changes. A description-only edit must preserve a
+        # new deadline committed in another window while this request waited.
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(f"SELECT setup_config FROM {tbl} WHERE id = ? AND status='active'",
+                           (activity_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Activity not found")
 
@@ -220,35 +229,74 @@ async def update_setup_config(
 
 PDF_ONLY = "Only PDF files can be submitted. Save your document as PDF and upload it again."
 
-@router.post("/activities/{activity_id}/submissions")
-async def upload_submission(
-    activity_id: int,
-    request: Request,
-    file: UploadFile = File(...),
-    student_note: Optional[str] = Form(None),
-):
+
+UPLOAD_OVERHEAD = 16 * 1024
+UPLOAD_SCHEMA = {"requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {
+    "type": "object", "required": ["file"], "properties": {
+        "file": {"type": "string", "format": "binary"}, "student_note": {"type": "string"},
+    },
+}}}}}
+
+
+def _closed(exc):
+    return HTTPException(409, detail={"code": "assessment_closed", "message": str(exc)})
+
+
+def _oversize(limit):
+    return HTTPException(413, detail={"code": "pdf_too_large", "limit_bytes": limit,
+                                     "message": str(policy.SubmissionTooLarge(limit))})
+
+
+async def _read_pdf(request, limit):
+    """Check admission before multipart parsing. Bound both the envelope and the PDF."""
+    declared = request.headers.get("content-length", "")
+    if not declared.isdigit():
+        raise HTTPException(411, "The upload must state its length")
+    if len(declared) > 16 or int(declared) > limit + UPLOAD_OVERHEAD:
+        raise _oversize(limit)
+    async with request.form(max_files=1, max_fields=1) as form:
+        file = form.get("file")
+        note = form.get("student_note")
+        if not hasattr(file, "read") or (note is not None and not isinstance(note, str)):
+            raise HTTPException(422, "Send one PDF and an optional text note.")
+        name = file.filename or ""
+        if not name.lower().endswith(".pdf"):
+            raise HTTPException(400, detail=PDF_ONLY)
+        if file.size is not None and file.size > limit:
+            raise _oversize(limit)
+        content = await file.read(limit + 1)
+        if len(content) > limit:
+            raise _oversize(limit)
+        if not content.lstrip(b"\xef\xbb\xbf\r\n\t ").startswith(b"%PDF-"):
+            raise HTTPException(400, detail=PDF_ONLY)
+        return name, content, file.content_type or "application/pdf", note
+
+
+@router.post("/activities/{activity_id}/submissions", openapi_extra=UPLOAD_SCHEMA)
+async def upload_submission(activity_id: int, request: Request):
     payload = _decode_jwt(request)
     _assert_activity(payload, activity_id)
     student_id = _require_learner(payload)
     display_name = (payload.get("lti_display_name") or "").strip() or None
 
-    # Submissions are PDF only (Marc, 10 and 14 November 2026): by name and by content.
-    if not (file.filename or "").lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail=PDF_ONLY)
-
-    content = await file.read()
-    if not content.lstrip(b"\xef\xbb\xbf\r\n\t ")[:5] == b"%PDF-":
-        raise HTTPException(status_code=400, detail=PDF_ONLY)
     try:
+        limit = _service.submission_limit(activity_id)
+        filename, content, content_type, student_note = await _read_pdf(request, limit)
         result = _service.create_submission(
             activity_id=activity_id,
             student_id=student_id,
-            file_name=file.filename or "upload",
+            file_name=filename,
             file_bytes=content,
-            file_type=file.content_type or "application/octet-stream",
+            file_type=content_type,
             student_note=student_note,
             student_name=display_name,
         )
+    except HTTPException:
+        raise
+    except policy.SubmissionClosed as exc:
+        raise _closed(exc) from exc
+    except policy.SubmissionTooLarge as exc:
+        raise _oversize(exc.limit) from exc
     except ValueError as e:
         msg = str(e)
         code = 404 if "not found" in msg.lower() else 409
@@ -303,6 +351,8 @@ async def join_group(request: Request, body: GroupCodeSubmission, activity_id: i
             student_id=student_id,
             student_name=display_name,
         )
+    except policy.SubmissionClosed as exc:
+        raise _closed(exc) from exc
     except ValueError as e:
         msg = str(e)
         _join_error_map = {

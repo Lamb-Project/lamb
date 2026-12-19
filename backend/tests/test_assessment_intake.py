@@ -1,0 +1,143 @@
+"""Assessment deadlines and organization upload limits on original and replacement work."""
+from contextlib import closing
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from lamb import media_policy
+from lamb.modules.file_evaluation import router, submission_policy as policy
+from lamb.modules.file_evaluation.lti_passback import LTIGradePassback as Passback
+from tests.test_file_evaluation_replacement import Store, activity, path
+
+
+def settings(school, *, activity_id=1, **changes):
+    with closing(school.connect()) as conn, conn:
+        old, = conn.execute("SELECT setup_config FROM T_lti_activities WHERE id=?", (activity_id,)).fetchone()
+        conn.execute("UPDATE T_lti_activities SET setup_config=? WHERE id=?",
+                     (json.dumps({**json.loads(old), **changes}), activity_id))
+
+
+def capacity(school, size):
+    with closing(school.connect()) as conn, conn:
+        conn.execute("UPDATE T_organizations SET config=? WHERE id=1",
+                     (json.dumps({"site_upload_limit_bytes": size}),))
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    stamp = [1_800_000_000]
+    monkeypatch.setattr(policy, "time", SimpleNamespace(time=lambda: stamp[0]))
+    return stamp
+
+
+def test_setup_utc_offset_and_teacher_edits_in_seconds_or_milliseconds_match(clock):
+    for deadline in ("2027-01-15T08:00:00.000Z", "2027-01-15T09:00:00+01:00", 1800000000, 1800000000000):
+        cfg = {"deadline": deadline}
+        assert policy.deadline_seconds(deadline) == 1_800_000_000
+        clock[0] = 1799999999.999
+        assert not policy.state(cfg)["submissions_closed"]
+        clock[0] = 1800000000
+        assert policy.state(cfg)["submissions_closed"]
+        assert not policy.state(cfg)["deadline_needs_review"]
+
+
+def test_wall_time_is_preserved_for_the_teacher_to_resolve():
+    for value in ("2020-01-15T13:00", "2020-01-15", "invalid older value"):
+        assert policy.state({"deadline": value}) == {"deadline_needs_review": True, "submissions_closed": False}
+    for empty in (None, ""):
+        assert policy.state({"deadline": empty}) == {"deadline_needs_review": False, "submissions_closed": False}
+    for bad in (False, "bad", "2029-02-29", float("nan"), float("inf"), -1, 10**400, [], {}):
+        with pytest.raises(ValueError):
+            policy.validate_deadline(bad)
+
+
+def test_close_reopen_and_group_join_use_the_current_teacher_setting(activity, clock):
+    group = activity.submit(course=2)["file_submission"]
+    code = group["group_code"]
+    settings(activity, activity_id=2, deadline=clock[0])
+    with pytest.raises(policy.SubmissionClosed):
+        activity.submit(course=2, who="other")
+    with pytest.raises(policy.SubmissionClosed):
+        activity.svc.join_group(2, code, "new")
+    with pytest.raises(policy.SubmissionClosed):
+        activity.submit(course=2, data=b"new contents")
+    assert activity.svc.get_student_submission(2, "owner")["file_submission"]["id"] == group["id"]
+    settings(activity, activity_id=2, deadline=clock[0]+60)
+    activity.svc.join_group(2, code, "new")
+    clock[0] += 65
+    with pytest.raises(policy.SubmissionClosed):
+        activity.submit(course=2)
+    settings(activity, activity_id=2, deadline=None)
+    assert activity.submit(course=2)["file_submission"]["id"] != group["id"]
+
+
+@pytest.mark.parametrize("reason", ["deadline", "size", "inactive"])
+def test_rules_changing_during_replacement_preserve_published_work(activity, clock, monkeypatch, reason):
+    original = activity.submit()
+    activity.grade.create_or_update_grade(original["file_submission"]["id"], 7, "Reviewed")
+    assert Passback.send_activity_grades(1)["sent"] == 1
+    original_files = sorted(activity.root.rglob("*.pdf"))
+    save = Store.save_submission_file
+
+    def during_upload(**kwargs):
+        staged = save(**kwargs)
+        if reason == "deadline":
+            settings(activity, deadline=clock[0]-1)
+        elif reason == "inactive":
+            with closing(activity.connect()) as conn, conn:
+                conn.execute("UPDATE T_lti_activities SET status='inactive' WHERE id=1")
+        else:
+            capacity(activity, 5)
+        return staged
+
+    monkeypatch.setattr(Store, "save_submission_file", staticmethod(during_upload))
+    expected = {"deadline": policy.SubmissionClosed, "inactive": ValueError, "size": policy.SubmissionTooLarge}
+    with pytest.raises(expected[reason]) as rejected:
+        activity.submit(data=b"correction")
+    if reason == "inactive":
+        assert "Activity not found" in str(rejected.value)
+    assert sorted(activity.root.rglob("*.pdf")) == original_files
+    assert path(original).read_bytes() == b"%PDF-1.6 first"
+    current = activity.svc.get_student_submission(1, "owner")
+    assert current["grade"]["score"] == 7 and current["student_submission"]["sent_to_moodle"]
+
+
+def test_site_and_school_file_allowances_apply_even_with_chat_attachments_off(activity):
+    assert activity.svc.submission_limit(1) == media_policy.DEFAULT_UPLOAD_LIMIT
+    capacity(activity, 120)
+    assert activity.svc.submission_limit(1) == 120
+    with closing(activity.connect()) as conn, conn:
+        conn.execute("INSERT INTO T_organizations VALUES(2, 'faculty', ?)",
+                     (json.dumps({"upload_limit_bytes": 17, "features": {"student_uploads": False}}),))
+        conn.execute("UPDATE T_lti_activities SET organization_id=2 WHERE id=1")
+    assert activity.svc.submission_limit(1) == 17
+    assert activity.svc.submission_limit(2) == 120
+    assert len(path(activity.submit(data=b"12345678")).read_bytes()) == 17
+    with pytest.raises(policy.SubmissionTooLarge):
+        activity.submit(data=b"123456789")
+
+
+def test_browser_upload_limits_and_deadline_have_distinct_feedback(activity, clock, monkeypatch):
+    app = FastAPI()
+    app.include_router(router.router)
+    monkeypatch.setattr(router, "_service", activity.svc)
+    monkeypatch.setattr(router, "_decode_jwt", lambda request: {})
+    monkeypatch.setattr(router, "_assert_activity", lambda payload, aid: None)
+    monkeypatch.setattr(router, "_require_learner", lambda payload: "owner")
+    capacity(activity, 17)
+    with TestClient(app) as client:
+        def send(extra):
+            return client.post("/activities/1/submissions", files={"file": ("draft.pdf", b"%PDF-1.6 "+extra)},
+                               data={"student_note": "Test"})
+        assert send(b"12345678").status_code == 200
+        for extra in (b"123456789", b"x"*20000):
+            reply = send(extra)
+            assert reply.status_code == 413 and reply.json()["detail"]["code"] == "pdf_too_large"
+        settings(activity, deadline=clock[0])
+        reply = send(b"x")
+        assert reply.status_code == 409 and reply.json()["detail"]["code"] == "assessment_closed"
+        reply = client.post("/submissions/join?activity_id=1", json={"group_code": "ABCDEFGH"})
+        assert reply.status_code == 409 and reply.json()["detail"]["code"] == "assessment_closed"

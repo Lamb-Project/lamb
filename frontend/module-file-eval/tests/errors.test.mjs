@@ -5,6 +5,8 @@ import { assessmentMessage } from '../src/lib/services/assessmentMessage.js';
 import { buildApiError } from '../src/lib/services/api.js';
 
 const scenarios = [
+	[409, {code:'assessment_closed',message:'Deadline'}, 'closed'],
+	[413, {code:'pdf_too_large',message:'Size'}, 'tooLarge'],
 	[401, 'Missing token', 'expired'],
 	[403, 'Activity access is no longer available', 'launch'],
 	[400, 'Only PDF files can be submitted. Save your document as PDF and upload it again.', 'pdfOnly'],

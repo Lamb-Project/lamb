@@ -1,4 +1,5 @@
 <script>
+	import { deadlineFields, deadlineUpdate, parseDeadline } from '$lib/services/deadline.js';
 	import { onMount } from 'svelte';
 	import { _, locale } from 'svelte-i18n';
 	import { learnerLabel as memberLabel } from '$lib/services/learnerLabel.js';
@@ -69,6 +70,9 @@
 	let editDescription = $state('');
 	/** @type {import('$lib/services/assessment').AssignmentPlacement} */
 	let editPlacement = $state('none');
+	/** @type {import('$lib/services/assessment').Deadline} */
+	let originalDeadline;
+	let reviewDeadline = false;
 	let editDeadlineDate = $state('');
 	let editDeadlineTime = $state('');
 
@@ -125,18 +129,6 @@
 		selectedIds = next;
 	}
 
-	/** @param {import('$lib/services/assessment').Deadline} deadline */
-	function parseDeadline(deadline) {
-		if (deadline == null || deadline === '') return null;
-		if (typeof deadline === 'number') {
-			const ms = deadline > 1e12 ? deadline : deadline * 1000;
-			const d = new Date(ms);
-			return Number.isNaN(d.getTime()) ? null : d;
-		}
-		const d = new Date(deadline);
-		return Number.isNaN(d.getTime()) ? null : d;
-	}
-
 	/** @param {import('$lib/services/assessment').Deadline} ts */
 	function formatTime(ts) {
 		if (!ts) return '';
@@ -153,9 +145,10 @@
 
 	/** @param {import('$lib/services/assessment').Deadline} deadline */
 	function isDeadlinePast(deadline) {
+		if (data?.activity_info.deadline_needs_review) return false;
 		const d = parseDeadline(deadline);
 		if (!d) return false;
-		return d.getTime() < Date.now();
+		return data?.activity_info.submissions_closed || d.getTime() <= Date.now();
 	}
 
 	/** @param {import('$lib/services/assessment').Review} sub */
@@ -176,16 +169,11 @@
 		editingConfig = true;
 		editDescription = data?.activity_info?.description || '';
 		editPlacement = data?.setup_config?.assignment_to_evaluator || 'none';
-		const dl = parseDeadline(data?.activity_info?.deadline);
-		if (dl) {
-			// Date and time inputs both use the instructor's local timezone.
-			editDeadlineDate = [dl.getFullYear(), dl.getMonth() + 1, dl.getDate()]
-				.map((part) => String(part).padStart(2, '0')).join('-');
-			editDeadlineTime = dl.toTimeString().slice(0, 5);
-		} else {
-			editDeadlineDate = '';
-			editDeadlineTime = '';
-		}
+		originalDeadline = data?.activity_info?.deadline;
+		reviewDeadline = !!data?.activity_info?.deadline_needs_review;
+		const fields = deadlineFields(originalDeadline, reviewDeadline);
+		editDeadlineDate = fields.date;
+		editDeadlineTime = fields.time;
 	}
 
 	function cancelEditConfig() {
@@ -199,15 +187,17 @@
 				error = $_('fileEval.incompleteDeadline');
 				return;
 			}
-			let deadline = null;
-			if (editDeadlineDate && editDeadlineTime) {
-				const dlDate = new Date(`${editDeadlineDate}T${editDeadlineTime}`);
-				deadline = Math.floor(dlDate.getTime() / 1000);
+			let deadline;
+			try {
+				deadline = deadlineUpdate(editDeadlineDate, editDeadlineTime, originalDeadline, reviewDeadline);
+			} catch {
+				error = $_('fileEval.interface.invalidTime');
+				return;
 			}
 			await updateActivityConfig(activityId, {
 				description: editDescription,
 				assignment_to_evaluator: editPlacement,
-				deadline: deadline
+				deadline
 			});
 			editingConfig = false;
 			if (await refresh()) success = $_('fileEval.grading.activityConfigSaved');
@@ -611,6 +601,11 @@
 						{/if}
 					</div>
 
+					{#if data.activity_info?.deadline_needs_review && data.activity_info?.is_owner}
+						<p role="status" class="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+							{$_('fileEval.interface.deadlineReview', { values: { zone: Intl.DateTimeFormat().resolvedOptions().timeZone } })}
+						</p>
+					{/if}
 					{#if editingConfig && data.activity_info?.is_owner}
 						<div class="space-y-4">
 							<div>
@@ -652,7 +647,9 @@
 								<span class="font-medium">{$_('fileEval.grading.assignmentPlacement')}:</span>
 								{$_({system_prompt: 'fileEval.grading.placementSystemPrompt', submission: 'fileEval.grading.placementSubmission', none: 'fileEval.grading.placementNone'}[data.setup_config.assignment_to_evaluator ?? 'none'] || 'fileEval.grading.placementNone')}
 							</p>
-							{#if data.activity_info.deadline}
+							{#if data.activity_info.deadline_needs_review && !data.activity_info.is_owner}
+								<p role="status">{$_('fileEval.interface.deadlineUnknown')}</p>
+							{:else if data.activity_info.deadline != null && data.activity_info.deadline !== '' && !data.activity_info.deadline_needs_review}
 								<p class="flex items-center gap-2">
 									<span class="font-medium">{$_('fileEval.grading.deadline')}:</span>
 									<span class={isDeadlinePast(data.activity_info.deadline) ? 'text-red-600' : 'text-green-600'}>
