@@ -1,4 +1,26 @@
 {
+  "sharedActivity": {
+    "scope": "Las personas con quienes compartes el asistente pueden leer su actividad.",
+    "grant": "Podrán ver los prompts, las fuentes, las pruebas, los informes y las conversaciones pasadas y futuras de las actividades de aprendizaje, Creator y las aplicaciones conectadas. Podrán usar el asistente en sus cursos. No podrán editarlo ni eliminarlo.",
+    "privacy": "Creator oculta los nombres y los identificadores de las cuentas. Los mensajes pueden contener datos que identifiquen a quien los escribe.",
+    "shared": "Tus conversaciones aquí son compartidas.",
+    "recipient": "Pueden leerlas el propietario y las demás personas con quienes se comparte el asistente. Para trabajar en privado, crea otro asistente con tus propias copias de la plantilla del prompt y de los documentos.",
+    "title": "Actividad",
+    "origin": "Origen",
+    "all": "Todos los orígenes",
+    "activity": "Actividad de aprendizaje",
+    "lamb_internal": "Creator",
+    "api": "API",
+    "unknown": "Desconocido",
+    "calls": "Las aplicaciones externas hicieron {calls} llamadas con claves de docentes. De ellas, {unsaved} no tienen historial guardado.",
+    "inspect": "Inspeccionar una pregunta",
+    "inspectHelp": "Consulta las instrucciones, la pregunta y los fragmentos recuperados tal como los prepara el asistente. No se genera ninguna respuesta ni se guarda una prueba o conversación.",
+    "question": "Pregunta de ejemplo",
+    "prepare": "Ver mensajes preparados",
+    "inspectFailed": "No se ha podido preparar la vista previa. Comprueba tu acceso y vuelve a intentarlo.",
+    "instructions": "Instrucciones del sistema",
+    "input": "Pregunta y contexto"
+  },
   "assistantAvailability": {
     "enabled": "Activado",
     "disabled": "Desactivado",

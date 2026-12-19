@@ -10,8 +10,8 @@ Endpoints:
 - GET /creator/analytics/assistant/{id}/timeline - Get activity timeline
 
 Privacy:
-- Organization configuration determines if user data is anonymized (default: yes)
-- Activity instructors read the activities they teach. Aggregate access excludes transcripts.
+- No author identities are returned in Creator, exports or LEGATUS.
+- Explicit assistant shares include its history. Activity-only access stays course scoped.
 
 Created: December 27, 2025
 """
@@ -20,9 +20,8 @@ from fastapi import APIRouter, HTTPException, Request, Query, Depends, Response
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
 import sqlite3
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Literal
 from datetime import datetime, timedelta
-import json
 
 from lamb.services.chat_analytics_service import ChatAnalyticsService
 from lamb.services.assistant_service import AssistantService
@@ -57,6 +56,9 @@ def _date_range(start_date: Optional[str], end_date: Optional[str]):
 
 
 # --- Pydantic Models ---
+
+ChatSource = Literal["activity", "lamb_internal", "api"]
+
 
 class ChatSummary(BaseModel):
     id: str
@@ -95,6 +97,7 @@ class ChatMessage(BaseModel):
 
 class ChatDetailResponse(BaseModel):
     id: str
+    source: ChatSource
     title: str
     user: ChatUser
     created_at: str
@@ -112,6 +115,9 @@ class AnalyticsStats(BaseModel):
     unique_users: int
     total_messages: int
     avg_messages_per_chat: float
+    api_chats: int = 0
+    api_calls: int = 0
+    api_calls_without_history: int = 0
 
 
 class AnalyticsStatsResponse(BaseModel):
@@ -137,7 +143,7 @@ class AnalyticsTimelineResponse(BaseModel):
 def check_assistant_access_for_analytics(auth: AuthContext, assistant_id: int) -> str:
     """The reader's access to an assistant's conversations (lamb.teacher_access):
 
-    'full' (owner or system administrator), 'activity' (a teacher of an activity that uses the
+    'full' (owner, explicit share or system administrator), 'activity' (a teacher of an activity that uses the
     assistant: those activities' conversations only), 'aggregate' (organization administrator:
     counts only), 'none'."""
     from lamb.teacher_access import level
@@ -150,29 +156,6 @@ def _require_chat_access(auth, assistant_id):
         raise HTTPException(403, "Chat content is not available. Use the stats or timeline endpoints for aggregate data.")
     if level not in ('full', 'activity'):
         raise HTTPException(403, "You don't have access to this assistant's analytics")
-
-
-def get_anonymize_setting(org: Dict[str, Any]) -> bool:
-    """
-    Get anonymization setting from organization config.
-    Default: True (anonymize user data)
-    """
-    try:
-        config = org.get('config', {})
-        
-        # Check if config is a string (JSON) and parse it
-        if isinstance(config, str):
-            config = json.loads(config)
-        
-        # Look for analytics settings in org config
-        analytics_config = config.get('analytics', {})
-        
-        # Default to anonymized (privacy first)
-        return analytics_config.get('anonymize_users') is not False
-        
-    except Exception as e:
-        logger.warning(f"Error getting anonymize setting: {e}")
-        return True  # Default to anonymized
 
 
 # --- Endpoints ---
@@ -265,6 +248,7 @@ async def list_assistant_chats(
     search_content: Optional[str] = Query(None, description="Search for content in chat messages (supports SQLite wildcards % and _)"),
     page: int = Query(1, ge=1, description="Page number"),
     per_page: int = Query(20, ge=1, le=100, description="Items per page"),
+    source: Optional[ChatSource] = None,
     auth: AuthContext = Depends(get_auth_context)
 ):
     """List all chats for an assistant with optional date and user filtering"""
@@ -273,9 +257,6 @@ async def list_assistant_chats(
     
     # Parse dates (a bare end date covers that whole day)
     start_dt, end_dt = _date_range(start_date, end_date)
-    
-    # Get anonymization setting
-    anonymize = get_anonymize_setting(auth.organization)
     
     # Get chats
     result = analytics_service.for_auth(auth).get_chats_for_assistant(
@@ -286,7 +267,7 @@ async def list_assistant_chats(
         search_content=search_content,
         page=page,
         per_page=per_page,
-        anonymize_users=anonymize
+        source=source
     )
     
     if "error" in result:
@@ -303,6 +284,7 @@ def export_assistant_chats(
     user_id: Optional[str] = None,
     search_content: Optional[str] = None,
     format: str = Query("csv", pattern="^csv$"),
+    source: Optional[ChatSource] = None,
     auth: AuthContext = Depends(get_auth_context),
 ):
     from lamb.services.chat_csv import ChatCSV
@@ -312,17 +294,16 @@ def export_assistant_chats(
     if not assistant:
         raise HTTPException(404, "Assistant not found")
     start, end = _date_range(start_date, end_date)
-    anonymize = get_anonymize_setting(auth.organization)
     chats, params = analytics_service.for_auth(auth).chat_query(
-        assistant_id, start, end, user_id, search_content, anonymize)
+        assistant_id, start, end, user_id, search_content, source=source)
     selection = f"""SELECT id, title, created_at, updated_at, chat, ? AS assistant_id,
-                       ? AS assistant_name, COALESCE(NULLIF(user_name, ''), 'Anonymous') AS user_label
+                       ? AS assistant_name, 'Anonymous' AS user_label
                      FROM ({chats})"""
     return ChatCSV(db_manager, selection, [assistant_id, assistant.name, *params],
                    name=assistant.name, organization_id=assistant.organization_id, actor_id=auth.user["id"],
                    target_type="assistant", target_id=assistant_id,
                    filters={"start_date": start_date, "end_date": end_date, "user_id": user_id,
-                            "search_content": search_content, "anonymize_users": anonymize})
+                            "search_content": search_content, "source": source, "anonymize_users": True})
 
 
 @router.get(
@@ -335,26 +316,22 @@ async def get_chat_detail(
     request: Request,
     assistant_id: int,
     chat_id: str,
+    source: Optional[ChatSource] = None,
     auth: AuthContext = Depends(get_auth_context)
 ):
     """Get detailed chat conversation including all messages"""
     
     _require_chat_access(auth, assistant_id)
     
-    # Get anonymization setting
-    anonymize = get_anonymize_setting(auth.organization)
-    
     # Get chat detail
     result = analytics_service.for_auth(auth).get_chat_detail(
         chat_id=chat_id,
         assistant_id=assistant_id,
-        anonymize_users=anonymize
+        source=source
     )
     
     if not result:
         raise HTTPException(status_code=404, detail="Chat not found or not associated with this assistant")
-    if anonymize and result.get("user", {}).get("id") is None:
-        result["user"] = {"id": None, "name": None, "email": None}
     
     return result
 
@@ -370,6 +347,7 @@ async def get_assistant_stats(
     assistant_id: int,
     start_date: Optional[str] = Query(None, description="Stats from date (ISO format)"),
     end_date: Optional[str] = Query(None, description="Stats until date (ISO format)"),
+    source: Optional[ChatSource] = None,
     auth: AuthContext = Depends(get_auth_context)
 ):
     """Get usage statistics for an assistant"""
@@ -387,7 +365,8 @@ async def get_assistant_stats(
     result = analytics_service.for_auth(auth).get_assistant_stats(
         assistant_id=assistant_id,
         start_date=start_dt,
-        end_date=end_dt
+        end_date=end_dt,
+        source=source
     )
     
     if "error" in result:
@@ -408,6 +387,7 @@ async def get_assistant_timeline(
     period: str = Query("day", description="Aggregation period: day, week, or month"),
     start_date: Optional[str] = Query(None, description="Timeline from date (ISO format)"),
     end_date: Optional[str] = Query(None, description="Timeline until date (ISO format)"),
+    source: Optional[ChatSource] = None,
     auth: AuthContext = Depends(get_auth_context)
 ):
     """Get chat activity timeline for an assistant"""
@@ -430,7 +410,8 @@ async def get_assistant_timeline(
         assistant_id=assistant_id,
         period=period,
         start_date=start_dt,
-        end_date=end_dt
+        end_date=end_dt,
+        source=source
     )
     
     if "error" in result:

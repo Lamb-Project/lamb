@@ -141,7 +141,7 @@ async def test_long_history_reopen_preserves_pairing_and_exact_readback(shell, s
           metrics[0]["after_bytes"])
 
     def can_read(assistant_id, refs):
-        return assistant_id == 42 and refs == [{"source": "activity", "chat_id": "lesson", "identified": False}]
+        return assistant_id == 42 and refs == [{"source": "activity", "chat_id": "lesson"}]
 
     with patch("lamb.aac.brief.role_axes", return_value={"layers": ["creator"]}), patch(
         "creator_interface.analytics_router.analytics_service.for_auth",

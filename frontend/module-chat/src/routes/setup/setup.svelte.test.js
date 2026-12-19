@@ -161,12 +161,12 @@ it('explains the default visibility of chat text separately from the account nam
     orgs_with_assistants: { 3: [{ id: 8, name: 'Study aid' }] },
     modules_fields: { chat: [{ name: 'identify_chat_originator', type: 'checkbox', label: 'Identify' }] }
   });
-  const control = await screen.findByRole('checkbox', { name: /Identify students/ });
+  const control = await screen.findByRole('checkbox', { name: /Show student names on the activity dashboard/ });
   expect(control).not.toBeChecked();
-  expect(screen.getByText(/Teachers can read the conversations/)).toBeInTheDocument();
+  expect(screen.getByText(/Teachers of this activity can read the conversations.*Creator and LEGATUS hide account identities/)).toBeInTheDocument();
   await locale.set('ca');
   await waitLocale();
-  expect(await screen.findByText(/LAMB amaga la identitat del compte/)).toBeInTheDocument();
+  expect(await screen.findByText(/Creator i LEGATUS amaguen la identitat dels comptes/)).toBeInTheDocument();
   expect(control).not.toBeChecked();
 });
 

@@ -97,6 +97,8 @@ class AssistantGetResponse(BaseModel):
     # Access control metadata (populated by get_assistant_proxy)
     access_level: Optional[str] = None  # 'full', 'read_only', 'shared', or None
     is_owner: Optional[bool] = None  # Whether the requesting user owns this assistant
+    explicitly_shared: bool = False  # A grant, not general access to chat within an organization
+    teaches_activity: bool = False
 
 
 class GenerateDescriptionRequest(BaseModel):
@@ -950,6 +952,12 @@ async def get_assistant_proxy(assistant_id: int, request: Request, response: Res
         # Add access metadata to response so frontend can adjust UI
         assistant_data['access_level'] = access_level
         assistant_data['is_owner'] = is_owner
+        from lamb.teacher_access import explicitly_shared, teaches
+        assistant_data['explicitly_shared'] = bool(
+            not support and not is_owner and explicitly_shared(db_manager, auth, assistant_id))
+        assistant_data['teaches_activity'] = bool(
+            not support and not is_owner and not assistant_data['explicitly_shared']
+            and not getattr(auth, "team", None) and teaches(db_manager, auth, assistant_id))
 
         # The 'published' field is correctly calculated by the DB function
         # Ensure metadata is populated from api_callback if empty

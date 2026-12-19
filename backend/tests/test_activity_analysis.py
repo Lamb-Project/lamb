@@ -66,10 +66,10 @@ def test_activity_authorship_matches_each_disclosed_source(fixture):
     service.get_chat_detail.side_effect = detail
     receipt = store.prepare(auth, 7, service)
     assert [(row["chat_id"], row.get("originator")) for row in receipt["conversations"]] == [
-        ("anonymous", None), ("private", None), ("named", "Example Student")
+        ("anonymous", None), ("private", None), ("named", None)
     ]
     limits = " ".join(receipt["limitations"])
-    assert "originator" in limits and "identity headers are omitted" not in limits
+    assert "omits author identities" in limits and "Example Student" not in json.dumps(receipt)
     draft = store.get(auth, 7, receipt["id"], draft=True)
     assert "Example Student" not in json.dumps(draft)
     assert "Example Creator" not in json.dumps(receipt)

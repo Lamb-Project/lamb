@@ -168,7 +168,7 @@ def test_removing_assistant_share_blocks_replacement_but_does_not_transfer_activ
     assert exc.value.status_code == 403
 
 
-def test_assistant_analytics_cannot_reveal_other_owners_activity_chats(env, tmp_path):
+def test_course_only_readers_see_just_their_activity_chats(env, monkeypatch):
     import sqlite3
     from lamb.services.chat_analytics_service import ChatAnalyticsService
     with env.db.get_connection() as c:
@@ -179,8 +179,9 @@ def test_assistant_analytics_cannot_reveal_other_owners_activity_chats(env, tmp_
                   json.dumps({"history":{"messages":{"q":{"role":"user","content":"private work"}}}}),11,1,None))
     service = ChatAnalyticsService.__new__(ChatAnalyticsService)
     service.lamb_db = env.db
-    service._get_lamb_internal_chats = lambda *a, **k: []
-    service._get_lamb_chat_detail = lambda *a, **k: None
+    # This fixture represents three course roles, none with a Creator share.
+    monkeypatch.setattr("lamb.teacher_access.level", lambda *_: "activity")
+
     def scoped(index):
         return service.for_auth(AuthContext(user=env.db.get_creator_user_by_id(env.users[index]),
             token_payload={}, organization={'id': ORG_A}))

@@ -13,7 +13,7 @@
      * Updated: December 28, 2025 - Replaced modal with inline expandable rows
      */
     
-    import { onMount } from 'svelte';
+    import { untrack } from 'svelte';
     import { _ } from '$lib/i18n';
     import { renderMarkdownWithMath } from '$lib/utils/renderMarkdown.js';
     import Pagination from '$lib/components/common/Pagination.svelte';
@@ -28,16 +28,26 @@
     } from '$lib/services/analyticsService';
     
     // Props
-    let { assistant = null } = $props();
+    let { assistant = null, aggregateOnly = false } = $props();
     
+    /**
+     * @typedef {import('$lib/services/analyticsService').ChatSummary} ChatSummary
+     * @typedef {import('$lib/services/analyticsService').ChatMessage} ChatMessage
+     * @typedef {import('$lib/services/analyticsService').TimelineDataPoint} TimelineDataPoint
+     * @typedef {import('$lib/services/analyticsService').AnalyticsStats} AnalyticsStats
+     */
+
     // State
     let loading = $state(true);
     let error = $state('');
+    /** @type {AnalyticsStats | null} */
     let stats = $state(null);
+    /** @type {ChatSummary[]} */
     let chats = $state([]);
     let exporting = $state(false);
     let exportError = $state(false);
     let appliedFilters = $state({});
+    /** @type {TimelineDataPoint[]} */
     let timeline = $state([]);
     
     // Pagination state
@@ -49,19 +59,25 @@
     // Filter state
     let startDate = $state('');
     let endDate = $state('');
-    let selectedUserId = $state('');
+    let selectedSource = $state('');
     let searchContent = $state('');
     let showFilters = $state(false);
-    let uniqueUsers = $state([]);
+    const origins = ['activity', 'lamb_internal', 'api'];
+    let requestId = 0;
+    /** @param {ChatSummary} chat */
+    const chatKey = chat => chat.source + ':' + chat.id;
+    /** @param {string} source */
+    const originLabel = source => $_('sharedActivity.' + (origins.includes(source) ? source : 'unknown'));
     
     // Expanded chats state (replaces modal)
-    // Map of chat.id -> { loading: boolean, messages: [], error: string|null }
+    // Map of source:chat.id -> { loading: boolean, messages: [], error: string|null }
+    /** @type {Record<string, {loading: boolean, messages: ChatMessage[], error: string | null}>} */
     let expandedChats = $state({});
     
     // Derived values
     let assistantId = $derived(assistant?.id);
     let assistantName = $derived(assistant?.name || 'Assistant');
-    let hasActiveFilters = $derived(startDate || endDate || selectedUserId || searchContent);
+    let hasActiveFilters = $derived(startDate || endDate || selectedSource || searchContent);
     // Only show timeline if we have at least 3 days with activity - otherwise it's not meaningful
     let hasTimelineData = $derived(
         timeline.length >= 3 && timeline.filter(t => t.chat_count > 0).length >= 2
@@ -70,8 +86,9 @@
     // Load data on mount and when assistant changes
     $effect(() => {
         if (assistantId) {
-            loadData();
+            untrack(() => loadData());
         }
+        return () => { requestId += 1; };
     });
     
     async function downloadChats() {
@@ -87,60 +104,40 @@
     }
 
     async function loadData() {
+        const revision = ++requestId;
         loading = true;
         error = '';
         exportError = false;
-        // Clear expanded chats when reloading data
         expandedChats = {};
-        
+        chats = [];
+        totalItems = 0;
+        const period = { startDate, endDate, source: selectedSource };
+        const filters = { ...period, searchContent };
         try {
-            const filters = { startDate, endDate, userId: selectedUserId, searchContent };
-            // Load stats and chats in parallel
-            const [statsResult, chatsResult] = await Promise.all([
-                getAssistantStats(assistantId),
-                getAssistantChats(assistantId, { page: currentPage, perPage: itemsPerPage, ...filters })
+            const [usage, history, series] = await Promise.all([
+                getAssistantStats(assistantId, period),
+                aggregateOnly ? null : getAssistantChats(assistantId, {
+                    page: currentPage, perPage: itemsPerPage, ...filters
+                }),
+                getAssistantTimeline(assistantId, { ...period, period: 'day' }).catch(() => null)
             ]);
+            if (revision !== requestId) return;
             appliedFilters = filters;
-            
-            stats = statsResult.stats;
-            chats = chatsResult.chats;
-            totalItems = chatsResult.total;
-            totalPages = chatsResult.total_pages;
-            
-            // Extract unique users from all chats for filter dropdown
-            // Only update on first load or when no user filter is active
-            if (!selectedUserId && chatsResult.chats) {
-                const userMap = new Map();
-                chatsResult.chats.forEach(chat => {
-                    if (chat.user_id && !userMap.has(chat.user_id)) {
-                        userMap.set(chat.user_id, {
-                            id: chat.user_id,
-                            name: chat.user_name || 'Anonymous'
-                        });
-                    }
-                });
-                uniqueUsers = Array.from(userMap.values());
-            }
-            
-            // Also load timeline for recent activity
-            try {
-                const timelineResult = await getAssistantTimeline(assistantId, {
-                    period: 'day'
-                });
-                timeline = timelineResult.data.slice(-14); // Last 14 days
-            } catch (e) {
-                console.warn('Failed to load timeline:', e);
-                timeline = [];
-            }
-            
+            stats = usage.stats;
+            timeline = series?.data?.slice(-14) || [];
+            chats = history?.chats || [];
+            totalItems = history?.total || 0;
+            totalPages = history?.total_pages || 1;
         } catch (e) {
-            console.error('Error loading analytics:', e);
-            error = e.response?.data?.detail || e.message || 'Failed to load analytics';
+            if (revision !== requestId) return;
+            stats = null;
+            timeline = [];
+            error = e instanceof Error ? e.message : 'Failed to load analytics';
         } finally {
-            loading = false;
+            if (revision === requestId) loading = false;
         }
     }
-    
+
     async function handleFilter() {
         currentPage = 1;
         await loadData();
@@ -149,18 +146,20 @@
     async function handleClearFilter() {
         startDate = '';
         endDate = '';
-        selectedUserId = '';
+        selectedSource = '';
         searchContent = '';
         showFilters = false;
         currentPage = 1;
         await loadData();
     }
     
+    /** @param {CustomEvent<{page: number}>} event */
     function handlePageChange(event) {
         currentPage = event.detail.page;
         loadData();
     }
     
+    /** @param {CustomEvent<{itemsPerPage: number}>} event */
     function handleItemsPerPageChange(event) {
         itemsPerPage = event.detail.itemsPerPage;
         currentPage = 1;
@@ -169,43 +168,24 @@
     
     /**
      * Toggle chat expansion - loads detail on first open
+     * @param {ChatSummary} chat
      */
     async function toggleChatExpansion(chat) {
-        const chatId = chat.id;
-        
-        // If already expanded, collapse it
-        if (expandedChats[chatId]) {
-            const { [chatId]: removed, ...rest } = expandedChats;
-            expandedChats = rest;
+        const key = chatKey(chat);
+        if (expandedChats[key]) {
+            delete expandedChats[key];
             return;
         }
-        
-        // Expand and load details
-        expandedChats = {
-            ...expandedChats,
-            [chatId]: { loading: true, messages: [], error: null }
-        };
-        
+        expandedChats[key] = { loading: true, messages: [], error: null };
+        const pending = expandedChats[key];
         try {
-            const detail = await getChatDetail(assistantId, chatId);
-            expandedChats = {
-                ...expandedChats,
-                [chatId]: { loading: false, messages: detail.messages || [], error: null }
-            };
-        } catch (e) {
-            console.error('Error loading chat detail:', e);
-            expandedChats = {
-                ...expandedChats,
-                [chatId]: { loading: false, messages: [], error: 'Failed to load messages' }
-            };
+            const detail = await getChatDetail(assistantId, chat.id, chat.source);
+            if (expandedChats[key] !== pending) return;
+            expandedChats[key] = { loading: false, messages: detail.messages || [], error: null };
+        } catch {
+            if (expandedChats[key] !== pending) return;
+            expandedChats[key] = { loading: false, messages: [], error: 'Failed to load messages' };
         }
-    }
-    
-    /**
-     * Check if a chat is expanded
-     */
-    function isExpanded(chatId) {
-        return !!expandedChats[chatId];
     }
 
     /**
@@ -234,9 +214,9 @@
     <div class="flex items-center justify-between">
         <div class="flex items-baseline gap-3">
             <h2 class="text-xl font-semibold text-gray-800">
-                Activity
+                {$_('sharedActivity.title')}
             </h2>
-            <p class="text-sm text-gray-500">Chat history and usage for {assistantName}</p>
+            <p class="text-sm text-gray-500">{assistantName}</p>
         </div>
         <button
             type="button"
@@ -254,6 +234,23 @@
         </div>
     {/if}
     
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        {#if !aggregateOnly}
+            <p class="max-w-2xl text-sm text-gray-600">{$_('sharedActivity.privacy')}</p>
+        {/if}
+        <label class="flex items-center gap-2 text-sm font-medium text-gray-700">
+            {$_('sharedActivity.origin')}
+            <select id="origin-filter" class="rounded-md border-gray-300 bg-white text-sm"
+                value={selectedSource}
+                onchange={event => { selectedSource = event.currentTarget.value; handleFilter(); }}>
+                <option value="">{$_('sharedActivity.all')}</option>
+                {#each origins as source}
+                    <option value={source}>{originLabel(source)}</option>
+                {/each}
+            </select>
+        </label>
+    </div>
+
     {#if loading && !stats}
         <div class="flex items-center justify-center py-12">
             <div class="text-gray-500">Loading analytics...</div>
@@ -285,7 +282,13 @@
             </div>
         {/if}
         
-        <!-- Activity Timeline (Simple Bar Chart) - Only show if there's meaningful data -->
+        {#if stats?.api_calls}
+            <p class="text-sm text-gray-700" data-testid="api-usage">
+                {$_('sharedActivity.calls', { values: { calls: stats.api_calls, unsaved: stats.api_calls_without_history } })}
+            </p>
+        {/if}
+
+        <!-- Activity Timeline -->
         {#if hasTimelineData}
             <div class="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
                 <h3 class="text-sm font-medium text-gray-700 mb-3">Recent Activity (Last 14 Days)</h3>
@@ -308,6 +311,7 @@
             </div>
         {/if}
         
+        {#if !aggregateOnly && !error}
         <!-- Filter Section - Collapsible -->
         <div class="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden">
             <!-- Filter Toggle Header -->
@@ -334,7 +338,7 @@
                     </span>
                     {#if hasActiveFilters}
                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800">
-                            {(startDate ? 1 : 0) + (endDate ? 1 : 0) + (selectedUserId ? 1 : 0) + (searchContent ? 1 : 0)} active
+                            {(startDate ? 1 : 0) + (endDate ? 1 : 0) + (selectedSource ? 1 : 0) + (searchContent ? 1 : 0)} active
                         </span>
                     {/if}
                 </div>
@@ -412,25 +416,6 @@
                             </div>
                         </div>
 
-                        <!-- User Filter -->
-                        {#if uniqueUsers.length > 0}
-                            <div>
-                                <label for="user-filter" class="block text-xs font-medium text-gray-600 mb-1">
-                                    User
-                                </label>
-                                <select
-                                    id="user-filter"
-                                    bind:value={selectedUserId}
-                                    class="px-3 py-1.5 border border-gray-300 rounded-md text-sm focus:ring-indigo-500 focus:border-indigo-500 bg-white min-w-[150px]"
-                                >
-                                    <option value="">All users</option>
-                                    {#each uniqueUsers as user}
-                                        <option value={user.id}>{user.name}</option>
-                                    {/each}
-                                </select>
-                            </div>
-                        {/if}
-
                         <!-- Action Buttons -->
                         <div class="flex gap-2">
                             <button
@@ -484,7 +469,7 @@
                                     Date
                                 </th>
                                 <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                    User
+                                    {$_('sharedActivity.origin')}
                                 </th>
                                 <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                                     Title
@@ -496,8 +481,8 @@
                         </thead>
                         <tbody class="bg-white divide-y divide-gray-200">
                             {#each chats as chat}
-                                {@const expanded = isExpanded(chat.id)}
-                                {@const chatDetail = expandedChats[chat.id]}
+                                {@const expanded = !!expandedChats[chatKey(chat)]}
+                                {@const chatDetail = expandedChats[chatKey(chat)]}
                                 <!-- Main row -->
                                 <tr 
                                     class="hover:bg-gray-50 cursor-pointer transition-colors {expanded ? 'bg-indigo-50' : ''}"
@@ -528,7 +513,7 @@
                                         {formatShortDate(chat.created_at)}
                                     </td>
                                     <td class="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
-                                        {chat.user_name || 'Anonymous'}
+                                        {originLabel(chat.source)}
                                     </td>
                                     <td class="px-4 py-3 text-sm text-gray-900 max-w-xs truncate">
                                         {chat.title || 'Untitled Chat'}
@@ -551,7 +536,7 @@
                                                             <div>
                                                                 <span class="font-medium text-gray-800">{chat.title || 'Chat Conversation'}</span>
                                                                 <span class="text-sm text-gray-500 ml-2">
-                                                                    {chat.user_name || 'User'} • {formatDate(chat.created_at)}
+                                                                    {originLabel(chat.source)} • {formatDate(chat.created_at)}
                                                                 </span>
                                                             </div>
                                                         </div>
@@ -645,6 +630,7 @@
                 />
             {/if}
         </div>
+        {/if}
     {/if}
 </div>
 

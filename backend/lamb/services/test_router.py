@@ -5,6 +5,7 @@ Mounted at /creator/assistant/{assistant_id}/tests/
 
 from __future__ import annotations
 
+from lamb.teacher_access import require_inspection
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from lamb.auth_context import AuthContext, get_auth_context
@@ -82,7 +83,7 @@ async def list_scenarios(
     auth: AuthContext = Depends(get_auth_context),
 ):
     """List test scenarios for an assistant."""
-    auth.require_assistant_access(assistant_id)
+    require_inspection(auth, assistant_id)
     svc = TestService()
     return svc.list_scenarios(assistant_id)
 
@@ -94,7 +95,7 @@ async def get_scenario(
     auth: AuthContext = Depends(get_auth_context),
 ):
     """Get a test scenario."""
-    auth.require_assistant_access(assistant_id)
+    require_inspection(auth, assistant_id)
     svc = TestService()
     scenario = svc.get_scenario(scenario_id)
     if not scenario or scenario["assistant_id"] != assistant_id:
@@ -221,7 +222,7 @@ async def list_runs(
     auth: AuthContext = Depends(get_auth_context),
 ):
     """List test runs for an assistant."""
-    auth.require_assistant_access(assistant_id)
+    require_inspection(auth, assistant_id)
     svc = TestService()
     return svc.list_runs(assistant_id, limit=limit)
 
@@ -233,7 +234,7 @@ async def get_run(
     auth: AuthContext = Depends(get_auth_context),
 ):
     """Get full test run details (input + output + snapshot)."""
-    auth.require_assistant_access(assistant_id)
+    require_inspection(auth, assistant_id)
     svc = TestService()
     run = svc.get_run(run_id)
     if not run or run["assistant_id"] != assistant_id:
@@ -288,6 +289,6 @@ async def list_evaluations(
     auth: AuthContext = Depends(get_auth_context),
 ):
     """List all evaluations for an assistant's test runs."""
-    auth.require_assistant_access(assistant_id)
+    require_inspection(auth, assistant_id)
     svc = TestService()
     return svc.list_evaluations(assistant_id)

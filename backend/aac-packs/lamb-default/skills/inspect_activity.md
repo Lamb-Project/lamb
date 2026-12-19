@@ -62,13 +62,16 @@ Ask exactly the outstanding questions in one reply. Wait for the teacher before 
 
 ## Who wrote an activity question?
 
-When the teacher asks who wrote a question, use `lamb analytics analysis-context ASSISTANT_ID`
-for the requested period. Match each activity conversation by `chat_id`. Only its own
-`originator` field can identify the learner. The transcript list and detail may omit names
-for both named and confidential classes. For an activity without an originator, say the
-name is unavailable. Never infer it from message text or another conversation. If the
-evidence is incomplete or access is denied, say what you could verify and stop there.
-Omit names unless the teacher explicitly requests them.
+Creator and LEGATUS withhold account names and identifiers. Never infer a
+learner’s identity from a message, the title or another conversation. If a
+teacher asks who wrote a question, explain that the activity’s instructors
+can check its LTI dashboard when the activity shows names. Do not look up
+an identity in another tool or include one in a report.
+
+An explicit assistant share covers past and future conversations. Use the
+recorded source to distinguish a learning activity, Creator and a connected
+application. Do not attribute an API key to the person who wrote a message.
+API calls without a saved history have no transcript to analyse.
 
 ## Follow up on a saved report
 

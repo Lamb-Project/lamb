@@ -28,7 +28,7 @@ class ChatModule(ActivityModule):
 
     def get_setup_fields(self):
         return [
-            SetupField(name="identify_chat_originator", label="Identify students in teacher and LEGATUS chat analysis",
+            SetupField(name="identify_chat_originator", label="Show student names on the activity dashboard",
                        field_type="checkbox", required=False)
         ]
 
