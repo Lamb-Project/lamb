@@ -553,9 +553,10 @@ def import_rows(
                     if teacher is not None:
                         raise Unmapped("teacher_chat_multiple_assistants")
                 if teacher is None:
-                    # An activity history needs a known owner even when it used
-                    # just one assistant. The active binding was checked above.
-                    owners = set()
+                    # The learning activity controls access to the whole conversation.
+                    # Its assistants can belong to different teachers. Check every
+                    # assignment and organization, including earlier replies. The
+                    # active assistant was already checked above.
                     for historical_id in assistant_ids:
                         if historical_id != aid:
                             participant(target, p, row["user_id"], historical_id)
@@ -565,9 +566,6 @@ def import_rows(
                         ).fetchone()[0]
                         if not isinstance(owner, str) or not owner.strip():
                             raise Unmapped("unknown_assistant_owner")
-                        owners.add(owner)
-                    if len(owners) > 1:
-                        raise Unmapped("multiple_assistant_owners")
                 states = []
                 if has_states:
                     states = [
