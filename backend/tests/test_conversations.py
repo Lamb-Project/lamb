@@ -175,7 +175,8 @@ def test_the_first_form_moves_into_the_one_store(tmp_path):
     keys.migrate(cursor, p)
     native_chat.migrate(cursor, p)
     graph = json.dumps({"history": {"currentId": "a", "messages": {
-        "q": {"id": "q", "role": "user", "content": "Hi", "parentId": None, "childrenIds": ["a"]},
+        "q": {"id": "q", "role": "user", "content": "Hi", "parentId": None, "childrenIds": ["a", "b"]},
+        "b": {"id": "b", "role": "assistant", "content": "Also", "parentId": "q", "childrenIds": []},
         "a": {"id": "a", "role": "assistant", "content": "Hello", "parentId": "q", "childrenIds": []}}}})
     c.execute(f"INSERT INTO {p}student_chats (id, activity_user_id, assistant_id, title, chat, archived, created_at, updated_at, revision) "
               "VALUES ('chat-1', 8, 5, 'Hi', ?, 1, 10, 20, 3)", (graph,))
@@ -184,7 +185,10 @@ def test_the_first_form_moves_into_the_one_store(tmp_path):
     c.execute(f"INSERT INTO {p}student_attachment_blobs VALUES ('d1', x'00')")
     c.execute(f"INSERT INTO {p}student_chat_attachments VALUES ('f1', 'chat-1', 'q', 'notes.txt', 'text/plain', 'd1')")
     c.execute(f"INSERT INTO {p}chat_imports VALUES ('campus', 'old-1', 'digest', 'chat-1')")
-    conversations.migrate(cursor, p)
+    c.execute(f"INSERT INTO {p}student_chat_attachments VALUES ('f2', 'chat-1', 'b', 'copy.txt', 'text/plain', 'd1')")
+    totals = conversations.migrate(cursor, p)
+    assert totals == dict(conversations=1, omitted_messages=1, omitted_files=1, duplicate_files=0,
+                          files_kept_with_chat=0, blobs_released=0)
     key = c.execute(f"SELECT id FROM {p}access_keys WHERE activity_id=3 AND origin='activity'").fetchone()[0]
     assert c.execute(f"SELECT id, key_id, assistant_id, revision FROM {p}conversations").fetchall() == [("chat-1", key, 5, 3)]
     assert c.execute(f"SELECT * FROM {p}activity_conversations").fetchall() == [("chat-1", 8, "Hi", 1, 10)]

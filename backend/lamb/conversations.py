@@ -86,8 +86,9 @@ def migrate(cursor, p):
     # A database too partial to have activities (some tests build such ones) has nothing to move or report.
     if not all(_exists(cursor, f"{p}{t}") for t in ("lti_activity_users", "lti_activities")):
         return
+    adjustments = None
     if _exists(cursor, f"{p}student_chats"):
-        _move_first_form(cursor, p)
+        adjustments = _move_first_form(cursor, p)
     cursor.execute(f"DROP VIEW IF EXISTS {p}activity_chat_reports")
     cursor.execute(f"""CREATE VIEW {p}activity_chat_reports AS
         SELECT c.id, ac.title, c.chat, c.created_at, c.updated_at, refs.assistant_id,
@@ -98,14 +99,17 @@ def migrate(cursor, p):
               UNION SELECT conversation_id, assistant_id FROM {p}conversation_assistants) refs ON refs.chat_id = c.id
         JOIN {p}lti_activity_users u ON u.id = ac.activity_user_id
         JOIN {p}lti_activities a ON a.id = u.activity_id""")
+    return adjustments
 
 
 def _move_first_form(cursor, p):
     """0.9's first form kept each student conversation with its participant; split it."""
+    adjustments = None
     if cursor.execute(f"SELECT COUNT(*) FROM {p}student_chats").fetchone()[0]:
         _copy_first_form(cursor, p)
-        align_imports(cursor, p, first_form=True)
+        adjustments = align_imports(cursor, p, first_form=True)
     _retire_first_form(cursor, p)
+    return adjustments
 
 
 def _copy_first_form(cursor, p):
@@ -157,6 +161,8 @@ def align_imports(cursor, prefix, *, first_form=False):
     key = "id" if first_form else "native_id"
     if not _exists(cursor, p + source) or not _exists(cursor, p + "conversations"):
         return
+    totals = dict(conversations=0, omitted_messages=0, omitted_files=0, duplicate_files=0,
+                  files_kept_with_chat=0, blobs_released=0)
     # Page by immutable rowid. Do not fetch an installation's worth of graphs into memory.
     last = -1
     while True:
@@ -164,7 +170,7 @@ def align_imports(cursor, prefix, *, first_form=False):
             JOIN {p}{source} s ON s.{key}=c.id WHERE c.rowid>? ORDER BY c.rowid LIMIT 20""",
             (last,)).fetchall()
         if not rows:
-            return
+            return totals if any(totals.values()) else None
         for last, cid, raw in rows:
             graph = json.loads(raw)
             line, omitted = selected_line(graph)
@@ -174,13 +180,18 @@ def align_imports(cursor, prefix, *, first_form=False):
             # Source files have deterministic UUIDv5 refs. A later upload is a UUIDv4
             # even if it is still unattached. Never reclassify a student's draft.
             mirrors = normalize_file_parts(line, (f for f in files if _import_reference(f[0])))
+            totals["omitted_messages"] += len(omitted)
+            if graph != line or mirrors or any(mid == "" and _import_reference(fid) for fid, mid, _ in files):
+                totals["conversations"] += 1
             if graph != line:
                 cursor.execute(f"UPDATE {p}conversations SET chat=? WHERE id=?", (pack(line), cid))
             for file_id, mid, digest in files:
                 if mid in omitted or file_id in mirrors:
                     cursor.execute(f"DELETE FROM {p}conversation_attachments WHERE id=?", (file_id,))
-                    release_blob(cursor, p, digest)
+                    totals["omitted_files" if mid in omitted else "duplicate_files"] += 1
+                    totals["blobs_released"] += release_blob(cursor, p, digest)
                 elif mid == "" and _import_reference(file_id):
+                    totals["files_kept_with_chat"] += 1
                     cursor.execute(f"UPDATE {p}conversation_attachments SET message_id=? WHERE id=?",
                                    (historical_file_id(line), file_id))
 
@@ -199,6 +210,7 @@ def release_blob(c, p, digest):
     if removed.rowcount:
         with _TEXT_LOCK:
             _TEXT_CACHE.pop(digest, None)
+    return int(removed.rowcount > 0)
 
 
 def _retire_first_form(cursor, p):

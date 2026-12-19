@@ -19,11 +19,12 @@ from pathlib import Path
 from typing import Any
 
 from lamb.logging_config import get_logger
+from lamb.data_path import configured_root
 
 logger = get_logger(__name__, component="AAC")
 
-# Default log directory relative to LAMB_DB_PATH (or cwd)
-_DEFAULT_LOG_DIR = os.path.join(os.getenv("LAMB_DB_PATH", "."), "aac_logs")
+# Keep the default log directory with the rest of the private data.
+_DEFAULT_LOG_DIR = configured_root() / "aac_logs"
 
 
 def _is_enabled() -> bool:

@@ -1,6 +1,7 @@
 import os
 import secrets
 from dotenv import load_dotenv
+from lamb.data_path import configured_root
 
 # Load environment variables from .env file
 load_dotenv()
@@ -95,7 +96,7 @@ LAMB_ENABLE_LIBRARIES = os.getenv(
     "LAMB_LIBRARY_SERVER_ENABLE", "DISABLE").upper().strip() != "DISABLE"
 
 # Database Configuration
-LAMB_DB_PATH = os.getenv('LAMB_DB_PATH', '/data/lamb')
+LAMB_DB_PATH = str(configured_root())
 LAMB_DB_PREFIX = os.getenv('LAMB_DB_PREFIX', 'LAMB_')
 
 # Logging Configuration
