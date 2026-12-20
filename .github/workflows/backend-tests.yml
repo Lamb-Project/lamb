@@ -70,3 +70,57 @@ jobs:
       - name: CLI contracts
         working-directory: lamb-cli
         run: python -m pytest -q tests
+
+  storage:
+    # These are separate services with their own dependencies and working directories.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/dev'
+    name: "Storage tests (${{ matrix.service }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: library
+            path: library-manager
+            dependencies: library-manager/pyproject.toml
+          - service: knowledge-base
+            path: lamb-kb-server-stable/backend
+            dependencies: lamb-kb-server-stable/backend/requirements.txt
+    env:
+      ANONYMIZED_TELEMETRY: "False"
+      PYTHONDONTWRITEBYTECODE: "1"
+      LAMB_ENVIRONMENT: local
+      LAMB_API_KEY: temporary-fixture-only-for-service-tests
+    defaults:
+      run:
+        working-directory: ${{ matrix.path }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements-test.txt
+            ${{ matrix.dependencies }}
+      - name: Install test dependencies and the service
+        run: |
+          if [ "${{ matrix.service }}" = library ]; then
+            python -m pip install -r "$GITHUB_WORKSPACE/backend/requirements-test.txt" '.[all,dev]'
+          else
+            python -m pip install -r "$GITHUB_WORKSPACE/backend/requirements-test.txt" -r requirements.txt
+            python -c "import tiktoken; tiktoken.get_encoding('gpt2')"
+          fi
+      - name: Library imports, timeouts, recovery and cleanup
+        if: matrix.service == 'library'
+        # The external download has its own live test. Include the local slow cases here.
+        run: python -m pytest -q -rs tests --deselect=tests/test_import_plugins.py::test_youtube_import
+      - name: Knowledge base unit tests including file edits
+        if: matrix.service == 'knowledge-base'
+        # The e2e subdirectory expects a separate running installation.
+        run: |
+          mkdir -p static data
+          python -m pytest -q -rs tests/test_*.py
