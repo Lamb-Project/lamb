@@ -6,6 +6,22 @@ For a fresh deployment use [the native installation guide](installation/native-0
 
 LAMB serves Creator, chat and assessment on the same origin. Students enter course chat at `/m/chat/student` and can archive and restore conversations. Before opening the course, check the review and identification choices with the teacher. The learning activity dashboard may show students’ course display names when the teacher chose named review and the LMS supplied them. Creator’s assistant activity, exports and LEGATUS analysis use anonymous account labels. The assistant owner and teachers sharing that assistant can read its history, including archived conversations. The words people type may identify them.
 
+## Check clients and model settings
+
+Use a restored copy and synthetic material. Record the current choices before you change the school.
+
+1. **External applications.** Try a normal reply and a streamed reply with the client that the school actually uses. Both `/v1/chat/completions` and `/chat/completions` return HTTP 400 for unsupported fields that older installations could ignore. Check `error.param` for the field name. Remove unsupported options such as `temperature`, `max_tokens`, `user`, `seed` and `tools` from the request. The teacher controls the temperature preset in Creator. If the application depends on an unsupported option, agree on the change before switching traffic.
+2. **Ollama.** In each organization, review **Ollama context windows** for the exact model IDs, including tags and fallback models. A blank field sends `options.num_ctx` of **4,096 tokens** even when the server default is larger. If a lesson previously used a larger window, set a supported value explicitly. Include instructions, retrieved text, files, conversation and the reply in the budget. Check a representative long lesson with an instruction only in the system prompt. Confirm that the reply follows it and the host has enough memory.
+3. **Creator command line.** Install the client from the same checkout as the server. Check that an edit to vision leaves the intended model in place. The [client upgrade instructions](../lamb-cli/README.md#when-upgrading-the-server) explain how to restore a role if an older client changed it.
+
+For a minimal request, replace `lamb_assistant.7` with an assistant the test key can use. Send this JSON with the authorized key. Repeat with `"stream": true` added to the top level.
+
+```json
+{"model":"lamb_assistant.7","messages":[{"role":"user","content":"Hello."}]}
+```
+
+See [supported request fields](../backend/lamb/completions/README.md#public-chat-request-fields) and [per-model context settings](../backend/lamb/completions/README.md#ollama-context-windows-for-assistant-chat).
+
 ## Recover a native school
 
 Use the snapshot path printed by the deployment script. Run these commands as an operator with access to the private backup. Replace the sample paths. The destination must be new.

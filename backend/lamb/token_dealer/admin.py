@@ -1,6 +1,6 @@
 """Organization settings and usage overview of token-dealer, for the org-admin screen.
 
-Two layers (Marc, 2026-10-11): the organization admin owns the policy (on/off, pool and/or
+Two layers: the organization admin owns the policy (on/off, pool and/or
 per-student allowances, the default teacher allowance and its exceptions, models, slot length,
 timetable zone); the system admin owns the implementation (which proxy, its admin key, the public
 URL students paste into their tools). Organization admins never see the proxy admin key.

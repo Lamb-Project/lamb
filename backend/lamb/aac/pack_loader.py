@@ -50,7 +50,7 @@ class Pack:
 
 
 # -- lines ----------------------------------------------------------------------------
-# An organization follows a line, never an exact version (Marc, 25 November 2026). At most
+# An organization follows a line, never an exact version. At most
 # five packs are installed: the stable one shipped with this LAMB version, the stable packs
 # of the two previous LAMB versions, one release candidate and one beta. Git has the rest.
 LINES = ('stable', 'legacy-1', 'legacy-2', 'rc', 'beta')

@@ -1,12 +1,9 @@
 """One participant per LMS user and activity.
 
-Access design of 13 December 2026, decision 17: a participant is the LMS user id inside one
-activity. Releases with Open WebUI named a participant after the username, so a change of an
-activity's privacy setting in the LMS left one person with two lines (24 such pairs on
-lamb.upc.edu, all teachers). At the upgrade the lines of one person become one, and every
-conversation of either line belongs to it (Juanan's acceptance test: both histories are
-recovered). The lines merged away are kept as aliases, so that the offline import of old
-conversations still finds where a conversation of either line belongs.
+An LMS can change the login or omit it when privacy settings change. Older
+releases used that login to label participants. During upgrade, combine rows
+for the same LMS user in an activity and retain both conversation histories.
+Keep earlier labels as aliases for the offline import of older conversations.
 """
 import time
 

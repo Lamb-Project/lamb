@@ -123,7 +123,7 @@ class LtiActivityManager:
     def identify_instructor(self, lms_user_id: str, lms_instance: str = "") -> List[Dict[str, Any]]:
         """
         The LAMB accounts an LTI launch may act as: the one way every LTI endpoint identifies
-        an instructor (Marc, 15 November 2026).
+        an instructor.
 
         Identity is the LMS user, never the email the LMS sends. Only LTI creator accounts
         take part: an account that signs in with a password has nothing to do with LTI

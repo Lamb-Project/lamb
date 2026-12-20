@@ -25,7 +25,7 @@ for account in ["teacher", "colleague"]:
         organization_id=system["organization_id"],
     )
 owner = db.get_creator_user_by_email("teacher@example.invalid")
-# The browser suite attaches a file in the student chat (access design of 13 December 2026, decisions 19 and 26).
+# The browser suite attaches a file in the student chat.
 organization = db.get_organization_by_id(owner["organization_id"])
 settings = organization.get("config") or {}
 settings.setdefault("features", {})["student_uploads"] = True

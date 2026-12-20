@@ -8,17 +8,16 @@ LAMB (Learning Assistants Manager and Builder) is an open-source platform for ed
 
 ## Development Commands
 
-### Starting the full stack (Docker Compose)
+### Starting the native stack
+
+For a new local installation follow the [native installation guide](Documentation/installation/native-09.md). The setup script creates a root `.env` and leaves an existing file alone.
+
 ```bash
-# Requires a .env in the repo root — see Documentation/installation/deployLocal.md
-docker compose -f docker-compose.next.yaml up -d                   # all services
-docker compose -f docker-compose.next.yaml --profile ollama up -d  # include Ollama
-docker compose -f docker-compose.next.yaml up -d --build lamb      # rebuild the backend
+bash scripts/setup.sh
+bash scripts/deploy-native.sh --expected-revision "$(git rev-parse HEAD)"
 ```
 
-For GPU hosts, layer the override: `-f docker-compose.next.yaml -f docker-compose.next.gpu.yaml`.
-For production (Caddy reverse proxy + TLS): `-f docker-compose.next.yaml -f docker-compose.next.prod.yaml`.
-`docker-compose.firecrawl.yaml` is a standalone optional Firecrawl stack for the KB server.
+For an existing school, review the [upgrade instructions](Documentation/native-student-chat-upgrade.md) and confirm a recoverable backup before starting. The deployment script uses `docker-compose.next.yaml`. See the installation guide for production, optional services and GPU support.
 
 ### Running services individually (without Docker)
 ```bash
@@ -59,7 +58,7 @@ Playwright config: 90s timeout per test, 10s assertion timeout, parallel disable
 
 ### KB Server tests (from `lamb-kb-server-stable/backend/tests/`)
 ```bash
-pytest                         # runs e2e/ test directory
+pytest test_*.py               # isolated service tests
 pytest -m "not slow"           # skip slow tests
 ```
 
@@ -69,16 +68,15 @@ pytest -m "not slow"           # skip slow tests
 python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[all,dev]"
 
 # Run tests
-pytest tests/ -v               # all 52 tests
+pytest tests/ -v --deselect=tests/test_import_plugins.py::test_youtube_import
 pytest tests/ --cov=backend    # with coverage report
 ruff check backend/ tests/ --select E,F,W,I,UP,SIM --target-version py311  # lint
 ```
-Tests use an in-process ASGI client (no server needed). YouTube transcript test uses a cached response in `tests/.yt_cache/` to avoid rate limits.
+The YouTube transcript test may contact an external service. The offline command skips it.
 
 ### Applying backend env changes in Docker
-```bash
-docker compose -f docker-compose.next.yaml up -d lamb   # recreate container (restart is NOT sufficient for .env changes)
-```
+
+Keep the same environment file, project name and overlays when running the deploy script again. Recreate containers to apply configuration changes. Restarting a container preserves its earlier environment.
 
 ## API Reference
 
@@ -86,20 +84,16 @@ The backend (FastAPI) auto-generates an OpenAPI spec at `http://localhost:9099/o
 
 ## Architecture
 
-### Dual API Layer
-The backend runs a single FastAPI process (port 9099) with two API layers:
+### Application entry points
 
-- **Creator Interface** (`/creator`) — user-facing API with auth, validation, file uploads. Acts as a proxy/enhancer to LAMB Core. Code in `backend/creator_interface/`.
-- **LAMB Core** (`/lamb/v1`) — internal business logic, database ops, OpenAI-compatible completions API. Code in `backend/lamb/`.
-
-Frontend requests hit `/creator`, which delegates to `/lamb/v1` internally.
+`backend/main.py` mounts LAMB under `/lamb` and the Creator routes under `/creator`. It also serves the public `/v1` endpoints. Creator handles sign-in and file uploads. LTI launches enter the relevant activity. See `backend/lamb/modules/chat/` for student chat and `backend/lamb/modules/file_evaluation/` for supervised assessment.
 
 ### Services (ports)
 | Service | Port | Purpose |
 |---------|------|---------|
 | Frontend (Svelte dev) | 5173 | SvelteKit dev server, proxies `/creator` and `/lamb` to backend |
 | Backend (FastAPI) | 9099 | Main API server, also serves built frontend SPA in production |
-| Open WebUI | 8080 | Chat interface for end-users, user session management |
+| Native chat and assessment | 9099 | Browser applications served by LAMB at `/m/chat` and `/m/file-eval` |
 | KB Server | 9090 | Knowledge base document ingestion, embedding, vector search |
 | Library Manager | 9091 | Document repository — imports files into structured markdown with permalinks |
 
@@ -112,7 +106,7 @@ Completions flow through a plugin pipeline in `backend/lamb/completions/`:
 Plugin hooks: `before_completion` → `run_completion` → `after_completion`
 
 ### Multi-Tenancy
-Organizations are the tenant boundary. Each org isolates users, assistants, KBs, and config. Roles: `owner`, `admin`, `member`. User types: `creator` (builds assistants) vs `end_user` (chat only, redirected to Open WebUI).
+Organizations are the tenant boundary. Each org isolates users, assistants, KBs, and config. Roles: `owner`, `admin`, `member`. User types: `creator` (builds assistants) vs `end_user` (native chat only, with password sign-in controlled by `LAMB_ALLOW_END_USER_PASSWORD_SIGNIN`).
 
 ### Library Manager (`library-manager/`)
 
@@ -132,23 +126,24 @@ A separate microservice (FastAPI, port 9091) that serves as a **document reposit
 **LAMB integration:** Creator Interface endpoints (`/creator/libraries/...`) validate ACL and proxy to the Library Manager. The `lamb-cli` commands (`lamb library ...`) are in `lamb-cli/src/lamb_cli/commands/library.py`. Svelte frontend at `/libraries` route with components in `frontend/svelte-app/src/lib/components/libraries/`.
 
 ### Database
-- **LAMB DB** — SQLite with WAL mode (`lamb_v4.db` at `LAMB_DB_PATH`). Schema managed in `backend/lamb/database_manager.py`.
-- **Open WebUI DB** — `open-webui/backend/data/webui.db`. For historical reasons, Open WebUI is still the authentication provider — LAMB delegates user auth and session management to OWI. This is a known coupling targeted for refactoring (see GitHub issues).
+- **LAMB DB** stores accounts and conversations in `lamb_v4.db` under `LAMB_DB_PATH`. See `backend/lamb/database_manager.py`, `backend/lamb/migrations.py` and `backend/lamb/conversations.py`. LAMB handles authentication and sessions. Older installations can import historical Open WebUI data offline.
+- **Migration compatibility.** The first docstring line of each numbered migration supplies its stored name. Preserve that line. To clarify a shipped migration, edit the following lines or use a comment. Add each new identity to `backend/tests/fixtures/schema_version_names.json` and run `tests/test_migration_runner.py` from `backend/`. Keep the old names so the test represents existing schools.
 - **ChromaDB** — vector store for KB embeddings, collections scoped per org+user.
 - **Library Manager DB** — SQLite with WAL mode (`library-manager/data/library-manager.db`). Schema in `library-manager/backend/database/models.py`. Managed by SQLAlchemy `create_all` (no Alembic migrations yet).
 
 ### Frontend
-Svelte 5 + SvelteKit + Vite + TailwindCSS 4. JavaScript with JSDoc (not TypeScript). I18n via `svelte-i18n` with locales in `frontend/svelte-app/src/lib/locales/` (en, es, ca, eu). API services in `frontend/svelte-app/src/lib/services/`. Reactive state in `frontend/svelte-app/src/lib/stores/`.
+Svelte 5 + SvelteKit + Vite + TailwindCSS 4. The frontend contains JavaScript with JSDoc and TypeScript. I18n via `svelte-i18n` with locales in `frontend/svelte-app/src/lib/locales/` (en, es, ca, eu). API services in `frontend/svelte-app/src/lib/services/`. Reactive state in `frontend/svelte-app/src/lib/stores/`.
 
 ## Code Style
 
 - **Python**: PEP 8. FastAPI with async/await.
-- **Frontend**: JavaScript with JSDoc comments, not TypeScript. Prettier + ESLint + Svelte plugin. TailwindCSS for styling.
+- **Frontend**: Follow the existing JavaScript or TypeScript conventions of the module. Prettier + ESLint + Svelte plugin. TailwindCSS for styling.
 
 ## Key Configuration
 
 - HTML response policy defaults to `LAMB_CSP_MODE=report-only`. Set `LAMB_CSP_FRAME_ANCESTORS` for every LMS frame and `LAMB_CSP_CONNECT_ORIGINS` for split APIs before enforcing. See [browser policy and rollout](backend/README.md).
 
+- Docker Compose uses the root `.env`. The following paths apply to individual development servers.
 - Backend env: `backend/.env` (copy from `backend/.env.example`)
 - KB Server env: `lamb-kb-server-stable/backend/.env` (copy from `.env.example`)
 - Library Manager env: `library-manager/backend/.env` (copy from `.env.example`) — requires `LAMB_API_TOKEN`
@@ -159,7 +154,7 @@ Svelte 5 + SvelteKit + Vite + TailwindCSS 4. JavaScript with JSDoc (not TypeScri
 
 ## Vendored Dependencies — Do Not Modify
 
-`open-webui/` and `lamb-kb-server-stable/` are separate projects maintained in their own repositories. They are included here only as stable snapshots so Docker Compose can launch them alongside LAMB. **Do not edit code in these directories** — changes belong in their upstream repos. The `frontend/build/` directory is build output. All three are excluded from search via `.cursorignore`.
+Keep changes to the `lamb-kb-server-stable/` snapshot in its upstream repository. The native stack runs without an Open WebUI service. Treat `frontend/build/` as generated output.
 
 Note: `library-manager/` is NOT vendored — it is developed in-tree as part of this repository. Edit freely.
 

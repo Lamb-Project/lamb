@@ -1,4 +1,4 @@
-"""No identity goes to the models (access design of 13 December 2026, decision 7).
+"""No identity goes to the models.
 
 The debug connector answers with everything it received: the messages and the request body.
 A student of an activity that shows names to its teachers, and a teacher calling through a

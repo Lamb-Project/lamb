@@ -35,7 +35,7 @@ SNAPSHOT = CLI.with_name("snapshot_student_chat.py")
 
 
 def migrate(cursor, prefix):
-    """The schema of 13 December 2026: keys, the first form, the one store, merged participants."""
+    """The native chat schema includes keys, the first form, the one store, merged participants."""
     access_keys.migrate(cursor, prefix)
     native_chat.migrate(cursor, prefix)
     conversations.migrate(cursor, prefix)
@@ -1093,7 +1093,7 @@ class ChatImportTests(unittest.TestCase):
         (backup / "manifest.json").write_text(json.dumps({"version": 2, "stores": {}}))
         self.assertIn("Unexpected snapshot layout", refused("manifest version"))
 
-    # ----------------------------------------------- the store of 13 December 2026
+    # ----------------------------------------------- the native chat store
 
     def test_a_destination_without_the_one_store_is_refused(self):
         first_form = self.old.parent / "first-form.db"
@@ -1177,10 +1177,10 @@ class ChatImportTests(unittest.TestCase):
             self.assertEqual(c.execute("SELECT COUNT(*) FROM X_attachment_blobs").fetchone()[0], 1)
 
     def test_two_lines_of_one_learner_end_as_one_participant_with_both_conversations(self):
-        """Juanan's case: a change of the activity's privacy setting in the LMS gave one person two
+        """A change of the activity's privacy setting in the LMS gave one person two
         participant lines, each with its own Open WebUI account and one conversation."""
         root = self.old.parent
-        self.old, self.new = root / "juanan-webui.db", root / "juanan-lamb.db"
+        self.old, self.new = root / "old-activity.db", root / "native-activity.db"
         with sqlite3.connect(self.new) as c:
             c.executescript("""
                 CREATE TABLE X_lti_activities(id INTEGER PRIMARY KEY, organization_id INTEGER, activity_name TEXT,
@@ -1211,7 +1211,7 @@ class ChatImportTests(unittest.TestCase):
             c.execute("CREATE TABLE chat(id TEXT PRIMARY KEY, user_id, title, chat, archived, created_at, updated_at)")
         self.add_chat("before-the-change", user="owi-by-id")
         self.add_chat("after-the-change", user="owi-by-name")
-        report = root / "juanan.jsonl"
+        report = root / "activity-import.jsonl"
         result = self.command("--apply", "--report", str(report))
         self.assertEqual((result["imported"], result["placed_through_alias"]), (2, 1))
         self.assertFalse(any(key.startswith("review_") for key in result))
@@ -1326,7 +1326,7 @@ class ChatImportTests(unittest.TestCase):
         self.assertNotIn("question", report.read_text())
 
     def test_a_teachers_address_is_matched_without_regard_to_case(self):
-        """Marc, 14 December 2026: the two stores did not always spell an address alike. An
+        """The two stores did not always spell an address alike. An
         address that two Creator teachers share apart from case names neither."""
         self.teacher_fixture()
         with sqlite3.connect(self.new) as c:

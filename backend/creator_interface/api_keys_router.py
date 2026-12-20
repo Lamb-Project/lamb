@@ -1,7 +1,6 @@
 """Teachers' API keys: issuance, listing and revocation.
 
-A teacher mints a key for an application of their own. Since the access design of
-13 December 2026 a key names the assistants it opens: the ones the teacher picks, or, when
+A teacher mints a key for an application of their own. A key names the assistants it opens: the ones the teacher picks, or, when
 none are picked, the published assistants the teacher may use at that moment (the same rule
 that converted the keys issued before). It opens them while the teacher may still use them.
 The capability is gated per organization by the `api_access` feature flag.
@@ -72,7 +71,7 @@ def _usable(auth: AuthContext):
 
 @router.get("/assistants", dependencies=[Depends(security)])
 async def key_assistants(auth: AuthContext = Depends(get_auth_context)):
-    """The assistants a new key may open, for the page that makes keys (access design, decision 2)."""
+    """The assistants a new key may open, for the page that makes keys."""
     _require_api_access(auth)
     return [{"id": a["id"], "name": a.get("name") or f"#{a['id']}"} for a in _usable(auth)]
 

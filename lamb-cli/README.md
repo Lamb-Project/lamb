@@ -329,6 +329,33 @@ the wizard or supply the two named options together. Returning to a role
 clears that name. Changing temperature or a prompt filter keeps the current
 model choice.
 
+### When upgrading the server
+
+Install the client from the same checkout as the server before editing model
+settings. The release numbers below refer to the LAMB repository tags. Check
+that `lamb assistant update --help` offers `--model-role`.
+
+- With the client from LAMB 0.6, even `--vision` can submit a specific provider
+  and model. This can replace the organization's Default or Fast choice.
+- With the clients from LAMB 0.7 and 0.8, the same edit can submit both
+  choices. If Creator rejects the conflict, check the saved settings and
+  retry with the matching client.
+
+Check the saved assistant before sending another question. Run
+`lamb assistant get 42 -o json`, replacing `42` with its ID. Check
+`model_role`, `connector` and `llm`. If the assistant should follow the
+organization's Default and the old client selected a particular model,
+restore the role with the current client.
+
+```sh
+lamb assistant update 42 --model-role default
+lamb assistant get 42 -o json
+```
+
+Use `fast` for an assistant that should follow Fast. Changing the role keeps
+the current vision setting. If a teacher deliberately chose a specific model,
+leave that choice in place.
+
 ### Assistant temperature
 
 The Creator form offers the same three presets in Advanced Mode. Use `--temperature`

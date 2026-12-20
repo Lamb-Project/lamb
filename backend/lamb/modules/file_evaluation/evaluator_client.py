@@ -62,8 +62,7 @@ def _unwrap_run_lamb_assistant_result(result: Any) -> Dict[str, Any]:
 
 
 # Where the evaluator reads what the students were asked to do (#585). The teacher chooses it in the
-# activity; a new activity starts with the instructions, the place LAMB LEGATUS uses too (Marc, 30 November
-# 2026). An activity created before has no choice saved and keeps the earlier behaviour: not sent.
+# activity; a new activity starts with the instructions, the place LAMB LEGATUS uses too. An activity created before has no choice saved and keeps the earlier behaviour: not sent.
 PLACEMENTS = ("system_prompt", "submission", "none")
 ASSIGNMENT_HEADING = "ASSIGNMENT (what the students were asked to do):"
 

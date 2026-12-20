@@ -48,6 +48,8 @@ The overlay exposes the proxy, removes the host bindings for the application ser
 
 Use this route if the school already runs native student chat with the standard five named Compose volumes. For a school still using Open WebUI, start with [the paired backup and history conversion](../native-student-chat-upgrade.md#rehearse-on-a-copy). Follow that route for older 0.7 and 0.8 installations that still use the separate chat store.
 
+Before switching traffic, [check clients and model settings](../native-student-chat-upgrade.md#check-clients-and-model-settings) on the rehearsal copy.
+
 Plan a maintenance window. Record the previous revision, project name, env file, overlays and image IDs. Back up these settings, the secrets and any additional stores separately. Allow room for all five volumes and a second copy of the main database. Keep an independent backup away from this host. Stop incoming work, scheduled jobs and any other writers. First rehearse the update with a restored school.
 
 From the clean checkout on the Docker host, use the same project and overlay options as the installation. For example, for an existing production project named `campus` with Caddy, run

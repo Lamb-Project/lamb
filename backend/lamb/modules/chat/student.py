@@ -219,7 +219,7 @@ def start(activity: int, request: Request, ticket: str = Form("", max_length=128
 
 def set_session_cookie(response, aid, uid, lms_instance="", back=None):
     """The pass for one activity. It lasts two hours at most and ends when the browser closes
-    or the student leaves (access design of 13 December 2026, decision 25)."""
+    or the student leaves."""
     claims = {
         "scope": "activity_chat",
         "type": "native_student_chat",
@@ -575,7 +575,7 @@ def _check_revision(chat, expected):
 
 @router.post("/{activity}/chats/{cid}/files", status_code=201)
 async def upload(activity: int, cid: UUID, request: Request):
-    """A file or a picture for the next message (access design of 13 December 2026, decisions 19, 26, 33).
+    """A file or a picture for the next message.
 
     Switched on per organization; at most the organization's limit (2 MB unless an administrator
     changed it); a picture only for an assistant that reads pictures; a document only if its

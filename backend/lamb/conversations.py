@@ -1,11 +1,11 @@
 """What was said: one store, under key and conversation id, with no person.
 
-Access design of 13 December 2026, decisions 15 and 16 (way A, in 0.9). The core keeps the
+The core keeps the
 messages of every conversation, its starting prompt and its attachments, under the key the
 conversation belongs to. It holds no person. The application that serves people keeps its
 own index of whose conversation is whose: the student chat in ``activity_conversations``,
 an outside application in its own store. The core answers only to the key a conversation
-belongs to; the application answers for its participants (Juanan's internal interface).
+belongs to; the application answers for its participants.
 
 The question is pending while the model answers. Stopping a reply retains the question
 and marks any partial answer as interrupted. A rejected request or provider failure

@@ -29,12 +29,14 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # databases that already contain version 39 can upgrade without a collision.
 # 40 counts failed sign-ins; 42 adds access keys and the call log, 43 the one store of
 # conversations with the student chat's index, 44 merges the doubled participant lines, 45 lets
-# the teachers of every chat activity read it (access design of 2026-12-13).
+# the teachers of every chat activity read it.
 # 46 records exports by activity instructors who have no Creator account.
 # 47 aligns existing native chat imports with the selected branch and attachment policy.
 # 48 keeps one-use student chat launches across workers while the browser tests its cookie.
 # Anything the administration draft adds after 39 needs a number past 0.9's.
-# tests/test_migration_runner.py enforces this.
+# Existing _migration_N docstrings supply names stored in schema_version.
+# Preserve their first lines, including punctuation, when editing documentation.
+# tests/test_migration_runner.py checks the recorded names and the numbering.
 LATEST_VERSION = 56
 
 # Numbers another line has applied to real databases; this line must never define them.
@@ -1363,9 +1365,9 @@ class MigrationRunner:
             JOIN {p}lti_activity_users u ON u.id=c.activity_user_id JOIN {p}lti_activities a ON a.id=u.activity_id""")
 
     def _add_identify_chat_originator(self, cursor):
-        """Whether an activity shows its teachers who wrote each conversation (decision 35).
+        """Whether an activity shows its teachers who wrote each conversation.
 
-        Marc, 14 December 2026: "carry it over". Before 0.9 an activity whose teachers could read
+        Before 0.9 an activity whose teachers could read
         its transcripts (chat_visibility_enabled) showed each student's name as the LMS sent it,
         and its students were told so: it keeps showing names. Every other existing activity
         showed its teachers nothing; migration 45 lets them read it, without names. A new
@@ -1400,7 +1402,6 @@ class MigrationRunner:
 
     def _migration_45(self, cursor):
         """Teachers always read their chat activity's conversations, existing activities included (access design, 2026-12-13)."""
-        # Marc: "teachers retain the right to read the activities... its a pilot, very few affected".
         # Students who never accepted the notice are shown it at their next entry.
         if self._table_exists(cursor, 'lti_activities') and self._column_exists(cursor, 'lti_activities', 'chat_visibility_enabled'):
             type_known = self._column_exists(cursor, 'lti_activities', 'activity_type')

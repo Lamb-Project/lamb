@@ -1,4 +1,4 @@
-"""Keys that name the assistants they open, and one record per call (access design of 13 December 2026).
+"""Keys that name the assistants they open, and one record per call.
 
 Decisions under test: every call to the model list and to chat carries a key; a key names
 its assistants; no key opens everything and the system token opens nothing (31); a key issued

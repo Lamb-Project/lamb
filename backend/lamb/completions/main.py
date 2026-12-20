@@ -132,7 +132,7 @@ async def list_processors_and_connectors(
     }
 
 def bearer_key(credentials: HTTPAuthorizationCredentials = Depends(bearer_security)):
-    """The key of LAMB the caller presents. The system token is not one (access design, decision 31).
+    """The key of LAMB the caller presents. The system token is not one.
 
     Until December 2026 this route took the system token (and before the June 2026 audit, any
     bearer at all), and ran its own copy of the pipeline without a call record.

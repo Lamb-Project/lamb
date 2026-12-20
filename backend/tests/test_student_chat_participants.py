@@ -1,6 +1,6 @@
 """Who a participant is in the native student chat, and what an archived conversation refuses.
 
-Marc, 13 December 2026: a participant is the LMS user id in the activity; a launch is never
+A participant is the LMS user id in the activity; a launch is never
 refused because two lines match; the name the LMS provides is remembered. The lines that match
 twice exist in installations that came from Open WebUI, where the username named the participant.
 """
@@ -146,7 +146,7 @@ def test_another_participant_cannot_open_the_conversation(place):
 
 
 def test_a_launch_without_a_user_identifier_gets_a_page_that_says_what_is_missing(place):
-    """Juanan, 13 December: without a stable identifier, refuse, and tell the administrator what is missing."""
+    """Without a stable identifier, refuse, and tell the administrator what is missing."""
     import base64, hashlib, hmac, time as clock
     from urllib.parse import quote
     from lamb.database_manager import LambDatabaseManager
@@ -172,7 +172,7 @@ def test_a_launch_without_a_user_identifier_gets_a_page_that_says_what_is_missin
 
 
 def test_the_pass_ends_with_the_browser_and_with_exit(place):
-    """Decision 25: an exit button, and an entry ends when the browser is closed."""
+    """An exit button, and an entry ends when the browser is closed."""
     response = student.launch(place["activity"], "lms-600", "Pat Exit", "lms-600")
     cookie = response.headers["set-cookie"]
     assert "max-age" not in cookie.lower() and "expires" not in cookie.lower() and "httponly" in cookie.lower()

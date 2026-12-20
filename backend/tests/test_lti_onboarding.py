@@ -539,7 +539,7 @@ def test_the_page_text_is_set_and_cleared_through_the_api_and_the_system_organiz
     assert client.put(f'{path}/page-text', json={'page_text': 'x' * (onboarding.PAGE_TEXT_LIMIT + 1)}).status_code == 422
     admin_api.state.system_admin = True
     system = client.get(path).json()
-    # A small installation may have no other organization (Marc, 18 November 2026).
+    # A small installation may have no other organization.
     assert system['codes_available'] is True and system['codes'] == []
     assert client.post(path, json={}).status_code == 200
     assert len(client.get(path).json()['codes']) == 1
@@ -596,7 +596,7 @@ def test_accounts_with_a_password_take_no_part_and_lti_creators_of_the_older_too
     identified = manager.identify_instructor(lms_user_id='teacher-1', lms_instance=INSTANCE)
     assert [(a['id'], a['organization_id']) for a in identified] == [(older, ORG_B)]   # neither password account, so no system organization
     offered = onboarding.creator_access(db, manager, launch_claims())
-    assert [(a['creator_user_id'], a['organization_name']) for a in offered] == [(older, 'Beta College')]   # he is in (Marc, 14 November 2026)
+    assert [(a['creator_user_id'], a['organization_name']) for a in offered] == [(older, 'Beta College')]   # he is in
     assert onboarding.creator_access(db, manager, launch_claims(instance='elsewhere', email='x@y.example'))[0]['creator_user_id'] == older
     for row in sqlite3.connect(db.db_path).execute('SELECT id FROM T_Creator_users WHERE auth_provider != ?', ('lti_creator',)).fetchall():
         assert onboarding.creator_session(db, manager, launch_claims(), row[0]) is None
@@ -644,7 +644,7 @@ def test_the_creator_entry_route_takes_the_token_of_the_launch_and_nothing_else(
 
 
 # ---------------------------------------------------------------------------
-# Who an instructor is in an LTI launch (Marc, 15 November 2026): the LMS user and, on LTI 1.1,
+# Who an instructor is in an LTI launch: the LMS user and, on LTI 1.1,
 # the LMS instance; never the email; only LTI creator accounts.
 # ---------------------------------------------------------------------------
 

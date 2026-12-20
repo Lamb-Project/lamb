@@ -1,6 +1,6 @@
 """Optional LMS admission for LTI 1.1 launches.
 
-Off by default (Marc, 18 November 2026): with no whitelist and no organization lock LAMB
+Off by default: with no whitelist and no organization lock LAMB
 does not compare the installation a launch names, and launches behave as they did in 0.8.
 A system administrator may restrict LAMB to a whitelist of installations; an organization
 administrator may lock the organization to the installations it is used from.

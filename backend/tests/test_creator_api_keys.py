@@ -1,4 +1,4 @@
-"""Teachers' API keys through the Creator routes (#519; access design of 13 December 2026).
+"""Teachers' API keys through the Creator routes (#519).
 
 Until December 2026 a key opened every published assistant of its owner, and the system token
 every assistant of every organization. A key now names its assistants: the ones the teacher

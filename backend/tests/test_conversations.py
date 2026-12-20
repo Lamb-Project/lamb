@@ -1,4 +1,4 @@
-"""One store for what was said (access design of 13 December 2026, decisions 15 and 16).
+"""One store for what was said.
 
 The core keeps the messages under the key a conversation belongs to and holds no person; the
 student chat keeps its index of whose conversation is whose. A question is on record when it

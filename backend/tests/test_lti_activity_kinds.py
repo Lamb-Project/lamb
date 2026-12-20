@@ -1,6 +1,6 @@
 """The kinds of activity a teacher is offered when setting up an LTI activity.
 
-Marc, 15 November 2026: once the organization is chosen, LAMB tells the available kinds. The
+Once the organization is chosen, LAMB tells the available kinds. The
 list depends on the organization's settings and on the creator user in that organization:
 does the teacher have published assistants, can the teacher hand an LLM key to students.
 A kind that cannot be created is not offered, and the server refuses it whatever the page sent.

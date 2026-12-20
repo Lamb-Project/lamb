@@ -1,6 +1,6 @@
 """Keys that name the assistants they open, and one record per call.
 
-Access design of 13 December 2026 (decisions 1 to 5, 30 and 31): every call to the model list
+Every call to the model list
 or to chat carries a key; a key records where it came from and names the assistants it opens;
 no key opens everything; the system token opens nothing on the public routes; every call
 leaves one line with its key and its outcome, and no text of the conversation.
@@ -59,7 +59,7 @@ def digest(secret: str) -> str:
 # ---------------------------------------------------------------------------------------- schema
 
 def migrate(cursor, p):
-    """Tables for keys and calls; the API keys issued before become teacher keys (decision 30)."""
+    """Tables for keys and calls; the API keys issued before become teacher keys."""
     cursor.execute(f"""CREATE TABLE IF NOT EXISTS {p}access_keys (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         origin TEXT NOT NULL CHECK (origin IN ('activity','teacher','creator_session','org_admin','system_admin')),
@@ -400,7 +400,7 @@ def teacher_published(db, organization_id, user_id, email):
 
 
 def organization_published(db, organization_id: int) -> list:
-    """The published assistants of an organization: what an administrator's key may name (decision 3)."""
+    """The published assistants of an organization: what an administrator's key may name."""
     p = db.table_prefix
     with closing(_connect(db)) as c:
         rows = c.execute(f"""SELECT DISTINCT a.id, a.name FROM {p}assistants a JOIN {p}assistant_publish ap ON ap.assistant_id=a.id

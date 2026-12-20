@@ -1,9 +1,9 @@
-"""Existing activities keep what they showed their teachers (Marc, 14 December 2026: "carry it over").
+"""Existing activities keep what they showed their teachers.
 
 Before 0.9 an activity whose teachers could read its transcripts showed each student's name as the
 LMS sent it. The upgrade adds the setting that says whether names are shown; such an activity keeps
 showing them, every other existing activity becomes readable by its teachers without names
-(migration 45), and a new activity is confidential unless its teacher chooses otherwise (decision 35).
+(migration 45), and a new activity is confidential unless its teacher chooses otherwise.
 """
 import sqlite3
 from types import SimpleNamespace

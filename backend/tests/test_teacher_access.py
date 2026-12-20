@@ -224,7 +224,7 @@ def test_course_expiry_does_not_revoke_a_separate_share(place):
 
 
 def test_every_chat_activity_lets_its_teachers_read_after_the_upgrade(place):
-    """Decision 14: activities created with teacher reading off are covered too."""
+    """Activities created with teacher reading off are covered too."""
     db, p = place["db"], place["db"].table_prefix
     owner = place["people"]["owner"][0]
     closed = LtiActivityManager().configure_activity("closed-" + uuid.uuid4().hex[:6], owner["organization_id"], [place["tutor"]],
