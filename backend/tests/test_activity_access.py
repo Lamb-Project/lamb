@@ -129,7 +129,7 @@ def test_verified_instructor_can_read_but_not_change_settings(env):
     assert env.client.get('/lti/setup/info', params={'token': token}).status_code == 403
     assert env.client.post('/lti/reconfigure', data={'token': token, 'assistant_ids': 11}).status_code == 403
     # Reading the conversations is no longer refused for a switch: the teachers of a chat activity
-    # always read them (access design of 13 December 2026, decision 11; tests/test_teacher_access.py).
+    # always read them (see tests/test_teacher_access.py).
     assert env.client.get('/lti/dashboard/chats', params={'token': token, 'resource_link_id': 'resource-1'}).status_code != 403
 
 
@@ -205,8 +205,7 @@ def test_course_only_readers_see_just_their_activity_chats(env, monkeypatch):
     assert scoped(1).get_chat_detail('private', 11) is not None
     grant(env)
     assert scoped(2).get_chat_detail('private', 11) is not None
-    # The old per-activity switch no longer hides an activity's conversations from its teachers
-    # (access design of 13 December 2026, decisions 11 and 14).
+    # The old per-activity switch no longer hides an activity's conversations from its teachers.
     with env.db.get_connection() as c:
         c.execute('UPDATE T_lti_activities SET chat_visibility_enabled=0 WHERE id=1')
     assert scoped(1).get_chat_detail('private', 11) is not None

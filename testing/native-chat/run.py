@@ -33,6 +33,11 @@ parser.add_argument(
 )
 parser.add_argument("--port", type=int, default=19865)
 args = parser.parse_args()
+if args.jap:
+    if not args.jap_output:
+        parser.error("--jap requires --jap-output")
+    if not os.environ.get("NATIVE_JAP_MODEL", "").strip():
+        parser.error("Set NATIVE_JAP_MODEL to a configured llm model for teacher acceptance.")
 for name in ("index.html", "m/chat/index.html"):
     if not args.packaged and not (root / "frontend/build" / name).is_file():
         parser.error(
@@ -166,8 +171,6 @@ try:
         check=True,
     )
     if args.jap:
-        if not args.jap_output:
-            parser.error("--jap requires --jap-output")
         docker("exec", name, "python", "/app/native-test/named_review.py")
         environment["NATIVE_RUN_CONTAINER"] = name
         for key in ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "PYTHONPATH"]:

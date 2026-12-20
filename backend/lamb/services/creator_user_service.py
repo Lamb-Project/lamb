@@ -111,7 +111,7 @@ class CreatorUserService:
                 logger.warning(f"Disabled user {email} attempted login")
                 raise ValueError("Account has been disabled. Please contact your administrator.")
 
-            # End users sign in only where the installation allows it (decision 32).
+            # End users sign in only where the installation allows it.
             import config
             if user.get('user_type') == 'end_user' and not config.LAMB_ALLOW_END_USER_PASSWORD_SIGNIN:
                 logger.warning(f"End user {email} attempted password sign-in, which this installation does not allow")

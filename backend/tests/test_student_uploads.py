@@ -1,4 +1,4 @@
-"""Files and pictures in the student chat (access design of 13 December 2026, decisions 19, 26, 33).
+"""Files and pictures in the student chat.
 
 Uploads are switched on per organization, up to the organization's limit (2 MB unless an
 administrator changed it). A file waits with the conversation until the student sends a

@@ -1,8 +1,5 @@
-"""Failed password sign-ins are limited, and the route says nothing about an account before the password is right.
-
-Review of 13 December 2026: no limit existed on /creator/login, a production start accepted the
-administrator password that the setup script prints, and the route told an anonymous caller
-whether an address existed, was disabled or entered through its LMS.
+"""Limit failed sign-ins, reject example passwords in production and return a
+consistent response for unverified attempts, regardless of account status.
 """
 import os
 import subprocess
@@ -145,7 +142,7 @@ def test_local_use_keeps_accepting_a_simple_administrator_password():
 
 
 def test_an_end_user_signs_in_with_a_password_only_where_the_installation_allows_it(place, monkeypatch):
-    """Decision 32 of the access design: off by default, an administrator may switch it on at their own risk."""
+    """Administrators must explicitly enable end-user password sign-in."""
     import config
     db, client, account = place
     user = account("limit-end-user@example.org")

@@ -168,8 +168,7 @@ def is_protected_from(admin_info: Dict[str, Any], user: Dict[str, Any]) -> bool:
     """True when the caller is an organization admin and the target is a system administrator.
 
     System administrators belong to the system organization, so that organization's admins meet
-    them in every user route below. Resetting the password of one made the caller a system
-    administrator (review of 13 December 2026).
+    them in every user route below. Managing these accounts requires system privileges.
     """
     if admin_info.get('role') == 'system_admin' or not user:
         return False
@@ -2628,8 +2627,7 @@ def _admin_key_view(key: Dict[str, Any]) -> Dict[str, Any]:
 @router.get("/org-admin/keys", tags=["Organization Admin - Settings"],
             summary="Keys administrators issued for applications", dependencies=[Depends(security)])
 async def list_admin_keys(request: Request, org: Optional[str] = None):
-    """The organization's administrator keys and the published assistants a new one may name
-    (access design of 13 December 2026, decision 3). Never the secret."""
+    """The organization's administrator keys and the published assistants a new one may name. Never the secret."""
     from lamb import access_keys
     admin_info = await _settings_admin(request, org)
     org_id = admin_info['organization_id']
@@ -2756,8 +2754,7 @@ async def get_library_plugins(request: Request, org: Optional[str] = None):
 @router.get("/org-admin/settings/media", tags=["Organization Admin - Settings"],
             summary="Outside sites and uploads in the student chat", dependencies=[Depends(security)])
 async def get_media_settings(request: Request, org: Optional[str] = None):
-    """The site's list of outside sites, what this organization adds, and whether students may upload
-    (access design of 13 December 2026, decisions 19, 20, 26, 33, 34)."""
+    """The site's list of outside sites, what this organization adds, and whether students may upload."""
     admin_info = await _settings_admin(request, org)
     return _media_view(admin_info['organization_id'])
 

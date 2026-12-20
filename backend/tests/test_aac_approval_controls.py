@@ -111,7 +111,7 @@ def test_browser_review_uses_buttons_without_a_second_text_confirmation_prompt()
 
 
 def test_an_extended_plan_shows_only_the_steps_that_have_not_run():
-    """Marc, 25 November 2026: the review of an extension lists the new work, not what is already done."""
+    """The review of an extension lists the new work, not what is already done."""
     step = lambda name, status: {'id': name, 'title': 'Step ' + name, 'command': f'lamb kb create "{name}"', 'when': 'success', 'status': status}
     plan = {'title': 'Course assistant', 'tool_estimate': 5, 'assistant_calls': 0,
             'steps': [step('imported', 'completed'), step('broken', 'failed'), step('unneeded', 'skipped'),

@@ -242,8 +242,8 @@ async def lti_launch(request: Request):
         # The installation is logged so that an administrator can read the exact value to list.
         logger.info(f"LTI launch: resource_link={resource_link_id}, user={username}, roles={roles}, "
                     f"lms_installation={lms_instance!r}")
-        # A participant is the LMS user id in the activity (access design, decision 17); without one a
-        # student could not find their history again. Say so, and to whom (Juanan, 13 December).
+        # A participant is the LMS user id in the activity; without one a
+        # student could not find their history again. Say so, and to whom.
         if not lms_user_id:
             logger.warning(f"LTI launch without a user identifier refused: resource_link={resource_link_id}, "
                            f"lms_installation={lms_instance!r}")
@@ -384,7 +384,7 @@ async def lti_setup_info(request: Request, token: str = ""):
     for cu in creator_users:
         orgs_with_assistants.setdefault(cu['organization_id'], [])
     # The kinds of activity this teacher can create, organization by organization: the list
-    # follows the organization's settings and the creator user in it (Marc, 15 November 2026).
+    # follows the organization's settings and the creator user in it.
     # A kind that cannot be created is not offered at all.
     org_teams = team_workshop.choices(db_manager, data, creator_users)
     org_modules = {
@@ -476,7 +476,7 @@ async def lti_configure_activity(request: Request):
                 raise HTTPException(403, str(exc)) from exc
         assistant_ids = selected_assistants(payload)
         activity_type = payload.get("activity_type", "chat")
-        # A chat activity's teachers always read its conversations (access design, decision 11);
+        # A chat activity's teachers always read its conversations;
         # confidentiality, identify_chat_originator off by default, hides only the author.
         chat_visibility_enabled = True if activity_type == "chat" else bool(payload.get("chat_visibility_enabled"))
 
@@ -1120,7 +1120,7 @@ async def lti_dashboard_chats(resource_link_id: str = "", token: str = "",
     if not activity:
         raise HTTPException(status_code=404, detail="Activity not found")
 
-    # Teachers of the activity always read its conversations (access design, decision 11).
+    # Teachers of the activity always read its conversations.
 
     module = _get_activity_module(activity)
     return JSONResponse(module.get_dashboard_chats(activity, assistant_id, page, per_page))
@@ -1159,7 +1159,7 @@ async def lti_dashboard_chat_detail(chat_id: str, resource_link_id: str = "",
     if not activity:
         raise HTTPException(status_code=404, detail="Activity not found")
 
-    # Teachers of the activity always read its conversations (access design, decision 11).
+    # Teachers of the activity always read its conversations.
 
     module = _get_activity_module(activity)
     detail = module.get_dashboard_chat_detail(activity, chat_id)
@@ -1194,7 +1194,7 @@ async def lti_enter_chat(request: Request, resource_link_id: str = "", token: st
     username = data.get("lti_username", lms_user_id)
 
     module = _get_activity_module(activity)
-    # The chat keeps the way back to this dashboard for the teacher (access design, decision 25).
+    # The chat keeps the way back to this dashboard for the teacher.
     extra = {}
     if (activity.get("activity_type") or "chat") == "chat":
         from lamb.modules.chat.student import in_frame

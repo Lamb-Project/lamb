@@ -43,7 +43,7 @@ multimodal_logger = get_logger('multimodal', component="MAIN")
 def _resolve_facade_identity(request: Request):
     """The key the caller presents on the OpenAI-compatible routes, or None.
 
-    Access design of 13 December 2026, decisions 1 and 31: every call carries a key that names
+    Every call carries a key that names
     its assistants, and the system token opens nothing here. A key is live while it is active,
     unexpired, its owner enabled and, for a teacher's key, its organization has API access.
     """
@@ -339,7 +339,7 @@ app.add_middleware(
 
 def _module_chat_headers(full_path: str, request: Request) -> dict:
     """The student chat's pages get their content policy from the server: pictures and video from
-    the sites listed for the activity's organization (access design, decisions 20 and 34)."""
+    the sites listed for the activity's organization."""
     from lamb import media_policy
     sites = []
     page = full_path.rstrip("/")
@@ -501,7 +501,7 @@ async def get_api_status():
 
 @app.post("/v1/conversations")
 async def create_api_conversation(request: Request):
-    """Create a conversation under the caller's key, in the one store (access design, decision 15).
+    """Create a conversation under the caller's key, in the one store.
     Pass its id as conversation_id on /v1/chat/completions; read it back with GET."""
     identity = _resolve_facade_identity(request)
     if not identity:
@@ -572,7 +572,7 @@ async def generate_openai_chat_completion(request: Request):
     on the assistant. Each successful request receives its own X-Request-Id.
     """
 
-    # Auth: a key of LAMB that names its assistants (access design, decisions 1 and 31). Which
+    # Auth: a key of LAMB that names its assistants. Which
     # assistant it may call is checked below, once the assistant id is resolved from the model.
     facade_identity = _resolve_facade_identity(request)
     if facade_identity is None:

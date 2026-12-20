@@ -86,8 +86,7 @@ LAMB_FRONTEND_BASE_URL = os.getenv('LAMB_FRONTEND_BASE_URL', '/creator')
 LAMB_FRONTEND_LAMB_SERVER = os.getenv('LAMB_FRONTEND_LAMB_SERVER')
 LAMB_ENABLE_DEBUG = _env_bool('LAMB_ENABLE_DEBUG', False)
 # End users (accounts of type end_user) sign in with a password and chat outside any LMS. Off by
-# default: LAMB admits LTI users, LTI creators and the administrator (access design of 13 December
-# 2026, decision 32). An administrator may switch it on at their own risk.
+# default. An administrator may enable this sign-in method explicitly.
 LAMB_ALLOW_END_USER_PASSWORD_SIGNIN = _env_bool('LAMB_ALLOW_END_USER_PASSWORD_SIGNIN', False)
 # Feature flag for the Library Manager microservice.
 # Disabled by default since 0.9 (no 0.7+ feature uses it; production runs it off);

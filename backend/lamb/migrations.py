@@ -29,7 +29,7 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # databases that already contain version 39 can upgrade without a collision.
 # 40 counts failed sign-ins; 42 adds access keys and the call log, 43 the one store of
 # conversations with the student chat's index, 44 merges the doubled participant lines, 45 lets
-# the teachers of every chat activity read it (access design of 2026-12-13).
+# the teachers of every chat activity read it.
 # 46 records exports by activity instructors who have no Creator account.
 # 47 aligns existing native chat imports with the selected branch and attachment policy.
 # 48 keeps one-use student chat launches across workers while the browser tests its cookie.
@@ -1344,7 +1344,7 @@ class MigrationRunner:
 
 
     def _migration_40(self, cursor):
-        """Failed password sign-ins, counted per account address (review of 13 December 2026)."""
+        """Failed password sign-ins, counted per account address."""
         from lamb.login_limit import migrate
         migrate(cursor, self.db.table_prefix)
 
@@ -1363,9 +1363,9 @@ class MigrationRunner:
             JOIN {p}lti_activity_users u ON u.id=c.activity_user_id JOIN {p}lti_activities a ON a.id=u.activity_id""")
 
     def _add_identify_chat_originator(self, cursor):
-        """Whether an activity shows its teachers who wrote each conversation (decision 35).
+        """Whether an activity shows its teachers who wrote each conversation.
 
-        Marc, 14 December 2026: "carry it over". Before 0.9 an activity whose teachers could read
+        Before 0.9 an activity whose teachers could read
         its transcripts (chat_visibility_enabled) showed each student's name as the LMS sent it,
         and its students were told so: it keeps showing names. Every other existing activity
         showed its teachers nothing; migration 45 lets them read it, without names. A new
@@ -1384,23 +1384,22 @@ class MigrationRunner:
                        "WHERE chat_visibility_enabled=1" + chat_only)
 
     def _migration_42(self, cursor):
-        """Access keys that name their assistants, and one record per call (access design, 2026-12-13)."""
+        """Access keys that name their assistants, and one record per call."""
         from lamb.access_keys import migrate
         migrate(cursor, self.db.table_prefix)
 
     def _migration_43(self, cursor):
-        """One store for what was said: conversations under key and id, with no person; the activity keeps its index (access design, 2026-12-13)."""
+        """One store for what was said: conversations under key and id, with no person; the activity keeps its index."""
         from lamb.conversations import migrate
         return migrate(cursor, self.db.table_prefix)
 
     def _migration_44(self, cursor):
-        """One participant per LMS user and activity: doubled lines merge, earlier lines kept as aliases (access design, 2026-12-13)."""
+        """One participant per LMS user and activity: doubled lines merge, earlier lines kept as aliases."""
         from lamb.participants import migrate
         migrate(cursor, self.db.table_prefix)
 
     def _migration_45(self, cursor):
-        """Teachers always read their chat activity's conversations, existing activities included (access design, 2026-12-13)."""
-        # Marc: "teachers retain the right to read the activities... its a pilot, very few affected".
+        """Teachers always read their chat activity's conversations, existing activities included."""
         # Students who never accepted the notice are shown it at their next entry.
         if self._table_exists(cursor, 'lti_activities') and self._column_exists(cursor, 'lti_activities', 'chat_visibility_enabled'):
             type_known = self._column_exists(cursor, 'lti_activities', 'activity_type')

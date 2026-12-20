@@ -7826,7 +7826,7 @@ class LambDatabaseManager:
 
         Only accounts with auth_provider 'lti_creator'. The email a launch carries identifies
         nobody, and an account that signs in with a password takes no part in LTI endpoints,
-        whatever link was once made to it (Marc, 15 November 2026). Callers go through
+        whatever link was once made to it. Callers go through
         LtiActivityManager.identify_instructor, which also applies the LMS instance.
         """
         if not lms_user_id:

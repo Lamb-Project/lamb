@@ -61,8 +61,8 @@ class ActivityModule(ABC):
     def unavailable_reason(self, organization_id: int, assistants: List[Dict[str, Any]],
                            teacher_email: str = "") -> Optional[str]:
         """Why this teacher cannot create an activity of this kind in this organization, or None
-        when they can. The setup page offers only the kinds that answer None (Marc, 15 November
-        2026: the list depends on the organization's settings and on the creator user in it).
+        when they can. The setup page offers only the kinds that answer None.
+        Availability depends on the organization settings and the Creator account.
 
         `assistants`: the published assistants this teacher can offer in the organization.
         `teacher_email`: the email the LMS sends for the teacher, else the account's.

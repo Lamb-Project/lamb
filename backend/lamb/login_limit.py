@@ -1,7 +1,6 @@
 """A limit on failed password sign-ins.
 
-Review of 13 December 2026: the sign-in route had no limit of any kind, so a password could be
-guessed at the speed of the server. Failures are counted per account address in the database,
+Failures are counted per account address in the database,
 so the limit holds across workers and restarts. A correct sign-in clears the count.
 
 The count is per address of the account and not per caller, because behind a reverse proxy every

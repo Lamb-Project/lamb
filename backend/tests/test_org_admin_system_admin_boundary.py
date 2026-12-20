@@ -1,8 +1,5 @@
-"""An organization admin of the system organization is not a system administrator and cannot become one.
-
-Review of 13 December 2026: the organization-admin user routes checked only that the target account
-belonged to the same organization. System administrators belong to the system organization, so one
-of its organization admins could reset the administrator's password and sign in as administrator.
+"""System administrators may share an organization with an organization
+administrator. Only a system administrator may manage those accounts.
 """
 import pytest
 from fastapi.testclient import TestClient

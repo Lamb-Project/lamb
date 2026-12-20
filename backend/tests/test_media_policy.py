@@ -1,4 +1,4 @@
-"""Outside sites and uploads in the student chat (access design of 13 December 2026, decisions 19, 20, 26, 33, 34).
+"""Outside sites and uploads in the student chat.
 
 The site keeps a list of sites the student chat may show pictures and video from (YouTube,
 Wikipedia and Wikimedia to start), each organization adds to it, and the page's content

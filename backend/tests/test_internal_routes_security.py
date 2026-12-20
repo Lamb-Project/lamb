@@ -70,8 +70,7 @@ def completion():
 
 
 def test_completion_route_refuses_any_bearer_that_is_not_a_key_of_lamb(completion):
-    """Since the access design of 13 December 2026 the system token is refused here too (decision
-    31): this route takes a key that names its assistants, like /v1/chat/completions."""
+    """Like /v1/chat/completions, require a key scoped to specific assistants."""
     with patch.object(completions, "get_assistant_details") as details:
         for wrong in ("anything", "", config.LAMB_BEARER_TOKEN, config.LAMB_BEARER_TOKEN + "x", config.SIGNUP_SECRET_KEY):
             response = completion.post("/v1/completions/?assistant=1", json={"messages": []},

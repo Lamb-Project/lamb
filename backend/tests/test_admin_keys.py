@@ -1,4 +1,4 @@
-"""Keys that administrators issue for applications (access design of 13 December 2026, decision 3).
+"""Keys that administrators issue for applications.
 
 An organization administrator, or the system administrator acting on an organization, issues a
 key that names some of that organization's published assistants and always expires; no key

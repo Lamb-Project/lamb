@@ -1,13 +1,10 @@
 """Outside sites and uploads in the student chat.
 
-Access design of 13 December 2026:
-- Pictures, video and embeds from other sites follow a list kept at two levels: the site sets a
-  list and each organization adds to it (decision 20). The site's list starts with YouTube,
-  Wikipedia and Wikimedia (34). The page's content policy is computed by the server from the
-  list of the activity's organization; until now it was one fixed line in the built page.
-- Students can upload a file or an image, switched on per organization (19, 26); the limit is
-  2 MB by default and the system administrator and the organization administrator can change
-  it (33).
+The site's list of allowed media sources includes YouTube, Wikipedia and
+Wikimedia. An organization can add sources. The server builds the content
+policy for each activity using its organization's settings. The upload
+limit defaults to 2 MB. System and organization administrators can
+configure the limit. Each organization controls whether students may upload.
 
 A listed site counts with its subdomains: "wikimedia.org" lets upload.wikimedia.org in.
 """

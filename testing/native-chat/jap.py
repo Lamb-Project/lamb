@@ -7,10 +7,13 @@ import sys
 
 from jap_evidence import anonymous_sources, pending_evidence, remaining_reads
 
+model = os.environ.get("NATIVE_JAP_MODEL", "").strip()
+if not model:
+    raise SystemExit("Set NATIVE_JAP_MODEL to a configured llm model for teacher acceptance.")
+
 here=Path(__file__).resolve().parent
 output=Path(sys.argv[1]).resolve()
 output.mkdir(parents=True,exist_ok=False)
-model=os.environ.get("NATIVE_JAP_MODEL","gpt-5.6-terra-jap")
 env=dict(os.environ,NATIVE_JAP_OUTPUT=str(output))
 brief="""You are a synthetic teacher testing LAMB with LEGATUS. Use review() to list your archived chats as teacher.
 As teacher, request each transcript by its inventory ID, including older chats. A summary is insufficient.

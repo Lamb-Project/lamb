@@ -31,7 +31,7 @@ TICKET_TYPE = "onboarding"
 TICKET_LIFETIME = timedelta(minutes=15)
 ATTEMPT_WINDOW_SECONDS = 15 * 60
 # After a launch from the LMS, an instructor may move between the activity and LAMB Creator,
-# add an organization and switch organization for this long (Marc, 14 November 2026: four hours).
+# add an organization and switch organization for this long.
 ACTIVITY_SESSION_SECONDS = 4 * 3600
 RETURN_TYPE = "return"
 MAX_FAILED_ATTEMPTS = 5
@@ -154,7 +154,7 @@ def create_code(db, organization_id: int, label: str = "", expires_at: Optional[
     if not organization:
         raise ValueError("Organization not found")
     # The system organization may have codes: it can be the only organization of a small
-    # installation (Marc, 18 November 2026). Its members by code are plain users.
+    # installation. Its members by code are plain users.
     if organization.get("status") == "suspended":
         raise ValueError("This organization is suspended.")
     now = int(time.time())
@@ -297,8 +297,8 @@ def instances_of(db, lms_user_id: str) -> Dict[int, set]:
 
 def accounts_of_instance(db, accounts: List[Dict[str, Any]], lms_user_id: str, lms_instance: str) -> List[Dict[str, Any]]:
     """Of the LTI creator accounts tied to an LMS user id, those a launch from this LMS
-    installation may act as (Marc, 15 November 2026: identity is the organization, the LMS
-    user and the LMS instance, never the email), on LTI 1.1 and on LTI 1.3 alike (#579).
+    installation may act as on LTI 1.1 and LTI 1.3 (#579). Use the organization, LMS user
+    and LMS instance to establish identity. Email can change.
 
     A user id is only that LMS's own number: an account obtained with a creator code belongs
     to the installation it was obtained from. An account made by the organization's own LTI
@@ -494,11 +494,9 @@ def grading_creator_access(activity, claims):
 def creator_access(db, manager, claims: Dict[str, Any]) -> List[Dict[str, Any]]:
     """LTI creator accounts this instructor may enter LAMB Creator as, or switch to.
 
-    An LTI creator has no password and enters LAMB only through the LMS (Marc, 14 November
-    2026). Offered: every account the launch identifies (LtiActivityManager.identify_instructor:
+    An LTI creator has no password and enters LAMB only through the LMS. Offered: every account the launch identifies (LtiActivityManager.identify_instructor:
     the LMS user and the LMS installation), within four hours of the launch, whatever
-    email the launch carries: the same LMS user enters any of their organizations (Marc,
-    15 November 2026). `claims`: a setup, dashboard or return token, or the identity kept in a
+    email the launch carries: the same LMS user enters any of their organizations. `claims`: a setup, dashboard or return token, or the identity kept in a
     Creator session. Regular creators sign in on the login page and are never offered here.
     """
     if not within_session(claims):

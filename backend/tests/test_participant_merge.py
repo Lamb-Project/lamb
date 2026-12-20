@@ -1,7 +1,7 @@
-"""Doubled participant lines become one at the upgrade (access design of 13 December 2026, decision 17).
+"""Doubled participant lines become one at the upgrade.
 
 A release with Open WebUI named a participant after the username; a change of the activity's
-privacy setting in the LMS gave one person two lines. Juanan's acceptance test: after the
+privacy setting in the LMS gave one person two lines. After the
 upgrade the person finds both histories.
 """
 import json

@@ -1,10 +1,8 @@
-"""One-time notice for chat activities whose teachers can read the transcripts.
+"""Show a first-launch notice explaining what instructors can read.
 
-lamb-0.8: when an activity has "Allow instructors to review chat transcripts" on, a student's
-first launch shows what the teacher can see before the chat opens. Entering the chat is the
-acceptance (Marc, 2026-10-16); it is recorded in lti_activity_users.consent_given_at and later
-launches go straight in. The notice page hands a short-lived signed token to the enter route,
-which never trusts form fields for identity.
+Entering the activity records acceptance in lti_activity_users.consent_given_at.
+Later launches skip the notice. The signed, short-lived token carries the
+verified identity from the launch to the entry handler.
 """
 import os
 from datetime import timedelta

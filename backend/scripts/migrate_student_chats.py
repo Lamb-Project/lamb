@@ -30,7 +30,7 @@ from lamb.native_chat import (graph_messages, historical_file_id, normalize_file
                               selected_line, selected_messages, validate_prefix)
 from lamb.participants import participant_for_alias
 
-# The store of 13 December 2026: what was said, under the activity's key and with no person
+# The native chat store holds what was said, under the activity's key and with no person
 # (lamb.access_keys, lamb.conversations); the activity's own index of whose conversation is
 # whose; the participant lines merged away at the upgrade (lamb.participants).
 NATIVE_TABLES = (
@@ -94,7 +94,7 @@ def known_sources(target, p):
 
 
 def check_schema(target, p, teacher_chats):
-    """The destination must hold the store of 13 December 2026, its receipts naming it."""
+    """The destination must hold the native chat store, its receipts naming it."""
     ready = all(table_exists(target, p + table) for table in NATIVE_TABLES) and {
         row["table"]
         for row in target.execute(f"PRAGMA foreign_key_list({p}chat_imports)")
@@ -189,7 +189,7 @@ def teacher_finder(source, target, p):
     """How to recognise a teacher's own Open WebUI account: its address is a Creator account's.
 
     The addresses are compared without regard to upper and lower case or surrounding spaces,
-    because the two stores did not always spell an address alike (Marc, 14 December 2026). An
+    because the two stores did not always spell an address alike. An
     address that two Creator teachers share in that comparison names neither of them: the
     conversation is held as teacher_chat_ambiguous_address.
 
