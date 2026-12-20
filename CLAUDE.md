@@ -127,6 +127,7 @@ A separate microservice (FastAPI, port 9091) that serves as a **document reposit
 
 ### Database
 - **LAMB DB** stores accounts and conversations in `lamb_v4.db` under `LAMB_DB_PATH`. See `backend/lamb/database_manager.py`, `backend/lamb/migrations.py` and `backend/lamb/conversations.py`. LAMB handles authentication and sessions. Older installations can import historical Open WebUI data offline.
+- **Migration compatibility.** The first docstring line of each numbered migration supplies its stored name. Preserve that line. To clarify a shipped migration, edit the following lines or use a comment. Add each new identity to `backend/tests/fixtures/schema_version_names.json` and run `tests/test_migration_runner.py` from `backend/`. Keep the old names so the test represents existing schools.
 - **ChromaDB** — vector store for KB embeddings, collections scoped per org+user.
 - **Library Manager DB** — SQLite with WAL mode (`library-manager/data/library-manager.db`). Schema in `library-manager/backend/database/models.py`. Managed by SQLAlchemy `create_all` (no Alembic migrations yet).
 

@@ -1,5 +1,6 @@
 """Migrations track the applied set and each migration's name (#465)."""
 import ast
+import json
 import sqlite3
 import time
 from pathlib import Path
@@ -90,3 +91,20 @@ def test_a_number_recorded_for_different_work_refuses_to_start(tmp_path):
         c.execute("UPDATE T_schema_version SET name = 'Create knowledge_stores and kb_content_links tables.' WHERE version = 26")
     with pytest.raises(RuntimeError, match='Migration identity conflict'):
         MigrationRunner(db).apply_all()
+
+
+def test_recorded_migration_names_still_open_a_populated_database(tmp_path):
+    """The first docstring line is data. Editing it can strand an existing school."""
+    names = json.loads((Path(__file__).parent / "fixtures" / "schema_version_names.json").read_text(
+        encoding="utf-8"
+    ))
+    db = old_database(tmp_path / 'recorded.db', [])
+    runner = MigrationRunner(db)
+    with db.get_connection() as connection:
+        connection.execute("ALTER TABLE T_schema_version ADD COLUMN name TEXT")
+        connection.executemany("INSERT INTO T_schema_version(version, name, applied_at) VALUES (?, ?, 1)",
+                               ((int(number), name) for number, name in names.items()))
+        runner._verify_applied_identities(connection.cursor())
+    # A missing migration would otherwise be skipped by the compatibility check.
+    for number, name in names.items():
+        assert runner._migration_identity(int(number)) == name

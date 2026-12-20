@@ -34,7 +34,9 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # 47 aligns existing native chat imports with the selected branch and attachment policy.
 # 48 keeps one-use student chat launches across workers while the browser tests its cookie.
 # Anything the administration draft adds after 39 needs a number past 0.9's.
-# tests/test_migration_runner.py enforces this.
+# Existing _migration_N docstrings supply names stored in schema_version.
+# Preserve their first lines, including punctuation, when editing documentation.
+# tests/test_migration_runner.py checks the recorded names and the numbering.
 LATEST_VERSION = 56
 
 # Numbers another line has applied to real databases; this line must never define them.
@@ -1344,7 +1346,7 @@ class MigrationRunner:
 
 
     def _migration_40(self, cursor):
-        """Failed password sign-ins, counted per account address."""
+        """Failed password sign-ins, counted per account address (review of 13 December 2026)."""
         from lamb.login_limit import migrate
         migrate(cursor, self.db.table_prefix)
 
@@ -1384,22 +1386,22 @@ class MigrationRunner:
                        "WHERE chat_visibility_enabled=1" + chat_only)
 
     def _migration_42(self, cursor):
-        """Access keys that name their assistants, and one record per call."""
+        """Access keys that name their assistants, and one record per call (access design, 2026-12-13)."""
         from lamb.access_keys import migrate
         migrate(cursor, self.db.table_prefix)
 
     def _migration_43(self, cursor):
-        """One store for what was said: conversations under key and id, with no person; the activity keeps its index."""
+        """One store for what was said: conversations under key and id, with no person; the activity keeps its index (access design, 2026-12-13)."""
         from lamb.conversations import migrate
         return migrate(cursor, self.db.table_prefix)
 
     def _migration_44(self, cursor):
-        """One participant per LMS user and activity: doubled lines merge, earlier lines kept as aliases."""
+        """One participant per LMS user and activity: doubled lines merge, earlier lines kept as aliases (access design, 2026-12-13)."""
         from lamb.participants import migrate
         migrate(cursor, self.db.table_prefix)
 
     def _migration_45(self, cursor):
-        """Teachers always read their chat activity's conversations, existing activities included."""
+        """Teachers always read their chat activity's conversations, existing activities included (access design, 2026-12-13)."""
         # Students who never accepted the notice are shown it at their next entry.
         if self._table_exists(cursor, 'lti_activities') and self._column_exists(cursor, 'lti_activities', 'chat_visibility_enabled'):
             type_known = self._column_exists(cursor, 'lti_activities', 'activity_type')
