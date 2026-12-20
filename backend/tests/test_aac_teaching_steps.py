@@ -6,7 +6,7 @@ import shlex
 import pytest
 
 from lamb.aac.pack_loader import load_pack
-from tests.test_aac_auto_work import agent, prepare
+from tests.test_aac_auto_work import agent, prepare, proposal, tool
 
 
 def new_criterion():
@@ -90,3 +90,34 @@ def test_scenario_read_prompts_only_the_active_beta_analyst(beta, workflow, ok, 
         assert note == a.pack.data("routing.yaml")["ACTIVITY_SCOPE_NOTE"]
         assert "Full audit" in note and "ordinary content" not in note
     assert model == original
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arguments", [
+    "good --notes Done", "7 unknown", "7 good --assistant 8", "mixed -a 7 --assistant 9", "bad --assistant ''",
+    "7 good -n First --notes Second",
+])
+async def test_invalid_evaluation_never_reaches_a_teacher(arguments):
+    a, h, _ = agent()
+    await prepare(a, proposal(report=None))
+    await a._resolve_pending_action("yes")
+    assert (await a._execute_tool(tool("lamb plan execute")))["success"]
+    result = await a._execute_tool(tool("lamb test evaluate run_1 " + arguments))
+    assert not result.get("success") and not a.pending_action, result
+    assert "assistant" in result["error"].lower() or "notes" in result["error"].lower()
+    assert not h.evaluations and len(h.runs) == 1
+    # Failed validation consumes no previous grant. Retry the correction once.
+    saved = await a._execute_tool(tool("lamb test evaluate run_1 7 good --notes Done"))
+    assert saved["success"] and not a.pending_action and len(h.evaluations) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arguments", ["7 good", "good 7", "good --assistant 7", "good -a 7"])
+async def test_approved_evaluation_keeps_the_teachers_evidence(arguments):
+    a, h, _ = agent()
+    await prepare(a, proposal(report=None))
+    await a._resolve_pending_action("yes")
+    assert (await a._execute_tool(tool("lamb plan execute")))["success"]
+    result = await a._execute_tool(tool("lamb test evaluate run_1 " + arguments + ' -n "Correct mark"'))
+    assert result.get("success") and not a.pending_action
+    assert h.evaluations == [{"evaluator": "legatus", "verdict": "good", "notes": "Correct mark"}]

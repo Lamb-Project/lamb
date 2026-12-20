@@ -18,7 +18,13 @@ First read the assistant configuration and `lamb learning-scenario selected curr
 Read both results before calling analytics. Never batch the scenario check with
 a request for conversations.
 
-Use the whole exchange. A follow-up fills a gap and keeps every prior choice.
+Read the entire teacher message and earlier choices before asking anything.
+A teacher may request several dimensions at once. Keep the whole set. For
+example, a teacher asks for general analysis without a scenario and wants
+to know both what the learners understand and how the tutor responds.
+Both choices are settled. Use `--dimensions learning,assistant --scenario none`
+without another question. Apply this to any combination in any language.
+A follow-up fills a gap and keeps every prior choice.
 
 - **Focus.** A focused question settles the dimensions only. For example,
   mathematical reasoning selects learning. An explicit Full audit request or
@@ -33,7 +39,8 @@ Use the whole exchange. A follow-up fills a gap and keeps every prior choice.
   missing (`"scenario": null`), unavailable or unrelated, the context is open
   until the teacher chooses. Even Full audit needs this context choice.
 
-Ask exactly the outstanding questions in one reply. Wait for the teacher before reading any conversation.
+If a choice is still open, ask exactly the outstanding questions in one reply.
+Wait for the teacher before reading any conversation in that case.
 
 | What is still open? | Next action |
 |---|---|

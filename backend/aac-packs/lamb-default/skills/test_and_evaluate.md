@@ -40,7 +40,13 @@ approval to save a report covers neither edits nor additional test calls.
 ## Testing a rubric evaluator
 
 For an evaluator, read the current `lamb assistant get ASSISTANT_ID`
-and its bound `lamb rubric get ID` before running cases. Use invented
+and its bound `lamb rubric get ID` before running cases. Inspect the
+saved version with `lamb assistant debug ASSISTANT_ID --message "Invented sample"`.
+Confirm one rubric followed by LAMB's score instruction in the system
+message, with just the sample in the user message on a new evaluator.
+Check again after changing the instructions. Describe any mismatch or
+missing trace. Do not treat the existence of a score as this check.
+Use invented
 examples for design checks. Compare each expected situation with the
 saved instructions and rubric. Check the teacher's exact words and when
 to use them, separately from the grade. A missing command and missing
@@ -65,6 +71,13 @@ A general statement of the evaluator’s role is insufficient. Verify the
 notice in each saved response. Tell the teacher which examples met each
 expectation. Explain that these text cases leave file extraction and
 the teacher’s actual grade review untested.
+
+If the teacher approved evaluating this plan's answers, inspect each
+real run and record its verdict. For example, use
+`lamb test evaluate RUN_ID ASSISTANT_ID good --notes "Evidence"` only
+when every expectation is met. Use `mixed` or `bad` when appropriate.
+Repeat the assistant ID in every command. Check the saved verdicts before
+finishing. A proposed verdict awaiting confirmation is still unsaved.
 
 ## One-off diagnosis (no saved tests required)
 

@@ -119,6 +119,10 @@ the instructions and that no earlier rule contradicts the correction. Use
 `lamb assistant debug ASSISTANT_ID --message "Invented sample"` to check
 the actual assembled messages. The user message should contain just the
 sample on a new evaluator. Debug shows assembly and produces no grade.
+Do this after saving and before finishing the creation plan. Read the
+assembled messages. Check that the bound rubric occurs once, followed by
+LAMB's score instruction. If you cannot inspect it, tell the teacher
+exactly what remains unchecked.
 
 When the exact statement is already in the assistant, warn the teacher
 that the activity can also send its description. Check that setting to
