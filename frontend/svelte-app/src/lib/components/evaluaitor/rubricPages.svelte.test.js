@@ -6,11 +6,12 @@ import en from '$lib/locales/en.json';
 import ca from '$lib/locales/ca.json';
 import RubricsList from './RubricsList.svelte';
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+const { request, role } = vi.hoisted(() => ({ request: vi.fn(), role: { member: false, support: false } }));
 vi.mock('$lib/services/apiClient', () => ({ apiFetch: request }));
 vi.mock('$lib/session/team', async () => ({
     activeToken: () => 'teacher-one',
-    teamMember: (await import('svelte/store')).readable(false)
+    get teamMember() { return role.member; },
+    get workspace() { return role.support ? { support: true } : null; }
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
@@ -39,6 +40,7 @@ const wait = async () => { await vi.advanceTimersByTimeAsync(500); await tick();
 beforeEach(async () => {
     await locale.set('en');
     request.mockReset();
+    role.member = role.support = false;
     vi.useFakeTimers();
 });
 
@@ -182,4 +184,21 @@ it('maps the name sort to the server and resets the page when changing page size
     expect(lastRead().searchParams.get('limit')).toBe('25');
     expect(lastRead().searchParams.get('offset')).toBe('0');
     expect(screen.getByText('Large 24')).toBeTruthy();
+});
+
+it.each([
+    { support: true, member: false },
+    { support: false, member: true },
+    { support: false, member: false }
+])('keeps rubric reads and restricts writes for support $support, member $member', async access => {
+    Object.assign(role, access);
+    request.mockResolvedValueOnce(answer(page(1)));
+    render(RubricsList);
+    await wait();
+    expect(screen.getByText('Task 0')).toBeInTheDocument();
+    expect(screen.getByTitle(en.rubrics.actions.view)).toBeInTheDocument();
+    expect(screen.getByTitle(en.rubrics.actions.export)).toBeInTheDocument();
+    expect(!!screen.queryByTitle(en.rubrics.actions.edit)).toBe(!access.support);
+    expect(!!screen.queryByTitle(en.rubrics.actions.delete)).toBe(!access.support);
+    expect(!!screen.queryByTitle(en.rubrics.actions.makePublic)).toBe(!access.support && !access.member);
 });

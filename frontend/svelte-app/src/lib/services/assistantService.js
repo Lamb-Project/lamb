@@ -30,6 +30,7 @@ export async function validatePromptFilters(systemPrompt, metadata) {
  * @property {string} name
  * @property {string} [description]
  * @property {string} [owner]
+ * @property {boolean} [is_owner]
  * @property {boolean} [enabled]
  * @property {boolean} [published] - Note: API uses 'published', frontend store uses 'is_published'
  * @property {string} [system_prompt]

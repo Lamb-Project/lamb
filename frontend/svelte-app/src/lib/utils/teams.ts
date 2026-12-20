@@ -1,5 +1,7 @@
 const translations = {
     "en": {
+        "draftHelp": "You can edit and test this assistant. Ask the Team owner to publish or share it.",
+        "liveHelp": "This assistant is published. Learners see your changes immediately. Ask the Team owner to unpublish or share it.",
         "teams": "Teams",
         "newChat": "New chat",
         "mine": "My work",
@@ -39,6 +41,11 @@ const translations = {
         "close": "Close",
         "empty": "You have no Teams yet.",
         "error": "That did not work. Check your access and try again.",
+        "refreshTeam": "Refresh Team information",
+        "checkChange": "We couldn't confirm the change. Refresh the Team and check the result before trying again.",
+        "copyFailed": "Couldn't copy the code. Select the code and copy it manually.",
+        "openFailed": "The Team could not open. Check your access and select Open Team again.",
+        "savedChange": "The Team changed. Refresh to see the latest information.",
         "retry": "Try again",
         "busy": "Loading…",
         "setting": "Allow Creators to create Teams",
@@ -84,6 +91,8 @@ const translations = {
         "run_tests": "Ran tests"
     },
     "ca": {
+        "draftHelp": "Pots editar i provar aquest assistent. Demana a qui és propietari de l’equip que el publiqui o el comparteixi.",
+        "liveHelp": "Aquest assistent està publicat. Els estudiants veuen els canvis de seguida. Demana a qui és propietari de l’equip que el retiri o el comparteixi.",
         "teams": "Equips",
         "newChat": "Xat nou",
         "mine": "La meva feina",
@@ -123,6 +132,11 @@ const translations = {
         "close": "Tanca",
         "empty": "Encara no pertanys a cap equip.",
         "error": "No s'ha pogut completar l'acció. Comprova l'accés i torna-ho a provar.",
+        "refreshTeam": "Actualitza les dades de l’equip",
+        "checkChange": "No s’ha pogut confirmar el canvi. Actualitza les dades de l’equip i comprova el resultat abans de repetir l’acció.",
+        "copyFailed": "No s’ha pogut copiar el codi. Selecciona’l i copia’l manualment.",
+        "openFailed": "No s’ha pogut obrir l’equip. Comprova l’accés i torna’l a obrir.",
+        "savedChange": "L’equip ha canviat. Actualitza les dades per veure’n la informació més recent.",
         "retry": "Torna-ho a provar",
         "busy": "S'està carregant…",
         "setting": "Permet que els creadors creïn equips",
@@ -168,6 +182,8 @@ const translations = {
         "run_tests": "Ha executat proves"
     },
     "es": {
+        "draftHelp": "Puedes editar y probar este asistente. Pide al propietario del equipo que lo publique o lo comparta.",
+        "liveHelp": "Este asistente está publicado. Los estudiantes ven los cambios de inmediato. Pide al propietario del equipo que lo retire o lo comparta.",
         "teams": "Equipos",
         "newChat": "Nuevo chat",
         "mine": "Mi trabajo",
@@ -207,6 +223,11 @@ const translations = {
         "close": "Cerrar",
         "empty": "Todavía no perteneces a ningún equipo.",
         "error": "No se ha podido completar la acción. Comprueba tu acceso y vuelve a intentarlo.",
+        "refreshTeam": "Actualizar los datos del equipo",
+        "checkChange": "No se ha podido confirmar el cambio. Actualiza los datos del equipo y comprueba el resultado antes de repetir la acción.",
+        "copyFailed": "No se ha podido copiar el código. Selecciónalo y cópialo a mano.",
+        "openFailed": "No se ha podido abrir el equipo. Comprueba tu acceso y vuelve a abrirlo.",
+        "savedChange": "El equipo ha cambiado. Actualiza los datos para ver la información más reciente.",
         "retry": "Volver a intentarlo",
         "busy": "Cargando…",
         "setting": "Permitir que los creadores creen equipos",
@@ -252,6 +273,8 @@ const translations = {
         "run_tests": "Ha ejecutado pruebas"
     },
     "eu": {
+        "draftHelp": "Laguntzaile hau editatu eta probatu dezakezu. Eskatu taldearen jabeari argitaratzeko edo partekatzeko.",
+        "liveHelp": "Laguntzaile hau argitaratuta dago. Ikasleek berehala ikusiko dituzte aldaketak. Eskatu taldearen jabeari argitalpena kentzeko edo laguntzailea partekatzeko.",
         "teams": "Taldeak",
         "newChat": "Txat berria",
         "mine": "Nire lana",
@@ -291,6 +314,11 @@ const translations = {
         "close": "Itxi",
         "empty": "Oraindik ez zara talde bateko kide.",
         "error": "Ezin izan da ekintza burutu. Egiaztatu sarbidea eta saiatu berriro.",
+        "refreshTeam": "Eguneratu taldearen datuak",
+        "checkChange": "Ezin izan da aldaketa baieztatu. Eguneratu taldearen datuak eta egiaztatu emaitza berriro saiatu aurretik.",
+        "copyFailed": "Ezin izan da kodea kopiatu. Hautatu kodea eta kopiatu eskuz.",
+        "openFailed": "Ezin izan da taldea ireki. Egiaztatu sarbidea eta ireki taldea berriro.",
+        "savedChange": "Taldea aldatu da. Eguneratu datuak azken informazioa ikusteko.",
         "retry": "Saiatu berriro",
         "busy": "Kargatzen…",
         "setting": "Baimendu sortzaileei taldeak sortzea",

@@ -1,6 +1,7 @@
 <script>
     import { assistantTab } from '$lib/session/assistantTab';
     import { activeToken, teamMember, workspace } from '$lib/session/team';
+    import { teamText } from '$lib/utils/teams';
     import { showSession, sidebarBusy } from '$lib/stores/aacStore.svelte';
     import AssistantsList from '$lib/components/AssistantsList.svelte';
     import AssistantAvailability from '$lib/components/AssistantAvailability.svelte';
@@ -222,6 +223,7 @@
 
     // Can delete: owner or system admin
     let canDelete = $derived.by(() => {
+        if (workspace?.support) return false;
         if (isOwner) return true;
         // System admins have read_only access_level but can delete
         // Check administrator role from login data
@@ -981,7 +983,7 @@
         >
             {currentLocale ? $_('assistants.detail.propertiesTab', { default: 'Properties' }) : 'Properties'}
         </button>
-        {#if isOwner}
+        {#if isOwner && !workspace?.support}
             <button
                 class="py-2 px-4 text-sm font-medium rounded-t-md {detailSubView === 'edit' ? 'bg-gray-100 border border-b-0 border-gray-300 text-brand' : 'text-gray-600 hover:text-gray-800'}"
                 onclick={() => detailSubView = 'edit'}
@@ -1071,6 +1073,12 @@
             </aside>
         {/if}
 
+        {#if isOwner && teamMember && !workspace?.support && (detailSubView === 'properties' || detailSubView === 'edit')}
+            <aside class="border-b border-blue-200 bg-blue-50 px-6 py-3 text-sm text-blue-900" data-testid="team-publication-guidance">
+                {selectedAssistantData.published ? teamText($locale).liveHelp : teamText($locale).draftHelp}
+            </aside>
+        {/if}
+
         <!-- Render content based on the active sub-tab -->
         {#if detailSubView === 'properties'}
             <!-- Header for Properties View -->
@@ -1099,7 +1107,7 @@
                             editable={!workspace?.support && (isOwner || accessLevel === 'read_only')}
                             onsaved={(enabled) => selectedAssistantData = { ...selectedAssistantData, enabled }} />
                     {/key}
-                    {#if isOwner}
+                    {#if isOwner && !workspace?.support}
                         <!-- Edit Button (Owner Only) -->
                         <button 
                             type="button" 
@@ -1126,7 +1134,7 @@
                         {/if}
                     </button>
                     
-                    {#if isOwner && !teamMember}
+                    {#if isOwner && !teamMember && !workspace?.support}
                         <!-- Publish/Unpublish Button (Owner Only) -->
                         <button 
                             type="button" 

@@ -28,6 +28,11 @@ const { set: setUser } = /** @type {typeof user & {set: (value: object) => void}
 import { STORAGE_KEY } from '$lib/session/activityReturn';
 import Nav from './Nav.svelte';
 
+const teamContext = vi.hoisted(() => ({ current: /** @type {object | null} */ (null) }));
+vi.mock('$lib/session/team', async importOriginal => ({
+	...await importOriginal(), get workspace() { return teamContext.current; }
+}));
+
 for (const [code, messages] of Object.entries({ en, es, ca, eu })) addMessages(code, messages);
 init({ fallbackLocale: 'en', initialLocale: 'en' });
 
@@ -60,6 +65,7 @@ describe('the organization in the top bar', () => {
 
 	beforeEach(() => {
 		cleanup();
+		teamContext.current = null;
 		vi.resetAllMocks();
 		sessionStorage.clear();
 		locale.set('en');
@@ -73,6 +79,22 @@ describe('the organization in the top bar', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
+	});
+
+	it.each([false, true])('keeps personal tools out of Team navigation (support %s)', async support => {
+		teamContext.current = { team: { ...accounts[0], role: 'member' }, support, personal: true };
+		signIn();
+		render(Nav);
+		await fireEvent.click(await screen.findByRole('button', { name: en.nav.sources }));
+		expect(document.querySelector('a[href="/knowledgebases"]')).toBeInTheDocument();
+		expect(document.querySelector('a[href="/files"]')).toBeNull();
+	});
+
+	it('keeps personal files in the personal navigation', async () => {
+		signIn();
+		render(Nav);
+		await fireEvent.click(await screen.findByRole('button', { name: en.nav.sources }));
+		expect(document.querySelectorAll('a[href="/files"]')).toHaveLength(2);
 	});
 
 	it('shows the organization of the session next to the user name, without a menu', async () => {

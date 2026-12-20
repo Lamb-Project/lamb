@@ -1,4 +1,5 @@
 <script>
+  import { workspace } from '$lib/session/team';
   import { onMount } from 'svelte';
   import { _, locale } from '$lib/i18n';
   import { goto } from '$app/navigation';
@@ -56,7 +57,7 @@
   $effect(() => {
     const urlParams = new URLSearchParams($page.url.search);
     if (urlParams.has('edit')) {
-      isEditMode = urlParams.get('edit') === 'true';
+      isEditMode = !workspace?.support && urlParams.get('edit') === 'true';
     }
   });
 
@@ -500,7 +501,7 @@
               </span>
 
               <!-- Edit Button -->
-              <button
+              {#if !workspace?.support}<button
                 onclick={enterEditMode}
                 class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700"
               >
@@ -508,7 +509,7 @@
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                 </svg>
                 {($locale ? $_('rubrics.editor.edit') : 'Edit')}
-              </button>
+              </button>{/if}
             {/if}
           </div>
           {/if}

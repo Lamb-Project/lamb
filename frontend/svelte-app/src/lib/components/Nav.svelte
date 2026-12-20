@@ -255,7 +255,7 @@
                   >
                     {localeLoaded ? $_('knowledgeBases.title') : 'Knowledge Bases'}
                   </a>
-                  {#if $user.isLoggedIn}
+                  {#if $user.isLoggedIn && !workspace}
                     <a href="{base}/files" onclick={() => toolsMenuOpen = false}
                       class="block px-4 py-3 text-sm font-medium text-gray-700 hover:text-[#2271b3] hover:bg-gray-50 transition-colors duration-150">
                       {localeLoaded ? $_('personalFiles.title') : 'My files'}

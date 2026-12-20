@@ -4,7 +4,7 @@
   Receives libraryId as a prop from the page.
 -->
 <script>
-    import { teamMember } from '$lib/session/team';
+    import { teamMember, workspace } from '$lib/session/team';
     import { onMount, onDestroy } from 'svelte';
     import {
         getLibrary, getItems, uploadFile, deleteItem,
@@ -61,7 +61,7 @@
     /** @type {HTMLElement|null} */
     let deleteTrigger = $state(null);
 
-    let isOwner = $derived(library?.is_owner ?? false);
+    let isOwner = $derived.by(() => !workspace?.support && !!library?.is_owner);
 
     // --- Resilience plumbing (#352, M4-M7) ---
     // - isMounted prevents setState writes after the user navigates away
@@ -372,7 +372,7 @@
             </dl>
         </div>
 
-        {#if isOwner || library.is_shared}
+        {#if !workspace?.support && (isOwner || library.is_shared)}
             <div class="bg-white shadow rounded-lg p-6">
                 <h3 class="text-base font-semibold text-gray-900 mb-4">
                     {$_('libraries.addContent', { default: 'Add Content' })}

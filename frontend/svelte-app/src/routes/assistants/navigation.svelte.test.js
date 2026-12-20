@@ -19,6 +19,13 @@ vi.mock('$lib/components/AssistantsList.svelte', () => ({ default: () => {} }));
 vi.mock('$lib/components/assistants/AssistantForm.svelte', () => ({ default: () => {} }));
 vi.mock('$lib/components/promptTemplates/PromptTemplatesContent.svelte', () => ({ default: () => {} }));
 
+const team = vi.hoisted(() => ({ member: false, support: false }));
+vi.mock('$lib/session/team', async importOriginal => ({
+    ...await importOriginal(),
+    get workspace() { return team.member ? { team: { role: 'member' }, support: team.support } : null; },
+    get teamMember() { return team.member; }
+}));
+
 addMessages('en', en);
 init({ initialLocale: 'en', fallbackLocale: 'en' });
 
@@ -28,6 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => {
     cleanup();
+    team.member = team.support = false;
     vi.restoreAllMocks();
     vi.resetAllMocks();
 });
@@ -59,4 +67,30 @@ it.each([
     finish();
     await tick();
     expect(goto).not.toHaveBeenCalled();
+});
+
+it.each([
+    [false, false, false, true, ''],
+    [true, false, false, true, 'Ask the Team owner to publish or share it.'],
+    [true, false, true, true, 'Learners see your changes immediately.'],
+    [true, true, false, true, ''],
+    [true, false, false, false, '']
+])('guides a Team member on their own assistant (member %s, support %s, live %s, owned %s)', async (member, support, published, is_owner, message) => {
+    team.member = !!member;
+    team.support = !!support;
+    vi.mocked(getAssistantById).mockResolvedValueOnce({
+        id: 42, name: 'Old lesson', description: 'Sample', is_owner, published
+    });
+    render(Page);
+    await screen.findByRole('heading', { name: 'Assistant properties' });
+    const hint = screen.queryByTestId('team-publication-guidance');
+    if (support) {
+        expect(screen.queryAllByRole('button', { name: /^(Edit|Delete|Publish|Unpublish)$/ })).toHaveLength(0);
+    }
+    if (message) {
+        expect(hint?.textContent).toContain(message);
+        expect(screen.queryByRole('button', { name: /^(Un)?[Pp]ublish$/ })).toBeNull();
+    } else {
+        expect(hint).toBeNull();
+    }
 });

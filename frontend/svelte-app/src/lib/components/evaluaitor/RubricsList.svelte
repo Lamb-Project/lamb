@@ -1,5 +1,5 @@
 <script>
-    import { teamMember } from '$lib/session/team';
+    import { teamMember, workspace } from '$lib/session/team';
 import { activeToken } from '$lib/session/team';
   import { onMount, onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
@@ -507,9 +507,9 @@ import { activeToken } from '$lib/session/team';
                                     
                                     {#if activeTab === 'my-rubrics'}
                                         <!-- My Rubrics actions: Edit, Export, Toggle Visibility, Delete -->
-                                        <button onclick={() => handleEdit(rubric)} title={localeLoaded ? $_('rubrics.actions.edit', { default: 'Edit' }) : 'Edit'} class="text-blue-600 hover:text-blue-900 p-1 rounded hover:bg-blue-100 transition-colors duration-150">
+                                        {#if !workspace?.support}<button onclick={() => handleEdit(rubric)} title={localeLoaded ? $_('rubrics.actions.edit', { default: 'Edit' }) : 'Edit'} class="text-blue-600 hover:text-blue-900 p-1 rounded hover:bg-blue-100 transition-colors duration-150">
                                             {@html IconEdit}
-                                        </button>
+                                        </button>{/if}
                                         <button
                                             onclick={() => handleExport(rubric)}
                                             title={localeLoaded ? $_('rubrics.actions.export', { default: 'Export (JSON & Markdown)' }) : 'Export (JSON & Markdown)'}
@@ -517,7 +517,7 @@ import { activeToken } from '$lib/session/team';
                                         >
                                             {@html IconExport}
                                         </button>
-                                        {#if !teamMember}<button
+                                        {#if !teamMember && !workspace?.support}<button
                                             onclick={() => handleToggleVisibility(rubric)}
                                             title={rubric.is_public ? (localeLoaded ? $_('rubrics.actions.makePrivate', { default: 'Make Private' }) : 'Make Private') : (localeLoaded ? $_('rubrics.actions.makePublic', { default: 'Make Public' }) : 'Make Public')}
                                             class="text-yellow-600 hover:text-yellow-900 p-1 rounded hover:bg-yellow-100 transition-colors duration-150"
@@ -528,13 +528,13 @@ import { activeToken } from '$lib/session/team';
                                                 {@html IconPublic}
                                             {/if}
                                         </button>{/if}
-                                        <button
+                                        {#if !workspace?.support}<button
                                             onclick={() => handleDelete(rubric)}
                                             title={localeLoaded ? $_('rubrics.actions.delete', { default: 'Delete' }) : 'Delete'}
                                             class="text-red-600 hover:text-red-900 p-1 rounded hover:bg-red-100 transition-colors duration-150"
                                         >
                                             {@html IconDelete}
-                                        </button>
+                                        </button>{/if}
                                     {:else}
                                         <!-- Templates actions: Export, Create Copy -->
                                         <button
@@ -544,14 +544,14 @@ import { activeToken } from '$lib/session/team';
                                         >
                                             {@html IconExport}
                                         </button>
-                                        <button
+                                        {#if !workspace?.support}<button
                                             disabled={copying}
                                             onclick={() => handleCreateCopy(rubric)}
                                             title={localeLoaded ? $_('rubrics.actions.createCopy', { default: 'Create Copy' }) : 'Create Copy'}
                                             class="text-purple-600 hover:text-purple-900 p-1 rounded hover:bg-purple-100 transition-colors duration-150"
                                         >
                                             {@html IconClone}
-                                        </button>
+                                        </button>{/if}
                                     {/if}
                                 </div>
                                 <div class="text-xs text-gray-400 mt-2">

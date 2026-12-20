@@ -23,15 +23,50 @@
     let confirming = $state<number | null>(null);
     let copied = $state(false);
     let busy = $state(false);
-    let error = $state(false);
+    type Task = () => Promise<void>;
+    type Issue = { id?: number; message: 'error' | 'openFailed' | 'checkChange' | 'savedChange'; read?: Task };
+    let problem = $state<Issue | null>(null);
     let focusId = $state<number | null>(null);
+    let copyFailed = $state(false);
+    let needsRefresh = $derived(problem?.message === 'checkChange' || problem?.message === 'savedChange');
+    let blocked = $derived(busy || needsRefresh);
 
-    async function run(work: () => Promise<void>) {
-        if (busy) return;
+    // Keep only the read in the retry button. A lost reply can still mean the
+    // Team was created, the invitation rotated or the member removed.
+    async function run(read: Task, id?: number, change?: Task) {
+        if (blocked) return;
         busy = true;
-        error = false;
-        try { await work(); }
-        catch { error = true; }
+        problem = null;
+        let message: Issue['message'] = 'error';
+        try {
+            if (change) {
+                message = 'checkChange';
+                await change();
+                message = 'savedChange';
+            }
+            await read();
+        } catch {
+            problem = { id, message, read };
+        } finally { busy = false; }
+    }
+
+    async function retry() {
+        if (busy || !problem?.read) return;
+        busy = true;
+        try {
+            await problem.read();
+            problem = null;
+        } catch {
+            // Keep the original warning and the same read until it succeeds.
+        } finally { busy = false; }
+    }
+
+    async function enter(id: number) {
+        if (blocked) return;
+        busy = true;
+        problem = null;
+        try { await enterTeam(id); }
+        catch { problem = { id, message: 'openFailed' }; }
         finally { busy = false; }
     }
 
@@ -44,7 +79,8 @@
 
     function close() {
         generated = '';
-        copied = false;
+        copied = copyFailed = false;
+        problem = null;
         selected = null;
         confirming = null;
         history = [];
@@ -57,38 +93,52 @@
         more = records.length === 100;
     }
 
-    async function create() {
-        const team = await createTeam(name.trim());
-        name = '';
-        close();
-        focusId = team.team_id;
-        await load();
-        await manage(team.team_id);
+    function create() {
+        let created: number | undefined;
+        return run(async () => {
+            await load();
+            if (created) await manage(created);
+        }, undefined, async () => {
+            const team = await createTeam(name.trim());
+            name = '';
+            close();
+            focusId = created = team.team_id;
+        });
     }
 
-    async function join() {
-        const team = await joinTeam(code.trim());
-        code = '';
-        close();
-        focusId = team.team_id;
-        await load();
+    function join() {
+        return run(load, undefined, async () => {
+            const team = await joinTeam(code.trim());
+            code = '';
+            close();
+            focusId = team.team_id;
+        });
     }
 
-    async function issue(id: number, revoke: boolean) {
-        generated = (await invitation(id, revoke))?.code || '';
-        copied = false;
-        await manage(id);
+    function issue(id: number, revoke: boolean) {
+        return run(() => manage(id), id, async () => {
+            generated = '';
+            copied = copyFailed = false;
+            generated = (await invitation(id, revoke))?.code || '';
+        });
     }
 
     async function copy() {
-        await navigator.clipboard.writeText(generated);
-        copied = true;
+        if (busy) return;
+        busy = true;
+        copied = copyFailed = false;
+        try {
+            await navigator.clipboard.writeText(generated);
+            copied = true;
+        } catch { copyFailed = true; }
+        finally { busy = false; }
     }
 
-    async function remove(id: number, member: number) {
-        await removeMember(id, member);
-        confirming = null;
-        await manage(id);
+    function remove(id: number, member: number) {
+        return run(() => manage(id), id, async () => {
+            confirming = null;
+            await removeMember(id, member);
+        });
     }
 
     async function earlier(id: number) {
@@ -104,6 +154,17 @@
     onMount(() => { void run(load); });
 </script>
 
+{#snippet recovery(id?: number)}
+    {#if problem && problem.id === id}
+        <div role="alert" class="my-3 flex flex-wrap items-center gap-3 text-red-800">
+            {t[problem.message]}
+            {#if problem.read}
+                <button disabled={busy} onclick={retry}>{problem.message === 'checkChange' ? t.refreshTeam : t.retry}</button>
+            {/if}
+        </div>
+    {/if}
+{/snippet}
+
 <svelte:head><title>{t.teams} | LAMB</title></svelte:head>
 <div class="mx-auto max-w-5xl space-y-5 px-4" data-team-page>
     <div>
@@ -117,37 +178,33 @@
 
     <div class="grid gap-4 md:grid-cols-2">
         {#if canCreate}
-            <form data-create-team class="card" onsubmit={e => { e.preventDefault(); void run(create); }}>
+            <form data-create-team class="card" onsubmit={e => { e.preventDefault(); void create(); }}>
                 <h2>{t.newTeam}</h2>
                 <label>{t.name}
                     <input bind:value={name} maxlength="100" required autocomplete="off" />
                 </label>
-                <button class="primary" type="submit" disabled={busy || !name.trim()}>{t.create}</button>
+                <button class="primary" type="submit" disabled={blocked || !name.trim()}>{t.create}</button>
             </form>
         {/if}
-        <form data-join-team class="card" onsubmit={e => { e.preventDefault(); void run(join); }}>
+        <form data-join-team class="card" onsubmit={e => { e.preventDefault(); void join(); }}>
             <h2>{t.join}</h2>
             <label>{t.code}
                 <input bind:value={code} type="text" required maxlength="96" autocomplete="off" spellcheck="false"
                     placeholder="TEAM-XXXX-XXXX-XXXX-XXXX" />
             </label>
-            <button type="submit" class="primary" disabled={busy || !code.trim()}>{t.accept}</button>
+            <button type="submit" class="primary" disabled={blocked || !code.trim()}>{t.accept}</button>
         </form>
     </div>
 
-    {#if error}
-        <div role="alert" class="flex flex-wrap items-center gap-3 text-red-800">
-            {t.error}
-            <button disabled={busy} onclick={() => run(load)}>{t.retry}</button>
-        </div>
-    {/if}
+    {@render recovery()}
     <section class="space-y-3" aria-busy={busy}>
         <h2>{t.teams}</h2>
         {#if busy}<p role="status">{t.busy}</p>{/if}
-        {#if !list.length && !busy && !error}<p>{t.empty}</p>{/if}
+        {#if !list.length && !busy && !problem}<p>{t.empty}</p>{/if}
         {#each list as team (team.team_id)}
             {@const id = team.team_id}
             <article data-team-id={id} class="card" class:recent={focusId === id}>
+                {@render recovery(id)}
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div class="min-w-0">
                         <p class="text-xs font-medium text-slate-600">{team.organization_name} · {team.role === 'owner' ? t.owner : t.member}</p>
@@ -155,12 +212,12 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         {#if team.role === 'owner'}
-                            <button disabled={busy} aria-expanded={selected?.team_id === id} data-manage-team
-                                onclick={() => { const show = selected?.team_id !== id; close(); if (show) void run(() => manage(id)); }}>
+                            <button disabled={blocked} aria-expanded={selected?.team_id === id} data-manage-team
+                                onclick={() => { const show = selected?.team_id !== id; close(); if (show) void run(() => manage(id), id); }}>
                                 {selected?.team_id === id ? t.close : t.show}
                             </button>
                         {/if}
-                        <button class="primary" data-enter-team disabled={busy} onclick={() => run(() => enterTeam(id))}>{t.start}</button>
+                        <button class="primary" data-enter-team disabled={blocked} onclick={() => enter(id)}>{t.start}</button>
                     </div>
                 </div>
                 {#if selected?.team_id === id}
@@ -172,15 +229,16 @@
                                 <p class="text-sm font-medium">{t.once}</p>
                                 <div class="my-3 flex flex-wrap items-center gap-2">
                                     <code class="select-all rounded bg-blue-50 p-2 text-sm font-bold text-sky-900" data-team-code>{generated}</code>
-                                    <button onclick={() => run(copy)} disabled={busy}>{copied ? t.copied : t.copy}</button>
+                                    <button onclick={copy} disabled={busy}>{copied ? t.copied : t.copy}</button>
                                 </div>
+                                {#if copyFailed}<p role="alert" class="mb-3 text-sm text-red-800">{t.copyFailed}</p>{/if}
                             {:else if invited}
                                 <p class="mb-3 text-sm text-emerald-800">{t.live}</p>
                             {/if}
                             <div class="flex flex-wrap gap-2">
-                                <button data-issue-code onclick={() => run(() => issue(id, false))} disabled={busy}>{invited ? t.rotate : t.make}</button>
+                                <button data-issue-code onclick={() => issue(id, false)} disabled={blocked}>{invited ? t.rotate : t.make}</button>
                                 {#if invited}
-                                    <button class="danger" data-revoke-code onclick={() => run(() => issue(id, true))} disabled={busy}>{t.revoke}</button>
+                                    <button class="danger" data-revoke-code onclick={() => issue(id, true)} disabled={blocked}>{t.revoke}</button>
                                 {/if}
                             </div>
                         </div>
@@ -195,13 +253,13 @@
                                                 <span class="text-xs text-slate-600">#{person.id} · {person.role === 'owner' ? t.owner : action(person.kind, t)}</span>
                                             </div>
                                             {#if person.role !== 'owner' && confirming !== person.id}
-                                                <button disabled={busy} data-remove onclick={() => confirming = person.id}>{t.remove}</button>
+                                                <button disabled={blocked} data-remove onclick={() => confirming = person.id}>{t.remove}</button>
                                             {/if}
                                         </div>
                                         {#if confirming === person.id}
                                             <div class="mt-3 space-y-2 bg-orange-50 p-3">
                                                 <p>{t.sure}</p>
-                                                <button disabled={busy} class="danger" data-confirm-remove onclick={() => run(() => remove(id, person.id))}>{t.remove}</button>
+                                                <button disabled={blocked} class="danger" data-confirm-remove onclick={() => remove(id, person.id)}>{t.remove}</button>
                                                 <button disabled={busy} onclick={() => confirming = null}>{t.cancel}</button>
                                             </div>
                                         {/if}
@@ -227,7 +285,7 @@
                                 </li>
                             {/each}
                         </ul>
-                        {#if more}<button disabled={busy} onclick={() => run(() => earlier(id))}>{t.past}</button>{/if}
+                        {#if more}<button disabled={blocked} onclick={() => run(() => earlier(id), id)}>{t.past}</button>{/if}
                     </div>
                 {/if}
             </article>

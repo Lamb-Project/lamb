@@ -118,7 +118,8 @@ async def chat_attachment_policy(assistant_id: int, auth: AuthContext = Depends(
 async def proxy_assistant_chat(
     assistant_id: int = Path(..., description="ID of the assistant to chat with"),
     request: Request = None,
-    auth: AuthContext = Depends(get_auth_context)
+    auth: AuthContext = Depends(get_auth_context),
+    http_response: Response = None,
 ):
     """
     Proxy endpoint for chat completions with user authentication and access control.
@@ -244,6 +245,10 @@ async def proxy_assistant_chat(
         # Preserve provider/configuration failures before wrapping a successful
         # response for persistence. A new Response would otherwise default to 200.
         if isinstance(response, Response) and response.status_code >= 400:
+            # Team history sees FastAPI's injected response, not the custom
+            # Response returned by the connector. Keep the two statuses in sync.
+            if http_response is not None:
+                http_response.status_code = response.status_code
             if chat_id:
                 response.headers['X-Chat-Id'] = chat_id
             return response
@@ -308,6 +313,8 @@ async def proxy_assistant_chat(
         }
         
         if stream_mode:
+            if http_response is not None:
+                http_response.status_code = 500
             # Return streaming error response
             error_sse = f"data: {json.dumps(error_detail['error'])}\\n\\n"
             return StreamingResponse(

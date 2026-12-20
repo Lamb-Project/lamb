@@ -174,8 +174,8 @@ Verify current access to the assistant. Bind any saved thread to this account an
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
 | `GET assistant/{assistant_id}/chat/attachments` | `path assistant_id integer` | [`chat_attachment_policy`](../backend/creator_interface/learning_assistant_proxy.py#L61)<br>`verify_assistant_access_via_auth_context` |
-| `GET assistant/{assistant_id}/info` | `path assistant_id integer` | [`get_assistant_info`](../backend/creator_interface/learning_assistant_proxy.py#L326)<br>`verify_assistant_access_via_auth_context` |
-| `GET models` | No declared inputs | [`get_available_models`](../backend/creator_interface/learning_assistant_proxy.py#L375) |
+| `GET assistant/{assistant_id}/info` | `path assistant_id integer` | [`get_assistant_info`](../backend/creator_interface/learning_assistant_proxy.py#L333)<br>`verify_assistant_access_via_auth_context` |
+| `GET models` | No declared inputs | [`get_available_models`](../backend/creator_interface/learning_assistant_proxy.py#L382) |
 | `POST assistant/{assistant_id}/chat/completions` | `path assistant_id integer`<br>Chat JSON. Send messages, optional chat_id, persist_chat and stream. Other model parameters follow the chat contract.<br>On builds with temporary uploads, the chat attachment policy and multipart parser also apply. | [`proxy_assistant_chat`](../backend/creator_interface/learning_assistant_proxy.py#L72)<br>`require_inspection`, `verify_assistant_access_via_auth_context` |
 
 ## Delegated support
