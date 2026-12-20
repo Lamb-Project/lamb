@@ -693,3 +693,49 @@ async def test_after_reloaded_qa_results_a_separate_approval_can_improve_and_rer
     assert (await later._execute_tool(tool('lamb plan finish')))['success']
     assert [r['run_ids'] for r in checkpoints[-1]['execution']['reports']] == [['run_1'], ['run_2']]
     assert h.calls == 2 and len(h.cases) == 1 and len(h.evaluations) == 2
+
+
+def extension(*commands, **fields):
+    return {'title': 'Evaluate the answers',
+            'steps': [{'id': f'judge_{i}', 'title': 'Assess this run', 'command': command}
+                      for i, command in enumerate(commands)], **fields}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('evaluation', [
+    'lamb test evaluate run_1 7 good --notes Good',
+    'lamb test evaluate run_1 mixed 7 --notes Missing',
+    'lamb test evaluate run_1 bad --assistant 7 --notes Wrong',
+])
+async def test_redirect_an_extension_that_only_repeats_an_approved_evaluation(evaluation):
+    a, h, _ = agent()
+    await prepare(a, proposal())
+    await a._resolve_pending_action('yes')
+    assert (await a._execute_tool(tool('lamb plan execute')))['success']
+    before = copy.deepcopy(a.auto_work.task['plan'])
+    more = extension(evaluation)
+    result = await a._execute_tool(tool('lamb plan extend --json ' + shlex.quote(json.dumps(more))))
+    assert not result.get('success') and 'lamb test evaluate' in result.get('error', '')
+    assert not a.pending_action and not h.evaluations and a.auto_work.task['plan'] == before
+    assert (await a._execute_tool(tool(evaluation)))['success']
+    assert len(h.evaluations) == 1 and not a.pending_action and h.calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('cmds,fields,evaluate', [
+    (['lamb test evaluate run_1 7 good'], {}, False),
+    (['lamb test evaluate run_1 8 good'], {}, True),
+    (['lamb test evaluate earlier 7 good'], {}, True),
+    (['lamb test evaluate run_1 7 good', 'lamb test add 7 Another --message hello'], {}, True),
+    (['lamb test evaluate run_1 7 good'], {'report': {'title': 'Another report', 'assistant_id': '7'}}, True),
+    (['lamb test evaluate run_1 7 good'], {'assistant_calls': 20}, True),
+])
+async def test_extension_that_requests_any_new_work_still_requires_approval(cmds, fields, evaluate):
+    a, h, _ = agent()
+    await prepare(a, proposal(evaluate=evaluate))
+    await a._resolve_pending_action('yes')
+    assert (await a._execute_tool(tool('lamb plan execute')))['success']
+    more = extension(*cmds, **fields)
+    result = await a._execute_tool(tool('lamb plan extend --json ' + shlex.quote(json.dumps(more))))
+    assert result.get('awaiting_user_confirmation') and a.pending_action, result
+    assert not h.evaluations and len(h.cases) == h.calls == 1

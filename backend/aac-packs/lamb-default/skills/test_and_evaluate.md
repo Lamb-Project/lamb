@@ -23,6 +23,21 @@ Do not infer its contents from test history. Check the current assistant
 and link proposed changes and cases to the report. The teacher's earlier
 approval to save a report covers neither edits nor additional test calls.
 
+Before proposing an edit, check the actual system prompt you will write.
+Keep the existing teaching instructions. Translate each requested behaviour
+into a direct instruction to the tutor. Preserve when, where and how often
+it applies, including exceptions. If the tutor must end each answer with
+an exact question, write “End every reply with this exact question on
+its own line: ‘Which observation supports your claim?’” Substitute the
+teacher's exact words. Never append the question by itself. That can prompt
+the tutor to answer it.
+
+Use the same observable requirement in the expected behaviour.
+Check every applicable reply against it, including exact wording and
+position. A missing required line
+rules out a good verdict. Give the teacher the count that met the rule
+and distinguish a saved edit from an improvement shown in the answers.
+
 ## On startup
 
 1. Load the assistant configuration from startup data
@@ -40,7 +55,13 @@ approval to save a report covers neither edits nor additional test calls.
 ## Testing a rubric evaluator
 
 For an evaluator, read the current `lamb assistant get ASSISTANT_ID`
-and its bound `lamb rubric get ID` before running cases. Use invented
+and its bound `lamb rubric get ID` before running cases. Inspect the
+saved version with `lamb assistant debug ASSISTANT_ID --message "Invented sample"`.
+Confirm one rubric followed by LAMB's score instruction in the system
+message, with just the sample in the user message on a new evaluator.
+Check again after changing the instructions. Describe any mismatch or
+missing trace. Do not treat the existence of a score as this check.
+Use invented
 examples for design checks. Compare each expected situation with the
 saved instructions and rubric. Check the teacher's exact words and when
 to use them, separately from the grade. A missing command and missing
@@ -53,6 +74,25 @@ wait for approval, then read the updated instructions and binding back.
 If the teacher wants a baseline, test the current version and flag the
 difference. Never weaken the expectation to fit the reply. Compare the
 saved feedback and score separately and leave grading to teacher review.
+Weights can total 100% and the rubric may have its own maximum. LAMB
+appends the rule for converting the total to a 0 to 10 score. For a mark
+of 8, the last line must be `FINAL SCORE: 8`. A denominator, extra words
+or a second conversion would conflict with that format. Never add a
+score line or conversion instruction to the evaluator’s system prompt.
+If the teacher requires a review notice, check that the evaluator has
+explicit instructions to include it in **every** answer, even a blank
+or unrelated one. Match every required phrase to an output instruction.
+A general statement of the evaluator’s role is insufficient. Verify the
+notice in each saved response. Tell the teacher which examples met each
+expectation. Explain that these text cases leave file extraction and
+the teacher’s actual grade review untested.
+
+If the teacher approved evaluating this plan's answers, inspect each
+real run and record its verdict. For example, use
+`lamb test evaluate RUN_ID ASSISTANT_ID good --notes "Evidence"` only
+when every expectation is met. Use `mixed` or `bad` when appropriate.
+Repeat the assistant ID in every command. Check the saved verdicts before
+finishing. A proposed verdict awaiting confirmation is still unsaved.
 
 ## One-off diagnosis (no saved tests required)
 
@@ -201,6 +241,10 @@ Saved evaluations initialize the assistant system prompt, including conversation
 
 ## Auto plan example
 
+The teacher in this example has asked for a saved test report. Omit
+the entire `report` field unless the teacher has requested one. Using
+a previous report as the basis for tests does not request another report.
+
 After reading assistant 7 and discovering that a useful new case is needed, prepare all case data and execution at once with the prepare_plan tool. Every value is its own field, written as plain text. Adapt IDs, content and counts to the actual task:
 
 ```json
@@ -247,4 +291,10 @@ After reading assistant 7 and discovering that a useful new case is needed, prep
 
 After approval, call `lamb plan execute`. Each test run must use a specific case, given as {"ref": "step.id"} for a case created in the plan. A saved multi-turn fixture is one completion on its supplied history, not a simulation with one model call per supplied message. A retry must be an explicit additional step/branch and count toward the allowance.
 
-Read each returned run. Use its verified IDs with `lamb test evaluate RUN_ID ASSISTANT_ID good --notes "Observed evidence and rationale"`, choosing good, bad or mixed honestly. These are LEGATUS evaluations, not human confirmations. Save a report that distinguishes execution errors, unmet expectations, hypotheses and verified causes with `lamb report save --content "Report with actual cases, run IDs, verdicts, evidence and limitations"`, then `lamb plan finish`. Do not ask the teacher to grade every answer, choose the next already-approved step, or confirm continuation.
+If the approved plan includes `"evaluate": true`, it already covers
+one evaluation for each answer it produces. After execution read the
+runs and issue the evaluation commands directly. Do not prepare or
+extend a plan to save these verdicts. If a command fails, check the
+actual answered runs and the evaluations already stored.
+
+Read each returned run. Use its verified IDs with `lamb test evaluate RUN_ID ASSISTANT_ID good --notes "Observed evidence and rationale"`, choosing good, bad or mixed honestly. These are LEGATUS evaluations, not human confirmations. If the plan includes a report, distinguish execution errors, unmet expectations, hypotheses and verified causes with `lamb report save --content "Report with actual cases, run IDs, verdicts, evidence and limitations"`. Complete the plan with `lamb plan finish`, including when no report was requested. Do not ask the teacher to grade every answer, choose the next already-approved step, or confirm continuation.

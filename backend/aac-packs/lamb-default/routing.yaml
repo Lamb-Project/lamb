@@ -686,7 +686,7 @@
       },
       {
         "skill": "inspect-activity",
-        "pattern": "\\b(?:(?:(?:last|latest|most recent|previous)(?: saved)?|saved) (?:(?:activity|activity analysis|analysis) )?report|(?:ultimo|ultim|anterior) informe|informe (?:guardado|desat) (?:de actividad|d['’]activitat)|(?:azken|aurreko|gordetako) (?:jarduera[- ])?txosten(?:a|aren|ean|etik|eko)?)\\b",
+        "pattern": "\\b(?:(?:(?:last|latest|most recent|previous)(?: saved)?|saved) (?:(?:activity|activity analysis|analysis) )?report|(?:ultimo|ultim|anterior) informe|informe (?:guardado|desat) (?:de actividad|d['’]activitat)|(?:azken|aurreko|gordetako) (?:jarduera[- ])?txosten(?:a|aren|ean|etik|eko)?)\\b|\\b(?:(?:apply|use|follow|implement) (?:the (?:changes|recommendations|advice) (?:from|in) )?your (?:activity )?report|(?:aplica|utilitza|usa|sigue|segueix) (?:(?:las recomendaciones|los cambios) de tu (?:informe)|(?:les recomanacions|els canvis) del teu informe|tu informe|el teu informe)|(?:(?:aplikatu|erabili) zure txostena|zure txostena (?:aplikatu|erabili)))\\b",
         "all_facts": [
           "linked_assistant"
         ],
@@ -763,5 +763,10 @@
       }
     ]
   },
+  "ACTIVITY_SCOPE_NOTE": "Focus starts OPEN. Which focus did the teacher actually request? General analysis only settles context. A period, examples, codes, brevity or advice choose no dimensions. A precise question selects its dimension. Use several requested dimensions together. Only an explicit Full audit selects all six. If OPEN, ask which dimensions to examine and offer Full audit.",
+  "ACTIVITY_FULL_NOTE": "Full audit was selected by the teacher in the interface. Use all six dimensions. The context still needs checking.",
+  "ACTIVITY_NO_SCENARIO_NOTE": "No usable scenario is selected. Context is OPEN unless the teacher already chose general analysis without a scenario. If OPEN, ask whether to choose or describe a scenario OR proceed with general analysis, even for a Full audit. Never choose --scenario none on the teacher's behalf.",
+  "ACTIVITY_SELECTED_NOTE": "Compare the selected scenario with the actual tutor and task. A different subject or lesson leaves context OPEN. Ask whether to choose or describe a different scenario OR proceed with general analysis. Only a relevant selection or the teacher's own context choice settles this. Use --scenario none only when the teacher explicitly chose general analysis.",
+  "ACTIVITY_DECISION_NOTE": "Check the teacher's words across all turns. If either choice is OPEN, ask for every missing choice together in ONE question, then wait. No analytics tools yet. If both are settled, proceed directly with those exact choices.",
   "UNGUIDED_NOTE": "No guide is loaded and this request is answered from reads across several parts of LAMB. Begin your answer with one sentence, in the session language, telling the user that no guide covers this task and that you worked directly from LAMB's commands, so that they can weigh the result. Say nothing else about guides. End the answer with one sentence on what these reads could not establish and why (compass rule 4): something no command you ran returns, such as how well an assistant answers, which only tests show."
 }

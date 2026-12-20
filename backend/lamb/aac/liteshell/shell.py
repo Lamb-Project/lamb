@@ -194,6 +194,9 @@ def validate_command(key, args, kwargs):
             name = value.split('=', 1)[0].lower()
             if name in {'file', 'files', 'file_path', 'path', 'filename', 'directory'}:
                 raise ValueError(FILESYSTEM_MESSAGE)
+    if key == 'test.evaluate':
+        from lamb.aac.liteshell.commands import evaluation_fields
+        evaluation_fields(args, kwargs)
     if key == 'test.add' and 'messages' in kwargs:
         from lamb.aac.liteshell.commands import _messages
         _messages(kwargs)
@@ -346,7 +349,7 @@ def prepare_command(command_str: str, allowlist=None):
     help_requested = kwargs.pop("help", kwargs.pop("h", False))
     if not help_requested:
         validate_command(key, args, kwargs)
-    aliases = {'d': 'description', 'n': 'name'}
+    aliases = {'d': 'description', 'n': 'notes' if key == 'test.evaluate' else 'name'}
     if key in {'assistant.create', 'assistant.update'}:
         aliases['s'] = 'system_prompt'
     for alias, canonical in aliases.items():

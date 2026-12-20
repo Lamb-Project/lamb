@@ -238,6 +238,7 @@ class AutoWork:
             if step['status'] == 'pending':
                 key, _, kwargs, _ = prepare_command(substitute(step['command'], steps, preview=True))
                 calls += call_count(key, kwargs)
+        only_granted_reviews = extend and current.get('evaluate', False)
         for position, item in enumerate(raw):
             # A refusal names its step, so that a correction touches that step and nothing else.
             label = item['id'] if isinstance(item, dict) and isinstance(item.get('id'), str) and STEP_ID.fullmatch(item['id']) else f'#{position + 1}'
@@ -248,7 +249,17 @@ class AutoWork:
             writes = writes or mutation(key, kwargs)
             calls += call_count(key, kwargs)
             steps.append(entry)
-        return await self._finish_proposal(payload, extend, current, title, steps, calls, writes)
+            if only_granted_reviews:
+                only_granted_reviews = (key == 'test.evaluate' and not entry.get('after')
+                                        and self.covered(entry['command']))
+        plan = await self._finish_proposal(payload, extend, current, title, steps, calls, writes)
+        if (only_granted_reviews and plan['report'] == current.get('report')
+                and payload.get('assistant_calls', 0) <= self.task['call_limit']):
+            # Never execute commands as a side effect of validating a plan. The
+            # original grant still checks each run, assistant and verdict.
+            raise ValueError('These evaluations are already approved. Use lamb test evaluate directly for '
+                             'each remaining answer in this plan, then finish the approved work.')
+        return plan
 
     async def check_case(self, command, args, steps):
         """A test run in a plan names a test that exists, or the test an earlier step saves, by its id (#578).
@@ -323,6 +334,11 @@ class AutoWork:
         refusal = plan_step_refusal(key, help_requested)
         if refusal:
             raise ValueError(refusal)
+        # Values supplied by an earlier step are only known at execution.
+        # Let the normal server validation handle those once they exist.
+        if key == 'rubric.create' and not any(REF.fullmatch(t) for t in shlex.split(command)):
+            from lamb.aac.liteshell.commands import check_new_rubric
+            check_new_rubric(args[0], kwargs)
         if key == 'test.run' and not any(k in kwargs for k in ('case', 'scenario', 's')):
             raise ValueError('Plan test runs need --case ID or --case @earlier_step.id; list cases first. This freezes the selected set.')
         if key == 'test.run':

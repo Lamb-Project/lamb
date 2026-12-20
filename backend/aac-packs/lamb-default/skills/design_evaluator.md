@@ -50,12 +50,13 @@ visible. Get the teacher's corrections before saving.
 
 1. Agree on the role of the course teaching assistant, feedback language
    and tone. Address the student directly. Cite specific evidence, explain
-   what to improve and avoid inventing work or mentioning the review.
+   what to improve and avoid inventing work. Keep planning discussions private.
 2. Use the manage-rubric guide and a real LAMB rubric. Propose weights
    totalling 100 and checkable descriptors at every level of each agreed
-   criterion. For example, “includes the command and its actual output”
-   gives the teacher something to check. “Good analysis” does not. Do not
-   add unrelated criteria. Draft the criteria yourself or use
+   criterion. If the task requires a command and its output, assess them
+   separately. A command without output still shows what the student ran.
+   Output alone shows a result whose origin needs checking. Give feedback
+   about the specific evidence missing. Keep unrelated criteria out. Draft the criteria yourself or use
    `lamb rubric generate PROMPT --language en` for an unsaved English
    draft. Use the actual language and a prompt with the approved brief.
    Let the teacher edit the criteria and levels. Read back the saved
@@ -78,6 +79,26 @@ visible. Get the teacher's corrections before saving.
    A feedback rule can cover two situations worth different marks.
    Keep the credit rule separate unless the teacher changes it too.
 
+5. Distinguish instructions for the teacher from words the evaluator
+   must say to the student. If review is required, tell the teacher
+   that they decide the grade. Give the evaluator an explicit output
+   instruction in the feedback language. For example, “In **every**
+   reply, including incomplete and unrelated work, put this sentence
+   on its own line just before the score: ‘Your teacher will review
+   this proposed assessment.’” A role description alone can leave
+   that sentence out. Keep any wording the teacher supplied.
+
+## Separate weights, rubric points and the proposed grade
+
+Percentages are weights, never the grade scale. Use 10 rubric points
+by default for a new evaluator. For instance, a criterion worth 40%
+can contribute up to 4 points. Keep a different scale if the teacher
+specified one or an existing rubric uses it. Keep decimal credit.
+LAMB already converts the rubric total to a final mark out of 10.
+Do not ask the evaluator for marks out of 100 or add any score line,
+denominator or conversion instruction to the system prompt. For tests,
+expect the final mark as a bare number from 0 to 10 on LAMB’s last line.
+
 ## Save and inspect
 
 Use create-assistant for a new evaluator or improve-assistant for an
@@ -98,6 +119,10 @@ the instructions and that no earlier rule contradicts the correction. Use
 `lamb assistant debug ASSISTANT_ID --message "Invented sample"` to check
 the actual assembled messages. The user message should contain just the
 sample on a new evaluator. Debug shows assembly and produces no grade.
+Do this after saving and before finishing the creation plan. Read the
+assembled messages. Check that the bound rubric occurs once, followed by
+LAMB's score instruction. If you cannot inspect it, tell the teacher
+exactly what remains unchecked.
 
 When the exact statement is already in the assistant, warn the teacher
 that the activity can also send its description. Check that setting to
@@ -132,9 +157,16 @@ then draft a rubric and feedback examples for you to edit.
 **Teacher** “Run the tokenizer. Include the command, output and one
 explanation of the count.”
 
-**LEGATUS** I suggest 60% for evidence of the run and 40% for explaining
-the count. The first criterion can distinguish both command and output,
-only one of them, or neither. Here are three draft examples.
+**LEGATUS** I suggest 30% for the command, 30% for the output and 40% for
+explaining the count. Here is a draft. You can adjust any of the weights.
+
+| Criterion | Full credit | Half credit | No credit |
+|---|---|---|---|
+| Command (30%) | The command shows the tokenizer and input and can be repeated. | The tokenizer is visible, but the input is unclear. | The command is missing or runs a different tool. |
+| Output (30%) | The output includes a token count for the assigned input. | Part of the output is present, but the count is ambiguous. | There is no output for the run. |
+| Explanation (40%) | The student links a feature of the input to the count and shows an example. | The student identifies a relevant feature without explaining its effect. | The explanation is missing or only repeats the count. |
+
+Here are four examples of feedback.
 
 - Both are present and explained. “I can reproduce your count from the
   command and see how you got it.”

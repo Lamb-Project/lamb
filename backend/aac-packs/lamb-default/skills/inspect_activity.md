@@ -18,7 +18,8 @@ First read the assistant configuration and `lamb learning-scenario selected curr
 Read both results before calling analytics. Never batch the scenario check with
 a request for conversations.
 
-Use the whole exchange. A follow-up fills a gap and keeps every prior choice.
+Read the whole exchange. A follow-up fills a gap and keeps every prior
+choice. Before any new investigation, identify two decisions separately.
 
 - **Focus.** A focused question settles the dimensions only. For example,
   mathematical reasoning selects learning. An explicit Full audit request or
@@ -33,7 +34,8 @@ Use the whole exchange. A follow-up fills a gap and keeps every prior choice.
   missing (`"scenario": null`), unavailable or unrelated, the context is open
   until the teacher chooses. Even Full audit needs this context choice.
 
-Ask exactly the outstanding questions in one reply. Wait for the teacher before reading any conversation.
+If a choice is still open, ask exactly the outstanding questions in one reply.
+Wait for the teacher before reading any conversation in that case.
 
 | What is still open? | Next action |
 |---|---|
@@ -45,8 +47,10 @@ Ask exactly the outstanding questions in one reply. Wait for the teacher before 
 - **Focus question.** Offer relevant aspects of this tutor and a Full audit.
   “Which focus would help most, learners’ reasoning, the tutor’s feedback,
   or a Full audit of all six dimensions?”
-- **Context question.** “Would you like to choose or describe a learning
-  scenario, or should I proceed with general analysis?”
+- **Context question.** Give the teacher both choices in the same question.
+  “Would you like to choose or describe a learning scenario, or should I
+  proceed with general analysis?” Translate both options into the teacher’s
+  language. A yes/no question about general analysis alone omits a choice.
 
 ### Keep the two choices separate across turns
 
@@ -59,6 +63,17 @@ Ask exactly the outstanding questions in one reply. Wait for the teacher before 
   selection. The focus is settled. Ask the context question only. If they
   reply “General analysis”, examine reasoning immediately using
   `--dimensions learning --scenario none`. Keep that earlier focus.
+
+- A teacher specifies the focus and dates. The selected scenario describes a
+  different class. Explain the mismatch in one sentence, then ask only this
+  question and stop. “Would you like to choose or describe a different
+  learning scenario, or proceed with general analysis?” Keep the teacher’s
+  focus and dates whichever option they pick.
+
+- A teacher chooses general analysis and asks about both learners’
+  understanding and the tutor’s feedback. Both choices are settled.
+  Use `--dimensions learning,assistant --scenario none`. Keep all requested
+  dimensions together, in any combination and any language.
 
 ## Who wrote an activity question?
 
@@ -75,7 +90,8 @@ API calls without a saved history have no transcript to analyse.
 
 ## Follow up on a saved report
 
-For a previous report, start here. Skip the new analysis interview below.
+For a previous report, start here. “Apply your report and run tests” is a
+follow-up. Skip the interview for a new analysis.
 Use the selected assistant or resolve the teacher's explicit target first.
 If they mean a test report in this task, use `lamb plan status` and
 `lamb report get REPORT_ID`. If both sources fit, ask which they mean.
@@ -96,7 +112,16 @@ evidence. Saving it gave no permission to edit or run tests. For requested
 changes or tests, use the relevant guides after reading the report. In Auto
 show the concrete steps and cumulative assistant-call allowance in the
 new plan or extension. Wait for approval before those writes or extra
-calls. Report only completed changes and actual run IDs.
+calls. If the teacher asks to apply the report and run tests, omit
+the plan's `report` field. Only a separate request to save the results
+as a report calls for that field. Report only completed changes and
+actual run IDs.
+
+For the teacher's stated goal, preserve **when, where and how often** it
+applies. A request to close each reply with a question needs a direct
+instruction to the tutor in the proposed system prompt. Appending a
+bare question asks the tutor to answer it. Carry the rule and any exact
+wording into the edit and the test expectations.
 
 ## Establish context and scope
 
@@ -116,6 +141,12 @@ the teacher specified a period. State that assumption and allow correction.
 Full audit covers all six dimensions within the declared data coverage.
 Check how much evidence was actually read before claiming full coverage.
 
+The field `scenario.archived` describes the teaching scenario alone. The
+student’s archive choice is private. Both active and archived conversations
+can be in this evidence. You cannot tell which is which. If asked, report
+the number of conversations reviewed and explain this limit. Never claim
+“no archived conversations” or count conversations by archive status.
+
 Dimensions (API identifiers in parentheses):
 - Participation (`participation`): conversations and messages, distributions and trends. Separate user and assistant messages. State the population, units and denominators; do not equate elapsed chat span with time studying or sample totals with population totals.
 - Usage patterns (`patterns`): exploration, focused questions, examples, reasoning, feedback, revision, answer seeking, repeated clarification and off-task use. Inspect trajectories only where message history establishes them. Neither exploration nor focused use is inherently superior.
@@ -125,6 +156,9 @@ Dimensions (API identifiers in parentheses):
 - Attempts to redirect the assistant (`boundaries`): distinguish observable requests, resulting assistant behaviour, teaching-task deviations and actual access-boundary violations. A prompt is not a security boundary. Security testing may be the assigned activity.
 
 ## Read evidence, then interpret
+
+The example command below is for a teacher who has chosen Full audit and
+has a relevant scenario selected. Never use these settings as defaults.
 
 ```aac-command
 lamb assistant get ASSISTANT_ID

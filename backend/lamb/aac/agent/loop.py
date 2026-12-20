@@ -711,8 +711,14 @@ class AgentLoop(SkillRouting):
             message['tool_call_id'] = tool_call_id
         projector = getattr(self.shell, 'model_result', None)
         if callable(projector):
-            from lamb.aac.result_store import encode
+            from lamb.aac.result_store import RESULT_BYTES
             projected = projector(command, payload)
+            reminder = self.activity_scope_note(result_key, payload)
+            if reminder:
+                # The note comes from the installed pack. Keep the actual tool result intact.
+                candidate = {**projected, 'workflow_reminder': reminder}
+                if len(encode(candidate)) <= RESULT_BYTES:
+                    projected = candidate
             message['_aac_model_content'] = prefix + encode(projected).decode() + suffix
             if projected.get('context_result') and self.session_logger:
                 try: key = prepare_command(command)[0]
@@ -855,7 +861,9 @@ class AgentLoop(SkillRouting):
             self._record_audit(action["command"], action.get("action_key"), False, 0, result)
             self.conversation.append({"role": "user", "content": f"[System: Removed invalid pending action; nothing executed. {error}]"})
             return None
-        classification = self.approval_decision or classify_user_confirmation(user_message)
+        classification = self.approval_decision or classify_user_confirmation(
+            user_message, action.get("action_key") or self.authorizer.resolve_action_key(action["command"]) or ""
+        )
         self.approval_decision = None
         if classification in {'reject', 'edit'} and action.get('moodle_review') and getattr(self.shell, 'moodle', None):
             from lamb.moodle.imports import discard_preparation

@@ -10,6 +10,7 @@ message is classified as approval/rejection before the action executes.
 
 from __future__ import annotations
 
+import unicodedata
 
 from lamb.logging_config import get_logger
 
@@ -155,7 +156,9 @@ _APPROVAL_WORDS = {
 
 _APPROVAL_PHRASES = {
     "go ahead", "do it", "go for it", "sounds good", "that works",
-    "yes please", "yes do it", "ok go ahead", "yeah sure",
+    "yes please", "yes do it", "ok go ahead", "yeah sure", "ok do it",
+    "yes go ahead", "yes proceed", "ok proceed", "ok please",
+    "sí adelante", "sí hazlo", "sí endavant", "bai aurrera",
     "por supuesto", "de acuerdo", "hazlo", "adelante", "dale",
     "sí que sí", "está bien", "me parece bien",
     "fes-ho", "d'acord", "tira endavant", "molt bé",
@@ -172,9 +175,23 @@ _REJECTION_WORDS = {
 
 _REJECTION_PHRASES = {
     "no thanks", "not now", "hold on", "never mind", "forget it",
+    "do not", "do not do it", "don't do it", "no cancel", "no stop",
     "clear", "clear it", "clear pending action", "clear the pending action",
     "no gracias", "ahora no", "déjalo", "olvídalo",
     "no gràcies", "ara no", "deixa-ho",
+}
+
+
+# A teacher who names the operation is answering only that proposal.
+_NAMED_APPROVALS = {
+    "yes publish it": "assistant.publish",
+    "yes unpublish it": "assistant.unpublish",
+    "yes update it": "assistant.update",
+    "yes create it": "assistant.create",
+    "yes delete it": "assistant.delete",
+    "sí publícalo": "assistant.publish",
+    "sí publica'l": "assistant.publish",
+    "bai argitaratu": "assistant.publish",
 }
 
 
@@ -214,54 +231,30 @@ class ActionAuthorizer:
         return tokens[0]
 
 
-def classify_user_confirmation(message: str) -> str:
-    """Classify a user message as 'approve', 'reject', or 'other'.
+def classify_user_confirmation(message: str, action_key: str | None = None) -> str:
+    """Decide only a complete reply. Leave questions and conditions on the card.
 
-    Strategy: normalize the message, then check against known approval/rejection
-    words and phrases. Short messages (< 8 words) that contain approval/rejection
-    signals are classified. Longer messages are treated as 'other' since the user
-    is probably saying something more nuanced.
+    The teacher may type a standalone confirmation in any supported language.
+    An affirmative word inside another sentence gives no reliable decision.
+    Approval buttons use their own action-bound decision.
     """
-    text = message.strip().rstrip("!.,;:").lower()
-    words = [word.strip("!.,;:?") for word in text.split()]
-
-    # Empty
-    if not words:
+    text = unicodedata.normalize("NFC", message.strip().casefold()).replace("’", "'")
+    text = " ".join(text.removeprefix("¡").rstrip("!.").strip().split())
+    if not text or any(mark in text for mark in ("?", "¿", "？")):
         return "other"
+    # Accept both “yes, please” and “yes please”, without joining arbitrary clauses.
+    first, comma, rest = text.partition(",")
+    if comma and (first.strip() in _APPROVAL_WORDS or first.strip() in _REJECTION_WORDS):
+        text = first.strip() + " " + rest.strip()
 
-    # Long messages are probably not simple yes/no
-    if len(words) > 8:
-        return "other"
-
-    # Contradictory short replies must never approve a pending write.
-    approval_signals = [w for i,w in enumerate(words) if w in _APPROVAL_WORDS
-                        and not (w == "do" and i + 1 < len(words) and words[i + 1] == "not")]
-    if approval_signals and any(w in _REJECTION_WORDS for w in words):
-        return "other"
-
-    if words[:2] == ["do", "not"]:
-        return "reject"
-
-    # Check exact phrase match first
-    if text in _APPROVAL_PHRASES:
+    if text in _APPROVAL_WORDS or text in _APPROVAL_PHRASES:
         return "approve"
-    if text in _REJECTION_PHRASES:
+    if text in _NAMED_APPROVALS:
+        return "approve" if action_key in (None, _NAMED_APPROVALS[text]) else "other"
+    if text in _REJECTION_WORDS or text in _REJECTION_PHRASES:
         return "reject"
-
-    # Check if first word is a strong signal
-    first = words[0]
-    if first in approval_signals:
-        return "approve"
-    if first in _REJECTION_WORDS:
+    # Preserve natural refusals without treating “yes, do not …” as a decision.
+    refusal = text.removeprefix("no ")
+    if refusal.startswith(("do not ", "don't ", "dont ")):
         return "reject"
-
-    # Check if any word is a strong approval/rejection signal (for short messages)
-    if len(words) <= 4:
-        for w in words:
-            if w in approval_signals:
-                return "approve"
-        for w in words:
-            if w in _REJECTION_WORDS:
-                return "reject"
-
     return "other"

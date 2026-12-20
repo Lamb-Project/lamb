@@ -488,21 +488,31 @@ async def test_run_detail(ctx: "CommandContext", args: list[str], kwargs: dict) 
     return _unwrap(await ctx.http.get(f"/creator/assistant/{assistant_id}/tests/runs/{args[0]}"))
 
 
+def evaluation_fields(args, kwargs):
+    """Use the same target and verdict before presenting an approval and at execution."""
+    from lamb.aac.approvals import assistant_argument
+
+    usage = "Use lamb test evaluate RUN_ID ASSISTANT_ID VERDICT (good, bad or mixed)."
+    if len(args) not in (2, 3) or not args[0].strip():
+        raise ValueError(usage)
+    selectors = len(args) == 3, "assistant" in kwargs, "a" in kwargs
+    if sum(selectors) != 1:
+        raise ValueError("Provide exactly one assistant. " + usage)
+    if "n" in kwargs and "notes" in kwargs:
+        raise ValueError("Duplicate option --notes")
+    # Keep RUN ASSISTANT VERDICT, legacy RUN VERDICT ASSISTANT and --assistant.
+    verdicts = ("good", "bad", "mixed")
+    verdict = args[2] if len(args) == 3 and args[2] in verdicts else args[1]
+    assistant_id = assistant_argument("test.evaluate", args, kwargs)
+    if verdict not in verdicts or not isinstance(assistant_id, str) or not assistant_id.strip():
+        raise ValueError(usage)
+    return args[0], assistant_id, verdict
+
+
 @register("test.evaluate")
 async def test_evaluate(ctx: "CommandContext", args: list[str], kwargs: dict) -> Any:
     """Record an evaluation for a test run."""
-    if len(args) < 2:
-        raise ValueError("Usage: lamb test evaluate <run_id> <assistant_id> <verdict: good|bad|mixed>")
-    run_id = args[0]
-    # Canonical CLI order is RUN_ID ASSISTANT_ID VERDICT. Retain the old
-    # AAC order for already-saved recipes and conversations.
-    canonical = len(args) == 3 and args[2] in ("good", "bad", "mixed")
-    verdict = args[2] if canonical else args[1]
-    if verdict not in ("good", "bad", "mixed"):
-        raise ValueError("Verdict must be 'good', 'bad', or 'mixed'")
-    assistant_id = args[1] if canonical else (args[2] if len(args) > 2 else kwargs.get("assistant", kwargs.get("a", "")))
-    if not assistant_id:
-        raise ValueError("Usage: lamb test evaluate <run_id> <assistant_id> <verdict>")
+    run_id, assistant_id, verdict = evaluation_fields(args, kwargs)
     return _unwrap(await ctx.http.post(
         f"/creator/assistant/{assistant_id}/tests/runs/{run_id}/evaluate",
         json={
@@ -906,6 +916,16 @@ def _rubric_form(current, changes):
     if not form['title'].strip(): raise ValueError('Rubric title is required')
     form['criteria'] = json.dumps(criteria, ensure_ascii=False)
     return form
+
+
+def check_new_rubric(title, options):
+    """Validate a concrete plan step locally without creating anything or editing its inputs."""
+    from lamb.evaluaitor.rubric_service import prepare_new_rubric
+
+    form = _rubric_form({}, {**options, 'title': title})
+    metadata = {'subject': form['subject'], 'gradeLevel': form['gradeLevel']}
+    prepare_new_rubric(form['title'], form['description'], metadata, json.loads(form['criteria']),
+                       form['scoringType'], float(form['maxScore']))
 
 
 @register("rubric.create")
