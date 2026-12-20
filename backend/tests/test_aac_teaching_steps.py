@@ -87,7 +87,7 @@ def test_scenario_read_prompts_only_the_active_beta_analyst(beta, workflow, ok, 
     assert model["data"] == original["data"]
     if expected:
         note = model.pop("workflow_reminder")
-        assert note == a.pack.data("routing.yaml")["ACTIVITY_SCOPE_NOTE"]
+        assert a.pack.data("routing.yaml")["ACTIVITY_SCOPE_NOTE"] in note
         assert "Full audit" in note and "ordinary content" not in note
     assert model == original
 
@@ -121,3 +121,36 @@ async def test_approved_evaluation_keeps_the_teachers_evidence(arguments):
     result = await a._execute_tool(tool("lamb test evaluate run_1 " + arguments + ' -n "Correct mark"'))
     assert result.get("success") and not a.pending_action
     assert h.evaluations == [{"evaluator": "legatus", "verdict": "good", "notes": "Correct mark"}]
+
+
+@pytest.mark.parametrize("data,selected", [
+    ({"scenario":None, "scenario_id":None}, False),
+    ({"scenario":{"id":"a"}, "scenario_id":"a", "unavailable":True}, False),
+    ({"scenario":{"id":"a", "title":"Teacher choice"}, "scenario_id":"a"}, True),
+])
+@pytest.mark.parametrize("scope", ["propose", "full"])
+def test_activity_prompt_reflects_the_session_and_actual_selection(data, selected, scope):
+    a, _, _ = agent()
+    a.pack = load_pack({"pack_line": "beta", "pack_dev_mode": True})
+    a.skill_state.update(skill_id="inspect-activity", context={"analysis_scope":scope})
+    reply = {"success":True,"data":data}
+    note = a.activity_scope_note("learning-scenario.selected", reply)
+    assert ("No usable scenario" in note) is (not selected)
+    assert ("Compare the selected scenario" in note) is selected
+    assert ("Full audit was selected" in note) is (scope == "full")
+    assert ("Which focus" in note) is (scope != "full")
+    assert "general analysis" in note and "Teacher choice" not in note
+
+
+def test_a_scenario_reminder_cannot_overflow_the_tool_budget():
+    from lamb.aac.result_store import RESULT_BYTES, encode
+
+    a, _, _ = agent()
+    a.pack = load_pack({"pack_line": "beta", "pack_dev_mode": True})
+    a.skill_state.update(skill_id="inspect-activity", context={})
+    reply = {"success":True,"data":{"scenario":{"description":""}}}
+    reply["data"]["scenario"]["description"] = "x" * (RESULT_BYTES - len(encode(reply)) - 2)
+    a.shell.model_result = lambda cmd, result: result
+    view = a._result_message(reply, "lamb learning-scenario selected current", role="tool", tool_call_id="read")
+    assert len(view["_aac_model_content"].encode()) <= RESULT_BYTES
+    assert json.loads(view["_aac_model_content"]) == reply == json.loads(view["content"])

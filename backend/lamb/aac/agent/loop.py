@@ -711,12 +711,14 @@ class AgentLoop(SkillRouting):
             message['tool_call_id'] = tool_call_id
         projector = getattr(self.shell, 'model_result', None)
         if callable(projector):
-            from lamb.aac.result_store import encode
+            from lamb.aac.result_store import RESULT_BYTES
             projected = projector(command, payload)
             reminder = self.activity_scope_note(result_key, payload)
             if reminder:
                 # The note comes from the installed pack. Keep the actual tool result intact.
-                projected = {**projected, 'workflow_reminder': reminder}
+                candidate = {**projected, 'workflow_reminder': reminder}
+                if len(encode(candidate)) <= RESULT_BYTES:
+                    projected = candidate
             message['_aac_model_content'] = prefix + encode(projected).decode() + suffix
             if projected.get('context_result') and self.session_logger:
                 try: key = prepare_command(command)[0]

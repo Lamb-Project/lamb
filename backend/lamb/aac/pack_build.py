@@ -83,7 +83,8 @@ def validate_routing(pack):
     for command, skill in routing['DEFAULT_SKILL'].items():
         if command not in commands or command not in routing['CAPABILITIES'].get(skill, []):
             raise ValueError(f'Default workflow cannot execute command: {command}/{skill}')
-    for key in ('UNGUIDED_NOTE', 'ACTIVITY_SCOPE_NOTE'):
+    for key in ('UNGUIDED_NOTE', 'ACTIVITY_SCOPE_NOTE', 'ACTIVITY_FULL_NOTE', 'ACTIVITY_NO_SCENARIO_NOTE',
+                'ACTIVITY_SELECTED_NOTE', 'ACTIVITY_DECISION_NOTE'):
         note = routing.get(key)
         if note is not None and not (isinstance(note, str) and note.strip()):
             raise ValueError(f'{key} must be a non-empty sentence')

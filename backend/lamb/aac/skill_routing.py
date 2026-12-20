@@ -78,10 +78,19 @@ class SkillRouting:
         if not pack:
             return None
         try:
-            note = pack.data('routing.yaml').get('ACTIVITY_SCOPE_NOTE')
+            routing = pack.data('routing.yaml')
         except (OSError, ValueError, AttributeError):
             return None
-        return note if isinstance(note, str) and note.strip() else None
+        # Branch on the actual selection and the explicit Full audit control.
+        # The guide handles natural language. Scenario prose never supplies instructions.
+        data = payload.get('data')
+        selected = (isinstance(data, dict) and not data.get('unavailable')
+                    and isinstance(data.get('scenario'), dict) and data['scenario'].get('id'))
+        full = (self.skill_state.get('context') or {}).get('analysis_scope') == 'full'
+        keys = ('ACTIVITY_SELECTED_NOTE' if selected else 'ACTIVITY_NO_SCENARIO_NOTE',
+                'ACTIVITY_FULL_NOTE' if full else 'ACTIVITY_SCOPE_NOTE', 'ACTIVITY_DECISION_NOTE')
+        notes = (routing.get(name) for name in keys)
+        return ' '.join(s for s in notes if isinstance(s, str) and s.strip()) or None
 
     def announce_linked_context(self):
         """Expose a free-form session's linked target once, preserving prior bytes."""

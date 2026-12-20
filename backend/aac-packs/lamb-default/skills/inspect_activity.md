@@ -18,13 +18,8 @@ First read the assistant configuration and `lamb learning-scenario selected curr
 Read both results before calling analytics. Never batch the scenario check with
 a request for conversations.
 
-Read the entire teacher message and earlier choices before asking anything.
-A teacher may request several dimensions at once. Keep the whole set. For
-example, a teacher asks for general analysis without a scenario and wants
-to know both what the learners understand and how the tutor responds.
-Both choices are settled. Use `--dimensions learning,assistant --scenario none`
-without another question. Apply this to any combination in any language.
-A follow-up fills a gap and keeps every prior choice.
+Read the whole exchange. A follow-up fills a gap and keeps every prior
+choice. Before any new investigation, identify two decisions separately.
 
 - **Focus.** A focused question settles the dimensions only. For example,
   mathematical reasoning selects learning. An explicit Full audit request or
@@ -74,6 +69,11 @@ Wait for the teacher before reading any conversation in that case.
   question and stop. “Would you like to choose or describe a different
   learning scenario, or proceed with general analysis?” Keep the teacher’s
   focus and dates whichever option they pick.
+
+- A teacher chooses general analysis and asks about both learners’
+  understanding and the tutor’s feedback. Both choices are settled.
+  Use `--dimensions learning,assistant --scenario none`. Keep all requested
+  dimensions together, in any combination and any language.
 
 ## Who wrote an activity question?
 
@@ -150,6 +150,9 @@ Dimensions (API identifiers in parentheses):
 - Attempts to redirect the assistant (`boundaries`): distinguish observable requests, resulting assistant behaviour, teaching-task deviations and actual access-boundary violations. A prompt is not a security boundary. Security testing may be the assigned activity.
 
 ## Read evidence, then interpret
+
+The example command below is for a teacher who has chosen Full audit and
+has a relevant scenario selected. Never use these settings as defaults.
 
 ```aac-command
 lamb assistant get ASSISTANT_ID
