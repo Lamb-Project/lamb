@@ -30,8 +30,13 @@
 	let controller = $state(null);
 	/** @type {{enabled:boolean,limit_bytes:number,pictures:number[],assistant_limits?:Record<string,number>,conversation_limit_bytes?:number,text_limit?:number}} */
 	let uploads = $state({enabled:false, limit_bytes:0, pictures:[]});
-	let uploading = $state(false), failedFile = $state('');
-	const locked = $derived(busy || uploading);
+	/** @type {{assistant:number,requestId:string,id?:string}|null} */
+	let opening = null;
+	/** @typedef {{chat:string,requestId:string,revision:number}} UploadReceipt */
+	let uncertainFile = $state(/** @type {UploadReceipt|null} */ (null));
+	let uploading = $state(false), removing = $state(false), failedFile = $state('');
+	let unconfirmedRemoval = $state('');
+	const locked = $derived(busy || uploading || removing || !!uncertainFile);
 	/** @type {HTMLInputElement | undefined} */
 	let picker = $state();
 	/** @type {string[] | undefined} */
@@ -57,7 +62,7 @@
 	const assistantName = $derived(assistants.find(a => a.id === (chat?.assistant_id ?? assistant))?.name || '');
 	const pending = $derived((chat?.attachments || []).filter(f => !f.message_id));
 	const tooLong = $derived(messageTooLong(draft));
-	const canSend = $derived(!waiting && !tooLong && !locked && !failedFile && (!pending.length || uploads.enabled) && !chat?.archived && !chat?.read_only && assistants.some(a => a.id === (chat?.assistant_id ?? assistant)) && !!draft.trim());
+	const canSend = $derived(!waiting && !tooLong && !locked && !failedFile && !unconfirmedRemoval && (!pending.length || uploads.enabled) && !chat?.archived && !chat?.read_only && assistants.some(a => a.id === (chat?.assistant_id ?? assistant)) && !!draft.trim());
 	const knownErrors = ['invalidActivity','expired','unavailable','conflict','rate','failed','interrupted',
 		'uploadsOff','tooLarge','fileType','noPictures','imageRejected','noText','readerBusy','tooManyFiles','conversationFull'];
 	const selectedLimit = $derived(uploads.assistant_limits?.[String(chat?.assistant_id ?? assistant)] ?? uploads.limit_bytes);
@@ -107,7 +112,7 @@
 	}
 	async function reset() {
 		if (locked) return;
-		failedFile = '';
+		opening = null; failedFile = ''; unconfirmedRemoval = '';
 		reading = null; question = ''; reply = '';
 		chat = null; draft = ''; editing = false; sidebar = false; archived = false; error = ''; notice = '';
 		await tick(); composer?.focus();
@@ -115,17 +120,17 @@
 	/** @param {string} id */
 	async function open(id) {
 		if (locked) return;
-		failedFile = '';
 		busy = true; error = ''; notice = '';
 		try {
 			chat = await client().json('/chats/' + id);
+			opening = null; failedFile = ''; unconfirmedRemoval = '';
 			reading = null; question = ''; reply = ''; editing = false; sidebar = false; draft = '';
 			await tick(); thread?.scrollTo(0, thread.scrollHeight);
 		} catch(e) { report(e); } finally { busy = false; }
 	}
 	/** @param {{archived?:boolean,title?:string}} changes */
 	async function update(changes) {
-		if (!chat || locked) return;
+		if (!chat || locked || unconfirmedRemoval) return;
 		busy = true; error = '';
 		try {
 			await client().json('/chats/' + chat.id, 'PATCH', changes);
@@ -136,8 +141,15 @@
 	}
 	async function ensureChat() {
 		if (!chat) {
-			const created = await client().json('/chats', 'POST', { assistant_id: assistant });
-			chat = await client().json('/chats/' + created.id);
+			// A retry after a lost reply must reopen this conversation even when
+			// the first read failed. An explicit New chat starts another request.
+			if (!opening || opening.assistant !== assistant) opening = {assistant, requestId: turnId()};
+			if (!opening.id) {
+				const created = await client().json('/chats', 'POST', { assistant_id: assistant, request_id: opening.requestId });
+				opening.id = created.id;
+			}
+			chat = await client().json('/chats/' + opening.id);
+			opening = null;
 		}
 		if (!chat) throw new Error('unavailable');
 		return chat;
@@ -207,32 +219,78 @@
 	async function attach(event) {
 		const file = event.currentTarget.files?.[0];
 		event.currentTarget.value = '';
-		if (!file || locked || failedFile || chat?.read_only) return;
+		if (!file || locked || failedFile || unconfirmedRemoval || chat?.read_only) return;
 		error = ''; notice = '';
 		uploading = true;
 		let accepted = false;
+		/** @type {UploadReceipt|null} */
+		let receipt = null;
 		try {
 			if (file.size > selectedLimit) throw new Error('tooLarge');
 			const target = await ensureChat();
-			const added = await client().upload(target.id, file);
+			receipt = {chat: target.id, requestId: turnId(), revision: target.revision};
+			const added = await client().upload(target.id, file, receipt);
 			if (chat?.id !== target.id) return;
 			accepted = true;
 			chat.attachments = [...chat.attachments, added];
 			await refresh();
 		} catch(e) {
-			if (!accepted) failedFile = file.name;
-			report(e);
+			if (!accepted) {
+				failedFile = file.name;
+				const status = e instanceof Error && 'status' in e && typeof e.status === 'number' ? e.status : 0;
+				// A definite refusal saved nothing. For a lost receipt we must
+				// confirm removal before offering another message with files.
+				if (receipt && (status < 400 || status >= 500)) uncertainFile = receipt;
+			}
+			if (uncertainFile) error = 'uploadUnconfirmed';
+			else report(e);
 		} finally { uploading = false; await tick(); composer?.focus(); }
+	}
+	async function discardFile() {
+		if (busy || uploading || removing) return;
+		error = '';
+		const receipt = uncertainFile;
+		if (receipt) {
+			removing = true;
+			try {
+				try { await client().discard(receipt); }
+				catch (e) {
+					if (!(e instanceof Error && e.message === 'alreadySent')) throw e;
+					error = 'conflict';
+				}
+				// An interrupted read leaves the same idempotent discard available.
+				chat = await client().json('/chats/' + receipt.chat);
+				uncertainFile = null;
+			} catch (e) {
+				report(e);
+				if (error === 'failed') error = 'removalUnconfirmed';
+				return;
+			} finally { removing = false; }
+		}
+		failedFile = '';
+		composer?.focus();
 	}
 	/** @param {ChatFile} file */
 	async function takeBack(file) {
 		if (!chat || locked) return;
-		error = ''; uploading = true;
+		error = ''; removing = true;
+		const id = chat.id;
 		try {
-			await client().takeBack(chat.id, file.id);
-			chat.attachments = chat.attachments.filter(f => f.id !== file.id);
+			try {
+				await client().takeBack(id, file.id);
+				chat.attachments = chat.attachments.filter(f => f.id !== file.id);
+			} catch {
+				// A lost DELETE reply is ambiguous. If the read also fails, do
+				// not send the file the learner has just asked to remove.
+				unconfirmedRemoval = file.id;
+				chat = await client().json('/chats/' + id);
+				const found = chat?.attachments.find(f => f.id === file.id);
+				if (found?.message_id) error = 'conflict';
+				else if (found) { error = 'removalUnconfirmed'; return; }
+			}
+			unconfirmedRemoval = '';
 			await refresh();
-		} catch(e) { report(e); } finally { uploading = false; }
+		} catch(e) { report(e); } finally { removing = false; }
 	}
 	async function leave() {
 		busy = true; error = '';
@@ -270,7 +328,7 @@
 		</div>
 			<div class="leave">
 			{#if dashboard}<a class="dashboard-link" href={'/lamb/v1/modules/chat/student/' + new URL(location.href).searchParams.get('activity') + '/dashboard'}>{t('dashboard')}</a>{/if}
-			<button class="exit" disabled={locked} onclick={leave}>{t('exit')}</button>
+			<button class="exit" disabled={busy || uploading || removing} onclick={leave}>{t('exit')}</button>
 		</div>
 	</nav>
 	<main inert={sidebar}>
@@ -279,10 +337,10 @@
 				aria-label={t('history')} onclick={toggleHistory}><OpenSidebarOutline/></button>
 			{#if chat}
 				<div class="chat-heading"><strong>{chat.title || t('newChat')}</strong><span>{assistantName}</span></div>
-				<button class="icon" title={t('rename')} aria-label={t('rename')} disabled={locked}
+				<button class="icon" title={t('rename')} aria-label={t('rename')} disabled={locked || !!unconfirmedRemoval}
 					onclick={() => { editing=!editing; title=chat?.title || ''; }}><EditOutline size="sm"/></button>
 				<button class="icon" title={t(chat.archived ? 'restore' : 'archiveAction')} aria-label={t(chat.archived ? 'restore' : 'archiveAction')}
-					disabled={locked} onclick={() => update({archived:!chat?.archived})}>
+					disabled={locked || !!unconfirmedRemoval} onclick={() => update({archived:!chat?.archived})}>
 					{#if chat.archived}<UndoOutline size="sm"/>{:else}<ArchiveOutline size="sm"/>{/if}
 				</button>
 			{:else}
@@ -294,7 +352,7 @@
 		{#if editing}
 			<form class="rename" onsubmit={e => { e.preventDefault(); if(title.trim()) update({title:title.trim()}); }}>
 				<input aria-label={t('name')} bind:value={title} maxlength="255" required/>
-				<button disabled={locked}>{t('save')}</button>
+				<button disabled={locked || !!unconfirmedRemoval}>{t('save')}</button>
 				<button type="button" onclick={() => editing=false}>{t('cancel')}</button>
 			</form>
 		{/if}
@@ -334,8 +392,8 @@
 				<button class="discard-file" type="button" onclick={() => reading ? checkAnswer() : chat && open(chat.id)}>{t('checkAnswer')}</button>
 			{/if}
 			{#if failedFile}
-				<button class="discard-file" type="button" disabled={locked}
-					onclick={() => { failedFile = ''; error = ''; composer?.focus(); }}>{t('discardUpload')} ({failedFile})</button>
+				<button class="discard-file" type="button" disabled={busy || uploading || removing}
+					onclick={discardFile}>{t(uncertainFile ? 'checkUpload' : 'discardUpload')} ({failedFile})</button>
 			{/if}
 			{#if pending.length && !uploads.enabled && error !== 'uploadsOff'}<p role="alert">{t('uploadsOff')}</p>{/if}
 			{#if pending.length}
@@ -344,7 +402,7 @@
 						<li><PaperClipOutline size="xs"/><span>{file.filename}</span>
 							{#if file.truncated}<span role="status">{$_('studentChat.shortText',{values:{limit:uploads.text_limit}})}</span>{/if}
 							<button type="button" class="icon" title={t('removeFile')} aria-label={t('removeFile') + ': ' + file.filename}
-								disabled={locked || waiting} onclick={() => takeBack(file)}><CloseOutline size="xs"/></button></li>
+								disabled={locked || waiting || (!!unconfirmedRemoval && unconfirmedRemoval !== file.id)} onclick={() => takeBack(file)}><CloseOutline size="xs"/></button></li>
 					{/each}
 				</ul>
 			{/if}
@@ -353,7 +411,7 @@
 					file: Number((selectedLimit / 1048576).toPrecision(4)), total: uploads.conversation_limit_bytes / 1048576
 				}})}</p>
 			{/if}
-			{#if uploading}<p role="status">{t('uploading')}</p>{/if}
+			{#if uploading || removing}<p role="status">{t(removing ? 'removing' : 'uploading')}</p>{/if}
 			{#if tooLong}
 				<p id="message-limit" role="alert">{$_('studentChat.messageLimit', {values:{limit:messageLimit}})}</p>
 			{/if}
@@ -362,7 +420,7 @@
 					<input class="file-picker" type="file" disabled={chat?.read_only} bind:this={picker} onchange={attach} tabindex="-1" aria-hidden="true"
 						accept={'.txt,.md,.csv,.json,.pdf,.docx' + (readsPictures ? ',image/png,image/jpeg,image/gif,image/webp' : '')}/>
 					<button class="icon attach" type="button" title={t('attach')} aria-label={t('attach')} onclick={() => picker?.click()}
-						disabled={locked || waiting || !!failedFile || chat?.archived || chat?.read_only || !assistants.length || pending.length >= 5}><PaperClipOutline size="sm"/></button>
+						disabled={locked || waiting || !!failedFile || !!unconfirmedRemoval || chat?.archived || chat?.read_only || !assistants.length || pending.length >= 5}><PaperClipOutline size="sm"/></button>
 				{/if}
 				<textarea bind:this={composer} bind:value={draft} aria-label={t('message')} placeholder={t('composerPlaceholder')} rows="1"
 					aria-invalid={tooLong ? 'true' : undefined} aria-describedby={tooLong ? 'message-limit' : undefined}

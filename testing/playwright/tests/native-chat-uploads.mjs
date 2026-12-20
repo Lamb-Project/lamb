@@ -98,5 +98,79 @@ export async function checkStudentFiles(browser, base, launch) {
         assert.equal(await page.locator('article.mine').count(), 1);
         assert.equal(await page.locator('article:not(.mine)').count(), 0);
         console.log('The correct file, failure feedback, early stop and UUID fallback passed.');
+        // Lose the first conversation receipt and retry the same draft.
+        await page.getByRole('button', {name:'New chat', exact:true}).click();
+        await page.getByLabel('Assistant',{exact:true}).selectOption({label:'Algebra tutor'});
+        const created = [];
+        await page.route('**/chats', async route => {
+            const answer = await route.fetch();
+            assert.equal(answer.status(), 201);
+            created.push((await answer.json()).id);
+            if (created.length === 1) await route.abort();
+            else await route.fulfill({response: answer});
+        }, {times:2});
+        const lost = {name:'lost.txt',mimeType:'text/plain',buffer:Buffer.from('Discard this copy')};
+        await box.fill('Keep this draft.');
+        await picker.setInputFiles(lost);
+        const discard = page.locator('.discard-file').filter({hasText:lost.name});
+        await discard.click();
+        assert.equal(await box.inputValue(), 'Keep this draft.');
+        // The server received the file. The browser never received the reply.
+        let stored;
+        await page.route('**/files', async route => {
+            const answer = await route.fetch();
+            assert.equal(answer.status(),201);
+            stored = new URL(route.request().url()).href.replace(/\/files$/, '');
+            await route.abort();
+        }, {times:1});
+        await picker.setInputFiles(lost);
+        await discard.waitFor();
+        assert.equal(created.length, 2);
+        assert.equal(created[0], created[1]);
+        const saved = async () => (await page.request.get(stored)).json();
+        assert.equal((await saved()).attachments.length, 1);
+        assert(await submit.isDisabled());
+        // Lose the first cancellation receipt too. A second click must be safe.
+        await page.route('**/uploads/*', async route => {
+            const result = await route.fetch();
+            assert.equal(result.status(),204);
+            await route.abort();
+        }, {times:1});
+        await discard.click();
+        await page.locator('footer [role=alert]').waitFor();
+        assert(await submit.isDisabled());
+        assert.equal((await saved()).attachments.length,0);
+        await discard.click();
+        await discard.waitFor({state:'hidden'});
+        assert.equal(await box.inputValue(), 'Keep this draft.');
+        assert(await submit.isEnabled());
+        // Removal of a confirmed attachment can lose its response as well.
+        // Leave the stale row available to retry until current history is visible.
+        await picker.setInputFiles(lost);
+        const row = page.locator('.pending-files').getByText(lost.name);
+        await row.waitFor();
+        const remove = page.locator('.pending-files button');
+        await page.route('**/files/*', async route => {
+            assert.equal(route.request().method(), 'DELETE');
+            const answer = await route.fetch();
+            assert.equal(answer.status(),204);
+            await route.abort();
+        }, {times:1});
+        await page.route(stored, route => route.fulfill({status:503,body:'Later'}), {times:1});
+        await remove.click();
+        await page.locator('footer [role=alert]').waitFor();
+        assert(await submit.isDisabled());
+        assert.equal((await saved()).attachments.length,0);
+        await remove.click();
+        await row.waitFor({state:'hidden'});
+        await page.locator('button.send:enabled').waitFor();
+        assert.equal(await box.inputValue(), 'Keep this draft.');
+        await submit.click();
+        await page.locator('article:not(.mine) button.copy').waitFor();
+        await ready();
+        assert.equal((await saved()).attachments.length, 0);
+        assert.equal(turns.at(-1).attachments.length, 0);
+        assert(!(await page.locator('article:not(.mine)').first().innerText()).includes('Discard this copy'));
+        console.log('One chat after a lost creation receipt. No file after two interrupted receipts and a confirmed discard.');
     } finally { await ctx.close(); }
 }

@@ -177,8 +177,8 @@ def align_imports(cursor, prefix, *, first_form=False):
             omitted = set(omitted)
             files = cursor.execute(f"""SELECT id,message_id,digest FROM {p}conversation_attachments
                 WHERE conversation_id=? ORDER BY rowid""", (cid,)).fetchall()
-            # Source files have deterministic UUIDv5 refs. A later upload is a UUIDv4
-            # even if it is still unattached. Never reclassify a student's draft.
+            # Source files have UUIDv5 refs. Later uploads use UUIDv4 or
+            # UUIDv8 with a retry receipt. Never reclassify a student's draft.
             mirrors = normalize_file_parts(line, (f for f in files if _import_reference(f[0])))
             totals["omitted_messages"] += len(omitted)
             if graph != line or mirrors or any(mid == "" and _import_reference(fid) for fid, mid, _ in files):
@@ -231,10 +231,10 @@ def _retire_first_form(cursor, p):
 
 # --------------------------------------------------------------------------------- reading
 
-def new(c, p, key, assistant_id, now=None) -> str:
+def new(c, p, key, assistant_id, now=None, *, conversation_id=None) -> str:
     """A new conversation under the key, inside the caller's transaction. The caller checks
     that the key opens the assistant."""
-    cid = str(uuid4())
+    cid = str(conversation_id or uuid4())
     now = now or NOW()
     c.execute(f"""INSERT INTO {p}conversations (id, key_id, assistant_id, chat, created_at, updated_at)
         VALUES (?,?,?,?,?,?)""",
@@ -357,11 +357,11 @@ def document_preview(mime, content):
     return text[:MAX_ATTACHED_TEXT + 1]
 
 
-def add_attachment(c, p, conversation_id, filename, mime, content) -> str:
+def add_attachment(c, p, conversation_id, filename, mime, content, *, file_id=None) -> str:
     """Keep an uploaded file with the conversation, not yet sent (no message)."""
     digest = hashlib.sha256(content).hexdigest()
     c.execute(f"INSERT OR IGNORE INTO {p}attachment_blobs VALUES (?,?)", (digest, content))
-    file_id = str(uuid4())
+    file_id = str(file_id or uuid4())
     c.execute(f"INSERT INTO {p}conversation_attachments VALUES (?,?,?,?,?,?)",
               (file_id, str(conversation_id), "", filename, mime, digest))
     return file_id

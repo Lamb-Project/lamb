@@ -90,21 +90,36 @@ export function activityClient(activity) {
 	async function refused(response) {
 		let code = '';
 		try { code = (await response.json())?.detail?.code || ''; } catch { code = ''; }
-		return new Error(typeof code === 'string' && code ? code : statuses[response.status] || 'failed');
+		return Object.assign(new Error(typeof code === 'string' && code ? code : statuses[response.status] || 'failed'),
+			{ status: response.status });
 	}
 	return {
 		/** @param {string} chat @param {string} file */
 		attachment(chat, file) { return base + "/chats/" + chat + "/files/" + file; },
-		/** @param {string} chat @param {File} file */
-		async upload(chat, file) {
+		/** @param {string} chat @param {File} file @param {{requestId:string,revision:number}} [receipt] */
+		async upload(chat, file, receipt) {
 			return bounded(120000, async signal => {
 				const form = new FormData();
 				form.append('file', file, file.name);
 				const response = await fetch(base + '/chats/' + chat + '/files', {
-					method: 'POST', signal, credentials: 'same-origin', cache: 'no-store', headers: { 'X-Lamb-Chat': '1' }, body: form
+					method: 'POST', signal, credentials: 'same-origin', cache: 'no-store', body: form,
+					headers: { 'X-Lamb-Chat': '1',
+						...(receipt ? { 'X-Lamb-Upload': receipt.requestId + ':' + receipt.revision } : {}) }
 				});
 				if (!response.ok) throw await refused(response);
-				return response.json();
+				const result = await response.json();
+				if (!result?.id) throw new Error('failed');
+				return result;
+			});
+		},
+		/** @param {{chat:string,requestId:string,revision:number}} receipt */
+		async discard(receipt) {
+			return bounded(20000, async signal => {
+				const path = '/chats/' + receipt.chat + '/uploads/' + receipt.requestId + '?revision=' + receipt.revision;
+				const response = await fetch(base + path, {
+					method: 'DELETE', signal, credentials: 'same-origin', cache: 'no-store', headers: { 'X-Lamb-Chat': '1' }
+				});
+				if (!response.ok) throw await refused(response);
 			});
 		},
 		/** @param {string} chat @param {string} file */
