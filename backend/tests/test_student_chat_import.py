@@ -1426,7 +1426,6 @@ class ChatImportTests(unittest.TestCase):
 
     def test_repair_existing_receipts_preserves_new_turns_drafts_and_shared_bytes(self):
         import uuid
-        from lamb.modules.chat.student import _upload_id
         self.command("--apply")
         with sqlite3.connect(self.new) as c:
             cid = c.execute("SELECT id FROM X_conversations").fetchone()[0]
@@ -1447,7 +1446,7 @@ class ChatImportTests(unittest.TestCase):
             # Receipts make retries deterministic, just like archived file IDs.
             # Both kinds of new draft must remain removable after a repair.
             retry = conversations.add_attachment(c, "X_", cid, "retry.txt", "text/plain", b"pending",
-                                                 file_id=_upload_id(uuid.UUID(cid), uuid.uuid4(), 5))
+                                                 file_id=conversations.upload_id(uuid.UUID(cid), uuid.uuid4(), 5))
             totals = conversations.align_imports(c.cursor(), "X_")
             self.assertEqual(totals, dict(conversations=1, omitted_messages=1, omitted_files=2,
                                           duplicate_files=0, files_kept_with_chat=1, blobs_released=1))

@@ -552,19 +552,9 @@ def download_attachment(activity: int, cid: UUID, file_id: UUID, request: Reques
 UPLOAD_OVERHEAD = 16 * 1024
 
 
-def _upload_id(cid: UUID, request_id: UUID, revision: int) -> str:
-    # Import repair reserves UUIDv5 for files from the historical conversation.
-    # UUIDv8 leaves room for an application-specific, repeatable receipt. Keep
-    # the standard UUID variant and leave the learner's upload in the draft.
-    data = f"upload:{cid}:{request_id}:{revision}".encode("ascii")
-    raw = bytearray(hashlib.sha256(data).digest()[:16])
-    raw[6] = (raw[6] & 0x0F) | 0x80
-    raw[8] = (raw[8] & 0x3F) | 0x80
-    return str(UUID(bytes=bytes(raw)))
-
-
 def _upload_receipt(request: Request, cid: UUID):
     """Old clients have no receipt. Reject partial ones before reading bytes."""
+    from lamb import conversations
     raw = request.headers.get("x-lamb-upload")
     if raw is None:
         return None, None
@@ -573,7 +563,7 @@ def _upload_receipt(request: Request, cid: UUID):
         if not version.isascii() or not version.isdigit() or len(version) > 18:
             raise ValueError
         revision = int(version)
-        return _upload_id(cid, UUID(nonce), revision), revision
+        return conversations.upload_id(cid, UUID(nonce), revision), revision
     except ValueError:
         raise HTTPException(422, "Invalid upload receipt") from None
 
@@ -667,7 +657,7 @@ def discard(activity: int, cid: UUID, request_id: UUID, revision: int, request: 
     if not 0 <= revision < 10**18:
         raise HTTPException(422, "Invalid upload revision")
     uid = session(request, activity)
-    file_id = _upload_id(cid, request_id, revision)
+    file_id = conversations.upload_id(cid, request_id, revision)
     with database() as (db, p):
         db.execute("BEGIN IMMEDIATE")
         owned = find_chat(db, p, cid, uid, activity, read_only_ok=True)

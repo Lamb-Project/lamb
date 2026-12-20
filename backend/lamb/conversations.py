@@ -357,6 +357,17 @@ def document_preview(mime, content):
     return text[:MAX_ATTACHED_TEXT + 1]
 
 
+def upload_id(cid: UUID, request_id: UUID, revision: int) -> str:
+    # Import repair reserves UUIDv5 for files from the historical conversation.
+    # UUIDv8 leaves room for an application-specific, repeatable receipt. Keep
+    # the standard UUID variant and leave the learner's upload in the draft.
+    data = f"upload:{cid}:{request_id}:{revision}".encode("ascii")
+    raw = bytearray(hashlib.sha256(data).digest()[:16])
+    raw[6] = (raw[6] & 0x0F) | 0x80
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return str(UUID(bytes=bytes(raw)))
+
+
 def add_attachment(c, p, conversation_id, filename, mime, content, *, file_id=None) -> str:
     """Keep an uploaded file with the conversation, not yet sent (no message)."""
     digest = hashlib.sha256(content).hexdigest()
