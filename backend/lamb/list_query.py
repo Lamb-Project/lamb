@@ -4,7 +4,7 @@ from threading import Lock
 import unicodedata
 
 
-# SQLite calls Python for every field in a Unicode search. Concurrent scans in
+# SQLite calls Python for each row in a Unicode search. Concurrent scans in
 # the same process spend most of their time handing the GIL between threads.
 # These list handlers are synchronous. Wait before opening a read transaction
 # and release on every exit, including a failed page after a successful count.
@@ -12,23 +12,49 @@ _search_lock = Lock()
 
 
 def search_slot(*terms):
-    """Only filtered scans that use lamb_fold share this process-local lock."""
+    """Only filtered scans that use lamb_match share this process-local lock."""
     return _search_lock if any(str(term or "").strip() for term in terms) else nullcontext()
 
 
 def folded(value):
     """SQLite's default case-insensitive comparison covers ASCII only."""
-    return unicodedata.normalize("NFC", str(value or "")).casefold()
+    text = value if isinstance(value, str) else str(value or "")
+    return text.casefold() if text.isascii() else unicodedata.normalize("NFC", text).casefold()
 
 
-def search_terms(connection, columns, search, conditions, params):
+def search_terms(connection, columns, search, conditions):
     term = folded(search).strip()
     if not term:
-        return
-    connection.create_function("lamb_fold", 1, folded, deterministic=True)
-    # A name containing % or _ is a literal substring, never a search pattern.
-    conditions.append("(" + " OR ".join(f"instr(lamb_fold({col}), ?)>0" for col in columns) + ")")
-    params.extend([term] * len(columns))
+        return False
+
+    def matches(first, second=None):
+        # A literal substring, never a pattern. Compare fields independently.
+        return term in folded(first) or (second is not None and term in folded(second))
+
+    # Rubrics can have three different terms in the same statement. Bind
+    # each once here, without decoding it from SQLite for every field.
+    fn = f"lamb_match_{len(conditions)}"
+    connection.create_function(fn, -1, matches, deterministic=True)
+    # Pair short fields. Avoid decoding potentially long prompt text for a name match.
+    pairs = [", ".join(columns[i:i+2]) for i in range(0, len(columns), 2)]
+    conditions.append("(" + " OR ".join(f"{fn}({pair})" for pair in pairs) + ")")
+    return True
+
+
+def page_filter(conn, source, where, args, identity, order, limit, offset, filtered):
+    """Find a count and a bounded detail filter on the caller's read snapshot.
+
+    The private temporary table lives on this connection only. SQLite assigns
+    its rowids in SELECT order, starting at one. Store integer IDs only. Use
+    a range seek even for the last page, then order just those details again.
+    """
+    if not filtered:
+        total = conn.execute(f"SELECT COUNT(*) {source} {where}", args).fetchone()[0]
+        return total, f"{where} ORDER BY {order} LIMIT ? OFFSET ?", (*args, limit, offset)
+    conn.execute(f"CREATE TEMP TABLE list_hit AS SELECT {identity} AS item {source} {where} ORDER BY {order}", args)
+    total = conn.execute("SELECT COUNT(*) FROM temp.list_hit").fetchone()[0]
+    return (total, f"WHERE {identity} IN (SELECT item FROM temp.list_hit WHERE rowid > ? ORDER BY rowid LIMIT ?) "
+            f"ORDER BY {order}", (offset, limit))
 
 
 def order_clause(fields, sort_by, direction, tie_break):

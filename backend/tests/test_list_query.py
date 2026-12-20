@@ -7,7 +7,7 @@ from lamb import list_query
 
 def matching(db, query, columns=("name", "extra")):
     where, params = ["tenant=?"], [1]
-    list_query.search_terms(db, columns, query, where, params)
+    list_query.search_terms(db, columns, query, where)
     sql = "SELECT rowid FROM records WHERE " + " AND ".join(where) + " ORDER BY rowid"
     return [row[0] for row in db.execute(sql, params)]
 

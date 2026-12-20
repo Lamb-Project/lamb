@@ -3907,7 +3907,7 @@ class LambDatabaseManager:
     ) -> Tuple[List[Dict[str, Any]], int]:
         """One count and one page within the same authorized scope and read snapshot."""
         from contextlib import closing
-        from lamb.list_query import order_clause, search_slot, search_terms, window
+        from lamb.list_query import order_clause, page_filter, search_slot, search_terms, window
         window(limit, offset)
         if not owner and not organization_id:
             raise ValueError("An owner or organization is required")
@@ -3931,18 +3931,18 @@ class LambDatabaseManager:
             conditions.append(published if status == "published" else "NOT " + published)
         with search_slot(search), closing(self.get_connection()) as c, c:
             c.row_factory = sqlite3.Row
-            search_terms(c, ("a.name", "a.description"), search, conditions, args)
-            base += " WHERE " + " AND ".join(conditions)
+            filtering = search_terms(c, ("a.name", "a.description"), search, conditions)
+            where = " WHERE " + " AND ".join(conditions)
             c.execute("BEGIN")
-            count = c.execute("SELECT COUNT(*) " + base, args).fetchone()[0]
+            count, page, values = page_filter(c, base, where, args, "a.id", order, limit, offset, filtering)
             rows = c.execute(f"""
                 SELECT a.id, a.name, a.description, a.owner, a.organization_id, a.api_callback, a.enabled,
                     a.system_prompt, a.prompt_template, a.RAG_endpoint, a.RAG_Top_k,
                     a.RAG_collections, a.pre_retrieval_endpoint, a.post_retrieval_endpoint,
                     a.created_at, a.updated_at, pub.group_id, pub.group_name, pub.oauth_consumer_name,
                     pub.created_at AS published_at, {published} AS published
-                {base} ORDER BY {order} LIMIT ? OFFSET ?
-            """, (*args, limit, offset)).fetchall()
+                {base} {page}
+            """, values).fetchall()
         return [dict(row, published=bool(row["published"]), enabled=bool(row["enabled"]),
                      metadata=row["api_callback"] or "") for row in rows], count
 
@@ -4246,7 +4246,7 @@ class LambDatabaseManager:
                                    sort_by="id", sort_order="asc"):
         """Return one page and both counts in one snapshot for the system admin."""
         from contextlib import closing
-        from lamb.list_query import order_clause, search_slot, search_terms, window
+        from lamb.list_query import order_clause, page_filter, search_slot, search_terms, window
         window(limit, offset)
         order = order_clause({
             "name": "u.user_name COLLATE NOCASE", "email": "u.user_email COLLATE NOCASE",
@@ -4267,21 +4267,21 @@ class LambDatabaseManager:
             raise ValueError("Invalid authentication provider")
         with search_slot(search), closing(self.get_connection()) as c, c:
             c.row_factory = sqlite3.Row
-            search_terms(c, ("u.user_name", "u.user_email", "o.name"), search, conditions, args)
+            filtering = search_terms(c, ("u.user_name", "u.user_email", "o.name"), search, conditions)
             base = f" FROM {p}Creator_users u LEFT JOIN {p}organizations o ON o.id=u.organization_id"
             where = " WHERE " + " AND ".join(conditions) if conditions else ""
             c.execute("BEGIN")
             overall = c.execute(f"SELECT COUNT(*) FROM {p}Creator_users "
                                 "WHERE COALESCE(auth_provider,'password')!='team'").fetchone()[0]
-            count = c.execute("SELECT COUNT(*)" + base + where, args).fetchone()[0] if where else overall
+            count, page, values = page_filter(c, base, where, args, "u.id", order, limit, offset, filtering)
             rows = c.execute(f"""
                 SELECT u.id, u.user_email AS email, u.user_name AS name, u.user_config, u.organization_id,
                        o.name AS org_name, o.slug AS org_slug, o.is_system, u.user_type, u.enabled,
                        COALESCE(r.role, 'member') AS organization_role, u.auth_provider, u.lti_user_id,
                        u.role, u.created_at
                 {base} LEFT JOIN {p}organization_roles r ON r.user_id=u.id AND r.organization_id=u.organization_id
-                {where} ORDER BY {order} LIMIT ? OFFSET ?
-            """, (*args, limit, offset)).fetchall()
+                {page}
+            """, values).fetchall()
         users = []
         for row in rows:
             user = dict(row)
@@ -5231,7 +5231,7 @@ class LambDatabaseManager:
     def _template_page(self, organization_id, email, shared_view, limit, offset,
                        search, is_shared, sort_by, sort_order):
         from contextlib import closing
-        from lamb.list_query import order_clause, search_slot, search_terms, window
+        from lamb.list_query import order_clause, page_filter, search_slot, search_terms, window
 
         # The existing Creator template picker requests up to 1000 items.
         window(limit, offset, maximum=1000)
@@ -5249,19 +5249,20 @@ class LambDatabaseManager:
             args.append(is_shared)
         with search_slot(search), closing(self.get_connection()) as c, c:
             c.row_factory = sqlite3.Row
-            search_terms(c, ("pt.name", "pt.description", "pt.system_prompt", "pt.prompt_template"),
-                         search, conditions, args)
+            filtering = search_terms(c, ("pt.name", "pt.description", "pt.system_prompt", "pt.prompt_template"),
+                         search, conditions)
             where = " WHERE " + " AND ".join(conditions)
             c.execute("BEGIN")
-            total = c.execute(f"SELECT COUNT(*) FROM {p}prompt_templates pt" + where, args).fetchone()[0]
+            base = f"FROM {p}prompt_templates pt"
+            total, page, values = page_filter(c, base, where, args, "pt.id", order, limit, offset, filtering)
             rows = c.execute(f"""
                 SELECT pt.id, pt.organization_id, pt.owner_email, pt.name, pt.description, pt.system_prompt,
                        pt.prompt_template, pt.is_shared, pt.metadata, pt.created_at, pt.updated_at,
                        cu.user_name AS owner_name
                 FROM {p}prompt_templates pt
                 LEFT JOIN {p}Creator_users cu ON pt.owner_email=cu.user_email
-                {where} ORDER BY {order} LIMIT ? OFFSET ?
-            """, (*args, limit, offset)).fetchall()
+                {page}
+            """, values).fetchall()
         return [dict(row, is_shared=bool(row["is_shared"]), is_owner=not shared_view,
                      metadata=json.loads(row["metadata"]) if row["metadata"] else {}) for row in rows], total
 
