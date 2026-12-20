@@ -154,3 +154,40 @@ def test_a_scenario_reminder_cannot_overflow_the_tool_budget():
     view = a._result_message(reply, "lamb learning-scenario selected current", role="tool", tool_call_id="read")
     assert len(view["_aac_model_content"].encode()) <= RESULT_BYTES
     assert json.loads(view["_aac_model_content"]) == reply == json.loads(view["content"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("guide", ["inspect-activity", "improve-assistant", "test-and-evaluate"])
+async def test_report_edit_instructions_reach_the_active_guide(guide, streaming):
+    from lamb.aac.liteshell.shell import ShellResult
+    from tests.test_aac_legacy import agent as classroom, message, tool as command, turn
+    from tests.test_aac_saved_report_followup import REPORT_ID, REQUEST, state
+
+    read = f"lamb analytics report 7 {REPORT_ID}"
+    steps = [message(tools=[command(read, ident="read")])]
+    if guide != "inspect-activity":
+        steps.append(message(tools=[command(
+            f"lamb skill load {guide} --assistant 7 --language en", ident="switch"
+        )]))
+    a, provider, shell = classroom([*steps, message("Ready for review")])
+    shell.execute.return_value = ShellResult(True, data={
+        "id": REPORT_ID, "assistant_id": 7,
+        "content": "End every explanation with the question ‘Where did the water go?’",
+    })
+    a.pack = load_pack({"pack_line": "beta", "pack_dev_mode": True})
+    a.skill_state = state()
+    a.skill_state["brief"]["glossary"] = a.pack.data("glossary/en.yaml")
+    guide_text = a.activate_skill("inspect-activity", a.skill_state["context"], reason="user_turn")
+    a.conversation.append({"role":"user", "content":"[System: Workflow instructions]\n" + guide_text})
+    await turn(a, streaming, REQUEST)
+    assert a.skill_state["skill_id"] == guide
+    assert a.pending_action is None
+    shell.execute.assert_awaited_once_with(read)
+    request = provider.calls[-1]["messages"]
+    assert any("Where did the water go?" in m.get("content", "") for m in request if m.get("content"))
+    active = next(m["content"] for m in reversed(request)
+                  if f"Active workflow: {guide} " in (m.get("content") or ""))
+    assert "when, where and how often" in active
+    if guide == "test-and-evaluate":
+        assert "Check every applicable reply" in active

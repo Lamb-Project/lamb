@@ -42,8 +42,8 @@
     "skills/create_assistant.md": "081b094162089afc4a8359c07afb00856ef3b5d17b37a456e7a58770437a03be",
     "skills/design_evaluator.md": "887bb4bc6d5395ee141be07603d80ac80ff83a886fdb540c91807e895ad529d3",
     "skills/explain_assistant.md": "4d76ff7e3ae05711c4b43cbc1905471ca32f96f87fe3ed62241e28ac299434ca",
-    "skills/improve_assistant.md": "9f6285a83ad3af27676e32f103eee45fc0bf86a8b3ba93e63bdd6240d6d99a94",
-    "skills/inspect_activity.md": "0d9f9cbaf85ee753f445f22daffbc5a1e473f87947f7c8c2a7c2ae31b64597ba",
+    "skills/improve_assistant.md": "37bacb64e0f75d5ebca84eb946e7b69c8d93e10880703ba29d5feb934c6a6c35",
+    "skills/inspect_activity.md": "7de52982539e898485c704d057b9e9a3cdf59a7a2f71512e5599472d424e980f",
     "skills/manage_knowledge_base.md": "947de25696530af38fcd7fa034296ea741fb69cc8c57082c584eaf100b39fe14",
     "skills/manage_learning_scenarios.md": "fabe8b31edbdcef52590317fd271e994756f4cad55f0b9adb24c13fbc3cf78a5",
     "skills/manage_notepads.md": "77446b8ad2fea59cf4feae9b8bfd721e9c72ad0968c4a5fd1c7e23a180228f84",
@@ -54,7 +54,7 @@
     "skills/moodle_forums.md": "d8180eb3edd95af944e1d0a925db5029b5b13d3c67375344cb4379ce70bdcb66",
     "skills/moodle_triage.md": "cd0c48c70ad810322127cbb50052d66c7557f12140438a224b9c3d3a1dc86edf",
     "skills/publish_assistant.md": "4d04076cc10252ebb91dd92223cbe23a09df1731e538fda62ef3129c77c13eda",
-    "skills/test_and_evaluate.md": "cf8890fc2a5385279ad38a2caa003f95f1050cd3684b7c159d81e115c432b53c",
+    "skills/test_and_evaluate.md": "06a3a9a4c3bcec1a2e5859f78c7119f39d155c26abfda033d031bac07d66e85f",
     "skills/test_lti_tools.md": "78fb349928b2859515b1fa948fbc5ba8be091ebfa44a7363681a1e342a4f76dc"
   },
   "skill_layers": {

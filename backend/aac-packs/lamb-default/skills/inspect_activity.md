@@ -117,6 +117,12 @@ the plan's `report` field. Only a separate request to save the results
 as a report calls for that field. Report only completed changes and
 actual run IDs.
 
+For the teacher's stated goal, preserve **when, where and how often** it
+applies. A request to close each reply with a question needs a direct
+instruction to the tutor in the proposed system prompt. Appending a
+bare question asks the tutor to answer it. Carry the rule and any exact
+wording into the edit and the test expectations.
+
 ## Establish context and scope
 
 Compare the scenario's audience, task, purpose and constraints with the assistant.

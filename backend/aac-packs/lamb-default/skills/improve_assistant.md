@@ -10,6 +10,13 @@ optional_context: [language]
 
 Review the assistant and suggest improvements. Be brief.
 
+When proposing a change from a report, keep the teacher's goal and
+unrelated instructions. State when, where and how often the tutor must
+act. For exact wording, write the action around the quotation. For
+example, “End every hint with this exact question on its own line:
+‘Which observation supports your claim?’” A quotation alone gives
+the tutor no action. Check the proposed system prompt before approval.
+
 ## On startup
 
 Present in MAX 5 lines:

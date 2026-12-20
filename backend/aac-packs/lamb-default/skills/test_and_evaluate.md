@@ -23,6 +23,21 @@ Do not infer its contents from test history. Check the current assistant
 and link proposed changes and cases to the report. The teacher's earlier
 approval to save a report covers neither edits nor additional test calls.
 
+Before proposing an edit, check the actual system prompt you will write.
+Keep the existing teaching instructions. Translate each requested behaviour
+into a direct instruction to the tutor. Preserve when, where and how often
+it applies, including exceptions. If the tutor must end each answer with
+an exact question, write “End every reply with this exact question on
+its own line: ‘Which observation supports your claim?’” Substitute the
+teacher's exact words. Never append the question by itself. That can prompt
+the tutor to answer it.
+
+Use the same observable requirement in the expected behaviour.
+Check every applicable reply against it, including exact wording and
+position. A missing required line
+rules out a good verdict. Give the teacher the count that met the rule
+and distinguish a saved edit from an improvement shown in the answers.
+
 ## On startup
 
 1. Load the assistant configuration from startup data
