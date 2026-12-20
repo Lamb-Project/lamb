@@ -14,6 +14,19 @@ ANALYSIS_READS = frozenset({'analytics.analysis-context', 'analytics.reports', '
 
 
 def authority(key, args, payload, *, options=None):
+    if key == 'rubric.get' and len(args) == 1:
+        from uuid import UUID
+
+        # The imported document can carry a different internal rubricId.
+        # Only the storage ID chosen for this exact read identifies its source.
+        data = payload.get('data') if payload.get('success') is True else None
+        try:
+            identity = str(UUID(str(args[0])))
+        except ValueError:
+            return None
+        if isinstance(data, dict) and data.get('rubric_id') == identity == args[0]:
+            return {'version': 1, 'resources': [{'kind': 'rubric', 'id': identity}]}
+        return None
     if key in SAFE_LOCAL:
         return {'version': 1, 'resources': []}
     kind = 'analysis' if key in ANALYSIS_READS else 'assistant' if key in ASSISTANT_READS else 'kb' if key in KB_READS else None
@@ -96,6 +109,30 @@ def _require_analysis_sources(auth, assistant_id, command, payload):
         raise PermissionError(denied) from None
 
 
+def _require_rubric(auth, resources, payload):
+    """Reuse the live rubric reader on every page, including a read after an edit."""
+    from lamb.auth_context import allows_organization_shares
+    from lamb.evaluaitor.rubric_database import RubricDatabaseManager
+
+    denied = 'This rubric is no longer available. Check the current rubric in Creator.'
+    saved = payload.get('data') if isinstance(payload, dict) and payload.get('success') is True else None
+    if not isinstance(saved, dict) or not saved.get('rubric_id'):
+        raise PermissionError(denied)
+    identity = saved['rubric_id']
+    if resources != [{'kind': 'rubric', 'id': identity}]:
+        raise PermissionError(denied)
+    email = auth.user['email']
+    org = auth.organization['id']
+    current = RubricDatabaseManager().get_rubric_by_id(identity, email)
+    if (not current or not saved.get('owner_email') or not saved.get('id')
+            or saved.get('organization_id') != org or current.get('organization_id') != org
+            or any(saved[field] != current.get(field) for field in ('id', 'rubric_id', 'owner_email'))):
+        raise PermissionError(denied)
+    if saved['owner_email'] != email and not (
+            allows_organization_shares(auth) and saved.get('is_public') == 1 and current.get('is_public') == 1):
+        raise PermissionError(denied)
+
+
 def require_current_authority(auth, origin, *, payload=None):
     key = origin['command']
     proof = origin.get('authority')
@@ -104,6 +141,8 @@ def require_current_authority(auth, origin, *, payload=None):
     resources = proof.get('resources')
     if not isinstance(resources, list) or len(resources) > 100:
         raise PermissionError('Saved result authority is unavailable')
+    if key == 'rubric.get':
+        return _require_rubric(auth, resources, payload)
     if key in SAFE_LOCAL and not resources:
         return
     expected = 'analysis' if key in ANALYSIS_READS else 'assistant' if key in ASSISTANT_READS else 'kb' if key in KB_READS else None

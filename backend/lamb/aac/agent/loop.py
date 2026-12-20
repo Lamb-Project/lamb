@@ -531,9 +531,9 @@ class AgentLoop(SkillRouting):
 
     async def _generate_agent_events(self, streaming: bool) -> AsyncIterator[dict | str]:
         """Shared legacy turn control; transport does not change tool semantics."""
-        from lamb.aac.turn_projection import plan
+        from lamb.aac.turn_projection import for_turn
 
-        projection = plan(self.conversation, self.skill_state)
+        projection = await for_turn(self.conversation, self.skill_state, self.shell)
         reduction_logged = False
         tool_rounds = 0
         announced_nudge = False  # at most one 'act or say what blocks you' follow-up per turn
