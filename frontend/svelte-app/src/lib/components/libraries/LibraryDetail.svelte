@@ -61,7 +61,7 @@
     /** @type {HTMLElement|null} */
     let deleteTrigger = $state(null);
 
-    let isOwner = $derived(!workspace?.support && !!library?.is_owner);
+    let isOwner = $derived.by(() => !workspace?.support && !!library?.is_owner);
 
     // --- Resilience plumbing (#352, M4-M7) ---
     // - isMounted prevents setState writes after the user navigates away
