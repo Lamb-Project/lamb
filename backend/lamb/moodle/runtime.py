@@ -4,7 +4,8 @@ from .secrets import TokenCipher
 from .cache import CourseCache
 from .scope import MoodleScope
 from .sync import sync_course
-from .writes import FORUM_WRITES, verify_forum_target, write_forum
+from .writes import FORUM_WRITES, verify_forum_target
+from .forum_delivery import deliver as deliver_forum
 from .reads import execute_read
 from .scoped_reads import SCOPED_READS, execute_scoped_read
 from .task_contract import task_specs
@@ -322,8 +323,8 @@ class MoodleRuntime:
             current=self.snapshot()
             if current['generation']!=snap['generation'] or current['policy']!=snap['policy']:
                 raise PermissionError('Moodle connection changed before write; nothing posted')
-            with MoodleHTTPClient(record['base_url'],token,functions=record.get('functions'), readonly=False) as client:
-                return write_forum(client,key,params)
+            with MoodleHTTPClient(record['base_url'],token,functions=record.get('functions'), readonly=False) as writer:
+                return deliver_forum(self, writer, record, key, params, client.checkpoint)
         cache=CourseCache(self.store.organization_id,self.store.owner_id,base_url=record['base_url'],
                           moodle_user_id=record['moodle_user_id'],root=self.cache_root)
         with MoodleHTTPClient(record['base_url'],token,functions=record.get('functions'), readonly=True) as client:

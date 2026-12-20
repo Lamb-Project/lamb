@@ -18,6 +18,10 @@ def function_names(rows):
     return sorted(set(names))
 
 
+class MoodleRefused(PermissionError):
+    """The enabled functions list or Moodle itself explicitly declined the request."""
+
+
 class MoodleHTTPClient(StandardClient):
     def __init__(self, *args, functions=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -29,18 +33,27 @@ class MoodleHTTPClient(StandardClient):
         if self.readonly and wsfunction not in READ_ALLOWLIST:
             return super().call(wsfunction, **params)
         if self.functions is not None and wsfunction not in self.functions:
-            raise PermissionError('This Moodle connection does not advertise the required API. '
+            raise MoodleRefused('This Moodle connection does not advertise the required API. '
                 'The information is unavailable, not empty. Do not retry with different IDs or dates. '
                 'If the site service has changed, reconnect to update its function list.')
         try:
-            return super().call(wsfunction, **params)
+            result = super().call(wsfunction, **params)
         except MoodleAPIError as error:
             if error.error_code in {'webservicenotavailable', 'servicenotavailable'}:
-                raise PermissionError('This Moodle connection cannot provide the requested API. '
+                raise MoodleRefused('This Moodle connection cannot provide the requested API. '
                     'The information is unavailable, not empty. Do not retry the same operation '
                     'with different IDs or dates; the site administrator may need to enable the standard service.') from None
             if error.error_code in {'accessexception', 'nopermissions'}:
-                raise PermissionError('Moodle denied permission for this operation for the connected account. '
+                raise MoodleRefused('Moodle denied permission for this operation for the connected account. '
                     'No conclusion about missing activity or data can be drawn. '
                     'Do not retry with guessed IDs or another date range.') from None
             raise
+        # ForumService converts IDs to int, accepting True and truncating
+        # floats. A malformed response is not a receipt for a published post.
+        field = {"mod_forum_add_discussion": "discussionid",
+                 "mod_forum_add_discussion_post": "postid"}.get(wsfunction)
+        if field:
+            ack = result.get(field) if isinstance(result, dict) else None
+            if type(ack) is not int and not (isinstance(ack, str) and re.fullmatch(r"[0-9]+", ack)):
+                raise ValueError("Missing or unreadable Moodle forum acknowledgement")
+        return result

@@ -12,6 +12,7 @@ from pathlib import Path
 import time
 
 from lamb.private_storage import data_root, file_lock, read_json, atomic_json, sync_directory, private_directory
+from lamb.moodle import forum_records
 from lamb.moodle.import_store import ImportStore, MAX_OWNER_BYTES, MAX_RECORDS, CATEGORIES
 
 logger = logging.getLogger(__name__)
@@ -64,7 +65,9 @@ class OwnerStorage:
             'charts': (self.moodle / 'charts' / str(self.org) / str(self.owner), 100 * 128 * 1024, 'durable; no automatic expiry'),
             'course_cache': (self.tasks / 'course-cache', None, 'rebuildable; retained until explicit source refresh'),
         }
-        inventory = {}
+        inventory = {
+            'forum_outcomes': forum_records.inventory(forum_records.folder(self.moodle, self.org, self.owner))
+        }
         for name, (folder, cap, policy) in stores.items():
             with file_lock(folder, blocking=False):
                 entries = files(folder)
@@ -150,7 +153,11 @@ class OwnerStorage:
         # file after a crash. Only their own writer prefix expires. Saved
         # snapshots, deletion markers and the course cache have no such TTL.
         charts = self.moodle / 'charts' / str(self.org) / str(self.owner)
-        for folder, pattern in ((self.tasks / 'course-cache', '.write-*'), (charts, '.pending-*')):
+        # A pending forum outcome is durable even if the teacher is inactive.
+        # Only a staged atomic write is eligible for the existing cleanup rule.
+        outcomes = forum_records.folder(self.moodle, self.org, self.owner)
+        for folder, pattern in ((self.tasks / 'course-cache', '.write-*'), (charts, '.pending-*'),
+                                (outcomes, '.pending-*')):
             if folder.exists():
                 with file_lock(folder, blocking=False):
                     temporaries(folder, (pattern,))
@@ -233,7 +240,8 @@ class OwnerStorage:
 
 def owners(root):
     """Streaming discovery; never follow links or walk arbitrary document trees."""
-    for base in (root / 'aac_results', root / 'moodle', root / 'moodle' / 'imports', root / 'moodle' / 'charts'):
+    for base in (root / 'aac_results', root / 'moodle', root / 'moodle' / 'imports',
+                 root / 'moodle' / 'charts', root / 'moodle' / forum_records.DIRECTORY):
         if not base.exists():
             continue
         if base.is_symlink():

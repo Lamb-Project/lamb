@@ -14,6 +14,8 @@ The limits of 160 requests and 90 seconds per step, 12 steps, 1,920 requests, 2,
 
 A command verifies current enrolment and instructor roles. Role evidence lasts only within that command. Moodle's [course-profile service](https://github.com/moodle/moodle/blob/MOODLE_405_STABLE/user/externallib.php#L944-L988) indexes course IDs by user ID, so a teacher's roles across courses are verified individually. A fresh check excludes courses without an instructor role.
 
+If checking the courses leaves no time or requests to advance the search, LAMB keeps the same result ID and explains why in `moodle runs`. You can retry that ID when Moodle is faster. A retry checks the roles again. Requests already spent still count toward the total. For a persistently slow site, run smaller checks such as `moodle news --course 12 --course 34 --month 2026-09` with the original dates and time zone. Each new check covers only the selected courses.
+
 A previously released mixed-course result is immutable. If any retained course loses instructor access, LAMB withholds the whole result, including previews, continuations and evidence. Start a new check for the courses you still teach. An incomplete access check cannot release prior text. After a temporary failure, retry the same handle. A connection change invalidates access to the prior connection's handles.
 
 LAMB persists the previous cursor transition and reserves the next request together, before contacting Moodle. A crash or Stop may charge an unused request. An interrupted read may be repeated after recovery. Retained post IDs are unique. Stop is checked again after a checkpoint and before a remote request. Publication saves the final cursor separately from the immutable result.
@@ -22,7 +24,7 @@ Continuation version 2 uses [Moodle creation order](https://github.com/moodle/mo
 
 ## Reproducing the checks
 
-From the backend test environment, run `python -m pytest -q tests/test_moodle_forum_progress.py tests/test_moodle_tasks.py tests/test_moodle_resume.py tests/test_moodle_review_regressions.py`. These tests use independent synthetic course and post inventories, verify exact post IDs and check actual request counts. The fixture thresholds describe those inputs. A Moodle server can respond differently.
+From the backend test environment, run `python -m pytest -q tests/test_moodle_forum_progress.py tests/test_moodle_tasks.py tests/test_moodle_resume.py tests/test_moodle_review_regressions.py tests/test_moodle_slow_courses.py`. These tests use independent synthetic course and post inventories, verify exact post IDs and check actual request counts. The fixture thresholds describe those inputs. A Moodle server can respond differently.
 
 
 ## Verifying a reply
@@ -31,6 +33,14 @@ First select your instructor course using `moodle course get COURSE_ID`. Read th
 
 The regular command `moodle forum reply --post-id POST_ID --message "Reply text"` works for a known parent or an opening post located within the bounded list. Use the actual post ID. The discussion ID identifies the thread. After reopening a session you can supply `--forum-id FORUM_ID --discussion-id DISCUSSION_ID` and optionally `--discussion-page PAGE`. An unknown nested post requires a thread read or explicit coordinates.
 
-LAMB retains up to 256 recent post and discussion locations of each kind per session. A location contains only IDs and an optional page. Each attempt checks current permissions and the course inventory, searches at most eight pages of discussion metadata, opens one matching thread and checks the discussion and forum again before the approved write. This allows up to 14 read requests for verification. A timeout, moved discussion, missing parent or revoked capability prevents posting. Inspect the result of an interrupted write before requesting any retry.
+LAMB retains up to 256 recent post and discussion locations of each kind per session. A location contains only IDs and an optional page. Each attempt checks current permissions and the course inventory, searches at most eight pages of discussion metadata, opens one matching thread and checks the discussion and forum again before the approved write. This allows up to 14 read requests for verification. If verification times out, the discussion has moved, the parent is missing or your role has changed, LAMB stops before sending.
 
-Run `python -m pytest -q tests/test_moodle_forum_targets.py tests/test_moodle_writes.py` to check this contract.
+## When Moodle may already have published a message
+
+If LEGATUS cannot confirm delivery, open the forum in Moodle and look for the post. Wait for any in-flight request to finish. If the post exists, leave it there. If you have checked that the post is missing, publish it directly in Moodle. Do not approve the request again or ask LEGATUS to reword it.
+
+Moodle can publish a post even when LAMB receives a timeout or an unreadable response. Before sending, LAMB saves a timestamp and a fingerprint of the account, site, course, target and message in private storage for that Creator. It saves no text in that record. While the outcome is uncertain, LAMB blocks the same message to the same target, including after a restart or reconnection. A positive Moodle acknowledgement or a definite refusal clears the reservation. There is no automatic expiration or resend. Changing the text or using a different Creator account can produce another post. This check cannot establish what Moodle saved.
+
+The existing private storage inventory counts pending outcomes under `forum_outcomes`. It returns sizes and counts without exposing the message or its fingerprint. Routine cleanup can reclaim abandoned temporary files after an hour. It preserves pending outcomes. After restoring a backup, check Moodle for any posts that may have been sent after the snapshot. A restored school cannot know about those later submissions.
+
+Run `python -m pytest -q tests/test_moodle_forum_targets.py tests/test_moodle_writes.py tests/test_moodle_forum_delivery.py tests/test_moodle_forum_recovery.py` to check this contract.

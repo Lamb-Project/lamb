@@ -18,6 +18,22 @@ RESTART_NOTICE = ('The forum cursor format changed. Existing evidence is still a
                   'Start a new news check to continue with the new format.')
 
 
+NO_PROGRESS = (
+    "Course checks used the available time or requests before the forum search advanced. "
+    "Keep the same result ID and retry when Moodle responds faster, or start a smaller "
+    "news check with --course for each selected course and the same dates."
+)
+
+
+def _position(state):
+    """Compare traversal progress without retaining or hashing any source text."""
+    cursor = state['cursor'] or {}
+    return (state['initialized'], state['course_index'], state['forum_index'],
+            state['forums_seen'], state['discussions_seen'], len(state['snapshot']['posts']),
+            cursor.get('phase'), cursor.get('page'), cursor.get('verify_page'),
+            cursor.get('index'), cursor.get('post_index'))
+
+
 def needs_restart(run):
     state = run['state']
     return state.get('cursor_version') != CURSOR_VERSION and (not state['done'] or run['working'] is not None)
@@ -104,6 +120,7 @@ class RunStore:
             items.append({'run_id': run['id'], 'result_id': run['last_result'],
                 'started_at': state['snapshot']['as_of'], 'finished': state['done'] and run['working'] is None,
                 'steps_used': state['steps'],
+                **({'notice': NO_PROGRESS} if state.get('stop_reason') == 'course_checks_only' else {}),
                 **({'restart_required': True,'notice':RESTART_NOTICE} if needs_restart(run) else {}),
                 'continue_command': None if needs_restart(run) or (state['done'] and run['working'] is None) else f"moodle continue {run['last_result']}"})
         return {'runs': sorted(items, key=lambda r: r['started_at'], reverse=True),
@@ -163,6 +180,7 @@ class RunStore:
             # One atomic checkpoint immediately before each remote request records both
             # the previous transition and the request charge. Local cursor transitions
             # need no extra fsync. Publishing, pausing and Stop persist the final transition.
+            start_position = _position(state)
             checked = False
             def authorized():
                 nonlocal checked
@@ -187,7 +205,17 @@ class RunStore:
                     state['stop_reason'] = reason
                     self.save(run)
                     raise PermissionError('Could not verify access to every retained course. '
-                                          'Result withheld. Retry the current handle or start a smaller check.') from None
+                                          'Result withheld. Retry the current handle or start a smaller '
+                                          'check with --course for each selected course.') from None
+                if (checked and state['initialized'] and reason == 'request_or_time_limit'
+                        and not state['done'] and _position(state) == start_position):
+                    # Do not publish a second copy, spend another step on retry
+                    # or forget the calls already charged. Recheck all roles on
+                    # the next attempt, just as after a worker interruption.
+                    state['stop_reason'] = 'course_checks_only'
+                    self.save(run)
+                    client.checkpoint()
+                    raise ValueError(NO_PROGRESS) from None
             except TaskCancelled:
                 reason = None if state['done'] else 'interrupted'
                 if state['steps'] >= MAX_STEPS: state['done'] = True
