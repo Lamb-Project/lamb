@@ -82,8 +82,8 @@ if not OPENAI_MODEL:
 
 # Frontend Runtime Configuration
 LAMB_FRONTEND_BASE_URL = os.getenv('LAMB_FRONTEND_BASE_URL', '/creator')
-LAMB_FRONTEND_LAMB_SERVER = os.getenv(
-    'LAMB_FRONTEND_LAMB_SERVER') or LAMB_WEB_HOST or 'http://localhost:9099'
+# None follows Creator's prefix. An explicit empty string selects the browser's origin.
+LAMB_FRONTEND_LAMB_SERVER = os.getenv('LAMB_FRONTEND_LAMB_SERVER')
 LAMB_ENABLE_DEBUG = _env_bool('LAMB_ENABLE_DEBUG', False)
 # End users (accounts of type end_user) sign in with a password and chat outside any LMS. Off by
 # default: LAMB admits LTI users, LTI creators and the administrator (access design of 13 December
@@ -164,20 +164,9 @@ if not LAMB_ADMIN_EMAIL:
 LAMB_ADMIN_PASSWORD = os.getenv('LAMB_ADMIN_PASSWORD')
 if not LAMB_ADMIN_PASSWORD:
     raise ValueError("LAMB_ADMIN_PASSWORD environment variable is required")
-# The start-up refusal of published secrets covered tokens and keys and stopped short of the
-# administrator's password, which the setup script and the installation guide print as a default
-# (review of 13 December 2026).
-PUBLISHED_ADMIN_PASSWORDS = {"admin", "lamb", "password", "changeme", "change-me", "secret",
-                             "admin123", "administrator", "0p3n-w3bu!"}
 if LAMB_ENVIRONMENT == "production":
-    from lamb.lti_security import PUBLIC_EXAMPLE_SECRETS as _published
-    _candidate = LAMB_ADMIN_PASSWORD.strip().lower()
-    if (len(LAMB_ADMIN_PASSWORD) < 12 or _candidate in PUBLISHED_ADMIN_PASSWORDS or _candidate in _published
-            or _candidate == (LAMB_ADMIN_EMAIL or "").strip().lower()):
-        raise ValueError(
-            "Production requires a LAMB_ADMIN_PASSWORD of 12 characters or more that is not a published "
-            "default. Generate one with openssl rand -base64 18."
-        )
+    from lamb.admin_password import validate_production_password
+    validate_production_password(LAMB_ADMIN_PASSWORD, LAMB_ADMIN_EMAIL)
 
 # Google Gemini Image Generation Configuration
 # GEMINI_MODELS: Comma-separated list of available Gemini image generation models

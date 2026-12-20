@@ -105,6 +105,43 @@ class Installation(unittest.TestCase):
         setup.install_file(self.env, setup.render((ROOT / ".env.next.example").read_text(), data))
         return self.compose()
 
+    def test_documented_browser_and_notepad_settings_reach_the_application(self):
+        self.assertEqual(self.run_setup().returncode, 0)
+        changes = {
+            "LAMB_PUBLIC_BASE_URL": "https://school.example.test",
+            "LAMB_FRONTEND_BASE_URL": "/creator",
+            "LAMB_FRONTEND_LAMB_SERVER": "https://school.example.test",
+            "LAMB_ENABLE_DEBUG": "true",
+            "LAMB_NOTEPAD_MAX_PAGES": "29",
+            "LAMB_NOTEPAD_MAX_PAGE_TOKENS": "732",
+        }
+        with self.env.open("a") as out:
+            for name, value in changes.items():
+                print(name + "=" + value, file=out)
+            print("SETUP_ONLY_OPTION=not-an-application-setting", file=out)
+        environment = self.compose()["lamb"]["environment"]
+        self.assertEqual(changes, {k: environment.get(k) for k in changes})
+        self.assertNotIn("SETUP_ONLY_OPTION", environment)
+
+    def test_production_validation_happens_before_writing_the_file(self):
+        args = argparse.Namespace(defaults=False, production=True, port=None,
+                                  url="https://school.example.test", admin_email="staff@example.test")
+        for value in ("too short", "CHANGE_ME_strong_admin_password", args.admin_email.upper(), " " * 13):
+            with self.subTest(kind=value[:3]), patch("builtins.input", side_effect=["Instructor", "later"]), \
+                    patch.object(setup.getpass, "getpass", side_effect=[value, value, ""]):
+                with self.assertRaisesRegex(ValueError, "administrator password"):
+                    setup.configure(args)
+                self.assertFalse(self.env.exists())
+
+    def test_blank_production_password_generates_a_usable_value(self):
+        args = argparse.Namespace(defaults=False, production=True, port=None,
+                                  url="https://school.example.test", admin_email="staff@example.test")
+        with patch("builtins.input", side_effect=["Instructor", "later"]), \
+                patch.object(setup.getpass, "getpass", side_effect=["", ""]):
+            first = setup.configure(args)
+        self.assertGreaterEqual(len(first["LAMB_ADMIN_PASSWORD"]), 12)
+        self.assertNotIn("CHANGE_ME", first["LAMB_ADMIN_PASSWORD"])
+
     def test_literal_values_openai(self):
         password = "a$BC #It's from a test"
         token = "local-$UNSET-key"

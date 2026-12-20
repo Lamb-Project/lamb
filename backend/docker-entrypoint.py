@@ -15,13 +15,13 @@ import config
 _STRING = r"""(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")"""
 _SETTING = re.compile(
     rf"""//[^\r\n]* | /\*[\s\S]*?\*/
-         | (?P<name>{_STRING}|[A-Za-z_$][\w$]*) \s*:\s* (?P<value>{_STRING}|true\b|false\b)
+         | (?P<name>{_STRING}|[A-Za-z_$][\w$]*) \s*:\s* (?P<value>{_STRING}|true\b|false\b|null\b)
          | {_STRING}""",
     re.VERBOSE,
 )
 
 
-def replace_setting(text: str, key: str, value: str | bool) -> tuple[str, int]:
+def replace_setting(text: str, key: str, value: str | bool | None) -> tuple[str, int]:
     for match in _SETTING.finditer(text):
         name = match["name"]
         if not name or name.strip("'\"") != key:

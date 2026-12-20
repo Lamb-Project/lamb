@@ -59,6 +59,8 @@ def test_production_starts_with_strong_distinct_secrets():
 
 
 @pytest.mark.parametrize("change,message", [
+    ({"LAMB_ADMIN_PASSWORD": "CHANGE_ME_strong_admin_password"}, "LAMB_ADMIN_PASSWORD"),
+    ({"LAMB_ADMIN_PASSWORD": "e" * 73}, "LAMB_ADMIN_PASSWORD"),
     ({"LAMB_JWT_SECRET": None}, "strong LAMB_JWT_SECRET"),
     ({"LAMB_JWT_SECRET": "short"}, "strong LAMB_JWT_SECRET"),
     ({"LAMB_JWT_SECRET": "a" * 40}, "strong LAMB_JWT_SECRET"),
