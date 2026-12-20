@@ -1,7 +1,7 @@
 """Read-only, organization-scoped Team directory. Never resolve a workspace here."""
 from fastapi import HTTPException
 
-from lamb.list_query import page_data, search_slot, search_terms, window
+from lamb.list_query import page_data, page_filter, search_slot, search_terms, window
 from lamb.teams.service import connection
 
 
@@ -11,15 +11,16 @@ def list_teams(db, organization_id, *, search, limit, offset):
         c.execute("BEGIN")
         conditions = ["t.organization_id=?"]
         values = [organization_id]
-        search_terms(c, ["t.name"], search, conditions, values)
-        scope = f"FROM {p}creator_teams t WHERE " + " AND ".join(conditions)
-        total = c.execute("SELECT COUNT(*) " + scope, values).fetchone()[0]
+        filtering = search_terms(c, ["t.name"], search, conditions)
+        source = f"FROM {p}creator_teams t"
+        total, page, params = page_filter(c, source, "WHERE " + " AND ".join(conditions), values,
+                                          "t.id", "t.name COLLATE NOCASE, t.id", limit, offset, filtering)
         rows = c.execute(f"""
             SELECT t.id AS team_id, t.name,
                    (SELECT COUNT(*) FROM {p}team_members m
                     WHERE m.team_id=t.id AND m.removed_at IS NULL) AS member_count
-            {scope} ORDER BY t.name COLLATE NOCASE, t.id LIMIT ? OFFSET ?
-        """, [*values, limit, offset])
+            {source} {page}
+        """, params)
         return page_data([dict(row) for row in rows], total, limit, offset, {"search": search}, "name", "asc")
 
 

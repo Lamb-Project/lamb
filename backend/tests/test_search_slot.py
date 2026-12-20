@@ -40,11 +40,14 @@ def test_search_slot_is_shared_by_the_count_and_page(place, monkeypatch):
         ):
             observed.clear()
             query()
-            statements = [(sql, locked) for sql, locked in observed if sql.strip().startswith("SELECT")]
+            statements = [(sql, locked) for sql, locked in observed if sql.strip().startswith(("SELECT", "CREATE TEMP TABLE"))]
             assert len(statements) >= 2
             assert all(locked == bool(search and search.strip()) for _, locked in statements)
             if search and search.strip():
-                assert sum("lamb_fold(" in sql for sql, _ in statements) == 2
+                assert sum("lamb_match_" in sql for sql, _ in statements) == 1
+                assert sum("FROM temp.list_hit" in sql for sql, _ in statements) == 2
+            else:
+                assert all("list_hit" not in sql for sql, _ in statements)
             assert not list_query._search_lock.locked()
 
 

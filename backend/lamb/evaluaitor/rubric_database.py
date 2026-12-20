@@ -156,7 +156,7 @@ class RubricDatabaseManager:
         one in the same organization. Gallery membership alone grants no extra access.
         """
         from contextlib import closing
-        from lamb.list_query import order_clause, search_slot, search_terms, window
+        from lamb.list_query import order_clause, page_filter, search_slot, search_terms, window
 
         window(limit, offset, maximum=200)
         if not owner_email or not organization_id:
@@ -164,8 +164,9 @@ class RubricDatabaseManager:
         table = self.db_manager.table_prefix
         projection = ("SELECT r.rubric_id, r.title, r.description, r.is_public, r.is_showcase,"
                       " r.owner_email=? AS is_mine")
-        scope = (f" FROM {table}rubrics r JOIN {table}organizations o ON o.id=r.organization_id"
-                 " WHERE (r.owner_email=? OR (r.organization_id=? AND r.is_public=1))")
+        source = f" FROM {table}rubrics r JOIN {table}organizations o ON o.id=r.organization_id "
+        where = " WHERE (r.owner_email=? OR (r.organization_id=? AND r.is_public=1))"
+        scope = source + where
         scope_args = (owner_email, organization_id if include_organization else None)
         order = order_clause({"name": "r.title COLLATE NOCASE", "created_at": "r.created_at",
                               "updated_at": "r.updated_at"}, sort_by, sort_order, "r.id")
@@ -176,12 +177,11 @@ class RubricDatabaseManager:
         with search_slot(search), closing(self.db_manager.get_connection()) as c, c:
             c.row_factory = sqlite3.Row
             conditions, args = [], list(scope_args)
-            search_terms(c, ("r.title", "r.description"), search, conditions, args)
-            filtered = scope + "".join(" AND " + term for term in conditions)
+            filtering = search_terms(c, ("r.title", "r.description"), search, conditions)
+            clause = where + "".join(" AND " + term for term in conditions)
             c.execute("BEGIN")
-            total = c.execute("SELECT COUNT(*)" + filtered, args).fetchone()[0]
-            rows = c.execute(projection + filtered + " ORDER BY " + order + " LIMIT ? OFFSET ?",
-                             (owner_email, *args, limit, offset)).fetchall()
+            total, page, values = page_filter(c, source, clause, args, "r.id", order, limit, offset, filtering)
+            rows = c.execute(projection + source + page, (owner_email, *values)).fetchall()
             selected = None
             if selected_id:
                 # The saved choice can be outside the current page or search.
@@ -194,7 +194,7 @@ class RubricDatabaseManager:
                     limit=10, offset=0, filters=None, sort_by=None, sort_order="desc"):
         """Read a filtered page and its total in the same owner or public scope."""
         from contextlib import closing
-        from lamb.list_query import order_clause, search_slot, search_terms, window
+        from lamb.list_query import order_clause, page_filter, search_slot, search_terms, window
 
         # The assistant picker allows 200 items. Ordinary pages allow 100.
         window(limit, offset, maximum=200)
@@ -223,16 +223,15 @@ class RubricDatabaseManager:
         terms = (filters.get(k) for k in ("search", "subject", "grade_level"))
         with search_slot(*terms), closing(self.db_manager.get_connection()) as c, c:
             c.row_factory = sqlite3.Row
-            search_terms(c, ("r.title", "r.description"), filters.get("search"), conditions, args)
+            filtering = search_terms(c, ("r.title", "r.description"), filters.get("search"), conditions)
             for key, path in (("subject", "subject"), ("grade_level", "gradeLevel")):
-                search_terms(c, (f"json_extract(r.rubric_data, '$.metadata.{path}')",),
-                             filters.get(key), conditions, args)
-            scope = (f" FROM {p}rubrics r JOIN {p}organizations o ON o.id=r.organization_id WHERE "
-                     + " AND ".join(conditions))
+                column = f"json_extract(r.rubric_data, '$.metadata.{path}')"
+                filtering |= search_terms(c, (column,), filters.get(key), conditions)
+            source = f" FROM {p}rubrics r JOIN {p}organizations o ON o.id=r.organization_id "
+            where = "WHERE " + " AND ".join(conditions)
             c.execute("BEGIN")
-            total = c.execute("SELECT COUNT(*)" + scope, args).fetchone()[0]
-            rows = c.execute("SELECT r.*, o.slug AS organization_slug" + scope +
-                             " ORDER BY " + order + " LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
+            total, page, values = page_filter(c, source, where, args, "r.id", order, limit, offset, filtering)
+            rows = c.execute("SELECT r.*, o.slug AS organization_slug" + source + page, values).fetchall()
         return [dict(row, rubric_data=json.loads(row["rubric_data"])) for row in rows], total
 
     def get_rubrics_by_owner(self, owner_email: str, limit: int = 10, offset: int = 0, filters: dict = None) -> list[dict]:
