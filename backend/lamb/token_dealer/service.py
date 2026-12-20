@@ -38,7 +38,7 @@ def user_ref(organization_id, lms_user_id):
 
 def desired_state(activity, key, now):
     """'open' or 'closed': what the proxy should do with this key now."""
-    if key['status'] != 'active' or activity['status'] != 'active':
+    if key['status'] != 'active' or activity['status'] != 'active' or activity.get('invalid_controls'):
         return 'closed'
     return 'open' if sched.is_open(activity['schedule'], activity['override'], now) else 'closed'
 
@@ -129,6 +129,9 @@ def reconcile_key(store, client_for, activity, key, applied, now, out, used=None
         live = store.sync_target(key['id'])
         if not live or live['proxy_token'] != key['proxy_token']:
             return
+        if activity['status'] != 'active' and live['status'] == 'active':
+            # Next cycle will include the current allowance and any earlier usage.
+            return
         # A new policy can change how previous usage must be counted. Its
         # own reconciliation has the corresponding ledger and interval data.
         if (live['total_tokens'], live['slot_tokens']) != (activity['total_tokens'], activity['slot_tokens']):
@@ -144,6 +147,10 @@ def reconcile_key(store, client_for, activity, key, applied, now, out, used=None
 
 
 def _pending(store, activity, key, applied, now, used, slot_used, policy_revision):
+    if activity['status'] != 'active':
+        # Closing a class must not need a readable timetable, changes to
+        # the allowance or acknowledgement of a pending policy update.
+        return None if applied == 'closed' else ('closed', key['expires_at'], None, None, None)
     want = desired_state(activity, key, now)
     expires_at = sched.expiry(activity)
     new_budget = None
@@ -158,8 +165,6 @@ def _pending(store, activity, key, applied, now, used, slot_used, policy_revisio
     exhausted, new_slot = slot_update(store, activity, key, now, slot_used)
     if exhausted:
         want = 'closed'
-    if activity['status'] != 'active':
-        policy_revision = None
     if want == applied and key['expires_at'] == expires_at and not new_budget and not new_slot and not policy_revision:
         return
     return want, expires_at, new_budget, new_slot, policy_revision
@@ -326,7 +331,8 @@ class TokenDealerService:
             interval_changed = slot_tokens and existing.get('slot_minutes') != settings.slot_minutes
             changed = bool(interval_changed or (existing['slot_tokens'], existing['total_tokens'], existing['models'])
                            != (slot_tokens, total_tokens, models))
-            self.store.update_activity(activity_id, sync_key_policy=changed, **fields)
+            self.store.update_activity(activity_id, sync_key_policy=changed,
+                                       repair_controls=existing.get('invalid_controls', False), **fields)
             if changed or existing['schedule'] != schedule or self.store.pending_policies(activity_id):
                 self.apply_now(activity_id)
         return activity_id, self.warnings(activity_id)
@@ -336,6 +342,11 @@ class TokenDealerService:
         keys = self.store.list_keys(activity_id=activity_id)
         w = pool_sizing_warning(a['pool_tokens'], a['slot_tokens'], len(keys))
         warnings = [w] if w else []
+        if a.get('invalid_controls'):
+            warnings.append('Check the timetable and models. LAMB cannot read the saved settings. '
+                            'The activity owner must choose the models, hours and time zone again. '
+                            'The new timetable replaces Open now. A manual closure stays in force. '
+                            'Existing keys may still work until the gateway confirms closure.')
         if any(is_revoking(k) for k in keys):
             warnings.append('Revocation pending. The gateway may still accept the affected key. '
                             'The worker will retry. Reopen this activity to check.')
@@ -363,10 +374,15 @@ class TokenDealerService:
             return out
         now = now or datetime.now(timezone.utc)
         client_for = cache(self.client_for)
-        prior = prior_spend(self.store, self.ledger, activity_id) if a['total_tokens'] else {}
-        if a['slot_tokens'] and not a.get('slot_minutes'):
-            a['slot_minutes'] = self.settings_for(a['organization_id']).slot_minutes
-        carried = prior_in_slot(self.store, self.ledger, a, now)
+        prior, carried = {}, {}
+        if a.get('invalid_controls'):
+            a['status'] = 'unavailable'
+        if a['status'] == 'active':
+            if a['total_tokens']:
+                prior = prior_spend(self.store, self.ledger, activity_id)
+            if a['slot_tokens'] and not a.get('slot_minutes'):
+                a['slot_minutes'] = self.settings_for(a['organization_id']).slot_minutes
+            carried = prior_in_slot(self.store, self.ledger, a, now)
         for k in self.store.list_keys(activity_id=activity_id):
             if is_revoking(k) or (key_ids is not None and k['id'] not in key_ids):
                 continue
@@ -394,6 +410,8 @@ class TokenDealerService:
         a = self.store.get_activity(activity_id)
         if a is None or a['status'] != 'active':
             raise SettingsError('this activity is not active')
+        if a.get('invalid_controls'):
+            raise SettingsError('Ask your instructor to check the timetable and models before taking a key.')
         latest = self.store.get_latest_key(activity_id, lms_user_id)
         if needs_restoration(latest):
             raise SettingsError('Your instructor revoked this key. Ask them to restore access to this activity.')
@@ -436,6 +454,10 @@ class TokenDealerService:
             if not is_open:
                 client.block_key(k['token'])
             if old:
+                # A lost acknowledgement can mean the block took effect.
+                # Force the next reconciliation to consult the teacher's
+                # current controls, even after a process restart.
+                self.store.start_transition(f"key:{old['id']}", 'closed')
                 client.block_key(old['proxy_token'])
                 frozen = True
                 _freeze_balance(self.ledger, client, old)

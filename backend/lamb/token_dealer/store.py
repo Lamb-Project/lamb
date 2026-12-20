@@ -15,6 +15,8 @@ from functools import cached_property
 from pathlib import Path
 from threading import Lock, local
 
+from . import schedule as timetable
+
 ACTIVITY_FIELDS = ('resource_link_id', 'organization_id', 'context_id', 'context_title', 'activity_name',
                    'owner_email', 'owner_name', 'models_json', 'pool_tokens', 'slot_tokens', 'total_tokens',
                    'schedule_json', 'override', 'status', 'proxy_team_id')
@@ -32,10 +34,29 @@ def needs_restoration(key):
     return bool(key and key['status'] == 'revoked' and key['status_reason'] == 'instructor')
 
 
+def _controls(raw_schedule, raw_models, override):
+    """Parse once per class for the batch, then again before a gateway change."""
+    try:
+        schedule = json.loads(raw_schedule)
+        minutes = schedule.pop('slot_minutes', None)
+        if minutes is not None and (type(minutes) is not int or minutes <= 0):
+            raise ValueError
+        timetable.validate(schedule, minutes or 1)
+        models = json.loads(raw_models)
+        if (override not in timetable.OVERRIDES or not isinstance(models, list)
+                or not models or not all(isinstance(item, str) and item.strip() for item in models)):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+        # Do not infer an always-open class from unreadable controls.
+        return dict(status='unavailable', invalid_controls=True, schedule={}, models=[], slot_minutes=None)
+    return dict(schedule=schedule, models=models, slot_minutes=minutes)
+
+
 class TokenDealerStore:
-    def __init__(self, db):
+    def __init__(self, db, *, require_lti=False):
         self.db = db
         self.tp = db.table_prefix
+        self.require_lti = require_lti
         self._holding = local()
 
     def _conn(self):
@@ -74,11 +95,20 @@ class TokenDealerStore:
             finally:
                 self._holding.stripes = held
 
+    @property
+    def _active(self):
+        """SQL for an activity aliased as a. Standalone stores have no course table."""
+        if not self.require_lti:
+            return "a.status='active'"
+        return ("a.status='active' AND EXISTS ("
+                f"SELECT 1 FROM {self.tp}lti_activities l WHERE l.resource_link_id=a.resource_link_id "
+                "AND l.organization_id=a.organization_id AND l.activity_type='llm_access' AND l.status='active')")
+
     def sync_target(self, key_id):
         """Read the current controls and the last reply together, under key_sync."""
         with closing(self._conn()) as c:
             row = c.execute(
-                f"SELECT a.*, k.status AS key_status, k.proxy_token, k.expires_at, s.applied, "
+                f"SELECT a.*, ({self._active}) AS available, k.status AS key_status, k.proxy_token, k.expires_at, s.applied, "
                 f"p.desired AS policy_revision FROM {self.tp}token_dealer_keys k "
                 f"JOIN {self.tp}token_dealer_activities a ON a.id=k.activity_id "
                 f"LEFT JOIN {self.tp}token_dealer_sync_state s ON s.object='key:' || k.id "
@@ -86,7 +116,13 @@ class TokenDealerStore:
                 "AND p.desired IS NOT p.applied "
                 "WHERE k.id=? AND k.status IN ('active', 'blocked') "
                 "AND COALESCE(k.status_reason,'') NOT LIKE 'revoking:%'", (key_id,)).fetchone()
-        return self._activity(row)
+        if row is None:
+            return None
+        activity = dict(row)
+        if not activity.pop('available'):
+            activity['status'] = 'unavailable'
+        activity.update(_controls(activity.pop('schedule_json'), activity.pop('models_json'), activity['override']))
+        return activity
 
     def start_transition(self, obj, desired):
         """A lost reply or a restart leaves the previous gateway state uncertain."""
@@ -100,9 +136,11 @@ class TokenDealerStore:
         if row is None:
             return None
         a = dict(row)
-        a['models'] = json.loads(a.pop('models_json') or '[]')
-        a['schedule'] = json.loads(a.pop('schedule_json') or '{}')
-        a['slot_minutes'] = a['schedule'].pop('slot_minutes', None)
+        controls = _controls(a.pop('schedule_json'), a.pop('models_json'), a['override'])
+        # The owner must still be able to repair an active class. Retain the
+        # actual lifecycle status for management and allowance accounting.
+        controls.pop('status', None)
+        a.update(controls)
         return a
 
     # ── activities ─────────────────────────────────────────────────────
@@ -119,7 +157,7 @@ class TokenDealerStore:
                             f"VALUES ({', '.join('?' for _ in cols)}, ?, ?)", [f[k] for k in cols] + [now, now])
             return cur.lastrowid
 
-    def update_activity(self, activity_id, *, sync_key_policy=False, **f):
+    def update_activity(self, activity_id, *, sync_key_policy=False, repair_controls=False, **f):
         f = dict(f)
         if 'models' in f:
             f['models_json'] = json.dumps(f.pop('models'))
@@ -129,7 +167,12 @@ class TokenDealerStore:
         if not cols:
             return
         with closing(self._conn()) as c, c:
-            c.execute(f"UPDATE {self.tp}token_dealer_activities SET {', '.join(k + ' = ?' for k in cols)}, updated_at = ? "
+            changes = [k + ' = ?' for k in cols]
+            if repair_controls:
+                # The form explicitly asks for hours again. Honour any
+                # manual closure, including one made while the owner saved.
+                changes.append("override = CASE WHEN override='open' THEN 'auto' ELSE override END")
+            c.execute(f"UPDATE {self.tp}token_dealer_activities SET {', '.join(changes)}, updated_at = ? "
                       f"WHERE id = ?", [f[k] for k in cols] + [int(time.time()), activity_id])
             if sync_key_policy:
                 # The changed activity and the work needed for each existing
@@ -166,8 +209,12 @@ class TokenDealerStore:
 
     def get_activity(self, activity_id):
         with closing(self._conn()) as c:
-            return self._activity(c.execute(f"SELECT * FROM {self.tp}token_dealer_activities WHERE id = ?",
-                                            (activity_id,)).fetchone())
+            activity = self._activity(c.execute(
+                f"SELECT a.*, ({self._active}) AS available FROM {self.tp}token_dealer_activities a WHERE a.id=?",
+                (activity_id,)).fetchone())
+        if activity and not activity.pop('available') and activity['status'] == 'active':
+            activity['status'] = 'unavailable'
+        return activity
 
     def get_activity_by_resource_link(self, resource_link_id):
         with closing(self._conn()) as c:
@@ -226,12 +273,19 @@ class TokenDealerStore:
         with closing(self._conn()) as c, c:
             # Swap the rows in a single transaction. A concurrent block, revoke or
             # second replacement must win over the stale request.
+            c.execute('BEGIN IMMEDIATE')
+            current = c.execute(
+                f"SELECT a.schedule_json, a.models_json, a.override FROM {self.tp}token_dealer_activities a "
+                f"WHERE a.id=? AND a.organization_id=? AND {self._active}", (activity_id, organization_id)
+            ).fetchone()
+            if not current or _controls(*current).get('invalid_controls'):
+                raise KeyChanged('Access has changed. Open this activity again.')
             if replaces is not None:
                 changed = c.execute(
                     f"UPDATE {self.tp}token_dealer_keys SET status='revoked', status_reason='rotated', revoked_at=? "
-                    f"WHERE id=? AND activity_id=? AND lms_user_id=? AND status='active' "
-                    f"AND EXISTS (SELECT 1 FROM {self.tp}token_dealer_activities WHERE id=? AND status='active')",
-                    (now, replaces, activity_id, lms_user_id, activity_id))
+                    "WHERE id=? AND activity_id=? AND lms_user_id=? AND status='active' "
+                    "AND COALESCE(status_reason, '') NOT LIKE 'revoking:%'",
+                    (now, replaces, activity_id, lms_user_id))
                 if not changed.rowcount:
                     raise KeyChanged('The key has changed. Open this activity again.')
                 c.execute(f"INSERT OR REPLACE INTO {self.tp}token_dealer_sync_state (object, desired, applied, applied_at) "
@@ -239,7 +293,6 @@ class TokenDealerStore:
             else:
                 # The gateway call happens outside this transaction. A different request
                 # could have issued and retired a key since we checked the allowance.
-                c.execute('BEGIN IMMEDIATE')
                 latest = self._latest_key(c, activity_id, lms_user_id)
                 latest_id = latest['id'] if latest else 0
                 if needs_restoration(latest) or (expected_latest_id is not None and latest_id != expected_latest_id):
@@ -362,28 +415,27 @@ class TokenDealerStore:
         archived activities that the proxy has not yet been told to close. Archived activities whose
         keys are closed cost nothing per cycle, however many accumulate."""
         q = (f"SELECT k.id, k.status, k.proxy_token, k.expires_at, k.organization_id, k.activity_id, k.lms_user_id, "
-             f"a.status AS activity_status, a.override, a.schedule_json, a.total_tokens, a.slot_tokens, s.applied, "
+             f"CASE WHEN {self._active} THEN 'active' ELSE 'unavailable' END AS activity_status, "
+             f"a.override, a.schedule_json, a.total_tokens, a.slot_tokens, s.applied, "
              f"old.activity_id IS NOT NULL AS has_history, p.desired AS policy_revision, "
-             f"CASE WHEN p.desired IS NOT NULL THEN a.models_json END AS policy_models "
+             f"a.models_json "
              f"FROM {self.tp}token_dealer_keys k JOIN {self.tp}token_dealer_activities a ON a.id = k.activity_id "
              f"LEFT JOIN (SELECT DISTINCT activity_id, lms_user_id FROM {self.tp}token_dealer_keys WHERE status='revoked') old "
              f"ON old.activity_id=k.activity_id AND old.lms_user_id=k.lms_user_id "
              f"LEFT JOIN {self.tp}token_dealer_sync_state s ON s.object = 'key:' || k.id "
              f"LEFT JOIN {self.tp}token_dealer_sync_state p ON p.object='policy:' || k.id AND p.desired IS NOT p.applied "
              f"WHERE k.status IN ('active', 'blocked') AND COALESCE(k.status_reason,'') NOT LIKE 'revoking:%' "
-             f"AND (a.status = 'active' OR s.applied IS NULL OR s.applied != 'closed') ORDER BY k.id")
-        schedules, out = {}, []
+             f"AND (({self._active}) OR s.applied IS NULL OR s.applied != 'closed') ORDER BY k.id")
+        controls, out = {}, []
         with closing(self._conn()) as c:
             for r in c.execute(q):
                 aid = r['activity_id']
-                if aid not in schedules:
-                    schedules[aid] = json.loads(r['schedule_json'] or '{}')
+                if aid not in controls:
+                    controls[aid] = _controls(r['schedule_json'], r['models_json'], r['override'])
                 out.append({'key': {'id': r['id'], 'status': r['status'], 'proxy_token': r['proxy_token'],
                                      'expires_at': r['expires_at'], 'lms_user_id': r['lms_user_id'], 'has_history': r['has_history']},
                             'activity': {'id': aid, 'organization_id': r['organization_id'], 'status': r['activity_status'],
-                                         'override': r['override'], 'schedule': schedules[aid],
-                                         'models': json.loads(r['policy_models']) if r['policy_models'] else [],
-                                         'slot_minutes': schedules[aid].get('slot_minutes'),
+                                         'override': r['override'], **controls[aid],
                                          'slot_tokens': r['slot_tokens'], 'total_tokens': r['total_tokens']},
                             'policy_revision': r['policy_revision'], 'applied': r['applied']})
         return out

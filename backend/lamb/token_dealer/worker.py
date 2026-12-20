@@ -21,18 +21,35 @@ import logging
 import os
 import signal
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import cache
 
 from . import timing
 from .heartbeat import Heartbeat
 from .interval import prior_in_slot
-from .proxy_client import ProxyError
 from .service import desired_state, discard_retired, finish_revocation, prior_spend, reconcile_key
 
 log = logging.getLogger('lamb.token_dealer.worker')
 BOUNDARY = 60          # timetables change only on minute marks: reconcile right after each one
 AHEAD = 60             # seconds past now in the query window (proxy clock skew)
+
+
+@contextmanager
+def _attempt(job, out):
+    """Retry the failing unit on the next tick. Never log gateway bodies or settings."""
+    try:
+        yield
+    except Exception as error:
+        # Interrupts and process termination still propagate.
+        out['errors'] += 1
+        log.warning('%s failed (%s). Retrying on the next cycle.', job, type(error).__name__)
+
+
+def _rows(read, out):
+    with _attempt('Read timetable queue', out):
+        return read()
+    return ()
 
 
 class Worker:
@@ -49,12 +66,15 @@ class Worker:
         now = now or datetime.now(timezone.utc)
         out = {'opened': 0, 'closed': 0, 'errors': 0}
         client_for = cache(self.client_for)
-        for key in self.store.pending_revocations():
-            if not finish_revocation(self.store, self.ledger, client_for, key):
-                out['errors'] += 1
-        for retired in self.store.pending_deletions():
-            if not discard_retired(self.store, client_for, retired):
-                out['errors'] += 1
+        for key in _rows(self.store.pending_revocations, out):
+            with _attempt('Revoke key', out):
+                if not finish_revocation(self.store, self.ledger, client_for, key):
+                    out['errors'] += 1
+        for retired in _rows(self.store.pending_deletions, out):
+            with _attempt('Retire key', out):
+                if not discard_retired(self.store, client_for, retired):
+                    out['errors'] += 1
+
         # A late spend log can reduce what is left on a replacement key.
         @cache
         def prior(activity_id):
@@ -67,15 +87,21 @@ class Worker:
                 activity['slot_minutes'] = self.settings_for(activity['organization_id']).slot_minutes
             return activity['slot_minutes'], prior_in_slot(self.store, self.ledger, activity, now)
 
-        for c in self.store.reconcile_candidates():
-            k, a = c['key'], c['activity']
-            used = prior(a['id']).get(k['lms_user_id']) if k['has_history'] and a['total_tokens'] else None
-            slot_used = None
-            if k['has_history'] and a['slot_tokens']:
-                a['slot_minutes'], carried = slot_spend(a['id'])
-                slot_used = carried.get(k['lms_user_id'])
-            reconcile_key(self.store, client_for, a, k, c['applied'], now, out, used, slot_used,
-                          c.get('policy_revision'))
+        for c in _rows(self.store.reconcile_candidates, out):
+            with _attempt('Apply timetable', out):
+                k, a = c['key'], c['activity']
+                if a.get('invalid_controls'):
+                    out['errors'] += 1
+                    log.warning('Unreadable timetable or policy for activity %s. Keeping access closed.', a['id'])
+                used = slot_used = None
+                if k['has_history'] and a['status'] == 'active':
+                    if a['total_tokens']:
+                        used = prior(a['id']).get(k['lms_user_id'])
+                    if a['slot_tokens']:
+                        a['slot_minutes'], carried = slot_spend(a['id'])
+                        slot_used = carried.get(k['lms_user_id'])
+                reconcile_key(self.store, client_for, a, k, c['applied'], now, out, used, slot_used,
+                              c.get('policy_revision'))
         return out
 
     def _record_batch(self, batch, organizations, out):
@@ -104,25 +130,21 @@ class Worker:
         out = {'new': 0, 'skipped': 0, 'errors': 0}
         sources = {}
         for org in self.store.organization_ids():
-            try:
+            with _attempt('Read gateway settings', out):
                 source = self.settings_for(org).proxy_url
-            except (TypeError, ValueError):
-                out['errors'] += 1
-                log.warning('Could not read gateway settings for organization %s', org)
-                continue
-            if source:
-                sources.setdefault(source, []).append(org)
+                if source:
+                    sources.setdefault(source, []).append(org)
 
         for source, organizations in sources.items():
-            previous_errors = out['errors']
-            last = self.ledger.cursor(source)
-            if last is None:
-                # Pin the start of a first scan before fetching anything. An
-                # interrupted first read might resume more than an hour later.
-                last = now - 3600
-                self.ledger.set_cursor(source, last)
-            start = last - self.overlap
-            try:
+            with _attempt('Scan gateway usage', out):
+                previous_errors = out['errors']
+                last = self.ledger.cursor(source)
+                if last is None:
+                    # Pin the start before reading. An interrupted first read
+                    # might resume more than an hour later.
+                    last = now - 3600
+                    self.ledger.set_cursor(source, last)
+                start = last - self.overlap
                 client = self.client_for(organizations[0])
                 batch = []
                 for row in client.iter_spend_logs(start, now + AHEAD):
@@ -136,19 +158,11 @@ class Worker:
                         batch = []
                 if batch:
                     self._record_batch(batch, organizations, out)
-            except (ProxyError, ValueError, TypeError, OverflowError) as error:
-                out['errors'] += 1
-                # A proxy error body or URL may carry private request details.
-                log.warning('Usage scan interrupted (%s). Retrying from the last completed scan.',
-                            type(error).__name__)
-                continue
-            if out['errors'] != previous_errors:
-                log.warning('Invalid gateway usage entries. Retaining the previous scan position.')
-                continue
-            # The right edge is the scan time, never an upstream timestamp.
-            # A quiet source must move forward too, or old requests reappear
-            # after their deduplication receipts expire.
-            self.ledger.set_cursor(source, now)
+                if out['errors'] != previous_errors:
+                    log.warning('Invalid gateway usage entries. Retaining the previous scan position.')
+                    continue
+                # Move even a quiet source forward to avoid replay after receipt expiry.
+                self.ledger.set_cursor(source, now)
         return out
 
 
@@ -199,20 +213,25 @@ def run(worker, args):
             next_r = t
             next_b = next_boundary(t)
         if t >= next_r:
-            r = worker.reconcile()
+            r = dict(opened=0, closed=0, errors=0)
+            with _attempt('Reconcile timetables', r):
+                r.update(worker.reconcile())
             pulse.completed('reconcile', r['errors'])
             if r['opened'] or r['closed'] or r['errors']:
                 log.info('reconcile %s', r)
             next_r = t + args.reconcile_every
         if t >= next_i:
-            i = worker.ingest()
-            if i['new'] or i['errors']:
-                log.info('ingest %s', i)
+            i = dict(new=0, skipped=0, errors=0)
+            with _attempt('Read usage', i):
+                i.update(worker.ingest())
             next_i = t + args.ingest_every
             if t >= next_p and not i['errors']:
                 # Keep receipts during an interrupted scan or proxy outage.
-                worker.ledger.prune_seen(max(86400, worker.overlap + AHEAD + 2))
-                next_p = t + 3600
+                with _attempt('Prune receipts', i):
+                    worker.ledger.prune_seen(max(86400, worker.overlap + AHEAD + 2))
+                    next_p = t + 3600
+            if i['new'] or i['errors']:
+                log.info('ingest %s', i)
             pulse.completed('ingest', i['errors'])
         if args.once:
             return int(bool(r['errors'] or i['errors']))

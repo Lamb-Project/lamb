@@ -31,9 +31,11 @@ def _catalog(store):
         oid = 2 if i == 6 else 1
         aid = store.create_activity(resource_link_id=str(i), organization_id=oid, context_id='43',
                                     context_title='Same course', activity_name=f'Lab {i}', owner_email='t@example.edu',
-                                    total_tokens=5000, status='archived' if i == 5 else 'active')
+                                    models=['course-model'], total_tokens=5000)
         store.create_key(aid, oid, f'learner{i}', f'user-ref{i}', f'prefix{i}', f'proxy-key{i}',
                          user_name='Private learner', user_email='secret@example.edu')
+        if i == 5:
+            store.update_activity(aid, status='archived')
 
 
 def test_same_course_names_across_schools_and_installations(svc):

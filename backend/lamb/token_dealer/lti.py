@@ -101,6 +101,8 @@ def launch_redirect(public_base, activity, roles_is_instructor, lms_user_id, ema
 
 
 def _state(a, now=None, slot_minutes=10):
+    if a.get('invalid_controls'):
+        return {'open': False, 'next_change': None, 'timezone': None}
     now = now or datetime.now(timezone.utc)
     is_open = sched.is_open(a['schedule'], a['override'], now)
     change = sched.next_change(a['schedule'], a['override'], now, a.get('slot_minutes') or slot_minutes)
@@ -172,6 +174,8 @@ async def configure(request: Request):
     schedule = {'timezone': form.get('timezone') or 'UTC', 'mode': mode,
                 'from': form.get('from') or None, 'until': form.get('until') or None}
     try:
+        if a.get('invalid_controls') and (not form.get('mode') or not form.get('timezone')):
+            raise sched.ScheduleError('Choose the hours and time zone before saving the activity.')
         if mode == 'weekly':
             schedule['weekly'] = _weekly_windows(form, a)
         await run_in_threadpool(svc.configure_activity, a['organization_id'], a['resource_link_id'], a['owner_email'], form.getlist('models'), schedule,
