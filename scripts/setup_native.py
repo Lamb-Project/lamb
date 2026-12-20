@@ -87,6 +87,14 @@ def configure(args):
     password = getpass.getpass("Administrator password (blank generates one) ") if interactive else ""
     if len(password.encode("utf-8")) > 72:
         raise ValueError("The administrator password can contain at most 72 UTF-8 bytes.")
+    if password and args.production:
+        # Use the same standard-library-only rule as backend startup.
+        sys.path.insert(0, str(ROOT / "backend"))
+        try:
+            from lamb.admin_password import validate_production_password
+        finally:
+            sys.path.pop(0)
+        validate_production_password(password, email)
     if password and password != getpass.getpass("Repeat password "):
         raise ValueError("The administrator passwords differ.")
     bearer = getpass.getpass("Backend bearer secret (blank generates one) ") if interactive else ""

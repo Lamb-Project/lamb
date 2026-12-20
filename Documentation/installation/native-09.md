@@ -17,6 +17,22 @@ The local default is `http://localhost:9099`. For an unattended local installati
 
 The deploy command builds the LAMB, KB and Library images from the checkout, tags them with its full commit ID, starts this project and checks the running images and pages. It takes the project name from Compose unless you specify `-p NAME`. Use the same `--env-file PATH`, project name, `--production`, `--gpu` and any additional `-f FILE` arguments for deployment and verification. Additional files follow the base and optional overlays.
 
+## School settings
+
+Setup can generate the initial administrator password. For a production password you supply, use at least 12 characters and at most 72 UTF-8 bytes. Choose a value different from the example or the administrator email. Setup checks the same rule as backend startup before writing the file.
+
+The Compose service forwards the following optional settings to LAMB. Omit a setting to keep the application default.
+
+| Setting | Purpose |
+|---|---|
+| `LAMB_PUBLIC_BASE_URL` | Public origin for LTI links, for example `https://lamb.example.edu`. Match the registration. |
+| `LAMB_NOTEPAD_MAX_PAGES` | Page allowance per notepad. The default is 100. |
+| `LAMB_NOTEPAD_MAX_PAGE_TOKENS` | Token allowance per page. The default is 2,000. |
+| `LAMB_FRONTEND_BASE_URL`, `LAMB_FRONTEND_LAMB_SERVER` | Creator API path and server used in browser configuration. Leave the server unset to follow Creator through a proxy prefix. An explicit empty value selects the browser’s origin. Use a separate URL only for a split deployment. |
+| `LAMB_ENABLE_DEBUG` | Browser diagnostics. Leave disabled for normal teaching. |
+
+After a change, recreate the application container with the same project and environment file. The packaged client lives in `/app/frontend/build`. A school upgrading from an earlier release may have an obsolete client in the static volume. The old `/static/frontend` URL stays unavailable and the files remain on disk. Existing school assets take precedence over packaged images, styles, Markdown and JSON.
+
 ## HTTPS
 
 Point one hostname at the server. For the supplied Caddy overlay, make ports 80 and 443 available. For example, on a fresh host with a real hostname and address substituted for the examples, run

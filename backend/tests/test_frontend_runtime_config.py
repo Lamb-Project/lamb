@@ -30,6 +30,7 @@ def test_built_creator_template_uses_the_configured_path(settings):
     text = path.read_text()
     assert 'baseUrl: "/teaching/creator"' in text
     assert "baseUrl: '/creator'" not in text
+    assert 'lambServer: "https://school.invalid/teaching"' in text
     assert "enableLibraries: true" in text
     assert "enableDebugMode: false" in text
     def comments(data):
@@ -72,3 +73,16 @@ def test_generated_config_can_be_reused(settings, monkeypatch):
         data = json.loads(content)
         assert data["api"] == {"baseUrl": target, "lambServer": "https://school.invalid/teaching"}
         assert data["features"] == {"enableDebugMode": False, "enableLibraries": True}
+
+
+def test_unset_server_follows_the_prefix_and_explicit_empty_is_same_origin(settings, monkeypatch):
+    path, patch = settings
+    path.write_text(SAMPLE.read_text())
+    for target, literal in (
+        (None, "null"), ("", '""'),
+        ("https://classes.invalid/co", '"https://classes.invalid/co"'), (None, "null"),
+    ):
+        monkeypatch.setattr(config, "LAMB_FRONTEND_LAMB_SERVER", target)
+        patch()
+        assert 'baseUrl: "/teaching/creator"' in path.read_text()
+        assert f"lambServer: {literal}" in path.read_text()

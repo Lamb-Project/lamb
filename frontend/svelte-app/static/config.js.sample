@@ -20,7 +20,8 @@ window.LAMB_CONFIG = {
 		// This should match the LAMB_WEB_HOST environment variable
 		// Dev: http://localhost:9099
 		// Production: https://lamb.yourdomain.com
-		// Omit lambServer to follow baseUrl (same instance, including proxies).
+    // null follows baseUrl, including proxy paths. An empty string selects this origin.
+    lambServer: null,
 
     // API key for LAMB server authentication
     // Note: lambApiKey removed for security - now using user authentication tokens

@@ -53,6 +53,12 @@ RUN python -c "import tiktoken; tiktoken.get_encoding('gpt2')"
 RUN sha256sum requirements.txt | cut -d' ' -f1 > /usr/local/lib/lamb-requirements.sha256
 
 COPY backend/ ./
+# An existing static volume hides new files in /app/backend/static.
+# Keep the release assets separate from uploads and the older client.
+COPY backend/static/css/ /app/release-static/css/
+COPY backend/static/img/ /app/release-static/img/
+COPY backend/static/md/ /app/release-static/md/
+COPY backend/static/json/ /app/release-static/json/
 COPY --from=frontend-build /frontend/build /app/frontend/build
 RUN chmod +x /app/backend/docker-entrypoint.py
 

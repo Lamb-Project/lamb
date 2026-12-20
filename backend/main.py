@@ -255,7 +255,9 @@ app = FastAPI(
 )
 
 from lamb.document_static import DocumentAwareStaticFiles
-app.mount("/static", DocumentAwareStaticFiles(directory="static"), name="static")
+app.mount("/static", DocumentAwareStaticFiles(
+    directory="static", packaged="/app/release-static"
+), name="static")
 from lamb.aac.pack_loader import docs_root
 app.mount("/agent-docs", StaticFiles(directory=str(docs_root())), name="agent_docs")
 
