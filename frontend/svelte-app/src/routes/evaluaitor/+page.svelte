@@ -1,4 +1,5 @@
 <script>
+  import { workspace } from '$lib/session/team';
   import { onMount, onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
   import { base } from '$app/paths';
@@ -69,7 +70,7 @@
       const viewParam = currentPage.url.searchParams.get('view');
       console.log(`[+page.svelte] URL Params: view=${viewParam}`);
 
-      if (viewParam === 'create') {
+      if (!workspace?.support && viewParam === 'create') {
         if (currentView !== 'create') {
           console.log("URL indicates 'create' view.");
           currentView = 'create';
@@ -109,7 +110,7 @@
       {localeLoaded ? $_('rubrics.myRubrics') : 'My Rubrics'}
     </button>
     <!-- Create View Button -->
-    <button
+    {#if !workspace?.support}<button
       class="whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm rounded-t-md {currentView === 'create' ? 'bg-brand text-white border-brand' : 'border-transparent text-gray-800 hover:text-gray-900 hover:border-gray-400'}"
       style={currentView === 'create' ? 'background-color: #2271b3; color: white; border-color: #2271b3;' : ''}
       onclick={() => {
@@ -118,7 +119,7 @@
       }}
     >
       {localeLoaded ? $_('rubrics.createRubric') : 'Create Rubric'}
-    </button>
+    </button>{/if}
     
   </nav>
 </div>

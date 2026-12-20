@@ -1,5 +1,5 @@
 <script>
-import { activeToken } from '$lib/session/team';
+import { activeToken, workspace } from '$lib/session/team';
  import { knowledgeBaseFileUrl } from '$lib/services/knowledgeBaseFileUrl';
  import { clearWorkspaceDirty } from '$lib/services/frontendManage';
  let ingestionForm;
@@ -370,6 +370,10 @@ import { activeToken } from '$lib/session/team';
     function selectTab(tabName) {
         console.log('Selecting tab:', tabName);
         // Prevent accessing ingest tab if user doesn't have modify permissions
+        if (workspace?.support && tabName !== 'files') {
+            activeTab = 'files';
+            return;
+        }
         if (tabName === 'ingest' && kb && kb.can_modify !== true) {
             console.warn('User attempted to access ingest tab without permissions');
             activeTab = 'files'; // Redirect to files tab
@@ -1206,7 +1210,7 @@ import { activeToken } from '$lib/session/team';
                         </button>
                         
                         <!-- Ingest Content Tab -->
-                        {#if kb.can_modify === true}
+                        {#if !workspace?.support && kb.can_modify === true}
                         <button 
                             type="button"
                             onclick={() => selectTab('ingest')}
@@ -1219,14 +1223,14 @@ import { activeToken } from '$lib/session/team';
                         {/if}
 
                         <!-- Query Tab -->
-                        <button
+                        {#if !workspace?.support}<button
                             onclick={() => selectTab('query')}
                             class="{activeTab === 'query' ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'} whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm"
                             style={activeTab === 'query' ? 'border-color: #2271b3; color: #2271b3;' : ''}
                             aria-current={activeTab === 'query' ? 'page' : undefined}
                         >
                             {$_('knowledgeBases.detail.tabs.query', { default: 'Query' })}
-                        </button>
+                        </button>{/if}
                     </nav>
                 </div>
 
@@ -1367,7 +1371,7 @@ import { activeToken } from '$lib/session/team';
                                                         {/if}
                                                     </td>
                                                     <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                                        {#if kb.can_modify === true}
+                                                        {#if !workspace?.support && kb.can_modify === true}
                                                         <KnowledgeFileEditor {kbId} {file} onSaved={citation => {
                                                             file.citation = citation;
                                                             if (file.rebuild) void loadKnowledgeBase(kbId);
@@ -2191,7 +2195,7 @@ import { activeToken } from '$lib/session/team';
                         </svg>
                     </button>
                     
-                    {#if selectedJob.status === 'failed' && kb?.can_modify === true}
+                    {#if selectedJob.status === 'failed' && !workspace?.support && kb?.can_modify === true}
                         <button
                             type="button"
                             onclick={() => selectedJob && handleRetryJob(selectedJob.id)}
@@ -2207,7 +2211,7 @@ import { activeToken } from '$lib/session/team';
                             Retry Ingestion
                         </button>
                     {/if}
-                    {#if (selectedJob.status === 'pending' || selectedJob.status === 'processing') && kb?.can_modify === true}
+                    {#if (selectedJob.status === 'pending' || selectedJob.status === 'processing') && !workspace?.support && kb?.can_modify === true}
                         <button
                             type="button"
                             onclick={() => selectedJob && handleCancelJob(selectedJob.id)}

@@ -11,7 +11,7 @@ const { request, navigate, token } = vi.hoisted(() => ({
 vi.mock('$lib/services/apiClient', () => ({ apiFetch: request }));
 vi.mock('$lib/session/team', async () => ({
     activeToken: token,
-    teamMember: (await import('svelte/store')).readable(false)
+    teamMember: false, workspace: null
 }));
 vi.mock('$app/navigation', () => ({ goto: navigate }));
 

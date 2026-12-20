@@ -1,5 +1,5 @@
 <script>
-  import { teamMember } from '$lib/session/team';
+  import { teamMember, workspace } from '$lib/session/team';
   import { onMount } from 'svelte';
   import PromptSnippets from '$lib/components/promptTemplates/PromptSnippets.svelte';
   import { _, locale } from '$lib/i18n';
@@ -289,7 +289,7 @@
                 {$locale ? $_('common.clearSelection', { default: 'Clear' }) : 'Clear'}
               </button>
             {/if}
-            {#if pager.tab === 'my'}
+            {#if !workspace?.support && pager.tab === 'my'}
               <button
                 onclick={handleCreate}
                 class="px-4 py-2 text-sm font-medium text-white bg-brand hover:bg-brand-hover rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand"
@@ -388,14 +388,14 @@
             <div class="px-6 py-4 hover:bg-gray-50">
               <div class="flex items-start justify-between">
                 <div class="flex items-start space-x-3 flex-1">
-                  <input
+                  {#if !workspace?.support}<input
                     type="checkbox"
                     aria-label={$_('templateList.select', { values: { name: template.name } })}
                     checked={selectedTemplateIds.includes(template.id)}
                     onchange={() => toggleTemplateSelection(template.id)}
                     data-template-id={template.id}
                     class="mt-1 h-4 w-4 text-brand rounded"
-                  />
+                  />{/if}
                   <button
                     onclick={() => handleView(template)}
                     data-template-id={template.id}
@@ -420,7 +420,7 @@
                 </div>
                 
                 <div class="flex space-x-2 ml-4">
-                  {#if template.is_owner}
+                  {#if !workspace?.support && template.is_owner}
                     <button
                       onclick={() => handleEdit(template)}
                       data-template-id={template.id}
@@ -443,13 +443,13 @@
                       {$locale ? $_('common.delete', { default: 'Delete' }) : 'Delete'}
                     </button>
                   {/if}
-                  <button
+                  {#if !workspace?.support}<button
                     onclick={() => handleDuplicate(template)}
                     data-template-id={template.id}
                     class="px-3 py-1 text-sm text-gray-600 hover:text-gray-700"
                   >
                     {$locale ? $_('common.duplicate', { default: 'Duplicate' }) : 'Duplicate'}
-                  </button>
+                  </button>{/if}
                 </div>
               </div>
             </div>
@@ -564,7 +564,7 @@
         </div>
 
         <!-- Share Toggle -->
-        {#if !teamMember && (!editingTemplate || editingTemplate.is_owner)}
+        {#if !workspace?.support && !teamMember && (!editingTemplate || editingTemplate.is_owner)}
           <div class="mb-8 flex items-center">
             <input
               type="checkbox"
@@ -589,7 +589,7 @@
             >
               {$_('common.back')}
             </button>
-            {#if editingTemplate && editingTemplate.is_owner}
+            {#if !workspace?.support && editingTemplate?.is_owner}
               <button
                 type="button"
                 onclick={() => { view = 'edit'; }}

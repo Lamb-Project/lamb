@@ -1,5 +1,5 @@
 <script>
-    import { teamMember } from '$lib/session/team';
+    import { teamMember, workspace } from '$lib/session/team';
     import { onMount } from 'svelte';
     import { getUserKnowledgeBases, getSharedKnowledgeBases, deleteKnowledgeBase, toggleKBSharing } from '$lib/services/knowledgeBaseService';
     import { _ } from '$lib/i18n';
@@ -330,12 +330,12 @@
             {$_('knowledgeBases.list.title', { default: 'Knowledge Bases' })}
         </h3>
         <div class="mt-3 sm:mt-0 sm:ml-4">
-            <button
+            {#if !workspace?.support}<button
                 onclick={showCreateModal}
                 class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-brand hover:bg-brand-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand"
             >
                 {$_('knowledgeBases.list.createButton', { default: 'Create Knowledge Base' })}
-            </button>
+            </button>{/if}
         </div>
     </div>
 
@@ -550,7 +550,7 @@
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                 <div class="flex items-center justify-end gap-2">
-                                    {#if kb.is_owner}
+                                    {#if !workspace?.support && kb.is_owner}
                                         <!-- Sharing toggle for owners -->
                                         {#if !teamMember}<button
                                             onclick={() => handleToggleSharing(kb)}
@@ -566,7 +566,7 @@
                                     >
                                         {$_('knowledgeBases.list.viewButton', { default: 'View' })}
                                     </button>
-                                    {#if kb.is_owner}
+                                    {#if !workspace?.support && kb.is_owner}
                                         <button 
                                             type="button"
                                             onclick={() => viewKnowledgeBase(kb.id)}

@@ -2,7 +2,7 @@
     import { beforeNavigate } from '$app/navigation';
     import { onDestroy } from 'svelte';
     import { _ } from '$lib/i18n';
-    import { teamMember } from '$lib/session/team';
+    import { teamMember, workspace } from '$lib/session/team';
     import Shelf from '$lib/notepads/Shelf.svelte';
     import {
         openBook, saveBook, shareBook, deleteBook, NotepadError, problem,
@@ -18,7 +18,7 @@
     let error = $state('');
     let failedOpen = $state<Summary | null>(null);
     let pending: AbortController | null = null;
-    let editable = $derived(!saved || saved.is_owner);
+    let editable = $derived(!workspace?.support && (!saved || saved.is_owner));
     let dirty = $derived(!!bounds && !!baseline && baseline !== JSON.stringify(draft));
     let current = $derived(draft.pages[index]);
     const blank = () => ({ title: '', text: '' });
@@ -127,7 +127,7 @@
     {#if !bounds}
         <h1 class="text-2xl font-semibold">{$_('notepads.title')}</h1>
         <p>{$_('notepads.intro')}</p>
-        <Shelf select={open} create={limits => open(null, limits)} disabled={busy}/>
+        <Shelf select={open} create={workspace?.support ? undefined : limits => open(null, limits)} disabled={busy}/>
         {#if failedOpen}
             <p role="alert" class="text-red-700">{error}</p>
             <button type="button" class="border rounded px-3 py-1" onclick={() => retryOpen()}>{$_('notepads.retry')}</button>

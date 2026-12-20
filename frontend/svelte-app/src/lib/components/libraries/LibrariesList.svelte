@@ -4,6 +4,7 @@
   and actions (create, share, delete). Emits 'view' event to parent.
 -->
 <script>
+    import { teamMember, workspace } from '$lib/session/team';
     import { onMount, onDestroy, createEventDispatcher } from 'svelte';
     import { getLibraries, deleteLibrary, toggleSharing } from '$lib/services/libraryService';
     import { _ } from '$lib/i18n';
@@ -213,14 +214,14 @@
                 <span class="ml-1 text-xs text-gray-400">({sharedLibraries.length})</span>
             </button>
         </div>
-        <button
+        {#if !workspace?.support}<button
             type="button"
             bind:this={primaryButton}
             onclick={(event) => createModal.open(event.currentTarget)}
             class="inline-flex items-center px-3 py-2 text-sm font-medium text-white rounded-md shadow-sm bg-[#2271b3] hover:bg-[#195a91]"
         >
             + {$_('libraries.createNew', { default: 'New Library' })}
-        </button>
+        </button>{/if}
     </div>
 
     {#each cleanups as entry (entry)}
@@ -299,7 +300,9 @@
                             </td>
                             <td class="px-4 py-3 text-sm text-gray-500">{lib.item_count ?? ''}</td>
                             <td class="px-4 py-3">
-                                {#if currentTab === 'my'}
+                                {#if currentTab === 'my' && (teamMember || workspace?.support)}
+                                    {lib.is_shared ? $_('libraries.sharing.shared') : $_('libraries.sharing.private')}
+                                {:else if currentTab === 'my'}
                                     <button
                                         type="button"
                                         onclick={() => handleToggleSharing(lib)}
@@ -324,7 +327,7 @@
                                 >
                                     {$_('libraries.view', { default: 'View' })}
                                 </button>
-                                {#if currentTab === 'my'}
+                                {#if currentTab === 'my' && !workspace?.support}
                                     <button
                                         type="button"
                                         onclick={(event) => requestDelete(lib, event.currentTarget)}
