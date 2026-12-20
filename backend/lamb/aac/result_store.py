@@ -65,6 +65,42 @@ IDENTITY = PRIORITY[:12] + ('contextid','section_id','section_name','parent_sect
 LIST_BUDGET = (5000, 1800, 900)
 
 
+# Only these commands return stable UUIDs for the teaching material itself.
+# A matching key in an arbitrary result, a note, or a student's prose is unrelated.
+_HANDLE_FIELDS = {
+    "rubric.get": ("rubric_id",),
+    "rubric.export": ("rubric_id",),
+    "assistant.chat": ("chat_id",),
+    "analytics.chat-detail": ("id",),
+    "moodle.import.status": ("import_id",),
+    "moodle.import.reconcile": ("import_id",),
+    "moodle.import.finish": ("import_id",),
+    "moodle.import.file": ("import_id",),
+    "moodle.import.page": ("import_id",),
+    "moodle.import.book": ("import_id",),
+    "moodle.import.folder": ("batch_id",),
+    "moodle.import.course": ("batch_id",),
+    "moodle.folder.status": ("batch_id",),
+    "moodle.folder.reconcile": ("batch_id",),
+    "moodle.folder.finish": ("batch_id",),
+}
+
+
+def stable_handles(key, data):
+    if not isinstance(data, dict) or not isinstance(key, str):
+        return {}
+    handles = {}
+    for field in _HANDLE_FIELDS.get(key, ()):
+        value = data.get(field)
+        if isinstance(value, str) and len(value) == 36:
+            try:
+                if str(uuid.UUID(value)) == value:
+                    handles[field] = value
+            except ValueError:
+                pass
+    return handles
+
+
 def _compact(value):
     """One record in a compacted list: identity scalars, nested lists as counts, files by name."""
     if isinstance(value, str): return excerpt(value, 120)
@@ -101,7 +137,7 @@ def _page_rows(value):
         return lists[0]
 
 
-def preview(value, depth=0):
+def preview(value, depth=0, *, first=()):
     """Bounded, truthful preview: never a silently shorter list or object (#521)."""
     if isinstance(value, str): return excerpt(value)
     if isinstance(value, list):
@@ -119,7 +155,9 @@ def preview(value, depth=0):
                 'items': shown}
     if isinstance(value, dict):
         if depth >= 3: return {'keys': [excerpt(str(k), 60) for k in list(value)[:8]], 'key_count':len(value)}
-        keys = [k for k in PRIORITY if k in value] + [k for k in value if k not in PRIORITY]
+        keys = list(first)
+        keys.extend(k for k in PRIORITY if k in value and k not in first)
+        keys.extend(k for k in value if k not in PRIORITY and k not in first)
         # Paging numbers around a top-level list must not cost its rows the top-level list budget.
         rows = _page_rows(value) if depth == 0 else None
         out = {excerpt(str(k), 100):preview(value[k], 0 if k == rows else depth+1) for k in keys[:12]}
@@ -188,6 +226,14 @@ class ResultStore:
                 path.unlink()
         return {'result_id':identity, 'sha256':digest, 'expires_at':now+TTL_SECONDS,
                 'read_command':command(identity), 'stored':True}
+
+    def retained_ids(self):
+        """Existence hint only. The reader still checks access, expiry and integrity."""
+        if not self.folder.exists():
+            return frozenset()
+        with self.lock(), os.scandir(self.folder) as entries:
+            return frozenset(item.name[:-5] for item in entries
+                             if item.name.endswith(".json") and item.is_file(follow_symlinks=False))
 
     def read(self, identity):
         try:
@@ -282,13 +328,18 @@ def compact(payload, *, store, origin, trusted_workflow=False, reserve=0):
         result['command_preview_complete']=len(str(payload['command']).encode())<=500
     if 'machine_translation_interpretations' in payload:
         result['machine_translation_interpretations']=preview(payload['machine_translation_interpretations'])
-    if 'data' in payload: result['data']=preview(payload['data'])
+    handles = stable_handles(origin.get("command") if isinstance(origin, dict) else None, payload.get("data"))
+    if 'data' in payload:
+        # Select the handle inside the existing twelve-field allowance.
+        result['data'] = preview(payload['data'], first=handles)
     if 'instructions' in payload: result['instructions']=excerpt(str(payload['instructions']),500)
     result['context_result']=metadata
     if len(encode(result))>RESULT_BYTES-reserve:
         result.pop('data',None)
         result.pop('machine_translation_interpretations',None)
         result['data_notice']='Data omitted from the preview; use the result reference.'
+        if handles and len(encode({**result, "data": handles})) <= RESULT_BYTES - reserve:
+            result["data"] = handles
     if len(encode(result))>RESULT_BYTES-reserve: raise ValueError('Harness result metadata exceeds limit')
     return result
 

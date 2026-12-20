@@ -7,8 +7,10 @@ import re
 import time
 import uuid
 
+import anyio
+
 from lamb.aac.language import is_budget_notice
-from lamb.aac.result_store import RESULT_BYTES, command, encode
+from lamb.aac.result_store import RESULT_BYTES, ResultStore, command, encode, stable_handles
 
 POLICY_VERSION = 1
 # Already-small views provide useful details. This is a byte threshold for the
@@ -87,14 +89,17 @@ def _reference(meta, now, *, page=False):
         read = command(identity)
     return {"result_id": identity, "sha256": digest, "expires_at": deadline, "read_command": read}
 
-def _reduce(message, now):
+def _reduce(message, now, retained=None):
     if message.get("_aac_result_kind", "command") != "command":
         return None
     content = message.get("_aac_model_content", message.get("content"))
-    if not isinstance(content, str) or len(content) < MIN_VIEW_BYTES // 4:
+    if not isinstance(content, str):
+        return None
+    possible_reference = "_aac_model_content" in message and '"result_id"' in content
+    if not possible_reference and len(content) < MIN_VIEW_BYTES // 4:
         return None
     size = len(content.encode("utf-8", errors="backslashreplace"))
-    if size < MIN_VIEW_BYTES:
+    if size < MIN_VIEW_BYTES and not possible_reference:
         return None
     try:
         view = json.loads(content)
@@ -120,6 +125,15 @@ def _reduce(message, now):
     ref = None
     if "_aac_model_content" in message and (preview or page):
         ref = _reference(metadata, now, page=page)
+        if ref and retained is not None and ref["result_id"] not in retained:
+            ref = None
+    if size < MIN_VIEW_BYTES:
+        # A small ordinary result is already within budget. Retire only a
+        # stale harness reference, never a lookalike from an external source.
+        if ref or not isinstance(metadata, dict) or metadata.get("snapshot") is not True:
+            return None
+        if not metadata.get("result_id") or (not page and metadata.get("stored") is not True):
+            return None
     context = {"projection_version": POLICY_VERSION, "snapshot": True, "truncated": True,
                "untrusted_data": True, "stored": bool(ref)}
     if ref:
@@ -133,11 +147,16 @@ def _reduce(message, now):
             "Full readback expired or unavailable. The original remains in saved history. "
             "Do not infer missing facts. Request a fresh authorized read if appropriate. Never repeat a write.")
     result = {"success": True, "context_result": context}
-    # Short numeric identifiers and counts only. No untrusted prose or row data.
+    # Small previews keep their details. Retire only the obsolete readback.
+    if not ref and not page and size < MIN_VIEW_BYTES:
+        encoded = encode({**view, "context_result": context})
+        return encoded.decode(), size, len(encoded), True
+    # Short identifiers and counts only. No titles, names or row data.
     data = view.get("data")
     if ref and not page and isinstance(data, dict):
         fields = {k: data[k] for k in ("id", "assistant_id", "count", "total", "page", "total_pages")
                   if type(data.get(k)) is int and 0 <= data[k] <= 2**63 - 1}
+        fields.update(stable_handles(key, data))
         if fields:
             result["data"] = fields
     encoded = encode(result)
@@ -151,7 +170,25 @@ def _reduce(message, now):
     return encoded.decode(), size, len(encoded), not ref
 
 
-def plan(messages, state=None, *, now=None):
+async def for_turn(messages, state, shell):
+    """Check retention once at the turn boundary. Never reopen the snapshots here."""
+    retained = None
+    owner = getattr(shell, "user_id", None)
+    org = getattr(shell, "organization_id", None)
+    if owner is not None and org is not None and any(
+            m.get("role") == "tool" and isinstance(m.get("_aac_model_content"), str)
+            and '"result_id"' in m["_aac_model_content"] for m in messages):
+        def available():
+            return ResultStore(int(org), int(owner)).retained_ids()
+
+        try:
+            retained = await anyio.to_thread.run_sync(available)
+        except (OSError, ValueError, TypeError, OverflowError):
+            retained = frozenset()
+    return plan(messages, state, retained=retained)
+
+
+def plan(messages, state=None, *, now=None, retained=None):
     """Freeze the replacements before the first request. No IO, tool calls or transcript edits."""
     now = time.time() if now is None else now
     result = TurnProjection()
@@ -160,7 +197,7 @@ def plan(messages, state=None, *, now=None):
     for index in _answered(messages):
         if index in interrupted:
             continue
-        change = _reduce(messages[index], now)
+        change = _reduce(messages[index], now, retained)
         if change:
             content, before, after, unavailable = change
             result.replacements[index] = content

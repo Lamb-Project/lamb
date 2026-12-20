@@ -328,7 +328,21 @@ async def rubric_get(ctx: "CommandContext", args: list[str], kwargs: dict) -> An
     """Get rubric details by UUID."""
     if not args:
         raise ValueError("Usage: lamb rubric get <rubric_id>")
-    return _unwrap(await ctx.http.get(f"/creator/rubrics/{args[0]}"))
+    from uuid import UUID
+    from .http_client import APIResponseError
+
+    try:
+        return _unwrap(await ctx.http.get(f"/creator/rubrics/{args[0]}"))
+    except APIResponseError as error:
+        if error.status_code != 404:
+            raise
+        try:
+            UUID(args[0])
+        except ValueError:
+            raise APIResponseError(404, f"{error.detail}. If given a title, try lamb rubric list --search "
+                                    '"TITLE". Check the exact title and use the returned rubric_id. '
+                                    'If several match, ask which one.') from error
+        raise
 
 
 @register("rubric.export")
