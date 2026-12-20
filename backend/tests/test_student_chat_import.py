@@ -1443,6 +1443,10 @@ class ChatImportTests(unittest.TestCase):
                 c.execute("INSERT INTO X_conversation_attachments VALUES (?,?,?,?,?,?)",
                           (file_id, cid, mid, "picture.png", "image/png", digest))
             draft = conversations.add_attachment(c, "X_", cid, "draft.txt", "text/plain", b"pending")
+            # Receipts make retries deterministic, just like archived file IDs.
+            # Both kinds of new draft must remain removable after a repair.
+            retry = conversations.add_attachment(c, "X_", cid, "retry.txt", "text/plain", b"pending",
+                                                 file_id=conversations.upload_id(uuid.UUID(cid), uuid.uuid4(), 5))
             totals = conversations.align_imports(c.cursor(), "X_")
             self.assertEqual(totals, dict(conversations=1, omitted_messages=1, omitted_files=2,
                                           duplicate_files=0, files_kept_with_chat=1, blobs_released=1))
@@ -1454,9 +1458,9 @@ class ChatImportTests(unittest.TestCase):
             self.assertNotIn("original", raw)
             self.assertEqual([m["content"] for m in conversations.messages({"chat": raw})],
                              ["Question", "selected", "continued"])
-            self.assertEqual(c.execute("SELECT id FROM X_conversation_attachments WHERE message_id=''").fetchall(),
-                             [(draft,)])
+            self.assertCountEqual(c.execute("SELECT id FROM X_conversation_attachments WHERE message_id=''").fetchall(),
+                                  [(draft,), (retry,)])
             self.assertEqual({r[0] for r in c.execute("SELECT content FROM X_attachment_blobs")},
                              {b"archive", b"shared", b"pending"})
-            self.assertEqual(len(conversations.attachments(c, "X_", cid)), 3)
+            self.assertEqual(len(conversations.attachments(c, "X_", cid)), 4)
         self.assertEqual(self.command("--apply")["already_imported"], 1)

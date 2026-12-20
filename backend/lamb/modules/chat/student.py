@@ -7,7 +7,7 @@ import json
 import secrets
 import sqlite3
 import time
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 from urllib.parse import quote
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -371,6 +371,7 @@ def find_chat(db, p, cid, uid, activity, *, read_only_ok=False):
 
 class NewChat(BaseModel):
     assistant_id: int
+    request_id: UUID | None = None
 
 
 class EditChat(BaseModel):
@@ -487,7 +488,17 @@ def create(activity: int, body: NewChat, request: Request):
         if body.assistant_id not in {a["id"] for a in assistants(db, p, activity)}:
             raise HTTPException(403, "Assistant unavailable")
         now = int(time.time())
-        cid = conversations.new(db, p, key, body.assistant_id, now)
+        # A lost POST reply must not leave several empty conversations. Use a
+        # stable name within this enrollment, then recheck access on every read.
+        target = None
+        if body.request_id is not None:
+            target = uuid5(body.request_id, f"student-chat:{activity}:{uid}")
+            if conversations.load(db, p, key, target):
+                existing = find_chat(db, p, target, uid, activity, read_only_ok=True)
+                if existing["assistant_id"] != body.assistant_id:
+                    raise HTTPException(409, "That request opened a different assistant")
+                return {"id": str(target)}
+        cid = conversations.new(db, p, key, body.assistant_id, now, conversation_id=target)
         db.execute(
             f"""INSERT INTO {p}activity_conversations (conversation_id, activity_user_id, title, archived, created_at)
             VALUES (?,?,'',0,?)""",
@@ -541,6 +552,27 @@ def download_attachment(activity: int, cid: UUID, file_id: UUID, request: Reques
 UPLOAD_OVERHEAD = 16 * 1024
 
 
+def _upload_receipt(request: Request, cid: UUID):
+    """Old clients have no receipt. Reject partial ones before reading bytes."""
+    from lamb import conversations
+    raw = request.headers.get("x-lamb-upload")
+    if raw is None:
+        return None, None
+    try:
+        nonce, version = raw.split(":")
+        if not version.isascii() or not version.isdigit() or len(version) > 18:
+            raise ValueError
+        revision = int(version)
+        return conversations.upload_id(cid, UUID(nonce), revision), revision
+    except ValueError:
+        raise HTTPException(422, "Invalid upload receipt") from None
+
+
+def _check_revision(chat, expected):
+    if expected is not None and chat["revision"] != expected:
+        raise HTTPException(409, "The conversation changed")
+
+
 @router.post("/{activity}/chats/{cid}/files", status_code=201)
 async def upload(activity: int, cid: UUID, request: Request):
     """A file or a picture for the next message (access design of 13 December 2026, decisions 19, 26, 33).
@@ -551,10 +583,13 @@ async def upload(activity: int, cid: UUID, request: Request):
     from starlette.concurrency import run_in_threadpool
     from lamb import conversations
     uid = session(request, activity)
+    file_id, revision = _upload_receipt(request, cid)
     with database() as (db, p):
         owned = find_chat(db, p, cid, uid, activity)
+        _check_revision(owned, revision)
         policy = _check_file_policy(db, p, activity, owned)
-        if conversations.pending_attachments(db, p, cid) >= conversations.MAX_ATTACHMENTS_PER_MESSAGE:
+        if (conversations.pending_attachments(db, p, cid) >= conversations.MAX_ATTACHMENTS_PER_MESSAGE
+                and not (file_id and _pending_file(db, p, cid, file_id))):
             raise _upload_problem(409, "tooManyFiles", "Send the files already attached first")
     limit = policy["limit_bytes"]
     declared = request.headers.get("content-length", "")
@@ -591,13 +626,53 @@ async def upload(activity: int, cid: UUID, request: Request):
     with database() as (db, p):
         db.execute("BEGIN IMMEDIATE")
         owned = find_chat(db, p, cid, uid, activity)
+        _check_revision(owned, revision)
         _check_file(_check_file_policy(db, p, activity, owned), len(data), kind[0] == "image")
+        if file_id:
+            previous = _pending_file(db, p, cid, file_id)
+            if previous:
+                if (previous["message_id"] or previous["filename"] != name or previous["mime"] != kind[1]
+                        or previous["digest"] != hashlib.sha256(data).hexdigest()):
+                    raise HTTPException(409, "This upload receipt was already used")
+                return {"id": file_id, "filename": name, "mime": kind[1], "message_id": "", "truncated": truncated}
         if conversations.pending_attachments(db, p, cid) >= conversations.MAX_ATTACHMENTS_PER_MESSAGE:
             raise _upload_problem(409, "tooManyFiles", "Send the files already attached first")
         if not conversations.room_for(db, p, cid, len(data)):
             raise _upload_problem(409, "conversationFull", "This conversation holds as many files as it can; start a new one")
-        file_id = conversations.add_attachment(db, p, cid, name, kind[1], data)
+        file_id = conversations.add_attachment(db, p, cid, name, kind[1], data, file_id=file_id)
     return {"id": file_id, "filename": name, "mime": kind[1], "message_id": "", "truncated": truncated}
+
+
+def _pending_file(db, p, cid, file_id):
+    return db.execute(
+        f"""SELECT filename,mime,message_id,digest FROM {p}conversation_attachments
+            WHERE conversation_id=? AND id=?""", (str(cid), file_id)
+    ).fetchone()
+
+
+@router.delete("/{activity}/chats/{cid}/uploads/{request_id}", status_code=204)
+def discard(activity: int, cid: UUID, request_id: UUID, revision: int, request: Request):
+    """Cancel an upload whose result was lost. Keep all other unsent files."""
+    from lamb import conversations
+    if not 0 <= revision < 10**18:
+        raise HTTPException(422, "Invalid upload revision")
+    uid = session(request, activity)
+    file_id = conversations.upload_id(cid, request_id, revision)
+    with database() as (db, p):
+        db.execute("BEGIN IMMEDIATE")
+        owned = find_chat(db, p, cid, uid, activity, read_only_ok=True)
+        if revision > owned["revision"]:
+            raise HTTPException(409, "The conversation changed")
+        row = _pending_file(db, p, cid, file_id)
+        if row and row["message_id"]:
+            raise _upload_problem(409, "alreadySent", "That file was already sent")
+        if row:
+            conversations.remove_pending(db, p, cid, file_id)
+        # A still-running reader checks this revision again inside its write
+        # transaction. An earlier cancellation or a turn already advanced it.
+        db.execute(f"UPDATE {p}conversations SET revision=revision+1 WHERE id=? AND revision=?",
+                   (str(cid), revision))
+    return Response(status_code=204)
 
 
 @router.delete("/{activity}/chats/{cid}/files/{file_id}", status_code=204)
