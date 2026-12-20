@@ -55,7 +55,7 @@
         Each limit applies separately. The gateway checks your allowance when you send a request.</p>
     {% endif %}
 
-    {% if key and key.status != 'blocked' %}
+    {% if key and key.status != 'blocked' and not a.invalid_controls %}
     <section aria-labelledby="connect-heading">
         <h2 id="connect-heading">Connect a tool</h2>
         {% if endpoint and examples %}
@@ -119,6 +119,8 @@
     <p role="status">Your instructor requested removal of this key. The gateway has not yet confirmed removal. Reopen the activity to check.</p>
     {% elif key and key.status == 'blocked' %}
     <p role="status">Your instructor has blocked this key. Ask them to unblock it.</p>
+    {% elif a.invalid_controls and not access_revoked %}
+    <p role="status">Ask your instructor to check the timetable and models. You cannot take a key yet.</p>
     {% elif not access_revoked and not secret and not (restored and usage.total_left == 0) %}
     <form method="POST" action="issue">
         <input type="hidden" name="token" value="{{ token }}">

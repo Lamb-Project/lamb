@@ -30,7 +30,7 @@ def client_for(org_id):
 
 
 def store():
-    return TokenDealerStore(db())
+    return TokenDealerStore(db(), require_lti=True)
 
 
 def service():
