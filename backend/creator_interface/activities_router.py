@@ -2,7 +2,7 @@
 from datetime import timedelta
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from lamb import activity_access, auth as lamb_auth
 from lamb.auth_context import AuthContext, get_auth_context
@@ -27,7 +27,7 @@ def list_activities(auth: AuthContext = Depends(get_auth_context)):
 
 
 @router.post('/{activity_id}/open')
-def open_activity(activity_id: int, auth: AuthContext = Depends(get_auth_context)):
+def open_activity(activity_id: int, response: Response, auth: AuthContext = Depends(get_auth_context)):
     activity = activity_access.activity_by_id(db, activity_id)
     if not activity or activity['organization_id'] != auth.organization.get('id'):
         raise HTTPException(404, 'Activity not found')
@@ -51,7 +51,7 @@ def open_activity(activity_id: int, auth: AuthContext = Depends(get_auth_context
         if not td:
             raise HTTPException(404, 'LLM access activity not found')
         token = lti.make_token({**claims, 'type': 'manage', 'activity_id': td['id']})
-        url = f'{lti.PREFIX}/manage?' + urlencode({'token': token})
+        url = lti.page_url('', 'manage', token)
     elif activity_type in ('chat', 'file_evaluation'):
         token = lamb_auth.create_token(claims, expires_delta=timedelta(hours=1))
         if activity_type == 'file_evaluation':
@@ -62,4 +62,5 @@ def open_activity(activity_id: int, auth: AuthContext = Depends(get_auth_context
                                                    'resource_link_id': activity['resource_link_id']})
     else:
         raise HTTPException(400, 'This activity type has no management interface')
+    response.headers['Cache-Control'] = 'no-store'
     return {'url': url}

@@ -25,7 +25,7 @@ def _student(env):
 def test_key_in_one_place_and_in_no_snippet(env):
     activity, token = _student(env)
     env.store.update_activity(activity['id'], models=['model-A', 'model B'])
-    page = env.client.get(PREFIX + '/student', params={'token': token})
+    page = env.client.post(PREFIX + '/student', data={'token': token})
     assert 'Individual support' in page.text and 'Class analysis' in page.text
     assert 'Retention.' in page.text and 'separate notice and consent' in page.text
     assert 'sk-secret' not in page.text and 'name="accept"' in page.text
@@ -34,11 +34,11 @@ def test_key_in_one_place_and_in_no_snippet(env):
     assert issued.text.count('sk-secret-1') == 1
     assert 'Copy key' in issued.text and issued.text.count('Copy model name') == 2
     assert all('sk-secret' not in s for s in re.findall(r'<pre[^>]*>(.*?)</pre>', issued.text, re.S))
-    reopened = env.client.get(PREFIX + '/student', params={'token': token})
+    reopened = env.client.post(PREFIX + '/student', data={'token': token})
     assert 'sk-secret-1' not in reopened.text and 'Copy key' not in reopened.text
     assert 'Copy base URL' in reopened.text and 'model B' in reopened.text
     teacher = lti.make_token({'type': 'manage', 'activity_id': activity['id'], 'lms_user_id': 'teacher-1'})
-    managed = env.client.get(PREFIX + '/manage', params={'token': teacher})
+    managed = env.client.post(PREFIX + '/manage', data={'token': teacher})
     nonces = set()
     for r in (page, issued, reopened, managed):
         assert r.status_code == 200 and 'no-store' in r.headers['cache-control']
@@ -86,7 +86,7 @@ def test_bad_notice_settings(bad):
 def test_stale_student_cannot_get_a_key_for_a_different_school(env):
     activity, token = _student(env)
     env.store.db.get_lti_activity_by_resource_link = lambda rid: {**LTI_ACTIVITY, 'organization_id': 2}
-    assert env.client.get(PREFIX + '/student', params={'token': token}).status_code == 404
+    assert env.client.post(PREFIX + '/student', data={'token': token}).status_code == 404
     assert env.client.post(PREFIX + '/issue', data={'token': token, 'accept': lti.NOTICE_VERSION}).status_code == 404
     assert env.store.get_current_key(activity['id'], 'student') is None
 

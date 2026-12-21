@@ -670,11 +670,13 @@ async def lti_configure_activity(request: Request):
             from lamb.token_dealer import lti as td_pages, wiring as td_wiring
             td = td_wiring.store().get_activity_by_resource_link(resource_link_id)
             td_token = td_pages.make_token({**data, 'type': 'manage', 'activity_id': td['id']})
-            return JSONResponse({'status': 'success', 'redirect_url': f'{public_base}{td_pages.PREFIX}/manage?token={td_token}'})
+            url = td_pages.page_url(public_base, 'manage', td_token)
+            return JSONResponse({'status': 'success', 'redirect_url': url}, headers={'Cache-Control': 'no-store'})
         module_redirect = module.configured_redirect(public_base, activity, lms_user_id, lms_email,
             lms_instance=data.get('lti_lms_instance', ''))
         if module_redirect:
-            return JSONResponse({"status": "success", "redirect_url": module_redirect})
+            return JSONResponse({"status": "success", "redirect_url": module_redirect},
+                                headers={"Cache-Control": "no-store"})
         if at == "file_evaluation":
             fe_lang = str(payload.get("language", "en")).lower()
             if fe_lang not in ("en", "es", "ca", "eu"):

@@ -37,7 +37,7 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # Existing _migration_N docstrings supply names stored in schema_version.
 # Preserve their first lines, including punctuation, when editing documentation.
 # tests/test_migration_runner.py checks the recorded names and the numbering.
-LATEST_VERSION = 56
+LATEST_VERSION = 57
 
 # Numbers another line has applied to real databases; this line must never define them.
 RESERVED_ON_OTHER_LINES = {
@@ -1514,4 +1514,9 @@ class MigrationRunner:
     def _migration_56(self, cursor):
         """Track rolling per-user and organization Library import limits (#343)."""
         from lamb.library_import_limit import migrate
+        migrate(cursor, self.db.table_prefix)
+
+    def _migration_57(self, cursor):
+        """Exchange short one-use codes for LLM access pages."""
+        from lamb.token_dealer.launch import migrate
         migrate(cursor, self.db.table_prefix)

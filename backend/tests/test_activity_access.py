@@ -87,6 +87,15 @@ def bridge(env, activity=1, user=1):
     assert response.status_code == 200, response.text
     if activity == 2:
         return assessment_token(env, response.json()['url'])
+    if activity == 3:
+        assert response.headers['cache-control'] == 'no-store'
+        page = urlparse(response.json()['url'])
+        assert page.path.endswith('/llm_access/manage') and not page.query
+        data = {'kind': 'manage', 'ticket': parse_qs(page.fragment)['launch'][0]}
+        reply = env.client.post('/td/start', data=data)
+        assert reply.status_code == 200 and 'no-store' in reply.headers['cache-control']
+        assert env.client.post('/td/start', data=data).status_code == 403
+        return reply.json()['token']
     return parse_qs(urlparse(response.json()['url']).query)['token'][0]
 
 
@@ -257,6 +266,7 @@ def test_llm_access_instructor_can_manage_students_but_only_owner_changes_timeta
     from tests.test_token_dealer import FakeProxy
     with env.db.get_connection() as c:
         MigrationRunner(env.db)._migration_33(c.cursor())
+        MigrationRunner(env.db)._migration_57(c.cursor())
     settings = Settings(enabled=True, proxy_url='http://synthetic', proxy_admin_key='test', models=['course-model'])
     store = TokenDealerStore(env.db)
     service = TokenDealerService(store, lambda org: settings, lambda org: FakeProxy())
@@ -267,14 +277,14 @@ def test_llm_access_instructor_can_manage_students_but_only_owner_changes_timeta
     service.configure_activity(ORG_A, 'resource-3', 'Activity owner@example.test', ['course-model'], {'mode': 'always', 'timezone': 'UTC'}, slot_tokens=1000)
     grant(env, activity=3)
     instructor = bridge(env, activity=3, user=2)
-    page = env.client.get('/td/manage', params={'token': instructor})
+    page = env.client.post('/td/manage', data={'token': instructor})
     assert page.status_code == 200, page.text
     assert 'Change limits and timetable' not in page.text
     assert 'moodle.school.example' in page.text and 'Databases' in page.text
     assert env.client.post('/td/configure', data={'token': instructor, 'models': 'course-model'}).status_code == 403
     assert env.client.post('/td/override', data={'token': instructor, 'override': 'closed'}).status_code == 403
     owner = bridge(env, activity=3)
-    assert 'Change limits and timetable' in env.client.get('/td/manage', params={'token': owner}).text
+    assert 'Change limits and timetable' in env.client.post('/td/manage', data={'token': owner}).text
     assert env.client.post('/td/override', data={'token': owner, 'override': 'closed'}, follow_redirects=False).status_code == 303
 
 
