@@ -23,6 +23,7 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 ## Contents
 
 - [Accounts, files and sharing](#accounts-files-and-sharing) (30)
+- [Administration keys and service history](#administration-keys-and-service-history) (5)
 - [Analytics and reports](#analytics-and-reports) (9)
 - [Assistant test cases](#assistant-test-cases) (10)
 - [Assistants](#assistants) (15)
@@ -30,7 +31,10 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Creator test chat](#creator-test-chat) (4)
 - [Delegated support](#delegated-support) (5)
 - [Individual Creator transfers](#individual-creator-transfers) (2)
+- [Institutional LTI and Creator settings](#institutional-lti-and-creator-settings) (7)
+- [Knowledge base configuration](#knowledge-base-configuration) (5)
 - [Knowledge bases](#knowledge-bases) (22)
+- [LEGATUS Moodle and LLM Access settings](#legatus-moodle-and-llm-access-settings) (7)
 - [LEGATUS conversations](#legatus-conversations) (15)
 - [LEGATUS documents and notebook](#legatus-documents-and-notebook) (6)
 - [LEGATUS execution and recovery](#legatus-execution-and-recovery) (5)
@@ -39,17 +43,25 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Learning activities](#learning-activities) (2)
 - [Learning scenarios](#learning-scenarios) (9)
 - [Libraries](#libraries) (19)
+- [Model selection and providers](#model-selection-and-providers) (2)
 - [Moodle](#moodle) (16)
 - [Notepads](#notepads) (6)
-- [Organization and site administration](#organization-and-site-administration) (70)
+- [Organization configuration and export](#organization-configuration-and-export) (5)
+- [Organization directory](#organization-directory) (9)
+- [Organization media and library choices](#organization-media-and-library-choices) (7)
+- [Organization members](#organization-members) (7)
+- [Organization migration](#organization-migration) (2)
+- [Organization sign up and API access](#organization-sign-up-and-api-access) (4)
 - [Personal files](#personal-files) (2)
 - [Private storage](#private-storage) (4)
 - [Prompt templates](#prompt-templates) (9)
 - [Publication quotas](#publication-quotas) (4)
 - [Rubrics](#rubrics) (15)
 - [Saved chats](#saved-chats) (5)
+- [School assistant access and defaults](#school-assistant-access-and-defaults) (5)
 - [Teams](#teams) (15)
 - [Transcription](#transcription) (2)
+- [Usage totals and quotas](#usage-totals-and-quotas) (5)
 - [Body models](#body-models)
 
 ## Accounts, files and sharing
@@ -90,6 +102,20 @@ Resolve the current account and organization on the server. Require the document
 | `PUT admin/users/{user_id}/update-role` | `path user_id string`<br>JSON role must be admin or user. | [`update_user_role_admin`](../backend/creator_interface/main.py#L1578)<br>`positive_id`, `read_object` |
 | `PUT lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer`<br>JSON `UpdateSharesRequest` | [`update_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2389)<br>`check_sharing_permission` |
 | `PUT lamb/assistant-sharing/user-permission/{user_id}` | `path user_id integer`<br>`can_share boolean`<br>No body | [`update_user_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2502) |
+
+## Administration keys and service history
+
+[`lib/services/apiKeysService.js`](../frontend/svelte-app/src/lib/services/apiKeysService.js) is a starting point for the client flow. The administrator lists keys and selects a record to issue or revoke. The service log has separate school and site views.
+
+Use the current role and selected organization for school operations. Check site access separately and restrict returned key information to the operation.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `DELETE admin/org-admin/keys/{key_id}` | `path key_id integer`<br>`org? string or null` | [`revoke_admin_key`](../backend/creator_interface/organizations/services.py#L85) |
+| `GET admin/org-admin/keys` | `org? string or null` | [`list_admin_keys`](../backend/creator_interface/organizations/services.py#L43) |
+| `GET admin/org-admin/service-log` | `org? string or null`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 <= 2147483647 = 0` | [`organization_service_log`](../backend/creator_interface/organizations/services.py#L13) |
+| `GET admin/service-log` | `limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 <= 2147483647 = 0` | [`site_service_log`](../backend/creator_interface/organizations/services.py#L26) |
+| `POST admin/org-admin/keys` | `org? string or null`<br>JSON `AdminKeyBody` | [`issue_admin_key`](../backend/creator_interface/organizations/services.py#L55) |
 
 ## Analytics and reports
 
@@ -203,6 +229,36 @@ Require a system administrator and a supported password account. Reject unknown 
 | `POST admin/users/{user_id}/move/preview` | `path user_id integer >= 1 < 9223372036854775808`<br>JSON `MovePreview` | [`preview_creator_move`](../backend/creator_interface/creator_move_router.py#L53) |
 | `POST admin/users/{user_id}/move` | `path user_id integer >= 1 < 9223372036854775808`<br>JSON `MoveConfirmation` | [`apply_creator_move`](../backend/creator_interface/creator_move_router.py#L59) |
 
+## Institutional LTI and Creator settings
+
+[`lib/services/ltiCreatorSettings.js`](../frontend/svelte-app/src/lib/services/ltiCreatorSettings.js) is a starting point for the client flow. The administrator selects Creator launch settings, site options or an activity.
+
+Verify the appropriate school or site role. Read the selected activity and validate editable fields before a change.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `DELETE admin/org-admin/settings/lti-creator` | `org? string or null` | [`delete_lti_creator_settings`](../backend/creator_interface/organizations/settings_lti.py#L232)<br>`verify_organization_admin_access` |
+| `GET admin/lti-activities` | `org? string or null` | [`list_lti_activities`](../backend/creator_interface/organizations/settings_lti.py#L365) |
+| `GET admin/lti-global-config` | No declared inputs | [`get_lti_global_config`](../backend/creator_interface/organizations/settings_lti.py#L283)<br>`require_system_admin` |
+| `GET admin/org-admin/settings/lti-creator` | `org? string or null` | [`get_lti_creator_settings`](../backend/creator_interface/organizations/settings_lti.py#L15)<br>`verify_organization_admin_access` |
+| `PUT admin/lti-activities/{activity_id}` | `path activity_id integer`<br>JSON with activity_name or status, or both. Status accepts active or disabled. | [`update_lti_activity`](../backend/creator_interface/organizations/settings_lti.py#L407)<br>`invalid`, `is_owner`, `read_object`, `text_fields` |
+| `PUT admin/lti-global-config` | JSON with oauth_consumer_key and oauth_consumer_secret as nonblank text. | [`update_lti_global_config`](../backend/creator_interface/organizations/settings_lti.py#L327)<br>`read_object`, `require_system_admin`, `text_fields` |
+| `PUT admin/org-admin/settings/lti-creator` | `org? string or null`<br>JSON `LtiCreatorKeySettings` | [`update_lti_creator_settings`](../backend/creator_interface/organizations/settings_lti.py#L96)<br>`verify_organization_admin_access` |
+
+## Knowledge base configuration
+
+[`routes/org-admin/+page.svelte`](../frontend/svelte-app/src/routes/org-admin/+page.svelte) is a starting point for the client flow. The form submits a connection check, settings or embedding choices.
+
+Verify the selected school and use the existing server configuration checks. Keep deployment and school settings separate.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET admin/org-admin/settings/kb/embeddings-config` | `org? string or null` | [`get_kb_embeddings_config`](../backend/creator_interface/organizations/settings_kb.py#L435)<br>`verify_organization_admin_access` |
+| `GET admin/org-admin/settings/kb` | `org? string or null` | [`get_kb_settings`](../backend/creator_interface/organizations/settings_kb.py#L19)<br>`verify_organization_admin_access` |
+| `POST admin/org-admin/settings/kb/test` | `org? string or null`<br>JSON `KBTestRequest` | [`test_kb_connection`](../backend/creator_interface/organizations/settings_kb.py#L78)<br>`verify_organization_admin_access` |
+| `PUT admin/org-admin/settings/kb/embeddings-config` | `org? string or null`<br>JSON `KbEmbeddingsConfigUpdate` | [`update_kb_embeddings_config`](../backend/creator_interface/organizations/settings_kb.py#L511)<br>`verify_organization_admin_access` |
+| `PUT admin/org-admin/settings/kb` | `org? string or null`<br>JSON `OrgAdminKBSettings` | [`update_kb_settings`](../backend/creator_interface/organizations/settings_kb.py#L261)<br>`verify_organization_admin_access` |
+
 ## Knowledge bases
 
 [`lib/services/knowledgeBaseService.js`](../frontend/svelte-app/src/lib/services/knowledgeBaseService.js) is a starting point for the client flow. Creator selects a plugin, hides advanced defaults and submits an upload as multipart or a base import as JSON. It repeats array fields and sends explicit booleans.
@@ -233,6 +289,22 @@ Check collection access, ownership of the job or file and the plugin's supported
 | `POST knowledgebases/kb/{kb_id}/query` | `path kb_id string`<br>JSON `KnowledgeBaseQuery` | [`query_knowledge_base`](../backend/creator_interface/knowledges_router.py#L1152) |
 | `POST knowledgebases` | JSON `KnowledgeBaseCreate` | [`create_knowledge_base`](../backend/creator_interface/knowledges_router.py#L554) |
 | `PUT knowledgebases/kb/{kb_id}/share` | `path kb_id string`<br>JSON `KBShareToggle` | [`toggle_kb_sharing`](../backend/creator_interface/knowledges_router.py#L940)<br>`check_kb_used_by_other_users` |
+
+## LEGATUS Moodle and LLM Access settings
+
+[`routes/org-admin/+page.svelte`](../frontend/svelte-app/src/routes/org-admin/+page.svelte) is a starting point for the client flow. The administrator selects automation, course connections or model access settings.
+
+Use the current administrator and school. Apply the appropriate limits and reserve proxy configuration for the site administrator.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET admin/org-admin/settings/aac` | `org? string or null` | [`get_agent_settings`](../backend/creator_interface/organizations/agent.py#L12) |
+| `GET admin/org-admin/settings/moodle` | `org? string or null` | [`get_moodle_settings`](../backend/creator_interface/organizations/agent.py#L83)<br>`from_config` |
+| `GET admin/org-admin/settings/token-dealer` | `org? string or null` | [`get_token_dealer_settings`](../backend/creator_interface/organizations/agent.py#L160) |
+| `GET admin/org-admin/token-dealer/usage` | `org? string or null` | [`get_token_dealer_usage`](../backend/creator_interface/organizations/agent.py#L204) |
+| `PUT admin/org-admin/settings/aac` | `org? string or null`<br>JSON `object`<br>The agent preferences validator checks provider, model, language_fallbacks, pack_line, pack_dev_mode, utility_provider and utility_model against the configured choices. | [`update_agent_settings`](../backend/creator_interface/organizations/agent.py#L53)<br>`validate_settings` |
+| `PUT admin/org-admin/settings/moodle` | `org? string or null`<br>JSON Moodle settings. Follow SettingsBody including strict flags, mode, base_url and write_groups.<br>The server validates the complete settings model, including the write groups. | [`update_moodle_settings`](../backend/creator_interface/organizations/agent.py#L96)<br>`from_config`, `model_validate` |
+| `PUT admin/org-admin/settings/token-dealer` | `org? string or null`<br>JSON settings. Policy keys are enabled, policy, teacher_allowance_tokens, teacher_allowances, models, slot_minutes and timezone. Site settings add proxy_url, public_url and proxy_admin_key. | [`update_token_dealer_settings`](../backend/creator_interface/organizations/agent.py#L167)<br>`apply_update` |
 
 ## LEGATUS conversations
 
@@ -372,6 +444,17 @@ Check library access, allowed import types and the item-to-library association. 
 | `PUT libraries/{library_id}/share` | `path library_id string`<br>JSON `LibraryShareToggle` | [`toggle_sharing`](../backend/creator_interface/library_router.py#L360)<br>`require_library_access` |
 | `PUT libraries/{library_id}` | `path library_id string`<br>JSON `LibraryUpdate` | [`update_library`](../backend/creator_interface/library_router.py#L237)<br>`require_library_access` |
 
+## Model selection and providers
+
+[`routes/org-admin/+page.svelte`](../frontend/svelte-app/src/routes/org-admin/+page.svelte) is a starting point for the client flow. The administrator submits provider settings, selected models and school defaults.
+
+Resolve the destination school and verify the administrator. Distinguish an omitted model list from an empty list. Apply the selections before checking the school’s default and fast model.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET admin/org-admin/settings/api` | `org? string or null` | [`get_api_settings`](../backend/creator_interface/organizations/settings_api.py#L13)<br>`check_organization_api_status`, `verify_organization_admin_access` |
+| `PUT admin/org-admin/settings/api` | `org? string or null`<br>JSON `OrgAdminApiSettings` | [`update_api_settings`](../backend/creator_interface/organizations/settings_api.py#L190)<br>`verify_organization_admin_access` |
+
 ## Moodle
 
 [`lib/services/moodleService.js`](../frontend/svelte-app/src/lib/services/moodleService.js) is a starting point for the client flow. Creator sends the chosen site, connection proof, task or document command. Changes use the review returned for that user and session.
@@ -412,84 +495,93 @@ Check the active Creator workspace, organization and owner or reading grant. Rej
 | `PUT notepads/{notepad_id}/sharing` | `path notepad_id string matches ^[a-f0-9]{32}$`<br>JSON `Sharing` | [`share_notepad`](../backend/creator_interface/notepads_router.py#L80) |
 | `PUT notepads/{notepad_id}` | `path notepad_id string matches ^[a-f0-9]{32}$`<br>JSON `Edit` | [`edit_notepad`](../backend/creator_interface/notepads_router.py#L75) |
 
-## Organization and site administration
+## Organization configuration and export
 
-[`routes/org-admin/+page.svelte`](../frontend/svelte-app/src/routes/org-admin/+page.svelte) is a starting point for the client flow. Admin forms choose the organization, parse settings and constrain the displayed choices. They also filter user selections. Site and organization settings have different scopes.
+[`routes/admin/+page.svelte`](../frontend/svelte-app/src/routes/admin/+page.svelte) is a starting point for the client flow. The administrator can open the saved configuration, export or usage totals.
 
-Resolve the target on the server. Apply the operation's required role and policy, validate the entire proposed change before saving and preserve unrelated settings. Distinguish absent fields from a deliberate reset.
+Check the site role and requested organization. Use the public view for configuration and explicit portable fields for export.
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE admin/org-admin/keys/{key_id}` | `path key_id integer`<br>`org? string or null` | [`revoke_admin_key`](../backend/creator_interface/organization_router.py#L2667) |
-| `DELETE admin/org-admin/settings/lti-creator` | `org? string or null` | [`delete_lti_creator_settings`](../backend/creator_interface/organization_router.py#L3960)<br>`verify_organization_admin_access` |
-| `DELETE admin/org-admin/users/{user_id}` | `path user_id integer`<br>`org? string or null` | [`delete_organization_user`](../backend/creator_interface/organization_router.py#L2141)<br>`verify_organization_admin_access` |
-| `DELETE admin/organizations/{slug}` | `path slug string` | [`delete_organization`](../backend/creator_interface/organization_router.py#L1031)<br>`verify_admin_access` |
-| `GET admin/cost-overview` | No declared inputs | [`get_cost_overview`](../backend/creator_interface/organization_router.py#L4832)<br>`verify_admin_access` |
-| `GET admin/lti-activities` | `org? string or null` | [`list_lti_activities`](../backend/creator_interface/organization_router.py#L4732) |
-| `GET admin/lti-global-config` | No declared inputs | [`get_lti_global_config`](../backend/creator_interface/organization_router.py#L4652)<br>`require_system_admin` |
-| `GET admin/org-admin/assistants/{assistant_id}/access` | `path assistant_id integer`<br>`org? string or null` | [`get_assistant_access`](../backend/creator_interface/organization_router.py#L4091)<br>`verify_organization_admin_access` |
-| `GET admin/org-admin/assistants` | `org? string or null`<br>`all_organizations? boolean = false` | [`list_organization_assistants`](../backend/creator_interface/organization_router.py#L4047) |
-| `GET admin/org-admin/dashboard` | `org? string or null` | [`get_organization_dashboard`](../backend/creator_interface/organization_router.py#L1733)<br>`check_organization_api_status`, `verify_organization_admin_access` |
-| `GET admin/org-admin/keys` | `org? string or null` | [`list_admin_keys`](../backend/creator_interface/organization_router.py#L2627) |
-| `GET admin/org-admin/service-log` | `org? string or null`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 <= 2147483647 = 0` | [`organization_service_log`](../backend/creator_interface/organization_router.py#L2593) |
-| `GET admin/org-admin/settings/aac` | `org? string or null` | [`get_agent_settings`](../backend/creator_interface/organization_router.py#L5000) |
-| `GET admin/org-admin/settings/api-access` | `org? string or null` | [`get_api_access_settings`](../backend/creator_interface/organization_router.py#L2544)<br>`verify_organization_admin_access` |
-| `GET admin/org-admin/settings/api` | `org? string or null` | [`get_api_settings`](../backend/creator_interface/organization_router.py#L2807)<br>`check_organization_api_status`, `verify_organization_admin_access` |
-| `GET admin/org-admin/settings/images` | `org? string or null` | [`get_image_settings`](../backend/creator_interface/organization_router.py#L2706) |
-| `GET admin/org-admin/settings/kb/embeddings-config` | `org? string or null` | [`get_kb_embeddings_config`](../backend/creator_interface/organization_router.py#L3518)<br>`verify_organization_admin_access` |
-| `GET admin/org-admin/settings/kb` | `org? string or null` | [`get_kb_settings`](../backend/creator_interface/organization_router.py#L3105)<br>`verify_organization_admin_access` |
-| `GET admin/org-admin/settings/library-plugins` | `org? string or null` | [`get_library_plugins`](../backend/creator_interface/organization_router.py#L2744) |
-| `GET admin/org-admin/settings/lti-creator` | `org? string or null` | [`get_lti_creator_settings`](../backend/creator_interface/organization_router.py#L3745)<br>`verify_organization_admin_access` |
-| `GET admin/org-admin/settings/media` | `org? string or null` | [`get_media_settings`](../backend/creator_interface/organization_router.py#L2754) |
-| `GET admin/org-admin/settings/moodle` | `org? string or null` | [`get_moodle_settings`](../backend/creator_interface/organization_router.py#L5069)<br>`from_config` |
-| `GET admin/org-admin/settings/signup` | `org? string or null` | [`get_signup_settings`](../backend/creator_interface/organization_router.py#L2433)<br>`verify_organization_admin_access` |
-| `GET admin/org-admin/settings/token-dealer` | `org? string or null` | [`get_token_dealer_settings`](../backend/creator_interface/organization_router.py#L5146) |
-| `GET admin/org-admin/token-dealer/usage` | `org? string or null` | [`get_token_dealer_usage`](../backend/creator_interface/organization_router.py#L5188) |
-| `GET admin/org-admin/users` | `org? string or null` | [`list_organization_users`](../backend/creator_interface/organization_router.py#L1878)<br>`verify_organization_admin_access` |
-| `GET admin/organizations/list` | No declared inputs | [`list_organizations_for_users`](../backend/creator_interface/organization_router.py#L391)<br>`verify_admin_access` |
-| `GET admin/organizations/system/users` | No declared inputs | [`list_system_org_users`](../backend/creator_interface/organization_router.py#L431)<br>`verify_admin_access` |
-| `GET admin/organizations/{slug}/assistant-defaults` | `path slug string` | [`get_organization_assistant_defaults`](../backend/creator_interface/organization_router.py#L4318)<br>`require_defaults_admin` |
-| `GET admin/organizations/{slug}/config` | `path slug string` | [`get_organization_config`](../backend/creator_interface/organization_router.py#L1299)<br>`sanitize_org_config`, `verify_admin_access` |
-| `GET admin/organizations/{slug}/export` | `path slug string` | [`export_organization`](../backend/creator_interface/organization_router.py#L1530)<br>`verify_admin_access` |
-| `GET admin/organizations/{slug}/usage` | `path slug string` | [`get_organization_usage`](../backend/creator_interface/organization_router.py#L1451)<br>`verify_admin_access` |
-| `GET admin/organizations/{slug}` | `path slug string` | [`get_organization`](../backend/creator_interface/organization_router.py#L881)<br>`sanitize_organization`, `verify_admin_access` |
-| `GET admin/organizations` | `status? string or null` | [`list_organizations`](../backend/creator_interface/organization_router.py#L495)<br>`sanitize_organizations_list`, `verify_admin_access` |
-| `GET admin/service-log` | `limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 <= 2147483647 = 0` | [`site_service_log`](../backend/creator_interface/organization_router.py#L2605) |
-| `GET admin/system-stats` | No declared inputs | [`get_system_stats`](../backend/creator_interface/organization_router.py#L4410)<br>`verify_admin_access` |
-| `GET admin/users/{user_id}/profile` | `path user_id integer` | [`get_user_profile`](../backend/creator_interface/organization_router.py#L4576) |
-| `POST admin/org-admin/keys` | `org? string or null`<br>JSON `AdminKeyBody` | [`issue_admin_key`](../backend/creator_interface/organization_router.py#L2638) |
-| `POST admin/org-admin/settings/kb/test` | `org? string or null`<br>JSON `KBTestRequest` | [`test_kb_connection`](../backend/creator_interface/organization_router.py#L3163)<br>`verify_organization_admin_access` |
-| `POST admin/org-admin/users/disable-bulk` | `org? string or null`<br>JSON `BulkUserActionRequest` | [`org_admin_bulk_disable_users`](../backend/creator_interface/organization_router.py#L2317)<br>`verify_organization_admin_access` |
-| `POST admin/org-admin/users/enable-bulk` | `org? string or null`<br>JSON `BulkUserActionRequest` | [`org_admin_bulk_enable_users`](../backend/creator_interface/organization_router.py#L2216)<br>`verify_organization_admin_access` |
-| `POST admin/org-admin/users/{user_id}/password` | `path user_id integer`<br>`org? string or null`<br>JSON `OrgAdminPasswordChange` | [`change_user_password`](../backend/creator_interface/organization_router.py#L2084)<br>`verify_organization_admin_access` |
-| `POST admin/org-admin/users` | `org? string or null`<br>JSON `OrgAdminUserCreate` | [`create_organization_user`](../backend/creator_interface/organization_router.py#L1943)<br>`verify_organization_admin_access` |
-| `POST admin/organizations/enhanced` | JSON `OrganizationCreateEnhanced` | [`create_organization_enhanced`](../backend/creator_interface/organization_router.py#L649)<br>`sanitize_org_config`, `validate_signup_key_format`, `validate_signup_key_uniqueness`, `verify_admin_access` |
-| `POST admin/organizations/system/sync` | No body | [`sync_system_organization`](../backend/creator_interface/organization_router.py#L1603)<br>`sanitize_organization`, `verify_admin_access` |
-| `POST admin/organizations/{slug}/migrate` | `path slug string`<br>JSON `MigrationRequest` | [`migrate_organization`](../backend/creator_interface/organization_router.py#L1197)<br>`validate_migration`, `verify_admin_access` |
-| `POST admin/organizations/{slug}/migration/validate` | `path slug string`<br>JSON `MigrationValidateRequest` | [`validate_organization_migration`](../backend/creator_interface/organization_router.py#L1111)<br>`validate_migration`, `verify_admin_access` |
-| `POST admin/organizations` | JSON `OrganizationCreate` | [`create_organization`](../backend/creator_interface/organization_router.py#L559)<br>`sanitize_organization`, `verify_admin_access` |
-| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organization_router.py#L4939)<br>`verify_admin_access` |
-| `PUT admin/lti-activities/{activity_id}` | `path activity_id integer`<br>JSON with activity_name or status, or both. Status accepts active or disabled. | [`update_lti_activity`](../backend/creator_interface/organization_router.py#L4773)<br>`invalid`, `is_owner`, `read_object`, `text_fields` |
-| `PUT admin/lti-global-config` | JSON with oauth_consumer_key and oauth_consumer_secret as nonblank text. | [`update_lti_global_config`](../backend/creator_interface/organization_router.py#L4695)<br>`read_object`, `require_system_admin`, `text_fields` |
-| `PUT admin/org-admin/assistants/{assistant_id}/access` | `path assistant_id integer`<br>`org? string or null`<br>JSON `AssistantAccessUpdate` | [`update_assistant_access`](../backend/creator_interface/organization_router.py#L4203)<br>`verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/aac` | `org? string or null`<br>JSON `object`<br>The agent preferences validator checks provider, model, language_fallbacks, pack_line, pack_dev_mode, utility_provider and utility_model against the configured choices. | [`update_agent_settings`](../backend/creator_interface/organization_router.py#L5040)<br>`validate_settings` |
-| `PUT admin/org-admin/settings/api-access` | `org? string or null`<br>JSON `OrgAdminApiAccessSettings` | [`update_api_access_settings`](../backend/creator_interface/organization_router.py#L2563)<br>`verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/api` | `org? string or null`<br>JSON `OrgAdminApiSettings` | [`update_api_settings`](../backend/creator_interface/organization_router.py#L2918)<br>`verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/images` | `org? string or null`<br>JSON `ImageSettings` | [`set_image_settings`](../backend/creator_interface/organization_router.py#L2712) |
-| `PUT admin/org-admin/settings/kb/embeddings-config` | `org? string or null`<br>JSON `KbEmbeddingsConfigUpdate` | [`update_kb_embeddings_config`](../backend/creator_interface/organization_router.py#L3602)<br>`verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/kb` | `org? string or null`<br>JSON `OrgAdminKBSettings` | [`update_kb_settings`](../backend/creator_interface/organization_router.py#L3345)<br>`verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/lti-creator` | `org? string or null`<br>JSON `LtiCreatorKeySettings` | [`update_lti_creator_settings`](../backend/creator_interface/organization_router.py#L3825)<br>`verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/media/site` | JSON `SiteMediaSettings` | [`update_site_media_settings`](../backend/creator_interface/organization_router.py#L2785)<br>`normalize_list` |
-| `PUT admin/org-admin/settings/media` | `org? string or null`<br>JSON `OrgMediaSettings` | [`update_media_settings`](../backend/creator_interface/organization_router.py#L2762)<br>`normalize_list` |
-| `PUT admin/org-admin/settings/moodle` | `org? string or null`<br>JSON Moodle settings. Follow SettingsBody including strict flags, mode, base_url and write_groups.<br>The server validates the complete settings model, including the write groups. | [`update_moodle_settings`](../backend/creator_interface/organization_router.py#L5081)<br>`from_config`, `model_validate` |
-| `PUT admin/org-admin/settings/signup` | `org? string or null`<br>JSON `OrgAdminSignupSettings` | [`update_signup_settings`](../backend/creator_interface/organization_router.py#L2469)<br>`validate_signup_key_format`, `validate_signup_key_uniqueness`, `verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/token-dealer` | `org? string or null`<br>JSON settings. Policy keys are enabled, policy, teacher_allowance_tokens, teacher_allowances, models, slot_minutes and timezone. Site settings add proxy_url, public_url and proxy_admin_key. | [`update_token_dealer_settings`](../backend/creator_interface/organization_router.py#L5152)<br>`apply_update` |
-| `PUT admin/org-admin/users/{user_id}/image-access` | `path user_id integer`<br>`org? string or null`<br>JSON `ImageAccess` | [`set_creator_image_access`](../backend/creator_interface/organization_router.py#L2718) |
-| `PUT admin/org-admin/users/{user_id}` | `path user_id integer`<br>`org? string or null`<br>JSON `OrgAdminUserUpdate` | [`update_organization_user`](../backend/creator_interface/organization_router.py#L2014)<br>`verify_organization_admin_access` |
-| `PUT admin/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults. Known textual settings and the rag_placeholders list are checked. Extension keys survive. | [`update_organization_assistant_defaults`](../backend/creator_interface/organization_router.py#L4357)<br>`read_defaults`, `require_defaults_admin` |
-| `PUT admin/organizations/{slug}/config` | `path slug string`<br>JSON `object`<br>Site-level full organization configuration. This operation replaces the document. Use the narrower settings routes to change one section. | [`update_organization_config`](../backend/creator_interface/organization_router.py#L1370)<br>`sanitize_org_config`, `verify_admin_access` |
-| `PUT admin/organizations/{slug}/members/{user_id}/role` | `path slug string`<br>`path user_id integer`<br>JSON `UpdateMemberRole` | [`update_member_role`](../backend/creator_interface/organization_router.py#L785)<br>`verify_admin_access` |
-| `PUT admin/organizations/{slug}` | `path slug string`<br>JSON `OrganizationUpdate` | [`update_organization`](../backend/creator_interface/organization_router.py#L945)<br>`sanitize_organization`, `verify_admin_access` |
+| `GET admin/organizations/{slug}/config` | `path slug string` | [`get_organization_config`](../backend/creator_interface/organizations/configuration.py#L14)<br>`sanitize_org_config`, `verify_admin_access` |
+| `GET admin/organizations/{slug}/export` | `path slug string` | [`export_organization`](../backend/creator_interface/organizations/configuration.py#L249)<br>`verify_admin_access` |
+| `GET admin/organizations/{slug}/usage` | `path slug string` | [`get_organization_usage`](../backend/creator_interface/organizations/configuration.py#L168)<br>`verify_admin_access` |
+| `POST admin/organizations/system/sync` | No body | [`sync_system_organization`](../backend/creator_interface/organizations/configuration.py#L324)<br>`sanitize_organization`, `verify_admin_access` |
+| `PUT admin/organizations/{slug}/config` | `path slug string`<br>JSON `object`<br>Site-level full organization configuration. This operation replaces the document. Use the narrower settings routes to change one section. | [`update_organization_config`](../backend/creator_interface/organizations/configuration.py#L87)<br>`sanitize_org_config`, `verify_admin_access` |
+
+## Organization directory
+
+[`routes/admin/+page.svelte`](../frontend/svelte-app/src/routes/admin/+page.svelte) is a starting point for the client flow. The site administrator selects an organization or submits creation and membership forms.
+
+Apply the site role required by the operation. Validate the selected organization and return only the documented configuration fields.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `DELETE admin/organizations/{slug}` | `path slug string` | [`delete_organization`](../backend/creator_interface/organizations/orgs.py#L670)<br>`verify_admin_access` |
+| `GET admin/organizations/list` | No declared inputs | [`list_organizations_for_users`](../backend/creator_interface/organizations/orgs.py#L21)<br>`verify_admin_access` |
+| `GET admin/organizations/system/users` | No declared inputs | [`list_system_org_users`](../backend/creator_interface/organizations/orgs.py#L63)<br>`verify_admin_access` |
+| `GET admin/organizations/{slug}` | `path slug string` | [`get_organization`](../backend/creator_interface/organizations/orgs.py#L516)<br>`sanitize_organization`, `verify_admin_access` |
+| `GET admin/organizations` | `status? string or null` | [`list_organizations`](../backend/creator_interface/organizations/orgs.py#L129)<br>`sanitize_organizations_list`, `verify_admin_access` |
+| `POST admin/organizations/enhanced` | JSON `OrganizationCreateEnhanced` | [`create_organization_enhanced`](../backend/creator_interface/organizations/orgs.py#L287)<br>`sanitize_org_config`, `validate_signup_key_format`, `validate_signup_key_uniqueness`, `verify_admin_access` |
+| `POST admin/organizations` | JSON `OrganizationCreate` | [`create_organization`](../backend/creator_interface/organizations/orgs.py#L195)<br>`sanitize_organization`, `verify_admin_access` |
+| `PUT admin/organizations/{slug}/members/{user_id}/role` | `path slug string`<br>`path user_id integer`<br>JSON `UpdateMemberRole` | [`update_member_role`](../backend/creator_interface/organizations/orgs.py#L419)<br>`verify_admin_access` |
+| `PUT admin/organizations/{slug}` | `path slug string`<br>JSON `OrganizationUpdate` | [`update_organization`](../backend/creator_interface/organizations/orgs.py#L582)<br>`sanitize_organization`, `verify_admin_access` |
+
+## Organization media and library choices
+
+[`lib/services/mediaService.js`](../frontend/svelte-app/src/lib/services/mediaService.js) is a starting point for the client flow. The forms submit image, media and file policies. They can list the available library plugins.
+
+Apply school and installation rules in their respective scopes. Check the school for a change to an individual account.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET admin/org-admin/settings/images` | `org? string or null` | [`get_image_settings`](../backend/creator_interface/organizations/media.py#L15) |
+| `GET admin/org-admin/settings/library-plugins` | `org? string or null` | [`get_library_plugins`](../backend/creator_interface/organizations/media.py#L57) |
+| `GET admin/org-admin/settings/media` | `org? string or null` | [`get_media_settings`](../backend/creator_interface/organizations/media.py#L68) |
+| `PUT admin/org-admin/settings/images` | `org? string or null`<br>JSON `ImageSettings` | [`set_image_settings`](../backend/creator_interface/organizations/media.py#L22) |
+| `PUT admin/org-admin/settings/media/site` | JSON `SiteMediaSettings` | [`update_site_media_settings`](../backend/creator_interface/organizations/media.py#L101)<br>`normalize_list` |
+| `PUT admin/org-admin/settings/media` | `org? string or null`<br>JSON `OrgMediaSettings` | [`update_media_settings`](../backend/creator_interface/organizations/media.py#L77)<br>`normalize_list` |
+| `PUT admin/org-admin/users/{user_id}/image-access` | `path user_id integer`<br>`org? string or null`<br>JSON `ImageAccess` | [`set_creator_image_access`](../backend/creator_interface/organizations/media.py#L29) |
+
+## Organization members
+
+[`routes/org-admin/+page.svelte`](../frontend/svelte-app/src/routes/org-admin/+page.svelte) is a starting point for the client flow. Administrators select one or several accounts in the current school.
+
+Check membership and privileges for the current school before applying the requested action. Preserve the checks for protected accounts.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `DELETE admin/org-admin/users/{user_id}` | `path user_id integer`<br>`org? string or null` | [`delete_organization_user`](../backend/creator_interface/organizations/users.py#L288)<br>`verify_organization_admin_access` |
+| `GET admin/org-admin/users` | `org? string or null` | [`list_organization_users`](../backend/creator_interface/organizations/users.py#L17)<br>`verify_organization_admin_access` |
+| `POST admin/org-admin/users/disable-bulk` | `org? string or null`<br>JSON `BulkUserActionRequest` | [`org_admin_bulk_disable_users`](../backend/creator_interface/organizations/users.py#L462)<br>`verify_organization_admin_access` |
+| `POST admin/org-admin/users/enable-bulk` | `org? string or null`<br>JSON `BulkUserActionRequest` | [`org_admin_bulk_enable_users`](../backend/creator_interface/organizations/users.py#L360)<br>`verify_organization_admin_access` |
+| `POST admin/org-admin/users/{user_id}/password` | `path user_id integer`<br>`org? string or null`<br>JSON `OrgAdminPasswordChange` | [`change_user_password`](../backend/creator_interface/organizations/users.py#L229)<br>`verify_organization_admin_access` |
+| `POST admin/org-admin/users` | `org? string or null`<br>JSON `OrgAdminUserCreate` | [`create_organization_user`](../backend/creator_interface/organizations/users.py#L84)<br>`verify_organization_admin_access` |
+| `PUT admin/org-admin/users/{user_id}` | `path user_id integer`<br>`org? string or null`<br>JSON `OrgAdminUserUpdate` | [`update_organization_user`](../backend/creator_interface/organizations/users.py#L157)<br>`verify_organization_admin_access` |
+
+## Organization migration
+
+[`lib/services/adminService.js`](../frontend/svelte-app/src/lib/services/adminService.js) is a starting point for the client flow. The administrator chooses a source, destination and publication policy.
+
+Review the proposed migration in the current school and enforce its selected publication policy during the move.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `POST admin/organizations/{slug}/migrate` | `path slug string`<br>JSON `MigrationRequest` | [`migrate_organization`](../backend/creator_interface/organizations/moves.py#L100)<br>`validate_migration`, `verify_admin_access` |
+| `POST admin/organizations/{slug}/migration/validate` | `path slug string`<br>JSON `MigrationValidateRequest` | [`validate_organization_migration`](../backend/creator_interface/organizations/moves.py#L12)<br>`validate_migration`, `verify_admin_access` |
+
+## Organization sign up and API access
+
+[`routes/org-admin/+page.svelte`](../frontend/svelte-app/src/routes/org-admin/+page.svelte) is a starting point for the client flow. The administrator chooses whether the school supports sign up or API access.
+
+Use the verified organization and apply just the submitted configuration group.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET admin/org-admin/settings/api-access` | `org? string or null` | [`get_api_access_settings`](../backend/creator_interface/organizations/settings_misc.py#L123)<br>`verify_organization_admin_access` |
+| `GET admin/org-admin/settings/signup` | `org? string or null` | [`get_signup_settings`](../backend/creator_interface/organizations/settings_misc.py#L12)<br>`verify_organization_admin_access` |
+| `PUT admin/org-admin/settings/api-access` | `org? string or null`<br>JSON `OrgAdminApiAccessSettings` | [`update_api_access_settings`](../backend/creator_interface/organizations/settings_misc.py#L143)<br>`verify_organization_admin_access` |
+| `PUT admin/org-admin/settings/signup` | `org? string or null`<br>JSON `OrgAdminSignupSettings` | [`update_signup_settings`](../backend/creator_interface/organizations/settings_misc.py#L50)<br>`validate_signup_key_format`, `validate_signup_key_uniqueness`, `verify_organization_admin_access` |
 
 ## Personal files
 
@@ -584,6 +676,20 @@ Check the account and assistant for every history operation. Retain the associat
 | `POST chats` | JSON `CreateChatRequest` | [`create_chat`](../backend/creator_interface/chats_router.py#L128) |
 | `PUT chats/{chat_id}` | `path chat_id string`<br>Optional JSON `UpdateChatRequest` | [`update_chat`](../backend/creator_interface/chats_router.py#L250) |
 
+## School assistant access and defaults
+
+[`routes/org-admin/+page.svelte`](../frontend/svelte-app/src/routes/org-admin/+page.svelte) is a starting point for the client flow. The administrator selects an assistant or an organization’s authoring defaults.
+
+Resolve current permissions for the school, assistant and target users. Check authoring defaults before saving them.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET admin/org-admin/assistants/{assistant_id}/access` | `path assistant_id integer`<br>`org? string or null` | [`get_assistant_access`](../backend/creator_interface/organizations/assistants_access.py#L63)<br>`verify_organization_admin_access` |
+| `GET admin/org-admin/assistants` | `org? string or null`<br>`all_organizations? boolean = false` | [`list_organization_assistants`](../backend/creator_interface/organizations/assistants_access.py#L18) |
+| `GET admin/organizations/{slug}/assistant-defaults` | `path slug string` | [`get_organization_assistant_defaults`](../backend/creator_interface/organizations/assistants_access.py#L292)<br>`require_defaults_admin` |
+| `PUT admin/org-admin/assistants/{assistant_id}/access` | `path assistant_id integer`<br>`org? string or null`<br>JSON `AssistantAccessUpdate` | [`update_assistant_access`](../backend/creator_interface/organizations/assistants_access.py#L177)<br>`verify_organization_admin_access` |
+| `PUT admin/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults. Known textual settings and the rag_placeholders list are checked. Extension keys survive. | [`update_organization_assistant_defaults`](../backend/creator_interface/organizations/assistants_access.py#L332)<br>`read_defaults`, `require_defaults_admin` |
+
 ## Teams
 
 [`lib/services/teams.ts`](../frontend/svelte-app/src/lib/services/teams.ts) is a starting point for the client flow. Creator distinguishes personal and Team sessions. Organization administrators can browse hosted Teams and their current members in Settings.
@@ -618,6 +724,20 @@ Check the organization and configured provider again. Require the active revisio
 | --- | --- | --- |
 | `GET transcription/providers` | No declared inputs | [`list_providers`](../backend/creator_interface/transcription_router.py#L26) |
 | `POST transcription/{provider_id}` | `path provider_id string`<br>`kind string matches ^[a-z0-9]{2,6}$`<br>`language? string matches ^[a-z]{2}$ or null`<br>`header X-Transcription-Revision string matches ^[a-f0-9]{64}$`<br>Raw audio bytes and the provider revision header. Check content type, size and current provider. | [`transcribe`](../backend/creator_interface/transcription_router.py#L32) |
+
+## Usage totals and quotas
+
+[`routes/admin/+page.svelte`](../frontend/svelte-app/src/routes/admin/+page.svelte) is a starting point for the client flow. The dashboards request school or site totals. A quota change names an assistant.
+
+Check the scope of each dashboard and preserve the assistant and Team owner rules when interpreting usage.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET admin/cost-overview` | No declared inputs | [`get_cost_overview`](../backend/creator_interface/organizations/stats.py#L401)<br>`verify_admin_access` |
+| `GET admin/org-admin/dashboard` | `org? string or null` | [`get_organization_dashboard`](../backend/creator_interface/organizations/stats.py#L19)<br>`check_organization_api_status`, `verify_organization_admin_access` |
+| `GET admin/system-stats` | No declared inputs | [`get_system_stats`](../backend/creator_interface/organizations/stats.py#L165)<br>`verify_admin_access` |
+| `GET admin/users/{user_id}/profile` | `path user_id integer` | [`get_user_profile`](../backend/creator_interface/organizations/stats.py#L328) |
+| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organizations/stats.py#L504)<br>`verify_admin_access` |
 
 ## Body models
 

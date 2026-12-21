@@ -49,11 +49,83 @@
       "Choose the destination, role, conflict strategy and usage history. Changing a choice clears the preview. If confirmation is lost, check the current organization and role before considering a new move.",
       "Require a system administrator and a supported password account. Reject unknown inputs and unsafe dependencies. Recompute the preview in the transfer transaction, binding the operator, account, source, destination, selected resources and choices."
     ],
-    "creator_interface.organization_router": [
-      "Organization and site administration",
+    "creator_interface.organizations.orgs": [
+      "Organization directory",
+      "routes/admin/+page.svelte",
+      "The site administrator selects an organization or submits creation and membership forms.",
+      "Apply the site role required by the operation. Validate the selected organization and return only the documented configuration fields."
+    ],
+    "creator_interface.organizations.moves": [
+      "Organization migration",
+      "lib/services/adminService.js",
+      "The administrator chooses a source, destination and publication policy.",
+      "Review the proposed migration in the current school and enforce its selected publication policy during the move."
+    ],
+    "creator_interface.organizations.configuration": [
+      "Organization configuration and export",
+      "routes/admin/+page.svelte",
+      "The administrator can open the saved configuration, export or usage totals.",
+      "Check the site role and requested organization. Use the public view for configuration and explicit portable fields for export."
+    ],
+    "creator_interface.organizations.users": [
+      "Organization members",
       "routes/org-admin/+page.svelte",
-      "Admin forms choose the organization, parse settings and constrain the displayed choices. They also filter user selections. Site and organization settings have different scopes.",
-      "Resolve the target on the server. Apply the operation's required role and policy, validate the entire proposed change before saving and preserve unrelated settings. Distinguish absent fields from a deliberate reset."
+      "Administrators select one or several accounts in the current school.",
+      "Check membership and privileges for the current school before applying the requested action. Preserve the checks for protected accounts."
+    ],
+    "creator_interface.organizations.settings_misc": [
+      "Organization sign up and API access",
+      "routes/org-admin/+page.svelte",
+      "The administrator chooses whether the school supports sign up or API access.",
+      "Use the verified organization and apply just the submitted configuration group."
+    ],
+    "creator_interface.organizations.services": [
+      "Administration keys and service history",
+      "lib/services/apiKeysService.js",
+      "The administrator lists keys and selects a record to issue or revoke. The service log has separate school and site views.",
+      "Use the current role and selected organization for school operations. Check site access separately and restrict returned key information to the operation."
+    ],
+    "creator_interface.organizations.media": [
+      "Organization media and library choices",
+      "lib/services/mediaService.js",
+      "The forms submit image, media and file policies. They can list the available library plugins.",
+      "Apply school and installation rules in their respective scopes. Check the school for a change to an individual account."
+    ],
+    "creator_interface.organizations.settings_api": [
+      "Model selection and providers",
+      "routes/org-admin/+page.svelte",
+      "The administrator submits provider settings, selected models and school defaults.",
+      "Resolve the destination school and verify the administrator. Distinguish an omitted model list from an empty list. Apply the selections before checking the school’s default and fast model."
+    ],
+    "creator_interface.organizations.settings_kb": [
+      "Knowledge base configuration",
+      "routes/org-admin/+page.svelte",
+      "The form submits a connection check, settings or embedding choices.",
+      "Verify the selected school and use the existing server configuration checks. Keep deployment and school settings separate."
+    ],
+    "creator_interface.organizations.settings_lti": [
+      "Institutional LTI and Creator settings",
+      "lib/services/ltiCreatorSettings.js",
+      "The administrator selects Creator launch settings, site options or an activity.",
+      "Verify the appropriate school or site role. Read the selected activity and validate editable fields before a change."
+    ],
+    "creator_interface.organizations.assistants_access": [
+      "School assistant access and defaults",
+      "routes/org-admin/+page.svelte",
+      "The administrator selects an assistant or an organization’s authoring defaults.",
+      "Resolve current permissions for the school, assistant and target users. Check authoring defaults before saving them."
+    ],
+    "creator_interface.organizations.stats": [
+      "Usage totals and quotas",
+      "routes/admin/+page.svelte",
+      "The dashboards request school or site totals. A quota change names an assistant.",
+      "Check the scope of each dashboard and preserve the assistant and Team owner rules when interpreting usage."
+    ],
+    "creator_interface.organizations.agent": [
+      "LEGATUS Moodle and LLM Access settings",
+      "routes/org-admin/+page.svelte",
+      "The administrator selects automation, course connections or model access settings.",
+      "Use the current administrator and school. Apply the appropriate limits and reserve proxy configuration for the site administrator."
     ],
     "creator_interface.lti_onboarding_router": [
       "LTI onboarding and Creator codes",
