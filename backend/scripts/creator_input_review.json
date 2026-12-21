@@ -140,10 +140,52 @@
       "Check library access, allowed import types and the item-to-library association. Keep remote validation errors visible and preserve the original source on a failed import."
     ],
     "creator_interface.main": [
-      "Accounts, files and sharing",
+      "Ingestion refresh rate",
+      "lib/services/knowledgeBaseService.js",
+      "The client reads how often it should refresh the import status.",
+      "Read the configured interval without taking any user input."
+    ],
+    "creator_interface.accounts.auth": [
+      "Creator sign in and organization choice",
+      "lib/services/authService.js",
+      "The user signs in or selects a linked school. The registration form submits an organization code.",
+      "Resolve the account from the verified sign-in. Check the target against the LTI launch before switching organizations. Look up the registration code in the saved school configuration."
+    ],
+    "creator_interface.accounts.directory": [
+      "Creator directory",
       "lib/services/adminService.js",
-      "The sign-in and signup forms collect account data. Admin pages restrict roles and status choices and post arrays of user IDs. The sharing panel selects recipients.",
-      "Resolve the current account and organization on the server. Require the documented administrator role for account changes. Check IDs before bulk actions, exclude self when disabling and preserve sharing policy."
+      "Administrators can request a user page or the older full list.",
+      "Use the current administrator role and publish only the public account settings."
+    ],
+    "creator_interface.accounts.users_admin": [
+      "Creator accounts and roles",
+      "lib/services/adminService.js",
+      "The administrator chooses a user and submits the account, role, password or removal form.",
+      "Check the administrator role before processing changes. Validate user IDs and role values, preserve the primary administrator and check current resource ownership before removal."
+    ],
+    "creator_interface.accounts.access": [
+      "Creator account activation",
+      "lib/services/adminService.js",
+      "The administrator can select a single account or submit multiple user IDs.",
+      "Require administrator access, check the selected IDs before a bulk action and exclude the acting administrator from suspension."
+    ],
+    "creator_interface.accounts.files": [
+      "Creator file routes",
+      "lib/components/assistants/components/SingleFileSelector.svelte",
+      "The older assistant file selector lists documents, sends an upload or requests removal.",
+      "Use the current Creator identity and the personal file service to resolve files."
+    ],
+    "creator_interface.accounts.profile_sharing": [
+      "Creator profile and assistant sharing",
+      "lib/services/assistantSharing.js",
+      "The sharing panel shows the available recipients and sends the selected account IDs.",
+      "Resolve the current teacher and organization. Apply the sharing policy and Team ownership rules before changing an assistant’s recipients."
+    ],
+    "creator_interface.accounts.news_cache": [
+      "School news",
+      "routes/+page.svelte",
+      "The landing page requests an article in the selected language.",
+      "Validate the language before looking up the article. Keep the last readable article for this language if the refresh fails."
     ],
     "lamb.moodle.router": [
       "Moodle",
