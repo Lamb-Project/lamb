@@ -2,7 +2,7 @@
 Bulk Operations Module for Organization Admins
 
 Logging of bulk enable and disable operations. The bulk user import that also
-lived here was dropped on 2026-12-01 (archive/bulk-user-import/).
+lived here was dropped on 2026-12-01 (see Git revision caa8c705).
 
 Author: LAMB Development Team
 Date: November 2025
