@@ -232,6 +232,7 @@ try {
     assert.equal(await legacyPage.locator('article.mine').last().getByRole('link',{name:'notes.txt'}).count(),1);
     assert((await legacyPage.locator('article').last().innerText()).includes('Photosynthesis needs light.'));
     console.log('A text file attached in the student chat reached the assistant and stays under its message.');
+    await legacyPage.getByRole('button',{name:'New chat',exact:true}).click();
     const formula = String.raw`$$x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$$`;
     const mathComposer = legacyPage.getByRole('textbox',{name:'Message',exact:true});
     await mathComposer.fill(formula);
