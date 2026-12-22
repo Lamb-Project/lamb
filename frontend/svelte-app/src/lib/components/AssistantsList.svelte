@@ -562,7 +562,7 @@
                                         {@html IconExport}
                                     </button>
                                     <!-- Delete Button (Only show if not published - published assistants must be unpublished from detail view first) -->
-                                    {#if !workspace?.support && !assistant.published}
+                                    {#if !workspace?.support && !assistant.published && (!workspace || assistant.can_delete_team_draft === true)}
                                         <button 
                                             onclick={() => handleDelete(assistant)}
                                             title={localeLoaded ? $_('assistants.actions.delete', { default: 'Delete' }) : 'Delete'} 

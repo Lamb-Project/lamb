@@ -221,9 +221,10 @@
     let canInspect = $derived(isOwner || explicitlyShared || (!workspace && $user.data?.role === 'admin'));
     let canViewAnalytics = $derived(canInspect || accessLevel === 'read_only' || selectedAssistantData?.teaches_activity === true);
 
-    // Can delete: owner or system admin
+    // A Team owns its assistants collectively. Check the acting member's permission.
     let canDelete = $derived.by(() => {
         if (workspace?.support) return false;
+        if (workspace) return isOwner && !selectedAssistantData?.published && selectedAssistantData?.can_delete_team_draft === true;
         if (isOwner) return true;
         // System admins have read_only access_level but can delete
         // Check administrator role from login data
@@ -1157,7 +1158,7 @@
                     {/if}
                     
                     {#if canDelete}
-                        <!-- Delete Button (Owner or System Admin) -->
+                        <!-- Delete assistant -->
                         <button 
                             type="button" 
                             class="px-3 py-1 text-sm font-medium rounded bg-red-600 text-white hover:bg-red-700 transition-colors"
