@@ -37,9 +37,7 @@ test.describe("Organization Form Modal", () => {
     await expect(nameInput).toBeVisible();
     await expect(page.getByLabel(/^name/i)).toBeVisible();
 
-    // 3. Organization Admin dropdown
-    const adminSelect = page.locator("select#admin_user");
-    await expect(adminSelect).toBeVisible();
+    await expect(page.locator('select#admin_user')).toHaveCount(0);
 
     // 4. Signup Configuration checkbox
     const signupCheckbox = page.getByRole("checkbox", { name: /enable organization-specific signup/i });
@@ -119,36 +117,6 @@ test.describe("Organization Form Modal", () => {
     console.log("Signup key field conditional display works correctly.");
   });
 
-  test("Admin dropdown loads system users", async ({ page }) => {
-    // Click Create Organization button
-    const createButton = page.getByRole("button", { name: /create organization/i }).first();
-    await createButton.click();
-
-    // Wait for modal to appear
-    await expect(page.locator('input#org_slug')).toBeVisible({ timeout: 5_000 });
-
-    // Wait for admin dropdown to load
-    const adminSelect = page.locator("select#admin_user");
-    await expect(adminSelect).toBeVisible({ timeout: 10_000 });
-
-    // Wait for options to load (should have more than just the placeholder)
-    await page.waitForFunction(
-      () => {
-        const select = document.querySelector('select#admin_user');
-        return select && select.options && select.options.length > 1;
-      },
-      { timeout: 15_000 }
-    ).catch(() => {
-      console.log("Admin dropdown may only have placeholder option");
-    });
-
-    // Verify at least the placeholder option exists
-    const placeholderOption = adminSelect.locator("option").first();
-    await expect(placeholderOption).toHaveText(/no admin|select a user/i);
-
-    console.log("Admin dropdown loads correctly.");
-  });
-
   test("Slug field validates input format", async ({ page }) => {
     // Click Create Organization button
     const createButton = page.getByRole("button", { name: /create organization/i }).first();
@@ -191,13 +159,6 @@ test.describe("Organization Form Modal", () => {
     await expect(page.locator('input#org_slug')).toHaveValue(testSlug);
     await expect(page.locator('input#org_name')).toHaveValue(testName);
 
-    // Wait for admin dropdown to be visible
-    const adminSelect = page.locator('select#admin_user');
-    await expect(adminSelect).toBeVisible({ timeout: 10_000 });
-    
-    // Wait for dropdown to load
-    await page.waitForTimeout(1500);
-
     // Verify submit button is present and enabled
     const submitButton = page.locator('.fixed.inset-0').getByRole("button", { name: /^create organization$/i });
     await expect(submitButton).toBeVisible();
@@ -208,7 +169,7 @@ test.describe("Organization Form Modal", () => {
     await page.waitForTimeout(500);
     
     // At this point, either:
-    // 1. An error message appears (no admin selected or other validation error)
+    // 1. An error message appears (invalid form input)
     // 2. Success message appears (if a user was auto-selected somehow)
     // 3. The modal is still open (form didn't submit due to HTML5 validation)
     // All are valid outcomes for this UI test
