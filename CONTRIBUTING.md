@@ -40,7 +40,7 @@ Ready to contribute code? Here's how:
 
 ### Development Setup
 
-See the [Local Docker Deployment Guide](Documentation/installation/deployLocal.md) — in particular the *Development Overlay (Hot Reload)* section — for setting up your development environment.
+Follow the [native installation guide](Documentation/installation/native-09.md#development) to start the development stack with hot reload.
 
 ### Code Style
 
