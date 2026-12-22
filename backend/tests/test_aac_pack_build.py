@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace as N
 import unittest
 from lamb.aac.pack_build import generate_ui_glossaries, validate_routing
-from lamb.aac.pack_loader import load_pack
+from lamb.aac.pack_loader import load_pack, read_pack, packs_root, WORKSPACE
 from lamb.aac.contract import validate_skill_contracts
 from lamb.aac.capability_lint import validate_capability_prose, processor_catalog
 from lamb.aac.pack_loader import docs_root
@@ -27,7 +27,7 @@ class BuildTests(unittest.TestCase):
             self.assertTrue(validate_skill_contracts(pack))
 
     def test_named_capabilities_must_exist_in_registry_metadata(self):
-        pack = load_pack()
+        pack = read_pack(packs_root() / WORKSPACE)
         catalog = pack.data('capability-catalog.json')
         for category, entries in processor_catalog().items():
             self.assertEqual(catalog[category], entries)
