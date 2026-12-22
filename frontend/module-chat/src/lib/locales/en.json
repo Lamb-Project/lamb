@@ -190,6 +190,7 @@
     "fileType": "This kind of file cannot be attached. Use a picture, or a PDF, Word, text, Markdown, JSON or CSV file.",
     "imageRejected": "The assistant could not read that picture. Start a new chat without the picture or ask your teacher for help.",
     "noPictures": "This assistant does not read pictures.",
+    "imageUnavailable": "Image generation is not available",
     "readerBusy": "The document reader is busy. Please try again in a moment.",
     "noText": "No text could be read from this file.",
     "tooManyFiles": "Send the files already attached before adding more.",

@@ -144,9 +144,9 @@ async def restore_assistant(assistant_id: int, request: Request, auth: AuthConte
         raise HTTPException(409, 'Historical snapshot is incomplete')
     from lamb.uploaded_files import validate_file_binding
     validate_file_binding(old['api_callback'], old['owner'])
-    from lamb.completions.image_access import validate_assignment
+    from lamb.assistant_model_config import check_connector
     db = LambDatabaseManager()
-    validate_assignment(db, old['api_callback'], old['owner'])
+    check_connector(old['api_callback'])
     table = f'{db.table_prefix}assistants'
     with closing(db.get_connection()) as c, c:
         c.execute('BEGIN IMMEDIATE')

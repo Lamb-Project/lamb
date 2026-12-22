@@ -8,7 +8,7 @@ const capabilities = {
 		openai: { available_llms: ['general', 'retired'] },
 		ollama: { available_llms: [] },
 		oldProvider: { available_llms: ['retired'] },
-		banana_img: { available_llms: ['image'] }, bypass: { available_llms: ['debug-bypass'] }
+		bypass: { available_llms: ['debug-bypass'] }
 	},
 	model_roles: {
 		default: { connector: 'openai', llm: 'general' },
@@ -67,8 +67,12 @@ describe('The assistant model choice', () => {
 			expect(stored).not.toHaveProperty('model_role');
 		}
 	});
+	it('requires a new choice when importing a retired image assistant', () => {
+		const choice = { connector: 'banana_img', llm: 'image' };
+		expect(payload(savedChoice(choice, state, true))).toMatchObject(choice);
+	});
 	it('only offers enabled choices in Advanced mode', () => {
-		expect(providerChoices(capabilities)).toEqual(['openai', 'ollama', 'banana_img', 'bypass']);
+		expect(providerChoices(capabilities)).toEqual(['openai', 'ollama', 'bypass']);
 		expect(modelChoices(capabilities, 'openai')).toEqual(['general']);
 		expect(modelChoices(capabilities, 'oldProvider')).toEqual([]);
 	});

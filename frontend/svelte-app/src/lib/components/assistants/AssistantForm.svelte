@@ -378,7 +378,6 @@
 							form.promptFilters = callbackData.prompt_filters ? JSON.parse(JSON.stringify(callbackData.prompt_filters)) : null;
 							form.selectedPromptProcessor = callbackData.prompt_processor || (form.promptProcessors.length > 0 ? form.promptProcessors[0] : '');
 							Object.assign(form, savedChoice(callbackData, storeState, true));
-							form.imageGenerationEnabled = false;
 							form.visionEnabled = callbackData.capabilities?.vision === true;
 							form.selectedRagProcessor = callbackData.rag_processor || (form.ragProcessors.length > 0 ? form.ragProcessors[0] : '');
 
@@ -547,7 +546,6 @@
 					bind:attachmentLimit={form.attachmentLimit}
 					bind:selectedRagProcessor={form.selectedRagProcessor}
 					bind:visionEnabled={form.visionEnabled}
-					bind:imageGenerationEnabled={form.imageGenerationEnabled}
 					bind:RAG_Top_k={form.RAG_Top_k}
 					ownedKnowledgeBases={form.ownedKnowledgeBases}
 					sharedKnowledgeBases={form.sharedKnowledgeBases}

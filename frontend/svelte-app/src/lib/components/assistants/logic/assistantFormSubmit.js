@@ -105,7 +105,6 @@ export function buildAssistantPayload(form) {
 		file_path: isSingleFileRag(form.selectedRagProcessor) ? form.selectedFilePath : '',
 		capabilities: {
 			vision: form.visionEnabled,
-			image_generation: form.imageGenerationEnabled
 		}
 	};
 	if (form.temperature && form.temperature !== 'standard') metadataObj.temperature = form.temperature;

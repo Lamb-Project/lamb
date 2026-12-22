@@ -121,28 +121,6 @@
     "changed": "This file changed or was removed. Check the refreshed list.",
     "truncated": "Showing the first 128 KiB. Download the file to read the rest."
   },
-  "imageSettings": {
-    "title": "Gemini image generation",
-    "intro": "Configure image assistants for this organization. Generated images are accessible to anyone with their links.",
-    "enabled": "Enable image generation",
-    "key": "Google API key",
-    "keySaved": "A key is saved. Leave this blank to keep it.",
-    "noKey": "No key is saved.",
-    "clear": "Remove the saved key when saving",
-    "models": "Image model IDs, one per line",
-    "primary": "Default image model",
-    "choose": "Choose a model",
-    "save": "Save image settings",
-    "saved": "Image settings saved.",
-    "failed": "Could not load or save image settings.",
-    "loading": "Loading image settings…",
-    "retry": "Try again",
-    "needKey": "Enter an API key to enable image generation.",
-    "invalidKey": "Check the API key. Spaces are not allowed.",
-    "invalidModel": "Enter one model ID per line without spaces.",
-    "chooseDefault": "Choose a default from the image models.",
-    "disableBeforeClear": "Turn off image generation before removing the key."
-  },
   "modelChoice": {
     "label": "Model",
     "default": "Default model",
@@ -156,18 +134,6 @@
     "imported": "The imported assistant named a specific model. It will use your organization's default model unless you choose another.",
     "saved": "Saved choice",
     "select": "Choose a specific model or use the organization default."
-  },
-  "imageAccess": {
-    "default": "Allow Creators by default",
-    "hint": "Set individual permissions under Users. Revoking permission stops existing image assistants until access is restored.",
-    "access": "Image generation",
-    "allow": "Allow",
-    "block": "Block",
-    "inheritOn": "Default (allow)",
-    "inheritOff": "Default (block)",
-    "saved": "Permission saved.",
-    "failed": "Could not change image access.",
-    "unavailable": "Image generation is unavailable for this account. Choose another connector or contact the organization administrator."
   },
   "chatFiles": {
     "assistant": "Maximum attachment size for this assistant in MB",
@@ -492,15 +458,9 @@
         "failed": "The assistant could not finish its answer. Please try again.",
         "label": "Enable Vision Capability",
         "description": "Allow this assistant to process images alongside text messages",
-        "imageToImageDescription": "Allow this assistant to accept images as input for image-to-image generation (editing, style transfer, etc.)",
         "enabled": "Enabled",
-        "disabled": "Disabled"
-      },
-      "imageGeneration": {
-        "label": "Enable Image Generation",
-        "requiredForModel": "This capability is required for the selected model",
-        "requiredForModelPrefix": "Required for this model - ",
-        "geminiDescription": "Allow this assistant to generate images using Google Gemini"
+        "disabled": "Disabled",
+        "imageUnavailable": "Image generation is not available"
       },
       "ragProcessor": {
         "label": "RAG Processor"

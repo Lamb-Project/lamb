@@ -1,6 +1,6 @@
 {
   "name": "lamb-default",
-  "version": "2.1-beta.10",
+  "version": "2.1-beta.11",
   "requires": "lamb >= 0.9.0",
   "compatibility": "knowledge-brief",
   "layers": {
@@ -18,7 +18,7 @@
     ]
   },
   "hashes": {
-    "capability-catalog.json": "dc5906e7b0d734954150171986bb1f30e122c53ef4d84ed1317f5122a29ed212",
+    "capability-catalog.json": "29e8c9750c72110a19221ee74ab62d73d1a3f3719c9354597e1e153cd91ffe9b",
     "compass.md": "db924bc2beaed213d0a3968f5281d13fc43c69055fba638f69f3923474432c08",
     "glossary/ca.yaml": "fff960a53f92def13e8effd18649f58d104b513b2d48055a61babf88133b2c8b",
     "glossary/en.yaml": "a43eff1d511f338410255c5eea0fe4a119b65a5495da0a22492433916aab5685",
@@ -39,7 +39,7 @@
     "skills/about_lamb.md": "eac1abcae105e03445dd5bb2e31aa69fcc82ce9646a307ef8622efa8030b2013",
     "skills/chat_with_assistant.md": "5028e2434b4111f92a15f4116ef994fb55c22203e3682548cb14a4fb65202426",
     "skills/configure_agent.md": "7da8ccda54e24e038cc352eed410b91ca6bc8aec307dc5dd224adece85e16ab8",
-    "skills/create_assistant.md": "081b094162089afc4a8359c07afb00856ef3b5d17b37a456e7a58770437a03be",
+    "skills/create_assistant.md": "d90e89c5bfc94c8b5d1ccb6caa36d9c7e2f567cf7ab6f82860e8088a70c72642",
     "skills/design_evaluator.md": "887bb4bc6d5395ee141be07603d80ac80ff83a886fdb540c91807e895ad529d3",
     "skills/explain_assistant.md": "4d76ff7e3ae05711c4b43cbc1905471ca32f96f87fe3ed62241e28ac299434ca",
     "skills/improve_assistant.md": "37bacb64e0f75d5ebca84eb946e7b69c8d93e10880703ba29d5feb934c6a6c35",

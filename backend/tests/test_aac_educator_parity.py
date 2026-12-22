@@ -53,10 +53,10 @@ class EducatorParity(unittest.IsolatedAsyncioTestCase):
 
     async def test_capabilities_and_multiturn_preserve_data(self):
         shell,http=self.shell();http.get.return_value={'name':'Original','metadata':json.dumps({'capabilities':{'vision':True,'custom':7},'llm':'saved'})}
-        result=await shell.execute('lamb assistant update 30 --no-vision --image-generation -s "New prompt"')
+        result=await shell.execute('lamb assistant update 30 --no-vision -s "New prompt"')
         self.assertTrue(result.success,result.error)
         body=http.put.call_args.kwargs['json'];md=json.loads(body['metadata'])
-        self.assertEqual(md['capabilities'],{'vision':False,'custom':7,'image_generation':True});self.assertEqual(md['llm'],'saved');self.assertEqual(body['system_prompt'],'New prompt')
+        self.assertEqual(md['capabilities'],{'vision':False,'custom':7});self.assertEqual(md['llm'],'saved');self.assertEqual(body['system_prompt'],'New prompt')
         payload=[{'role':'user','content':'first'},{'role':'user','content':'second'}]
         import shlex
         result=await shell.execute('lamb test add 30 Multi --messages '+shlex.quote(json.dumps(payload))+' --type multi_turn')

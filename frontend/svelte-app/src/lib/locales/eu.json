@@ -121,28 +121,6 @@
     "changed": "Fitxategia aldatu edo ezabatu da. Begiratu zerrenda eguneratua.",
     "truncated": "Lehen 128 KiB-ak erakusten dira. Deskargatu fitxategia gainerakoa irakurtzeko."
   },
-  "imageSettings": {
-    "title": "Irudiak sortzea Geminirekin",
-    "intro": "Konfiguratu erakunde honetako irudi-laguntzaileak. Esteka duen edonork ikus dezake sortutako irudia.",
-    "enabled": "Gaitu irudien sorrera",
-    "key": "Google APIaren gakoa",
-    "keySaved": "Gako bat gordeta dago. Utzi eremua hutsik hura mantentzeko.",
-    "noKey": "Ez dago gakorik gordeta.",
-    "clear": "Kendu gakoa ezarpenak gordetzean",
-    "models": "Irudi-ereduen identifikatzaileak, bat lerro bakoitzean",
-    "primary": "Irudi-eredu lehenetsia",
-    "choose": "Aukeratu eredu bat",
-    "save": "Gorde irudien ezarpenak",
-    "saved": "Irudien ezarpenak gorde dira.",
-    "failed": "Ezin izan dira irudien ezarpenak kargatu edo gorde.",
-    "loading": "Irudien ezarpenak kargatzen…",
-    "retry": "Saiatu berriro",
-    "needKey": "Sartu APIaren gako bat irudien sorrera gaitzeko.",
-    "invalidKey": "Egiaztatu APIaren gakoa. Ezin du zuriunerik izan.",
-    "invalidModel": "Sartu identifikatzaile bat lerro bakoitzean, zuriunerik gabe.",
-    "chooseDefault": "Aukeratu eredu lehenetsia zerrendatik.",
-    "disableBeforeClear": "Desgaitu irudien sorrera gakoa kendu aurretik."
-  },
   "modelChoice": {
     "label": "Eredua",
     "default": "Eredu lehenetsia",
@@ -156,18 +134,6 @@
     "imported": "Inportatutako laguntzaileak eredu zehatz bat zuen. Zure erakundeko eredu lehenetsia erabiliko du beste bat aukeratu ezean.",
     "saved": "Gordetako aukera",
     "select": "Aukeratu eredu zehatz bat edo erabili erakundeko eredu lehenetsia."
-  },
-  "imageAccess": {
-    "default": "Baimendu sortzaileei lehenespenez",
-    "hint": "Ezarri banakako baimenak Erabiltzaileak atalean. Baimena kenduz gero, irudi-laguntzaileek ez dute funtzionatuko baimena berrezarri arte.",
-    "access": "Irudien sorrera",
-    "allow": "Baimendu",
-    "block": "Blokeatu",
-    "inheritOn": "Lehenetsia (baimendu)",
-    "inheritOff": "Lehenetsia (blokeatu)",
-    "saved": "Baimena gorde da.",
-    "failed": "Ezin izan da baimena aldatu.",
-    "unavailable": "Kontu honek ezin du irudirik sortu. Aukeratu beste konektore bat edo jarri harremanetan erakundeko administratzailearekin."
   },
   "chatFiles": {
     "assistant": "Laguntzaile honen eranskinen gehieneko tamaina MB-tan",
@@ -492,15 +458,9 @@
         "failed": "Laguntzaileak ezin izan du erantzuna amaitu. Saiatu berriro.",
         "label": "Ikusmen Gaitasuna Gaitu",
         "description": "Baimendu laguntzaile honi irudiak testu mezuekin batera prozesatzea",
-        "imageToImageDescription": "Baimendu laguntzaile honi irudiak sarrera gisa onartzea iruditik-irudira sortzeko (edizioa, estilo transferentzia, etab.)",
         "enabled": "Gaituta",
-        "disabled": "Desgaituta"
-      },
-      "imageGeneration": {
-        "label": "Irudi Sorkuntza Gaitu",
-        "requiredForModel": "Gaitasun hau beharrezkoa da hautatutako modeloarentzat",
-        "requiredForModelPrefix": "Beharrezkoa modelo honentzat - ",
-        "geminiDescription": "Baimendu laguntzaile honi irudiak sortzea Google Gemini erabiliz"
+        "disabled": "Desgaituta",
+        "imageUnavailable": "Ezin da irudirik sortu"
       },
       "ragProcessor": {
         "label": "RAG Prozesatzailea"

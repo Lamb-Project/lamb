@@ -33,10 +33,6 @@
   ],
   "connectors": [
     {
-      "id": "banana_img",
-      "description": "Generates images through the configured image-generation connector."
-    },
-    {
       "id": "bypass",
       "description": "Returns assembled input for inspection instead of generating a final answer."
     },

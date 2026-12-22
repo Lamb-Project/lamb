@@ -74,11 +74,11 @@ def test_partial_edit_honors_aliases_and_preserves_service_fields(api, key):
     REQUIRED,
     {"model_role": "default", "prompt_processor": "simple_augment", "rag_processor": "no_rag"},
 ])
-@pytest.mark.parametrize("change", [{"vision": True}, {"image_generation": False}])
+@pytest.mark.parametrize("change", [{"vision": True}, {"custom_flag": False}])
 def test_partial_capability_edit_preserves_unmentioned_settings(api, key, as_string, config, change):
     cli, _, service = api
     current = service.get_assistant_by_id.return_value
-    settings = {"vision": False, "image_generation": True, "extension": {"provider_option": 7}}
+    settings = {"vision": False, "custom_flag": True, "extension": {"provider_option": 7}}
     prior = {**config, "capabilities": settings, "temperature": "standard"}
     current.api_callback = json.dumps(prior)
     patch = {"capabilities": change}
@@ -98,7 +98,7 @@ def test_partial_capability_edit_preserves_unmentioned_settings(api, key, as_str
 def test_explicit_clear_and_complete_form_still_replace_capabilities(api, incoming, expected):
     cli, _, service = api
     current = service.get_assistant_by_id.return_value
-    current.api_callback = json.dumps({**REQUIRED, "capabilities": {"vision": True, "image_generation": True}})
+    current.api_callback = json.dumps({**REQUIRED, "capabilities": {"vision": True, "custom_flag": True}})
     response = cli.put(UPDATE, json={"metadata": incoming})
     assert response.status_code == 200, response.text
     saved = service.update_assistant.call_args.args[1]

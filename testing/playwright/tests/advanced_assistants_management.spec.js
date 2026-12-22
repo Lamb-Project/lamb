@@ -276,7 +276,6 @@ test.describe.serial("Advanced Assistants Management", () => {
       .getByRole("combobox", { name: /connector/i })
       .first();
     // El checkbox de visión usa class="sr-only" (oculto visualmente, patrón toggle Tailwind).
-    // Solo se renderiza si el connector es 'openai', 'banana_img' o si ya estaba habilitado.
     // Para interactuar con él, hacemos clic en su <label> padre.
     const visionLabel = page
       .locator('label:has(input[type="checkbox"].sr-only)')

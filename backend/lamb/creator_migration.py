@@ -63,7 +63,6 @@ class _Inventory:
             self.block("preferences", 1)
             config = {}
         self.block("moodle", int(bool(config.get("moodle_connection"))))
-        self.block("grants", int(bool(config.get("image_generation_access"))))
         for table in ("lti_identity_links", "lti13_identity_links", "lti_creator_code_redemptions",
                       "activity_instructors"):
             self.block("lms", self.count(table, "creator_user_id=:uid"))

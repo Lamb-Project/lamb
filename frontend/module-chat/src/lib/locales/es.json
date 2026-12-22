@@ -190,6 +190,7 @@
     "fileType": "Este tipo de archivo no se puede adjuntar. Usa una imagen o un archivo PDF, Word, de texto, Markdown, JSON o CSV.",
     "imageRejected": "El asistente no ha podido leer la imagen. Inicia un chat nuevo sin la imagen o pide ayuda al profesorado.",
     "noPictures": "Este asistente no lee imágenes.",
+    "imageUnavailable": "La generación de imágenes no está disponible",
     "readerBusy": "El lector de documentos está ocupado. Vuelve a intentarlo en unos instantes.",
     "noText": "No se ha podido leer ningún texto de este archivo.",
     "tooManyFiles": "Envía los archivos ya adjuntos antes de añadir más.",

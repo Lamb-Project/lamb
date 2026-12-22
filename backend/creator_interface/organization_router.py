@@ -32,9 +32,7 @@ from schemas import BulkUserActionRequest
 from creator_interface.creator_move_router import router as creator_move_router
 
 # Initialize router
-from . import image_settings
 from lamb.attachment_rules import site_ceiling
-from lamb.completions import image_access
 
 router = APIRouter()
 router.include_router(creator_move_router)
@@ -310,7 +308,7 @@ _SETUP_EXPORT = {
     "small_fast_model": _MODEL_SELECTION, "knowledge_base": _KB_EXPORT,
     "library": {"allowed_import_plugins": [str]},
     "providers": {name: _PROVIDER_EXPORT for name in (
-        "openai", "ollama", "anthropic", "google", "openrouter", "llm",
+        "openai", "ollama", "anthropic", "openrouter", "llm",
     )},
 }
 
@@ -1716,8 +1714,6 @@ class KBTestRequest(BaseModel):
     api_key: str = Field(..., description="API key to test")
 
 class OrgUserResponse(BaseModel):
-    image_access: Optional[bool] = None
-    image_default: bool = False
     id: int
     email: str
     name: str
@@ -1905,7 +1901,6 @@ async def list_organization_users(request: Request, org: Optional[str] = None):
         org_id = admin_info['organization_id']
         
         users = db_manager.get_organization_users(org_id)
-        default_images = image_access.default_access(image_access.google(admin_info['organization'].get('config') or {}))
         user_responses = []
         for user in users:
             # Parse user_config from JSON string if needed
@@ -1919,7 +1914,6 @@ async def list_organization_users(request: Request, org: Optional[str] = None):
                 user_config = raw_config if raw_config else {}
 
             user_responses.append(OrgUserResponse(
-                image_access=image_access.override(user_config, org_id), image_default=default_images,
                 id=user['id'],
                 email=user['email'],
                 name=user['name'],
@@ -2701,28 +2695,6 @@ async def _settings_admin(request: Request, org: Optional[str]):
             raise HTTPException(status_code=404, detail=f"Organization '{org}' not found")
         target_org_id = target_organization['id']
     return await verify_organization_admin_access(request, target_org_id)
-
-
-@router.get("/org-admin/settings/images", tags=["Organization Admin - Settings"], dependencies=[Depends(security)])
-async def get_image_settings(request: Request, org: Optional[str] = None):
-    info = await _settings_admin(request, org)
-    return image_settings.status(info["organization"].get("config") or {})
-
-
-@router.put("/org-admin/settings/images", tags=["Organization Admin - Settings"], dependencies=[Depends(security)])
-async def set_image_settings(request: Request, body: image_settings.ImageSettings, org: Optional[str] = None):
-    info = await _settings_admin(request, org)
-    return image_settings.update(db_manager, info["organization_id"], body)
-
-
-@router.put("/org-admin/users/{user_id}/image-access", tags=["Organization Admin - User Management"],
-            dependencies=[Depends(security)])
-async def set_creator_image_access(request: Request, user_id: int, body: image_settings.ImageAccess,
-                                   org: Optional[str] = None):
-    info = await _settings_admin(request, org)
-    image_access.set_access(db_manager, info["organization_id"], user_id, body.enabled,
-                            info.get("role") == "system_admin")
-    return {"image_access": body.enabled}
 
 
 def _media_view(organization_id: int) -> Dict[str, Any]:
