@@ -112,7 +112,6 @@ def _same_kb_server(cursor, prefix, source, target):
 
 def restrictions(cursor, prefix, source, target):
     """Distinguish source history from dependencies that a partial move would split."""
-    from lamb.publication_quotas import transfer_policy
 
     retained = retained_resources(cursor, prefix, source, preview=True)
     split = {"lti_activities", "token_dealer_activities", "creator_teams", "rubrics", "libraries",
@@ -129,8 +128,7 @@ def restrictions(cursor, prefix, source, target):
     kbs, = cursor.execute(f"SELECT COUNT(*) FROM {prefix}kb_registry WHERE organization_id=?", (source,)).fetchone()
     if kbs and not _same_kb_server(cursor, prefix, source, target):
         blockers["kb_server_mismatch"] = kbs
-    result = {"retained_resources": retained, "blocking_resources": blockers, "can_migrate": not blockers,
-              "publication_policy": transfer_policy(cursor, prefix, source, target)}
+    result = {"retained_resources": retained, "blocking_resources": blockers, "can_migrate": not blockers}
     if blockers:
         result["error"] = "Source contains resources that cannot move with their owners. Review the migration preview."
     return result
@@ -195,8 +193,7 @@ def move_named(cursor, prefix, source, target, slug, strategy, now, *, templates
     return moved, renamed, skipped
 
 
-def transfer(cursor, prefix, source, target, slug, strategy, preserve_admin_roles, delete_source, now,
-             *, publication_policy=None):
+def transfer(cursor, prefix, source, target, slug, strategy, preserve_admin_roles, delete_source, now):
     """Called inside a single transaction. Recheck mutable preconditions after acquiring the write lock."""
     cursor.execute("BEGIN IMMEDIATE")
     if source == target or strategy not in ("rename", "fail", "skip"):
@@ -210,8 +207,6 @@ def transfer(cursor, prefix, source, target, slug, strategy, preserve_admin_role
     plan = restrictions(cursor, prefix, source, target)
     if not plan["can_migrate"]:
         raise MigrationConflict(plan["error"])
-    if publication_policy is not None and publication_policy != plan["publication_policy"]:
-        raise MigrationConflict("Publication limits changed. Review the migration preview again.")
     if delete_source and plan["retained_resources"]:
         raise MigrationConflict("Some records must stay in the source organization. No resources moved.")
 

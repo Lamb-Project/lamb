@@ -1,6 +1,5 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import TransferLimits from './TransferLimits.svelte';
     import { _ } from '$lib/i18n';
     import { apiFetch } from '$lib/services/apiClient';
     import { confirmed, kinds, observedMove, reasons, review,
@@ -185,7 +184,6 @@
                             {/if}
                         {/each}
                     </dl>
-                    <TransferLimits policy={plan.publication_policy} />
                     {#if !includeUsage && plan.counts.usage_logs}<p>{$_('creatorMove.keepUsage')}</p>{/if}
                     {#if plan.can_move && (plan.conflicts.assistants || plan.conflicts.prompt_templates)}
                         <p>{$_('creatorMove.renameWarning')}</p>

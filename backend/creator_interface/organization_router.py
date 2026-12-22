@@ -1095,14 +1095,7 @@ async def delete_organization(
 class MigrationValidateRequest(BaseModel):
     target_organization_slug: str = Field(..., description="Target organization slug")
 
-class MigrationPublicationPolicy(BaseModel):
-    destination_limit: int = Field(strict=True, ge=0)
-    source_overrides: int = Field(strict=True, ge=0)
-
-
 class MigrationRequest(BaseModel):
-    publication_policy: Optional[MigrationPublicationPolicy] = Field(
-        default=None, description="Publication limits shown at preview. Recheck them when the administrator confirms.")
     target_organization_slug: str = Field(..., description="Target organization slug")
     conflict_strategy: Literal["rename", "skip", "fail"] = Field(default="rename", description="Conflict resolution strategy: 'rename', 'skip', or 'fail'")
     preserve_admin_roles: StrictBool = Field(default=False, description="Keep old organization admins as admins in target organization")
@@ -1282,8 +1275,6 @@ async def migrate_organization(
             conflict_strategy=migration_data.conflict_strategy,
             preserve_admin_roles=migration_data.preserve_admin_roles,
             delete_source=migration_data.delete_source,
-            publication_policy=(migration_data.publication_policy.model_dump()
-                                if migration_data.publication_policy else None),
         )
 
     except HTTPException:

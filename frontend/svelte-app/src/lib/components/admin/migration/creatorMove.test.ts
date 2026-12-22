@@ -9,7 +9,6 @@ const choice: Choice = {
     migrate_resources: {usage_logs: true}
 };
 const plan: Review = {
-    publication_policy: { destination_limit: 0, source_overrides: 0 },
     user_id: 12, email: account.email, preview_id: 'b'.repeat(64), source, destination: target,
     source_role: 'admin', destination_role: 'member', last_admin: true, can_move: true,
     counts: Object.fromEntries(kinds.map(kind => [kind,1])), conflicts: {assistants:0, prompt_templates:0},
@@ -23,8 +22,7 @@ describe('reviewing a Creator move', () => {
         expect(() => review(plan,account,choice,{...target,id:33})).toThrow();
     });
 
-    it.each([null, {}, {publication_policy:{destination_limit:-1, source_overrides:0}},
-        {publication_policy:undefined}, {counts:{}}, {source:target}, {destination:source}, {last_admin:1},
+    it.each([null, {}, {counts:{}}, {source:target}, {destination:source}, {last_admin:1},
         {blockers:{teams:1}}, {can_move:false}, {email:'other'}, {user_id:13},
         {preview_id:'changed'}, {conflicts:{assistants:2,prompt_templates:0}},
         {counts:{...plan.counts,assistants:-1}}])('keeps an invalid preview read-only %#', (bad) => {
