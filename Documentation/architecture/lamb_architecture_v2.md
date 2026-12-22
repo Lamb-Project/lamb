@@ -387,7 +387,7 @@ class AuthContext:
 
     # Organization (always loaded)
     organization: dict    # Full org dict (id, name, slug, config, ...)
-    features: dict        # Org feature flags (sharing_enabled, rag_enabled, ...)
+    features: dict        # Org feature flags (sharing_enabled, api_access, ...)
 
     # Resource access checkers (on-demand, query DB when called)
     def can_access_assistant(self, assistant_id) -> str    # "owner"|"org_admin"|"shared"|"none"

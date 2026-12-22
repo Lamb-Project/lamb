@@ -64,8 +64,7 @@ def test_each_group_changes_only_its_own_fields(group):
         setup["knowledge_base"].update(server_url="http://changed-kb", api_token="changed-kb-token")
         setup["library"].update(server_url="http://changed-lib", api_token="changed-lib-token")
     elif group == "FEATURES":
-        expected["features"].update(signup_enabled=True, signup_key="new-signup", api_access=False,
-                                    mcp_enabled=True, lti_publishing=True, rag_enabled=True)
+        expected["features"].update(signup_enabled=True, signup_key="new-signup", api_access=False)
     elif group == "ASSISTANT_DEFAULTS":
         expected["assistant_defaults"]["system_prompt"] = "New instructions"
     assert after == expected
@@ -334,3 +333,9 @@ def test_required_model_defaults_do_not_enable_a_provider_without_credentials():
     after = StartupConfiguration(env).organization_config(seeded, {})
     assert after['setups']['default']['providers']['openai']['api_key'] == 'new-key'
     assert after['setups']['default']['providers']['openai']['enabled'] is False
+
+
+def test_retired_feature_variables_are_ignored_on_first_install():
+    env = {"MCP_ENABLED": "junk", "LTI_PUBLISHING_ENABLED": "junk", "RAG_ENABLED": "junk"}
+    config = StartupConfiguration(env).organization_config({}, {}, {})
+    assert not {"mcp_enabled", "lti_publishing", "rag_enabled"} & config["features"].keys()

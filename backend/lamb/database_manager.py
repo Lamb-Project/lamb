@@ -707,13 +707,6 @@ class LambDatabaseManager:
                 }
             },
             "features": {},
-            "limits": {
-                "usage": {
-                    "tokens_per_month": -1,  # -1 represents unlimited for system
-                    "max_assistants": -1,
-                    "storage_gb": -1
-                }
-            }
         }
 
         from .startup_configuration import StartupConfiguration
@@ -1994,20 +1987,9 @@ class LambDatabaseManager:
                 }
             },
             "features": {
-                "rag_enabled": True,
-                "mcp_enabled": True,
-                "lti_publishing": True,
                 "signup_enabled": False,
                 "sharing_enabled": True  # Controls if users can share assistants/resources
             },
-            "limits": {
-                "usage": {
-                    "tokens_per_month": 1000000,
-                    "max_assistants": 100,
-                    "max_assistants_per_user": 10,
-                    "storage_gb": 10
-                }
-            }
         }
 
     def get_system_org_config_as_baseline(self) -> Dict[str, Any]:
@@ -2024,22 +2006,16 @@ class LambDatabaseManager:
         # lamb-0.8: LLM access is decided per organization (its admin sets the policy, the system
         # admin the proxy connection); never inherit the system org's switch, policy or admin key.
         baseline_config.pop('token_dealer', None)
+        # A new organization starts without the system school's counters and legacy limits.
+        baseline_config.pop('limits', None)
+        for flag in ('rag_enabled', 'mcp_enabled', 'lti_publishing'):
+            baseline_config.get('features', {}).pop(flag, None)
 
         # Modify for non-system organizations
         baseline_config['metadata'] = {
             "description": "Organization created from system baseline",
             "system_managed": False,
             "created_from_system": True
-        }
-
-        # Set reasonable limits (not unlimited like system org)
-        baseline_config['limits'] = {
-            "usage": {
-                "tokens_per_month": 1000000,
-                "max_assistants": 100,
-                "max_assistants_per_user": 10,
-                "storage_gb": 10
-            }
         }
 
         # Disable signup by default (will be configured during creation)
