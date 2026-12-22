@@ -127,20 +127,15 @@ class TestUserCreate:
         assert body["email"] == "new@uni.edu"
         assert body["name"] == "New User"
         assert body["password"] == "pass123"
-        assert body["user_type"] == "creator"
         assert body["enabled"] is True
 
-    def test_create_with_type(self, httpx_mock, mock_token):
-        httpx_mock.add_response(
-            json={"id": "u-eu", "email": "end@uni.edu", "name": "End User", "role": "member", "user_type": "end_user", "enabled": True}
-        )
+    def test_chat_only_creation_is_rejected(self, httpx_mock, mock_token):
         result = runner.invoke(
             app, ["user", "create", "end@uni.edu", "End User", "pass123", "--user-type", "end_user"]
         )
-        assert result.exit_code == 0
-        req = httpx_mock.get_request()
-        body = json.loads(req.content)
-        assert body["user_type"] == "end_user"
+
+        assert result.exit_code != 0
+        assert not httpx_mock.get_requests()
 
     def test_create_disabled(self, httpx_mock, mock_token):
         httpx_mock.add_response(

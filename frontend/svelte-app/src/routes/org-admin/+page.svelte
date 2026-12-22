@@ -91,7 +91,7 @@
     
     // Filter state for users
     let usersSearchQuery = $state('');
-    let usersFilterUserType = $state('all'); // 'all', 'creator', 'lti_creator', 'end_user'
+    let usersFilterUserType = $state('all'); // 'all', 'creator', 'lti_creator'
     let usersFilterStatus = $state('all'); // 'all', 'enabled', 'disabled'
     let usersSortBy = $state('id'); // 'id', 'name', 'email'
     let usersSortOrder = $state('asc'); // 'asc', 'desc'
@@ -106,7 +106,6 @@
         name: '',
         password: '',
         enabled: undefined,
-        user_type: '' // 'creator' or 'end_user'
     });
     let isCreatingUser = $state(false);
     /** @type {string | null} */
@@ -705,8 +704,6 @@
                 // Regular creators (not LTI)
                 filters.user_type = 'creator';
                 filters.exclude_auth_provider = 'lti_creator';
-            } else {
-                filters.user_type = usersFilterUserType;
             }
         }
         
@@ -774,7 +771,6 @@
             name: '',
             password: '',
             enabled: undefined,
-            user_type: ''
         };
         createUserError = null;
         createUserSuccess = false;
@@ -1216,7 +1212,6 @@
         const email = /** @type {string} */ (formDataObj.get('email') || '').toString().trim();
         const name = /** @type {string} */ (formDataObj.get('name') || '').toString().trim();
         const password = /** @type {string} */ (formDataObj.get('password') || '').toString();
-        const userType = /** @type {string} */ (formDataObj.get('user_type') || 'creator').toString();
         const enabled = formDataObj.get('enabled') === 'on';
 
         // Basic form validation
@@ -1247,7 +1242,6 @@
                 name: name,
                 password: password,
                 enabled: enabled,
-                user_type: userType
             }, {
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -2545,7 +2539,6 @@
                                     <option value="all">{$_('organizationAdmin.people.allTypes')}</option>
                                     <option value="creator">{$_('admin.users.filtersOptions.creator')}</option>
                                     <option value="lti_creator">{$_('admin.users.filtersOptions.ltiCreator')}</option>
-                                    <option value="end_user">{$_('admin.users.filtersOptions.endUser')}</option>
                                 </select>
                             </div>
                             

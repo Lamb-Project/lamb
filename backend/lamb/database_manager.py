@@ -2404,11 +2404,13 @@ class LambDatabaseManager:
             user_name (str): User's name
             password (str): User's password
             organization_id (int): Organization ID (if None, uses system org)
-            user_type (str): Type of user - 'creator' (default) or 'end_user'
+            user_type (str): Must be creator.
 
         Returns:
             Optional[int]: ID of created user or None if creation fails
         """
+        if user_type != "creator":
+            raise ValueError("Only Creator accounts can be created")
         logger.debug(f"Creating creator user: {user_email}")
 
         try:
@@ -6828,7 +6830,7 @@ class LambDatabaseManager:
             with connection:
                 cursor = connection.cursor()
 
-                # Get regular creator and end users
+                # Include historical accounts in the directory.
                 cursor.execute(f"""
                     SELECT 
                         u.id,

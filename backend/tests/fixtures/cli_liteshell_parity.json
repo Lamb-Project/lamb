@@ -3911,20 +3911,6 @@
           "is_flag": false
         },
         {
-          "name": "user_type",
-          "kind": "TyperOption",
-          "opts": [
-            "--user-type",
-            "-t"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "creator",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
           "name": "enabled",
           "kind": "TyperOption",
           "opts": [

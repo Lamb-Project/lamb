@@ -636,12 +636,6 @@ lamb user get <user-id>
 lamb user create alice@uni.edu "Alice Smith" password123
 ```
 
-Create an end-user (instead of the default creator):
-
-```bash
-lamb user create student@uni.edu "Student One" pass --user-type end_user
-```
-
 Create a user in disabled state:
 
 ```bash

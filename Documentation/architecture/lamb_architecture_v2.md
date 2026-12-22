@@ -361,7 +361,6 @@ LAMB handles authentication natively. Passwords are stored in LAMB's own databas
 **User Types:**
 - `creator` — Full access to creator interface
 - `lti_creator` — Creator user authenticated via LTI (same permissions as creator, password cannot be changed; can be promoted to org admin by a system admin)
-- `end_user` — Redirected to Open WebUI only (no creator access)
 
 **Auth Providers:**
 - `password` — Standard email/password authentication (default)
@@ -1148,7 +1147,6 @@ The admin user management panel identifies users by type with color-coded badges
 | Org Admin | Purple | organization_role IN ('admin', 'owner') |
 | LTI Creator | Blue | auth_provider = 'lti_creator' |
 | Creator | Green | Default for creator users |
-| End User | Gray | user_type = 'end_user' |
 
 **LTI Creator User Management:**
 - Displayed with blue "LTI Creator" badge

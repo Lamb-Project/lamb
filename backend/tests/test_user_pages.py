@@ -70,7 +70,7 @@ def test_creator_filter_before_pagination_with_disabled_accounts(directory):
 
 
 @pytest.mark.parametrize("query,expected", [
-    ({"role": "admin"}, 2500), ({"user_type": "end_user"}, 2500),
+    ({"role": "admin"}, 2500), ({"user_type": "creator"}, 7500),
     ({"auth_provider": "lti_creator"}, 2500), ({"search": "100%_real"}, 1),
     ({"search": "unit-09999-"}, 1), ({"search": "gènere"}, 10000)])
 def test_scope_and_order(directory, query, expected):

@@ -7,7 +7,7 @@ import json
 import secrets
 import sqlite3
 import time
-from uuid import UUID, uuid4, uuid5
+from uuid import UUID, uuid5
 from urllib.parse import quote
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -235,43 +235,6 @@ def set_session_cookie(response, aid, uid, lms_instance="", back=None):
     response.headers["Cache-Control"] = "no-store"
 
 
-def direct_login(response, user):
-    account_id = user["user_id"]
-    with database() as (db, p):
-        db.execute("BEGIN IMMEDIATE")
-        account = db.execute(
-            f"""SELECT id,organization_id FROM {p}Creator_users
-            WHERE id=? AND user_type='end_user' AND enabled=1""",
-            (account_id,),
-        ).fetchone()
-        if not account:
-            raise HTTPException(403, "Account unavailable")
-        row = db.execute(
-            f"SELECT activity_id FROM {p}direct_chat_activities WHERE account_id=?",
-            (account_id,),
-        ).fetchone()
-        if row:
-            activity_id = row[0]
-        else:
-            now = int(time.time())
-            activity_id = db.execute(
-                f"""INSERT INTO {p}lti_activities
-                (resource_link_id,organization_id,activity_name,owi_group_id,owi_group_name,
-                 owner_email,configured_by_email,activity_type,created_at,updated_at)
-                VALUES (?,?, 'Chat','','','',?,'direct_chat',?,?)""",
-                ("direct-" + str(uuid4()), account["organization_id"], "", now, now),
-            ).lastrowid
-            db.execute(
-                f"INSERT INTO {p}direct_chat_activities VALUES (?,?)",
-                (account_id, activity_id),
-            )
-    participant = enrollment(
-        {"id": activity_id}, str(account_id), user["email"], user["name"], False
-    )
-    set_session_cookie(response, activity_id, participant)
-    return f"/m/chat/student?activity={activity_id}"
-
-
 def session(request, activity):
     data = auth.decode_token(request.cookies.get(COOKIE, "")) or {}
     if data.get("type") != "native_student_chat" or data.get("activity") != activity:
@@ -288,11 +251,7 @@ def _require_participant(uid, activity):
     with database() as (db, p):
         row = db.execute(
             f"""SELECT a.id FROM {p}lti_activity_users u JOIN {p}lti_activities a ON a.id=u.activity_id
-            WHERE u.id=? AND a.id=? AND a.status='active' AND (a.activity_type='chat' OR
-                (a.activity_type='direct_chat' AND EXISTS (SELECT 1 FROM {p}direct_chat_activities d
-                 JOIN {p}Creator_users cu ON cu.id=d.account_id WHERE d.activity_id=a.id
-                 AND cu.enabled=1 AND cu.user_type='end_user' AND cu.organization_id=a.organization_id
-                 AND CAST(cu.id AS TEXT)=u.lms_user_id)))
+            WHERE u.id=? AND a.id=? AND a.status='active' AND a.activity_type='chat'
             AND NOT EXISTS (SELECT 1 FROM {p}chat_publications cp WHERE cp.activity_id=a.id
                 AND NOT EXISTS (SELECT 1 FROM {p}assistant_publish pub WHERE pub.assistant_id=cp.assistant_id
                 AND pub.oauth_consumer_name=cp.publication_key))

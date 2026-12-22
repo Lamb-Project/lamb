@@ -850,12 +850,6 @@ Extract into:
 
 ### 7.2 Feature-Specific Components
 
-#### `UserTypeSelector.svelte`
-
-**Purpose**: Consistent user type selection (creator/end_user)
-
----
-
 #### `OrganizationSelector.svelte`
 
 **Purpose**: Organization dropdown with loading state (used in admin forms)

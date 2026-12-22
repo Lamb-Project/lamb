@@ -315,7 +315,7 @@ def apply_account_state(creator_user: Optional[Dict[str, Any]], token_role: Opti
     copy, so disabling or demoting a user takes effect without waiting for logout
     or token expiry. The token role is used only when the account has none stored.
     """
-    if not creator_user or creator_user.get("enabled") is False:
+    if not creator_user or creator_user.get("enabled") is False or creator_user.get("user_type") == "end_user":
         return None
     creator_user["role"] = creator_user.get("role") or token_role or "user"
     return creator_user

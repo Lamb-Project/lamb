@@ -111,7 +111,6 @@
         password: '',
         role: 'user', // Default role
         organization_id: null, // Default to no organization selected
-        user_type: 'creator' // Default type: 'creator' or 'end_user'
     });
     let isCreatingUser = $state(false);
     /** @type {string | null} */
@@ -413,7 +412,6 @@
             password: '',
             role: 'user',
             organization_id: null,
-            user_type: 'creator'
         };
         createUserError = null;
         createUserSuccess = false;
@@ -787,7 +785,6 @@
         const name = /** @type {string} */ (formDataObj.get('name') || '').toString().trim();
         const password = /** @type {string} */ (formDataObj.get('password') || '').toString();
         const role = /** @type {string} */ (formDataObj.get('role') || 'user').toString();
-        const userTypeFromForm = /** @type {string} */ (formDataObj.get('user_type') || 'creator').toString();
         const organizationId = formDataObj.get('organization_id');
         
         // Basic form validation
@@ -816,9 +813,6 @@
             formData.append('name', name);
             formData.append('password', password);
             formData.append('role', role);
-            // Ensure admin users have user_type='creator'
-            const userType = role === 'admin' ? 'creator' : userTypeFromForm;
-            formData.append('user_type', userType);
             
             // Add organization_id if selected
             if (organizationId && organizationId !== 'null' && organizationId !== '') {
@@ -1565,7 +1559,6 @@
                         { value: 'admin', label: localeLoaded ? $_('admin.users.filtersOptions.admin', { default: 'Admin' }) : 'Admin' },
                         { value: 'creator', label: localeLoaded ? $_('admin.users.filtersOptions.creator', { default: 'Creator' }) : 'Creator' },
                         { value: 'lti_creator', label: localeLoaded ? $_('admin.users.filtersOptions.ltiCreator', { default: 'LTI Creator' }) : 'LTI Creator' },
-                        { value: 'end_user', label: localeLoaded ? $_('admin.users.filtersOptions.endUser', { default: 'End User' }) : 'End User' }
                     ]
                 },
                 {
@@ -1797,7 +1790,7 @@
                                             </span>
                                         {:else if user.user_type === 'end_user'}
                                             <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-purple-100 text-purple-800">
-                                                {localeLoaded ? $_('admin.users.filtersOptions.endUser', { default: 'End User' }) : 'End User'}
+                                                {localeLoaded ? $_('admin.users.filtersOptions.endUser', { default: 'Retired account' }) : 'Retired account'}
                                             </span>
                                         {:else if user.organization_role === 'admin' || user.organization_role === 'owner'}
                                             <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-orange-100 text-orange-800">

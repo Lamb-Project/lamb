@@ -106,7 +106,7 @@ Completions flow through a plugin pipeline in `backend/lamb/completions/`:
 Plugin hooks: `before_completion` → `run_completion` → `after_completion`
 
 ### Multi-Tenancy
-Organizations are the tenant boundary. Each org isolates users, assistants, KBs, and config. Roles: `owner`, `admin`, `member`. User types: `creator` (builds assistants) vs `end_user` (native chat only, with password sign-in controlled by `LAMB_ALLOW_END_USER_PASSWORD_SIGNIN`).
+Organizations are the tenant boundary. Each org isolates users, assistants, KBs, and config. Roles: `owner`, `admin`, `member`. Creators sign in to LAMB. Learners enter through their LTI activity.
 
 ### Library Manager (`library-manager/`)
 
