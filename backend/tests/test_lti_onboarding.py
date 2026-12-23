@@ -100,15 +100,23 @@ class FakeDb:
         return self._one(f'SELECT COUNT(*) AS n FROM T_{table}')['n']
 
 
+def identity_tables(c):
+    """The tables of LMS origins, with organizations created after the upgrade: none waits for an answer."""
+    from lamb import lms_review, lms_schema
+    lms_schema.migrate(c.cursor(), 'T_')
+    lms_review.migrate(c.cursor(), 'T_', True)
+    c.execute('UPDATE T_organizations SET lms_review=0')
+
+
 @pytest.fixture
 def db(tmp_path):
-    from lamb import lms_schema, activity_access
+    from lamb import activity_access
     db = FakeDb(tmp_path / 'lamb.db')
     with db.get_connection() as c:
         c.execute("""CREATE TABLE T_lti_activities (id INTEGER PRIMARY KEY, resource_link_id TEXT UNIQUE,
                    organization_id INTEGER, owner_email TEXT, activity_type TEXT, setup_config TEXT)""")
         activity_access.migrate(c.cursor(), 'T_')
-        lms_schema.migrate(c.cursor(), 'T_')
+        identity_tables(c)
     return db
 
 

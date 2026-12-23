@@ -15,13 +15,13 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from lamb import activity_access, lti_onboarding as onboarding, lti_router
+from lamb import activity_access, lms_identity, lti_onboarding as onboarding, lti_router
 from lamb.lti13 import CLAIM, grades, network, protocol, store as store_module
 from lamb.lti13.keys import KeyRing
 from lamb.lti13.store import Store
 from lamb.lti_activity_manager import LtiActivityManager
 from tests.test_lti13 import launch as launch13
-from tests.test_lti_onboarding import FakeDb, ORG_A, ORG_B
+from tests.test_lti_onboarding import FakeDb, ORG_A, ORG_B, identity_tables
 
 SCHOOL, OTHER = 'moodle.school.example', 'moodle.other.example'
 TEACHER = next(iter(protocol.INSTRUCTOR_ROLES))
@@ -38,6 +38,7 @@ def lms(tmp_path, monkeypatch):
             organization_id INTEGER, status TEXT, activity_type TEXT, owner_email TEXT, context_id TEXT, context_title TEXT,
             lis_outcome_service_url TEXT, updated_at INTEGER)''')
         activity_access.migrate(c.cursor(), 'T_')
+        identity_tables(c)
     db.get_lti_activity_by_resource_link = lambda key: db._one('SELECT * FROM T_lti_activities WHERE resource_link_id=?', (key,))
     def update(activity_id, **fields):
         with db.get_connection() as c:
@@ -97,6 +98,8 @@ def lms(tmp_path, monkeypatch):
 
     def activity(key, scope='', organization=ORG_A, owner=''):
         with db.get_connection() as c:
+            if scope:  # setting it up from this LMS also gave the organization its origin
+                lms_identity.assign(c, 'T_', organization, json.loads(scope)[1])
             return c.execute('''INSERT INTO T_lti_activities (resource_link_id, organization_id, status, activity_type,
                 owner_email, lms_scope) VALUES (?,?,'active','chat',?,?)''', (key, organization, owner, scope)).lastrowid
 

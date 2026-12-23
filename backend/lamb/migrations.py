@@ -38,7 +38,7 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # Preserve their first lines, including punctuation, when editing documentation.
 # tests/test_migration_runner.py checks the recorded names and the numbering.
 # Migration 57 belongs to the one-use LLM Access launch (#733).
-LATEST_VERSION = 58
+LATEST_VERSION = 59
 
 # Numbers another line has applied to real databases; this line must never define them.
 RESERVED_ON_OTHER_LINES = {
@@ -107,6 +107,7 @@ class MigrationRunner:
                 logger.info(
                     f"Running migrations: pending={pending}, latest=v{LATEST_VERSION}")
 
+                self._new_identity_tables = 58 in pending
                 adjustments = {}
                 for version in pending:
                     method = getattr(self, f'_migration_{version}')
@@ -1521,3 +1522,9 @@ class MigrationRunner:
         """Bind organizations, instructors, activities and Team membership to LMS origins."""
         from lamb.lms_schema import migrate
         migrate(cursor, self.db.table_prefix)
+
+    def _migration_59(self, cursor):
+        """Require administrator confirmation of existing LMS assignments and permit LTI organization administrators."""
+        from lamb.lms_review import migrate
+        if self._table_exists(cursor, 'lms_origins'):
+            migrate(cursor, self.db.table_prefix, self._new_identity_tables)

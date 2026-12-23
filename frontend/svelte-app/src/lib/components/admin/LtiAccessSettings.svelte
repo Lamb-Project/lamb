@@ -17,6 +17,7 @@
     /** @type {string[]} */ let allowed = $state([]);
     let enabled = $state(false);
     let restricted = $state(false);
+    let pending = $state(false);
     let mine = $state('');
     let canType = $state(false);
     let typed = $state('');
@@ -40,7 +41,7 @@
         allowed = data.allowed_instances || [];
         restricted = Boolean(data.whitelist_enabled);
         if (global) { enabled = restricted; instances = [...allowed]; canType = true; }
-        else { instances = data.locked_instances || []; mine = data.my_instance || ''; canType = Boolean(data.can_type); }
+        else { pending = !!data.pending; instances = data.locked_instances || []; mine = data.my_instance || ''; canType = Boolean(data.can_type); }
     }
 
     let isMounted = true;
@@ -88,6 +89,10 @@
     {#if error}<p role="alert" class="mb-3 text-red-700">{error}</p>{/if}
     {#if notice}<p role="status" class="mb-3 text-green-700">{notice}</p>{/if}
     {#if loading}<p>{$_('ltiAccess.loading')}</p>
+    {:else if !global && pending}
+        <p data-lti-lock-state="pending" class="text-amber-800">{$_('ltiAccess.pending')}</p>
+    {:else if !global && instances.length}
+        <p data-lti-lock-state="locked" class="break-all">{$_('ltiAccess.lockedTo')} <code>{instances[0]}</code></p>
     {:else}
         <form onsubmit={saveWhitelist} class="space-y-4">
             {#if global}
@@ -95,7 +100,7 @@
                 {#if enabled && instances.length === 0}<p class="text-sm text-amber-700">{$_('ltiAccess.emptyWarning')}</p>{/if}
             {:else}
                 <p class="text-sm font-medium text-gray-900" data-lti-lock-state={instances.length ? 'locked' : 'open'}>
-                    {$_(instances.length ? 'ltiAccess.lockedTo' : 'ltiAccess.unlocked')}
+                    {$_('ltiAccess.unlocked')}
                 </p>
             {/if}
             {#if instances.length}
@@ -115,7 +120,7 @@
                     <p class="text-sm text-gray-700">{$_('ltiAccess.mine', { values: { instance: mine } })}</p>
                     <button type="button" disabled={saving} onclick={() => add(mine)}
                         class="rounded bg-brand px-4 py-2 text-white disabled:opacity-50">
-                        {$_(instances.length ? 'ltiAccess.addMine' : 'ltiAccess.lockMine', { values: { instance: mine } })}
+                        {$_('ltiAccess.lockMine', { values: { instance: mine } })}
                     </button>
                 {:else if !mine && !canType && suggestions.length === 0 && instances.length === 0}
                     <p class="text-sm text-gray-600">{$_('ltiAccess.noMine')}</p>
@@ -145,7 +150,7 @@
                     </label>
                     <p class="mt-1 text-sm text-gray-600">{$_('ltiAccess.typeHelp')}</p>
                     <button type="button" disabled={saving || !typed.trim()} onclick={addTyped}
-                        class="mt-2 rounded border border-gray-300 px-3 py-1 text-sm disabled:opacity-50">{$_('ltiAccess.addTyped')}</button>
+                        class="mt-2 rounded border border-gray-300 px-3 py-1 text-sm disabled:opacity-50">{$_(global ? 'ltiAccess.addTyped' : 'ltiAccess.assign')}</button>
                 </div>
             {/if}
             {#if !global && restricted}

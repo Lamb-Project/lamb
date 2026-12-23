@@ -229,9 +229,14 @@ async def lti_launch(request: Request):
             # One installation for LTI 1.1 and LTI 1.3 (#579): an activity first set up on
             # LTI 1.3 from this installation is the same activity here, and the learner's
             # grades return through Basic Outcomes again.
+            from lamb import lms_identity, lms_review
             store = Store()
             try:
                 resource_link_id = store.legacy_activity_key(lms_instance, resource_link_id)
+            except lms_identity.PendingOrigin as exc:
+                if lms_user_id:
+                    lms_review.refused(db_manager, lms_instance, link=resource_link_id)
+                raise HTTPException(403, str(exc)) from exc
             except ValueError as exc:
                 raise HTTPException(403, str(exc)) from exc
             ctx = LTIContext(

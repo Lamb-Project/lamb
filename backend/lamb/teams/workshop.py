@@ -28,7 +28,14 @@ def binding(activity):
 def validate_launch(activity, instance, course):
     config = binding(activity)
     from lamb.lti13.store import installation_of
-    if installation_of(instance) != installation_of(config["instance"]) or course != config["course"]:
+    try:
+        # A previous registration can be replaced. The activity already records
+        # the installation, so only resolve the current launch.
+        origin = activity.get("lms_origin") or installation_of(config["instance"])
+        current = installation_of(instance)
+    except ValueError:
+        raise unavailable() from None
+    if not current or not lti_access.same_instance(current, origin) or course != config["course"]:
         raise unavailable()
     return config
 

@@ -47,6 +47,8 @@ def env(tmp_path, monkeypatch):
         access.migrate(c.cursor(), 'T_')
         from lamb import lms_schema, lms_identity
         lms_schema.migrate(c.cursor(), 'T_')
+        from lamb import lms_review
+        lms_review.migrate(c.cursor(), 'T_', True)
         lms_identity.assign(c, 'T_', ORG_A, INSTANCE, review=True)
         lms_identity.restore(c, 'T_', ORG_A, INSTANCE, teams=False)
         lms_identity.assign(c, 'T_', ORG_B, INSTANCE, review=True)

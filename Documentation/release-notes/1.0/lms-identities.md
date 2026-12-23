@@ -7,6 +7,16 @@ An organization uses one LMS origin. The same LMS can serve multiple organizatio
 - Students open the Gen AI Workshop directly from the course. We removed classroom invitation codes and student Team membership. Students share a workspace for that activity. Instructors open the student action log from that activity. These actions no longer appear in Team history.
 - A learner launch offers no personal Creator or staff access, even to someone who teaches elsewhere.
 
-**Before upgrading**, back up the database and confirm that LTI 1.1 launches supply a stable installation identifier. An administrator must confirm missing origins for older organizations. Conflicting records require reconciliation. A first visitor cannot claim them. Clearing an old filter does not move an organization to a different LMS.
+**Before upgrading**, back up the database and confirm that LTI 1.1 launches supply a stable installation identifier. LAMB refuses a launch without one.
+
+**After upgrading, existing courses wait for you.** Every existing organization needs one answer from the global administrator: which LMS does it use? Until then, its existing LTI accounts and activities do not open, for teachers or students.
+
+1. Sign in as the global administrator and open **Admin → LTI Settings**. Each organization that needs an answer is listed there.
+2. Enter the LMS identifier exactly as the LMS sends it. Moodle sends its host name. If someone has already tried to enter, the page shows the identifier LAMB refused. It is only a suggestion.
+3. Confirm. The organization's accounts, activities and Teams now belong to that LMS. This cannot be changed later from LAMB.
+
+If two LMSs shared one organization, the same user number may belong to two people and LAMB cannot tell them apart. Check this before you confirm. Records that name another LMS stay unlinked and are listed on the page.
+
+A teacher with an LTI account can administer an organization. They cannot be the global administrator.
 
 Previous workshops keep their links. Old student grants and classroom codes expire. Old logs remain in the database. Existing shared assets stay with the Team because LAMB cannot reliably identify the class that produced them. New workshop work starts in a separate space. The migration keeps existing tables and identifiers.

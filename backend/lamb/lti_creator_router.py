@@ -212,8 +212,14 @@ async def lti_creator_launch(request: Request):
         from lamb import lti_access
         try:
             lms_instance = lti_access.instance_id(post_data)
+            lti_access.require_global(db_manager, lms_instance)
+        except ValueError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        try:
             lti_access.require_organization(db_manager, org, lms_instance)
         except ValueError as exc:
+            from lamb import lms_review
+            lms_review.refused(db_manager, lms_instance, org=org["id"])
             raise HTTPException(403, str(exc)) from exc
         
         # LMS placement can change. Check the current course role on every launch,
@@ -266,7 +272,7 @@ async def lti_creator_info():
         ],
         "notes": [
             "Consumer key and secret are configured per-organization in LAMB admin settings",
-            "Users are identified by user_id; an organization administrator may lock the organization to its LMS installations",
-            "LTI creator users are created as members by default but can be promoted to org admin by a system admin"
+            "Users are identified by user_id within the organization's LMS",
+            "This link opens an existing Creator account; it does not create one. A system admin can make its owner an organization administrator"
         ]
     })

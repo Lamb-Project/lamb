@@ -8,7 +8,7 @@ import hashlib
 import json
 import time
 
-from lamb import lti_accounts
+from lamb import lti_accounts, lti_access
 
 
 def recorded_name(c, p, name):
@@ -31,10 +31,8 @@ def origin(c, p, name):
 def check(c, p, org, name, *, review=False):
     row = c.execute(f"""SELECT l.declared_id,o.lms_review FROM {p}organizations o
         LEFT JOIN {p}lms_origins l ON l.id=o.lms_origin_id WHERE o.id=?""", (org,)).fetchone()
-    if row and row[0] and row[0] != recorded_name(c, p, name):
+    if row and row[0] and not lti_access.same_instance(row[0], name):
         raise ValueError("This LMS is not connected to the organization.")
-    if row and row[1] == 2:
-        raise ValueError("This organization contains conflicting LMS origins. Reconcile them before enabling access.")
     if not row or (row[1] and not review):
         raise ValueError("Check this organization's LMS origin with the administrator")
     return row[0]
@@ -42,7 +40,7 @@ def check(c, p, org, name, *, review=False):
 
 def assign(c, p, org, name, *, review=False):
     current = check(c, p, org, name, review=review)
-    oid = origin(c, p, name)
+    oid = origin(c, p, current or name)
     if not current:
         c.execute(f"UPDATE {p}organizations SET lms_origin_id=?,lms_review=0 WHERE id=?", (oid, org))
     return oid
@@ -83,6 +81,7 @@ def accounts(db, name, subject):
             FROM {p}lms_origins o JOIN {p}lms_identities i ON i.origin_id=o.id
             JOIN {p}lti_creators x ON x.identity_id=i.id
             JOIN {p}Creator_users u ON u.id=x.creator_user_id AND u.organization_id=x.organization_id
+            JOIN {p}organizations g ON g.id=x.organization_id AND g.lms_review=0
             WHERE o.declared_id=? AND i.lms_user_id=? AND u.enabled=1 AND u.auth_provider='lti_creator'
                   AND u.role!='admin' AND u.lti_user_id=i.lms_user_id ORDER BY u.id""", (name, subject))
         return [dict(zip([col[0] for col in cur.description], row)) for row in cur]
@@ -107,6 +106,10 @@ def resolve(c, p, name, link):
     return row[0] if row else None
 
 
+class PendingOrigin(ValueError):
+    """The first launch cannot claim a migrated organization."""
+
+
 def legacy_key(c, p, name, link):
     # Old course links keep their internal key, even when two LMSs both send "57".
     name = recorded_name(c, p, name)
@@ -121,8 +124,11 @@ def legacy_key(c, p, name, link):
         # resolve() above can match an existing mapping for such a link.
         return "lti11." + hashlib.sha256(name.encode()).hexdigest() + "." + link
     if row and row[2]:
-        raise ValueError("The administrator must confirm this activity's LMS origin")
-    if row and not any(value and value != name for value in row[:2]):
+        raise PendingOrigin("The administrator must confirm this activity's LMS origin")
+    if row and row[0] and row[1] and not lti_access.same_instance(row[0], row[1]):
+        if any(lti_access.same_instance(value, name) for value in row[:2]):
+            raise ValueError("An administrator must reconcile this activity's LMS")
+    if row and not any(value and not lti_access.same_instance(value, name) for value in row[:2]):
         return link
     if row:
         return "lti11." + hashlib.sha256(name.encode()).hexdigest() + "." + link
@@ -139,18 +145,24 @@ def bind_activity(c, p, aid, org, oid, key, owner, by=None):
 def restore(c, p, org, name, activity=True, teams=True):
     """Fill verified relations only. Never infer the original instructor from the owner's email."""
     oid = origin(c, p, name)
+    # When migration 58 calls this helper its original role triggers still apply.
+    # After 59 an organization role has no bearing on the identity.
+    current = c.execute("SELECT 1 FROM sqlite_master WHERE name=?", (p+"lms_unlinked",)).fetchone()
+    excluded = (f"SELECT record_id FROM {p}lms_unlinked WHERE kind='creator'" if current else
+                f"SELECT user_id FROM {p}organization_roles WHERE role IN ('admin','owner')")
     for uid, subject in c.execute(f"""SELECT id,lti_user_id FROM {p}Creator_users
         WHERE organization_id=? AND auth_provider='lti_creator' AND role!='admin' AND length(trim(lti_user_id))>0
-        AND id NOT IN (SELECT user_id FROM {p}organization_roles WHERE role IN ('admin','owner'))
+        AND id NOT IN ({excluded})
         AND lti_user_id NOT IN (SELECT lti_user_id FROM {p}Creator_users WHERE organization_id=?
             AND lti_user_id IS NOT NULL GROUP BY lti_user_id HAVING count(*)>1)""", (org, org)).fetchall():
         creator(c, p, org, name, subject, uid)
     if activity:
-        for aid, key, owner, kind, config in c.execute(f"""SELECT a.id,a.resource_link_id,u.id,
-                a.activity_type,a.setup_config FROM {p}lti_activities a
+        for aid, key, owner, kind, config, declared in c.execute(f"""SELECT a.id,a.resource_link_id,u.id,
+                a.activity_type,a.setup_config,a.lms_origin FROM {p}lti_activities a
                 LEFT JOIN {p}Creator_users u ON u.user_email=a.owner_email AND u.organization_id=a.organization_id
-                WHERE a.organization_id=? AND (a.lms_origin=? OR COALESCE(a.lms_origin,'')='')""",
-                (org, name)).fetchall():
+                WHERE a.organization_id=?""", (org,)).fetchall():
+            if declared and not lti_access.same_instance(name, declared):
+                continue
             if teams and kind == "teams":
                 try:
                     team = json.loads(config or "{}").get("team_id")
@@ -182,6 +194,8 @@ def actor_key(name, subject):
 def record(c, p, activity, name, subject, display, *, teaching, setup=False, team=None):
     """Keep student records local to the activity, even for an instructor elsewhere."""
     org, aid = activity["organization_id"], activity["id"]
+    if c.execute(f"SELECT 1 FROM {p}lms_unlinked WHERE kind='activity' AND record_id=?", (aid,)).fetchone():
+        raise ValueError("An administrator must reconcile this activity's LMS")
     if not teaching and not check(c, p, org, name):
         raise ValueError("An administrator must confirm this activity's LMS before students enter")
     oid = assign(c, p, org, name)
@@ -223,8 +237,7 @@ def personal(c, p, org, name, subject, display, now):
     if row:
         if row[1] != "lti_creator" or not row[2] or row[3] == "admin":
             return
-        if c.execute(f"SELECT 1 FROM {p}organization_roles WHERE user_id=? AND role IN ('admin','owner')",
-                     (row[0],)).fetchone():
+        if c.execute(f"SELECT 1 FROM {p}lms_unlinked WHERE kind='creator' AND record_id=?", (row[0],)).fetchone():
             return
         uid = row[0]
     else:

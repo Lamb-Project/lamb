@@ -151,10 +151,15 @@ async def process_lti_connection(request: Request):
         try:
             instance = lti_access.instance_id(post_data)
             lti_access.require_global(db_manager, instance)
-            organization = _published_organization(post_data.get("oauth_consumer_key", ""))
+        except ValueError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        organization = _published_organization(post_data.get("oauth_consumer_key", ""))
+        try:
             if organization:
                 lti_access.require_organization(db_manager, organization, instance)
         except ValueError as exc:
+            from lamb import lms_review
+            lms_review.refused(db_manager, instance, org=organization["id"])
             raise HTTPException(403, str(exc)) from exc
 
         username = post_data.get("ext_user_username", "") or post_data.get("user_id", "")

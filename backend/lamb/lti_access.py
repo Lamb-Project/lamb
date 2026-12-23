@@ -1,9 +1,9 @@
-"""Optional LMS admission for LTI 1.1 launches.
+"""Which LMS may launch into LAMB, and into each organization.
 
-Off by default: with no whitelist and no organization lock LAMB
-does not compare the installation a launch names, and launches behave as they did in 0.8.
-A system administrator may restrict LAMB to a whitelist of installations; an organization
-administrator may lock the organization to the installations it is used from.
+Each organization belongs to one LMS installation (lms_identity). After an upgrade the global
+administrator names it (lms_review); a new organization takes it from its first authorized
+instructor. A system administrator may also restrict the whole of LAMB to a whitelist of
+installations, which is off by default.
 
 LTI 1.1 authenticates a launch with a shared secret, and the installation identifier is a
 claim signed with it. These checks keep honest installations that share credentials apart;
@@ -116,7 +116,7 @@ def locked_instances(organization):
 
 def require_organization(db, organization, instance):
     """Refuse a launch into this organization: on LTI 1.3 when its registration does not list
-    the organization, on LTI 1.1 only where an administrator asked for it."""
+    the organization, including its single confirmed LMS origin."""
     from contextlib import closing
     from lamb import lms_identity
     from lamb.lti13.store import installation_of
@@ -211,7 +211,7 @@ def save_settings(db, organization_id, settings):
             if names:
                 from lamb import lms_identity
                 name = names[0]
-                lms_identity.assign(connection, db.table_prefix, organization_id, name, review=True)
+                lms_identity.assign(connection, db.table_prefix, organization_id, name)
                 lms_identity.restore(connection, db.table_prefix, organization_id, name)
         config = json.loads(row[0] or '{}')
         current = config.get(KEY) if isinstance(config.get(KEY), dict) else {}

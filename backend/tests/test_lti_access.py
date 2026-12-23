@@ -286,7 +286,7 @@ def lti_session(instance, user='teacher-1'):
 def test_an_organization_admin_locks_to_the_lms_they_came_from_and_cannot_lock_themselves_out(db, manager, settings):
     client, context, path = settings.client, settings.context, settings.path
     # A password session has no LMS to offer, and nothing has launched yet.
-    assert client.get(path).json() == {'locked_instances': [], 'my_instance': '', 'seen_instances': [], 'can_type': False,
+    assert client.get(path).json() == {'locked_instances': [], 'pending': False, 'my_instance': '', 'seen_instances': [], 'can_type': False,
                                        'whitelist_enabled': False, 'allowed_instances': []}
     assert client.put(path, json={'locked_instances': [A]}).status_code == 400  # not typed by an organization admin
     context.token_payload = lti_session(A)
@@ -300,7 +300,8 @@ def test_an_organization_admin_locks_to_the_lms_they_came_from_and_cannot_lock_t
     assert not onboarding.redeem(db, manager, ticket(user='teacher-2', instance=B), onboarding.create_code(db, ORG_A)['code']).ok
     assert client.put(path, json={'locked_instances': [B]}).status_code == 400
     assert client.put(path, json={'locked_instances': [A, B]}).status_code == 400
-    assert client.put(path, json={'locked_instances': []}).json()['locked_instances'] == []
+    assert client.put(path, json={'locked_instances': []}).status_code == 400
+    assert client.get(path).json()['locked_instances'] == [A]
     assert client.put(path + '?org=beta', json={'locked_instances': [A]}).status_code == 403
     # Sessions that have no LTI 1.1 installation to offer: LTI 1.3, and the earlier dev build.
     from lamb.lti13 import PREFIX
