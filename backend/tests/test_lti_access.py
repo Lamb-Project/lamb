@@ -193,6 +193,7 @@ def test_lti_13_is_governed_by_its_registration_not_by_the_whitelist_or_the_lock
     env.db.get_organization_by_slug = lambda _: {'id': 0, 'config': {'lti_access': {'whitelist_enabled': True, 'allowed_instances': []}}}
     env.db.get_organization_by_id = lambda oid: {'id': oid, 'config': {'lti_access': {'locked_instances': [B]}}} if oid in (1, 2) else None
     context = protocol.validate_launch(launch13(env), env.store)
+    assert not access.organization_allowed(env.db, 3, context['lms_instance'])
     access.require_organization(env.db, env.db.get_organization_by_id(1), context['lms_instance'])
     with pytest.raises(ValueError, match='not allowed for this LMS registration'):
         access.require_organization(env.db, env.db.get_organization_by_id(2), context['lms_instance'])

@@ -66,11 +66,17 @@ def state(db, org):
 
 
 def refused(db, name, *, link=None, org=None):
-    """After signature, freshness and global policy checks. Suggest a name, never bind it."""
+    """After signature, freshness and global policy checks. Suggest a name, never bind it.
+
+    An LTI 1.3 session suggests its installation only for the organizations of its registration."""
+    from lamb.lti13.store import installation_of
     if not name or not (link or org):
         return
     try:
-        name, = lti_access.validate_instances([name])
+        registration = lti_access.registration_of(db, name)
+        if registration is not None and org not in registration["organization_ids"]:
+            return
+        name, = lti_access.validate_instances([installation_of(name, db)])
     except ValueError:
         return
     p = db.table_prefix

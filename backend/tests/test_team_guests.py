@@ -96,7 +96,7 @@ def test_a_registration_can_only_reach_its_own_organizations_and_is_rechecked(pl
         jwks_url="https://school.example/jwks", deployment_ids=["course"],
         organization_ids=[place["orgs"]["other"]], service_origins=["https://school.example"], enabled=True)
     rid = store.save_registration(data)
-    instance = store.instance_handle(rid, "course", store.installation_for(store.registration(rid), "school.example"))
+    instance = store.instance_handle(rid, "course", store.installation_for(store.registration(rid), "campus"))
     def proof():
         return ticket("reader", instance=instance, protocol="1.3")
     assert post(place, proof(), team_code=code).status_code == 403

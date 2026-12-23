@@ -11,6 +11,10 @@ import time
 from lamb import lti_accounts, lti_access
 
 
+class PendingOrigin(ValueError):
+    """The first launch cannot claim a migrated organization."""
+
+
 def recorded_name(c, p, name):
     """Match the two forms stored by the November builds without treating arbitrary URLs as hosts."""
     if not name:
@@ -34,7 +38,7 @@ def check(c, p, org, name, *, review=False):
     if row and row[0] and not lti_access.same_instance(row[0], name):
         raise ValueError("This LMS is not connected to the organization.")
     if not row or (row[1] and not review):
-        raise ValueError("Check this organization's LMS origin with the administrator")
+        raise PendingOrigin("Check this organization's LMS origin with the administrator")
     return row[0]
 
 
@@ -106,8 +110,11 @@ def resolve(c, p, name, link):
     return row[0] if row else None
 
 
-class PendingOrigin(ValueError):
-    """The first launch cannot claim a migrated organization."""
+def waiting(c, p, link, organizations):
+    """Whether this older activity is in one of these organizations and that organization waits."""
+    row = c.execute(f"""SELECT o.id FROM {p}lti_activities a JOIN {p}organizations o ON o.id=a.organization_id
+        WHERE a.resource_link_id=? AND o.lms_review!=0""", (link,)).fetchone()
+    return bool(row and row[0] in organizations)
 
 
 def legacy_key(c, p, name, link):

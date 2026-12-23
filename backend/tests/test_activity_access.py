@@ -237,22 +237,26 @@ def test_an_lti13_launch_records_the_installation_as_the_lms_names_itself(env):
         c.execute('UPDATE T_lti_activities SET resource_link_id=? WHERE id=1', (rid,))
     with env.db.get_connection() as c:
         c.execute("UPDATE T_lti_activities SET lms_origin='', lms_scope='' WHERE id=1")
+        # An organization that has not met its LMS yet: the first teacher's launch names it.
+        for table in ('lms_instructors', 'lms_students', 'lms_activities', 'lti_creators'):
+            c.execute(f'DELETE FROM T_{table}')
+        c.execute('UPDATE T_organizations SET lms_origin_id=NULL WHERE id=?', (ORG_A,))
     handle = store.instance_handle(reg, 'deployment-1', store.installation_for(store.registration(reg), 'moodle.new.example'))
     activity = access.activity_by_id(env.db, 1)
-    access.record_launch(env.db, activity, {'lti_lms_instance': handle}, instructor=False)
+    access.record_launch(env.db, activity, {'lti_lms_instance': handle, 'lti_lms_user_id': '9'}, instructor=True)
     assert activity['lms_origin'] == 'moodle.new.example'
     assert json.loads(activity['lms_scope']) == ['1.3', 'moodle.new.example']
     # The same installation on LTI 1.1 is the same installation; that it was seen there stays on record.
-    access.record_launch(env.db, activity, {'lti_lms_instance': 'moodle.new.example'}, instructor=False)
+    access.record_launch(env.db, activity, {'lti_lms_instance': 'moodle.new.example', 'lti_lms_user_id': '42'}, instructor=False)
     assert json.loads(activity['lms_scope']) == ['1.1', 'moodle.new.example']
-    access.record_launch(env.db, activity, {'lti_lms_instance': handle}, instructor=False)
+    access.record_launch(env.db, activity, {'lti_lms_instance': handle, 'lti_lms_user_id': '42'}, instructor=False)
     assert json.loads(access.activity_by_id(env.db, 1)['lms_scope']) == ['1.1', 'moodle.new.example']
     # Another installation is refused on either version.
     other = store.save_registration({**registration, 'issuer': 'https://other.example', 'client_id': 'client-2'})
     stranger = store.instance_handle(other, 'deployment-1', store.installation_for(store.registration(other), 'moodle.other.example'))
     for instance in (stranger, 'moodle.other.example'):
         with pytest.raises(HTTPException) as refused:
-            access.record_launch(env.db, activity, {'lti_lms_instance': instance}, instructor=False)
+            access.record_launch(env.db, activity, {'lti_lms_instance': instance, 'lti_lms_user_id': '42'}, instructor=False)
         assert refused.value.status_code == 403
     # A record of a build before #579 (registration and deployment) is read as that registration's installation.
     assert access.scope_instance(env.db, json.dumps(['1.3', reg, 'deployment-1'])) == 'moodle.new.example'

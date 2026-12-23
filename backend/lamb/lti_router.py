@@ -273,6 +273,8 @@ async def lti_launch(request: Request):
                 # LTI 1.3: the organizations of the registration. LTI 1.1: the optional whitelist and lock.
                 lti_access.require_organization(db_manager, db_manager.get_organization_by_id(activity['organization_id']), lms_instance)
             except ValueError as exc:
+                from lamb import lms_review
+                lms_review.refused(db_manager, lms_instance, org=activity['organization_id'])
                 raise HTTPException(403, str(exc)) from exc
 
         if activity:

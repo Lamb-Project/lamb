@@ -19,7 +19,6 @@ def assessment(lms, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "LAMB_DB_PATH", str(tmp_path))
     db = lms.db
     with db.get_connection() as conn:
-        conn.execute("ALTER TABLE T_lti_activities ADD COLUMN setup_config TEXT")
         for sql in migrations.MIGRATION_SQL:
             conn.execute(sql.format(table_prefix="T_"))
     activity = lms.activity("57", json.dumps(["1.1", SCHOOL]))

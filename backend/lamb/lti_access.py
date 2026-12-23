@@ -121,23 +121,18 @@ def require_organization(db, organization, instance):
     from lamb import lms_identity
     from lamb.lti13.store import installation_of
     registration = registration_of(db, instance)
-    if organization:
-        name = installation_of(instance, db)
-        with closing(db.get_connection()) as c:
-            lms_identity.check(c, db.table_prefix, organization["id"], name)
-    if registration is not None:
-        if not organization:
-            raise ValueError("Organization not found.")
-        if organization.get("status") == "suspended":
-            raise ValueError("This organization is suspended.")
-        if organization["id"] not in registration["organization_ids"]:
-            raise ValueError("Organization is not allowed for this LMS registration")
-        return instance
-    require_global(db, instance)
+    if registration is None:
+        require_global(db, instance)
     if not organization:
         raise ValueError("Organization not found.")
     if organization.get("status") == "suspended":
         raise ValueError("This organization is suspended.")
+    if registration is not None and organization["id"] not in registration["organization_ids"]:
+        raise ValueError("Organization is not allowed for this LMS registration")
+    with closing(db.get_connection()) as c:
+        lms_identity.check(c, db.table_prefix, organization["id"], installation_of(instance, db))
+    if registration is not None:
+        return instance
     lock = locked_instances(organization)
     if lock and not _listed(instance, lock):
         raise ValueError("This LMS is not connected to the organization.")

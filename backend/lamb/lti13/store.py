@@ -288,6 +288,8 @@ class Store:
         a new opaque key under this registration. An activity from before installations were
         recorded has none: a platform takes it only when LAMB has seen its installation on
         LTI 1.1, or the system administrator declared the installation on the registration.
+        While its organization waits for that administrator the launch reaches it only to be
+        refused there, which suggests the installation to confirm.
         """
         from lamb.activity_access import scope_instance
         from lamb.lti_access import same_instance, seen_instances
@@ -302,7 +304,8 @@ class Store:
                 if owner:
                     if same_instance(owner, installation):
                         return external_id
-                elif (registration['installation_declared']
+                elif (lms_identity.waiting(c, self.p, external_id, registration['organization_ids'])
+                      or registration['installation_declared']
                       or any(same_instance(seen, installation) for seen in seen_instances(self.db))):
                     return external_id
             opaque = self._opaque_activity(c, installation, external_id, (registration['id'], deployment_id))
