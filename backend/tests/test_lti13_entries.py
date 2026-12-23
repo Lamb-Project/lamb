@@ -91,6 +91,14 @@ def test_an_organization_waiting_after_an_upgrade_says_so_and_the_launch_suggest
 
 
 @pytest.mark.parametrize('custom', [
+    {'lamb_tool': 'creator', 'organization': 'alpha'}, {'lamb_tool': 'assistant', 'assistant': 'pub-alpha'}, None])
+def test_a_tool_that_names_the_lms_differently_is_told_what_to_correct(entries, custom):
+    lti_access.save_settings(entries.lms.db, ORG_A, {'locked_instances': ['moodle.school.example']})
+    refused = entries.lms.on13('new-link', guid='site-id', teacher=True, custom=custom)
+    assert refused.status_code == 403 and 'calls itself “site-id”' in refused.text and not entries.opened
+
+
+@pytest.mark.parametrize('custom', [
     {'lamb_tool': 'creator', 'organization': 'beta'}, {'lamb_tool': 'assistant', 'assistant': 'pub-beta'}, None])
 def test_a_platform_suggests_nothing_for_an_organization_its_registration_does_not_list(entries, custom):
     lms = entries.lms

@@ -139,6 +139,24 @@ def require_organization(db, organization, instance):
     return instance
 
 
+def other_name(db, instance):
+    """What the LMS calls itself on LTI 1.3 when every organization of its registration belongs
+    to an LMS with another name; else empty. Moodle names itself by its host or by a site id, as
+    each tool is set up, so a new tool can look like another LMS."""
+    from lamb import lms_identity
+    from lamb.lti13.store import installation_of
+    registration = registration_of(db, instance)
+    for org_id in registration["organization_ids"] if registration else ():
+        try:
+            require_organization(db, db.get_organization_by_id(org_id), instance)
+            return ""
+        except lms_identity.OtherOrigin:
+            continue
+        except ValueError:
+            return ""
+    return installation_of(instance, db) if registration else ""
+
+
 def organization_allowed(db, organization_id, instance):
     try:
         require_organization(db, db.get_organization_by_id(organization_id), instance)

@@ -118,7 +118,7 @@ def test_an_activity_set_up_on_lti11_is_the_same_activity_on_lti13_and_back(lms)
     assert (after['activity'], after['user'], after['username'], after['version']) == ('57', '42', 'ana', '1.3.0')
     assert json.loads(lms.scope('57')) == ['1.1', SCHOOL]
     # The same number in another LMS is another activity, on either version.
-    stranger = lms.register('https://other.example')
+    stranger = lms.register('https://other.example', organizations=(ORG_B,))
     waiting = lms.on13('57', guid=OTHER, registration=stranger)
     assert waiting.status_code == 200 and 'activity' not in waiting.text[:20] and waiting.headers['content-type'].startswith('text/html')
     elsewhere = lms.on11('57', guid=OTHER)
@@ -152,7 +152,7 @@ def test_an_activity_set_up_on_lti13_is_the_same_activity_on_lti11(lms):
 def waits(lms):
     """The organization as an upgrade leaves it, until the global administrator names its LMS."""
     with lms.db.get_connection() as c:
-        c.execute('UPDATE T_organizations SET lms_review=1 WHERE id=?', (ORG_A,))
+        c.execute('UPDATE T_organizations SET lms_review=1, lms_origin_id=NULL WHERE id=?', (ORG_A,))
 
 
 def test_an_activity_from_before_installations_were_recorded(lms):
@@ -166,7 +166,7 @@ def test_an_activity_from_before_installations_were_recorded(lms):
     lms_review.confirm(lms.db, ORG_A, SCHOOL)
     assert lms.on13('12').json()['activity'] == lms.on11('12').json()['activity'] == '12'
     stranger = lms.register('https://other.example')
-    assert lms.on13('12', guid=OTHER, registration=stranger).headers['content-type'].startswith('text/html')
+    assert lms.on13('12', guid=OTHER, registration=stranger).status_code == 403
 
 
 def test_the_administrator_declares_the_installation_of_a_platform_that_names_itself_differently(lms):
@@ -175,9 +175,22 @@ def test_the_administrator_declares_the_installation_of_a_platform_that_names_it
     waits(lms)
     lms_review.confirm(lms.db, ORG_A, SCHOOL)
     undeclared = lms.register('https://moved.example')
-    assert lms.on13('12', guid='site-id', registration=undeclared).headers['content-type'].startswith('text/html')
+    for teacher in (True, False):  # never the creator-code page, which no code could get past
+        told = lms.on13('12', guid='site-id', registration=undeclared, teacher=teacher)
+        assert told.status_code == 403 and 'site-id' in told.text and 'LTI 1.3 registration' in told.text
+    assert lms.db.count('lti_activities') == 1 and lms.scope('12') == ''
     declared = lms.register('https://moved-too.example', installation=SCHOOL)
     assert lms.on13('12', guid='site-id', registration=declared).json()['activity'] == '12'
+
+
+def test_a_waiting_organization_says_so_to_a_tool_that_names_its_lms_differently(lms):
+    lms.activity('57', json.dumps(['1.1', SCHOOL]))
+    waits(lms)
+    site = lms.register('https://moved.example')
+    refused = lms.on13('57', guid='site-id', registration=site)
+    assert refused.status_code == 403 and 'LMS origin with the administrator' in refused.text
+    row = lms.db._one('SELECT lms_last_refused, lms_review FROM T_organizations WHERE id=?', (ORG_A,))
+    assert row == {'lms_last_refused': 'site-id', 'lms_review': 1}
 
 
 def test_a_teacher_is_the_same_person_on_both_versions(lms):
@@ -196,7 +209,7 @@ def test_a_teacher_is_the_same_person_on_both_versions(lms):
     token = lti_router.lamb_auth.decode_token(setup.headers['location'].split('token=')[1])
     assert token['lti_creator_user_ids'] == [ana['id']] and token['lti13_registration_id'] == lms.school['id']
     # The same user number from another LMS is asked for a code, on either version.
-    stranger = lms.register('https://other.example')
+    stranger = lms.register('https://other.example', organizations=(ORG_B,))
     assert 'Creator code' in lms.on13('92', teacher=True, guid=OTHER, registration=stranger).text
     assert 'Creator code' in lms.on11('92', teacher=True, guid=OTHER).text
     # She owns her activity whichever version she comes in on.

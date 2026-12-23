@@ -301,11 +301,12 @@ class Store:
             recorded = self._activity_scope(c, external_id)
             if recorded is not None:
                 owner = scope_instance(self.db, recorded)
+                if lms_identity.waiting(c, self.p, external_id, registration['organization_ids']):
+                    return external_id
                 if owner:
                     if same_instance(owner, installation):
                         return external_id
-                elif (lms_identity.waiting(c, self.p, external_id, registration['organization_ids'])
-                      or registration['installation_declared']
+                elif (registration['installation_declared']
                       or any(same_instance(seen, installation) for seen in seen_instances(self.db))):
                     return external_id
             opaque = self._opaque_activity(c, installation, external_id, (registration['id'], deployment_id))

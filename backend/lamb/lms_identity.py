@@ -15,6 +15,10 @@ class PendingOrigin(ValueError):
     """The first launch cannot claim a migrated organization."""
 
 
+class OtherOrigin(ValueError):
+    """The organization belongs to an LMS with another name."""
+
+
 def recorded_name(c, p, name):
     """Match the two forms stored by the November builds without treating arbitrary URLs as hosts."""
     if not name:
@@ -36,7 +40,7 @@ def check(c, p, org, name, *, review=False):
     row = c.execute(f"""SELECT l.declared_id,o.lms_review FROM {p}organizations o
         LEFT JOIN {p}lms_origins l ON l.id=o.lms_origin_id WHERE o.id=?""", (org,)).fetchone()
     if row and row[0] and not lti_access.same_instance(row[0], name):
-        raise ValueError("This LMS is not connected to the organization.")
+        raise OtherOrigin("This LMS is not connected to the organization.")
     if not row or (row[1] and not review):
         raise PendingOrigin("Check this organization's LMS origin with the administrator")
     return row[0]

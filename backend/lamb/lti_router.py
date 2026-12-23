@@ -299,6 +299,9 @@ async def lti_launch(request: Request):
             return await run_in_threadpool(module.on_student_launch, ctx)
 
         # -- NOT CONFIGURED --
+        name = lti_access.other_name(db_manager, lms_instance) if is_lti13 else ""
+        if name:
+            return lti_problem.page(request, post_data, "other_lms_name", 403, name)
         if not ctx.is_instructor:
             logger.info(f"Student arrived at unconfigured activity {resource_link_id}")
             nonce = secrets.token_urlsafe(18)
