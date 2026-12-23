@@ -203,3 +203,26 @@ def test_workshop_management_requires_the_course_launch(place):
                                           "activity_creator_id": place["people"][uid][0]["id"]})
     assert client.post(PATH + "/manage", data={"ticket": old}).status_code == 403
     report(place, form(page(link, uid, instructor=True)))
+
+
+def test_an_instructor_launch_of_a_team_activity_joins_the_team_like_a_code(place):
+    """It is one of the routes into the Team, also for someone who was removed before."""
+    client, db = place["client"], place["db"]
+    uid, team = instructor(place)
+    link, _ = configure(place, uid, team)
+    colleague = "colleague-" + uuid4().hex[:8]
+    person = teams.lms_actor("campus", colleague, "Ana")
+
+    def enter():
+        proof = form(page(link, colleague, instructor=True))
+        report(place, proof)
+        assert client.post(PATH + "/manage", data={"ticket": proof, "action": "staff"}).status_code == 200
+        return teams.mine(db, person)["teams"]
+
+    member, = enter()
+    assert member["team_id"] == team and member["role"] == "member"
+    removed = call(place, f"/{team}/members/{member['member_id']}", uid, "DELETE")
+    assert removed.status_code == 204 and teams.mine(db, person)["teams"] == []
+    assert enter() == [member]
+    page(link, "student-" + colleague)
+    assert teams.mine(db, teams.lms_actor("campus", "student-" + colleague, "Ana"))["teams"] == []
