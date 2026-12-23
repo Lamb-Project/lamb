@@ -232,5 +232,5 @@ async def team_request(request: Request, response: Response):
         status = error.status_code
         raise
     finally:
-        if request.method != "GET" and endpoint != "DELETE /teams/session":
+        if (request.method != "GET" or auth.team["kind"] == "student") and endpoint != "DELETE /teams/session":
             await run_in_threadpool(record, db, auth, route.name, params, status)

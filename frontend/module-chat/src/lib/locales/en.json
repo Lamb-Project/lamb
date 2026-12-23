@@ -1,5 +1,6 @@
 {
 	"courseDashboard": {
+		"openTeam": "Open Team",
 		"loading": "Loading the dashboard…",
 		"error": "Dashboard unavailable",
 		"summaryError": "Could not load this activity. Try again or reopen it from the course.",
@@ -118,10 +119,11 @@
 			"legacy": "This older deadline has no time zone. Leave it unchanged to retain the original value or choose a new time in your time zone."
 		},
 		"supervisedAssessment": "Supervised Assessment",
-		"teamWorkshop": "Team RAG workshop",
+		"teamWorkshop": "Gen AI Workshop",
 		"teamDescription": "Build and test assistants together. No grades or deadlines.",
 		"chooseTeam": "Choose a Team",
-		"teamWarning": "Students can edit or delete shared work. Changes affect live assistants immediately. To keep experiments separate, create a new Team in Creator.",
+		"teamWarning": "Instructors who open this activity join the Team. Students can only use this activity.",
+		"personal": "My personal account",
 		"yourOrganization": "Your Organization",
 		"chooseOrganization": "Choose Organization",
 		"chooseIntro": "You have accounts in multiple organizations. Choose one for this activity.",

@@ -138,6 +138,7 @@
         if (scope === lastScope) return;
         untrack(() => {
             if (lastScope) drafts.set(lastScope, { values: draft, assistants: selectedAssistants });
+            selectedTeam = '';
             const previous = drafts.get(scope);
             const saved = existing && existing.activity_type === selectedActivity
                 && String(existing.organization_id) === String(selectedOrg) ? existing : null;
@@ -240,7 +241,8 @@
                 token: token,
                 organization_id: selectedOrg,
                 assistant_ids: needsAssistants ? selectedAssistants : [],
-                ...(selectedActivity === 'teams' ? { team_id: selectedTeam } : dynamicOptions),
+                ...dynamicOptions,
+                ...(selectedTeam && !setupData?.existing_activity ? { team_id: selectedTeam } : {}),
                 activity_type: selectedActivity,
             };
 
@@ -338,16 +340,18 @@
                 </div>
                 {/if}
 
-                {#if selectedOrg && selectedActivity === 'teams'}
+                {#if selectedOrg && selectedActivity && !setupData?.existing_activity && (selectedActivity === 'teams' || teams.length)}
                     <div class="mb-6">
                         <label for="workshop-team" class="block mb-2 font-semibold">{$locale ? $_('setupHub.chooseTeam') : 'Choose a Team'}</label>
-                        <select id="workshop-team" required bind:value={selectedTeam} class="w-full p-3 border rounded-lg bg-white" aria-describedby="team-warning">
-                            <option value="" disabled>{$locale ? $_('setupHub.chooseTeam') : 'Choose a Team'}</option>
+                        <select id="workshop-team" required={selectedActivity === 'teams'} bind:value={selectedTeam} class="w-full p-3 border rounded-lg bg-white" aria-describedby="team-warning">
+                            <option value="" disabled={selectedActivity === 'teams'}>{selectedActivity === 'teams' ? ($locale ? $_('setupHub.chooseTeam') : 'Choose a Team') : ($locale ? $_('setupHub.personal') : 'My personal account')}</option>
                             {#each teams as team (team.id)}
                                 <option value={team.id}>{team.name}</option>
                             {/each}
                         </select>
-                        <p id="team-warning" class="mt-3 p-3 rounded-lg bg-amber-50 text-amber-950">{$locale ? $_('setupHub.teamWarning') : 'Students can edit or delete shared work. Changes affect live assistants immediately.'}</p>
+                        {#if selectedTeam}
+                            <p id="team-warning" class="mt-3 p-3 rounded-lg bg-amber-50 text-amber-950">{$locale ? $_('setupHub.teamWarning') : 'Instructors who open this activity join the Team. Students can only use this activity.'}</p>
+                        {/if}
                     </div>
                 {/if}
 

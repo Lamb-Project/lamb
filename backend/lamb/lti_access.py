@@ -117,7 +117,14 @@ def locked_instances(organization):
 def require_organization(db, organization, instance):
     """Refuse a launch into this organization: on LTI 1.3 when its registration does not list
     the organization, on LTI 1.1 only where an administrator asked for it."""
+    from contextlib import closing
+    from lamb import lms_identity
+    from lamb.lti13.store import installation_of
     registration = registration_of(db, instance)
+    if organization:
+        name = installation_of(instance, db)
+        with closing(db.get_connection()) as c:
+            lms_identity.check(c, db.table_prefix, organization["id"], name)
     if registration is not None:
         if not organization:
             raise ValueError("Organization not found.")
@@ -197,6 +204,15 @@ def save_settings(db, organization_id, settings):
         row = connection.execute(f"SELECT config FROM {table} WHERE id=?", (organization_id,)).fetchone()
         if not row:
             raise ValueError("Organization not found.")
+        if "locked_instances" in settings:
+            names = settings["locked_instances"]
+            if len(names) > 1:
+                raise ValueError("Choose one LMS origin for this organization")
+            if names:
+                from lamb import lms_identity
+                name = names[0]
+                lms_identity.assign(connection, db.table_prefix, organization_id, name, review=True)
+                lms_identity.restore(connection, db.table_prefix, organization_id, name)
         config = json.loads(row[0] or '{}')
         current = config.get(KEY) if isinstance(config.get(KEY), dict) else {}
         config[KEY] = {k: v for k, v in {**current, **settings}.items() if k not in LEGACY_KEYS}

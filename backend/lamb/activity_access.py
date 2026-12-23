@@ -138,12 +138,11 @@ def _seen_on_lti11(scope):
     return isinstance(value, list) and len(value) == 2 and value[0] == '1.1'
 
 
-def record_launch(db, activity, payload, *, instructor=True, outcome_url=None):
+def record_launch(db, activity, payload, *, instructor=True, outcome_url=None, setup=False, team=None):
     """Call only after an authenticated launch/setup, never with unsigned form identity."""
     if 'activity_creator_id' in payload:
         return
     origin, scope = launch_scope(db, activity['resource_link_id'], payload.get('lti_lms_instance', ''))
-    accounts = creators_for_payload(db, payload) if instructor else []
     with closing(db.get_connection()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         current = conn.execute(f"""SELECT lms_origin, lms_scope FROM {db.table_prefix}lti_activities
@@ -160,6 +159,18 @@ def record_launch(db, activity, payload, *, instructor=True, outcome_url=None):
                          (origin, scope, activity['id']))
         elif recorded:
             origin, scope = current[0] or origin, recorded
+        from lamb import lms_identity
+        if not team and activity.get("activity_type") == "teams":
+            from lamb.teams.workshop import binding
+            team = binding(activity)["team_id"]
+        subject = payload.get("lti_lms_user_id")
+        if not subject or not origin:
+            raise HTTPException(403, "The launch must identify the LMS and user")
+        try:
+            lms_identity.record(conn, db.table_prefix, activity, origin, subject,
+                                payload.get("lti_display_name"), teaching=instructor, setup=setup, team=team)
+        except ValueError as exc:
+            raise HTTPException(403, str(exc)) from exc
         if outcome_url:
             conn.execute(f'''UPDATE {db.table_prefix}lti_activities SET lis_outcome_service_url=?, updated_at=?
                 WHERE id=? AND lis_outcome_service_url IS NOT ?''',
@@ -170,11 +181,6 @@ def record_launch(db, activity, payload, *, instructor=True, outcome_url=None):
             if value:
                 conn.execute(f'UPDATE {db.table_prefix}lti_activities SET {field}=? WHERE id=?', (value, activity['id']))
                 activity[field] = value
-        for creator in accounts:
-            if creator.get('organization_id') == activity['organization_id']:
-                conn.execute(f'''INSERT INTO {db.table_prefix}activity_instructors VALUES (?,?,?)
-                    ON CONFLICT(activity_id,creator_user_id) DO UPDATE SET verified_at=excluded.verified_at''',
-                    (activity['id'], creator['id'], int(time.time())))
     activity.update(lms_origin=origin, lms_scope=scope)
 
 

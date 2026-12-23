@@ -24,7 +24,9 @@ class Workspace(AuthContext):
 
     def profile(self):
         return {"team": {**teams._public(self.team), "display_name": self.team["display_name"],
-                         "kind": self.team["kind"]},
+                         "kind": self.team["kind"],
+                         **({"student_id": self.team["student_id"], "activity_id": self.team["activity_id"]}
+                            if self.team["kind"] == "student" else {})},
                 "email": self.user["email"], "expires_at": self.expires_at,
                 "personal": self.creator_user_id is not None,
                 **({"support": True} if self.support_id else {})}
@@ -89,7 +91,10 @@ def resolve(db, token):
             WHERE s.digest=? AND s.expires_at>? AND m.removed_at IS NULL""",
             (fingerprint, teams.now())).fetchone()
         if not session:
-            raise expired()
+            if support_id:
+                raise expired()
+            from .workshop import student_workspace
+            return student_workspace(db, c, p, fingerprint)
         actor = teams.Actor(session["actor_key"], session["display_name"], session["kind"],
                             session["creator_user_id"], session["lms_instance"], session["activity_id"])
         # Revalidate support first so a disabled target also ends the parent.
@@ -118,7 +123,8 @@ def resolve(db, token):
 
 def leave(db, auth):
     with teams.connection(db, write=True) as (c, p):
-        c.execute(f"DELETE FROM {p}team_sessions WHERE digest=?", (auth.session_digest,))
+        table = "workshop_sessions" if auth.team["kind"] == "student" else "team_sessions"
+        c.execute(f"DELETE FROM {p}{table} WHERE digest=?", (auth.session_digest,))
         teams.event(c, p, auth.team, "support.leave" if auth.support_id else "team.leave")
 
 

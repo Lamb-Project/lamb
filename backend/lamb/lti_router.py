@@ -230,7 +230,10 @@ async def lti_launch(request: Request):
             # LTI 1.3 from this installation is the same activity here, and the learner's
             # grades return through Basic Outcomes again.
             store = Store()
-            resource_link_id = store.legacy_activity_key(lms_instance, resource_link_id)
+            try:
+                resource_link_id = store.legacy_activity_key(lms_instance, resource_link_id)
+            except ValueError as exc:
+                raise HTTPException(403, str(exc)) from exc
             ctx = LTIContext(
                 resource_link_id=resource_link_id, lms_user_id=lms_user_id, lms_email=lms_email,
                 username=username, display_name=display_name, roles=roles,
@@ -271,6 +274,7 @@ async def lti_launch(request: Request):
             activity_access.record_launch(db_manager, activity, {
                 "lti_lms_user_id": lms_user_id, "lti_lms_instance": lms_instance,
                 "lti_context_id": context_id, "lti_context_title": context_title,
+                "lti_display_name": display_name,
             }, instructor=ctx.is_instructor, outcome_url=None if workshop_launch else lis_outcome_service_url)
 
             public_base = manager.get_public_base_url(request)
@@ -569,12 +573,17 @@ async def lti_configure_activity(request: Request):
                 {"detail": f"Activity type '{activity_type}' is not available to you in this organization"},
                 status_code=400)
 
+        selected_team = payload.get("team_id")
+        if existing_activity and selected_team is not None:
+            raise HTTPException(400, "The activity's Team cannot be changed")
         if activity_type == "teams":
             if existing_activity:
                 raise HTTPException(400, "A Team workshop is fixed to its original activity")
             if assistant_ids or chat_visibility_enabled:
                 raise HTTPException(400, "Team workshops have no assigned chats or transcripts")
-            extras = team_workshop.setup(db_manager, data, creator_user, payload.get("team_id"))
+            extras = team_workshop.setup(db_manager, data, creator_user, selected_team)
+        elif selected_team is not None:
+            team_workshop.setup(db_manager, data, creator_user, selected_team)
 
         if existing_activity:
             activity_access.require_owner(db_manager, existing_activity, data)
@@ -627,7 +636,8 @@ async def lti_configure_activity(request: Request):
         }
         try:
             if not existing_activity:
-                activity_access.record_launch(db_manager, activity, data)
+                activity_access.record_launch(db_manager, activity, data, setup=True,
+                                              team=selected_team)
             # Reconfiguring a chat must retain its group and enrolled students.
             if not existing_activity or activity_type != 'chat':
                 module.on_activity_configured(activity['id'], setup_data)
@@ -1009,6 +1019,15 @@ async def lti_info():
 # Instructor Dashboard
 # =============================================================================
 
+@router.post("/dashboard/team")
+async def dashboard_team(request: Request):
+    form = await request.form()
+    ticket = _validate_lti_jwt(str(form.get("ticket", "")), "dashboard")
+    if not ticket:
+        raise HTTPException(403, "Open the activity in your course")
+    return await run_in_threadpool(team_launch.open_activity_team, db_manager, ticket)
+
+
 @router.get("/dashboard/info")
 async def lti_dashboard_info(request: Request, resource_link_id: str = "", token: str = ""):
     """Return JSON data for the instructor dashboard header."""
@@ -1023,6 +1042,7 @@ async def lti_dashboard_info(request: Request, resource_link_id: str = "", token
     if not activity:
         return JSONResponse({"detail": "Activity not found"}, status_code=404)
 
+    team = team_launch.activity_team(db_manager, data)
     is_owner = bool(activity_access.owner_for_payload(db_manager, activity, data))
 
     org = db_manager.get_organization_by_id(activity['organization_id'])
@@ -1038,6 +1058,7 @@ async def lti_dashboard_info(request: Request, resource_link_id: str = "", token
         "chat_visibility_enabled": bool(activity.get('chat_visibility_enabled')),
         "identify_chat_originator": bool(activity.get("identify_chat_originator")),
         "is_owner": is_owner,
+        "team_name": team["name"] if team else None,
         "creator_access": lti_onboarding.creator_access(db_manager, manager, data),
     })
 

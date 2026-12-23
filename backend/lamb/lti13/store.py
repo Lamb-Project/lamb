@@ -292,6 +292,10 @@ class Store:
         from lamb.activity_access import scope_instance
         from lamb.lti_access import same_instance, seen_instances
         with self.connection() as c:
+            from lamb import lms_identity
+            match = lms_identity.resolve(c, self.p, installation, external_id)
+            if match:
+                return match
             recorded = self._activity_scope(c, external_id)
             if recorded is not None:
                 owner = scope_instance(self.db, recorded)
@@ -305,15 +309,14 @@ class Store:
         return opaque or self.object_id(registration['id'], deployment_id, 'resource', external_id)
 
     def legacy_activity_key(self, installation, external_id):
-        """The key of the activity an LTI 1.1 launch opens: its own identifier, as always, unless
-        no such activity exists and one was set up on LTI 1.3 from the same installation."""
+        """Resolve the LMS's own resource number before considering an older internal key."""
+        from lamb import lms_identity
         installation = str(installation or '').strip()
         if not installation or not external_id:
-            return external_id
+            raise ValueError("The launch needs an LMS origin and resource link")
         with self.connection() as c:
-            if self._activity_scope(c, external_id) is not None:
-                return external_id
-            return self._opaque_activity(c, installation, external_id) or external_id
+            key = lms_identity.legacy_key(c, self.p, installation, external_id)
+            return key or self._opaque_activity(c, installation, external_id) or external_id
 
     # -- grade service of each learner ---------------------------------------------------
 

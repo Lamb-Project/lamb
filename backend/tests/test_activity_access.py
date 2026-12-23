@@ -45,6 +45,12 @@ def env(tmp_path, monkeypatch):
             c.execute('INSERT INTO T_assistant_shares VALUES (?,?)', (aid, users[1]))
         access.migrate(c.cursor(), 'T_')
         access.migrate(c.cursor(), 'T_')
+        from lamb import lms_schema, lms_identity
+        lms_schema.migrate(c.cursor(), 'T_')
+        lms_identity.assign(c, 'T_', ORG_A, INSTANCE, review=True)
+        lms_identity.restore(c, 'T_', ORG_A, INSTANCE, teams=False)
+        lms_identity.assign(c, 'T_', ORG_B, INSTANCE, review=True)
+        lms_identity.restore(c, 'T_', ORG_B, INSTANCE, teams=False)
     for name in ('get_published_assistants_for_org_user', 'get_lti_activities_by_org', 'get_activity_assistants'):
         setattr(db, name, MethodType(getattr(LambDatabaseManager, name), db))
     db.assistant_has_rubric_for_eval = LambDatabaseManager.assistant_has_rubric_for_eval

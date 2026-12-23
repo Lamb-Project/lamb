@@ -43,6 +43,10 @@ def student(client, instance=A):
 @pytest.mark.parametrize('instance', [A, '9a0364b9e99bb480dd25e1f0284c8555', '', 'upc_atenea', 'UPC Atenea', 'localhost'])
 def test_nothing_configured_admits_a_signed_launch_whatever_the_lms_calls_itself(client, db, monkeypatch, instance):
     module = existing_activity(db, monkeypatch)
+    if not instance:
+        assert student(client, instance).status_code == 403
+        module.on_student_launch.assert_not_called()
+        return
     assert student(client, instance).text == 'student activity'
     module.on_student_launch.assert_called_once()
 
@@ -100,12 +104,14 @@ def test_a_locked_organization_admits_only_its_installations_compared_as_sent(cl
     assert student(client, locked).status_code == 200
     for other in (B, '', locked.upper() + 'x'):
         refused = student(client, other)
-        assert refused.status_code == 403 and 'not connected to the organization' in refused.text
+        assert refused.status_code == 403
+        assert ('not connected to the organization' if other else 'LMS origin') in refused.text
     module.on_student_launch.assert_called_once()
-    lock(db, ORG_A, [locked, B])
-    assert student(client, B).status_code == 200
+    with pytest.raises(ValueError, match='one LMS origin'):
+        lock(db, ORG_A, [locked, B])
     lock(db, ORG_A, [])
-    assert student(client, '').status_code == 200
+    assert student(client, '').status_code == 403
+    assert student(client, B).status_code == 403
 
 
 def test_the_lock_reaches_the_legacy_routes_and_the_accounts_a_launch_may_act_as(db, manager, monkeypatch):
@@ -114,9 +120,10 @@ def test_the_lock_reaches_the_legacy_routes_and_the_accounts_a_launch_may_act_as
     account = onboarding.redeem(db, manager, ticket(), code).creator_user
     recognised = lambda instance: [a['id'] for a in manager.identify_instructor(lms_user_id='teacher-1', lms_instance=instance)]
     assert recognised(A) == [account['id']] and recognised(B) == []  # the 15 November rule, with no lock
-    lock(db, ORG_A, [B])
-    assert send(A) == 403 and send(B) == 303
-    assert recognised(A) == []
+    with pytest.raises(ValueError, match='not connected'):
+        lock(db, ORG_A, [B])
+    assert send(A) == 303 and send(B) == 403
+    assert recognised(A) == [account['id']] and recognised(B) == []
 
 
 def test_a_locked_organization_refuses_a_creator_code_from_another_lms_before_any_use(db, manager):
@@ -154,7 +161,8 @@ def test_the_whitelist_is_off_until_enabled_then_applies_to_every_lti_11_entry(c
     assert student(client, A).status_code == 403
     # The whitelist and the lock both apply; an organization cannot widen the whitelist.
     whitelist(db, [A])
-    lock(db, ORG_A, [A, B])
+    with pytest.raises(ValueError, match='one LMS origin'):
+        lock(db, ORG_A, [A, B])
     assert student(client, B).status_code == 403
 
 
@@ -287,13 +295,11 @@ def test_an_organization_admin_locks_to_the_lms_they_came_from_and_cannot_lock_t
     saved = client.put(path, json={'locked_instances': [A]})
     assert saved.status_code == 200 and saved.json()['locked_instances'] == [A]
     assert access.organization_allowed(db, ORG_A, A) and not access.organization_allowed(db, ORG_A, B)
-    # An installation already used with the organization may be added; one's own may not be dropped.
+    # Clearing a legacy filter cannot unlink an organization from its assigned origin.
     lock(db, ORG_A, [])
-    assert onboarding.redeem(db, manager, ticket(user='teacher-2', instance=B), onboarding.create_code(db, ORG_A)['code']).ok
-    assert client.get(path).json()['seen_instances'] == [B]
-    refused = client.put(path, json={'locked_instances': [B]})
-    assert refused.status_code == 400 and 'lock yourself out' in refused.json()['detail']
-    assert client.put(path, json={'locked_instances': [A, B]}).json()['locked_instances'] == [A, B]
+    assert not onboarding.redeem(db, manager, ticket(user='teacher-2', instance=B), onboarding.create_code(db, ORG_A)['code']).ok
+    assert client.put(path, json={'locked_instances': [B]}).status_code == 400
+    assert client.put(path, json={'locked_instances': [A, B]}).status_code == 400
     assert client.put(path, json={'locked_instances': []}).json()['locked_instances'] == []
     assert client.put(path + '?org=beta', json={'locked_instances': [A]}).status_code == 403
     # Sessions that have no LTI 1.1 installation to offer: LTI 1.3, and the earlier dev build.

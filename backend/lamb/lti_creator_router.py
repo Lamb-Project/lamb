@@ -86,22 +86,15 @@ def sanitize_lti_user_id(lti_user_id: str, max_length: int = 120) -> str:
 
 
 def creator_redirect(request: Request, org: dict, lti_user_id: str, user_name: str, lms_email: str, lms_instance: str):
-    """The LTI creator account of this LMS user in this organization, created on the first launch, and the
-    way into LAMB Creator with it. Shared by the LTI 1.1 Creator tool and an LTI 1.3 launch of the unified
-    tool with lamb_tool=creator (#590): the LMS user is the same on both versions (#579), so is the account."""
-    sanitized_lti_user_id = sanitize_lti_user_id(lti_user_id)
-    user_email = f"lti_creator_{org['slug']}_{sanitized_lti_user_id}@lamb-lti.local"
-    creator_user = db_manager.get_creator_user_by_lti(org['id'], lti_user_id)
+    """Open an existing personal Creator. A placement by itself cannot create a personal account."""
+    from lamb import lms_identity
+    from lamb.lti13.store import installation_of
+    name = installation_of(lms_instance, db_manager)
+    creator_user = next((account for account in lms_identity.accounts(db_manager, name, lti_user_id)
+                         if account["organization_id"] == org["id"]), None)
     if not creator_user:
-        logger.info(f"Creating new LTI creator user for {lti_user_id} in org {org['slug']}")
-        user_id = db_manager.create_lti_creator_user(
-            organization_id=org['id'], lti_user_id=lti_user_id, user_email=user_email, user_name=user_name)
-        if not user_id:
-            logger.error(f"Failed to create LTI creator user for {lti_user_id}")
-            raise HTTPException(status_code=500, detail="Failed to create user")
-        creator_user = db_manager.get_creator_user_by_lti(org['id'], lti_user_id)
-    else:
-        user_email = creator_user['email']
+        raise HTTPException(403, "Use your organization's code or enter a colleague's activity as an instructor")
+    user_email = creator_user["user_email"]
     if not creator_user.get('enabled', True):
         logger.warning(f"Disabled LTI creator user attempted login: {user_email}")
         raise HTTPException(status_code=403, detail="Account has been disabled")
@@ -135,7 +128,7 @@ async def lti_creator_launch(request: Request):
     Flow:
     1. Validate OAuth signature using org-specific consumer secret
     2. Resolve organization from consumer key
-    3. Create or fetch LTI creator user
+    3. Find the authorized personal Creator for this origin
     4. Generate JWT token
     5. Redirect to Creator UI with token
     

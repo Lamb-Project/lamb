@@ -45,16 +45,22 @@ def configure(place, uid, team):
     return link, proof
 
 
-def issue(place, proof):
-    resp = place["client"].post(PATH + "/manage", data={"ticket": proof, "action": "issue"})
-    assert resp.status_code == 200, resp.text
-    assert "Methods &amp; maps" in resp.text and "no-store" in resp.headers["cache-control"]
-    return re.search("<code data-team-code>([^<]+)", resp.text)[1]
+def report(place, proof):
+    resp = place["client"].post(PATH + "/manage", data={"ticket": proof})
+    assert resp.status_code == 200 and "no-store" in resp.headers["cache-control"]
+    assert "Methods &amp; maps" in resp.text and "data-team-code" not in resp.text
+    return resp.text
 
 
 def page(link, who, instructor=False, *, course="math", instance="campus"):
     ctx = SimpleNamespace(resource_link_id=link, context_id=course, lms_user_id=who, display_name="Ana",
                           lms_instance=instance, launched_at=teams.now())
+    db = pages.database()
+    row = db.get_lti_activity_by_resource_link(link)
+    from lamb.teams import workshop
+    workshop.validate_launch(row, instance, course)
+    lti.activity_access.record_launch(db, row, {"lti_lms_instance":instance, "lti_lms_user_id":who,
+        "lti_display_name":"Ana", "lti_context_id":course}, instructor=instructor)
     return pages.launch(ctx, instructor=instructor).body.decode()
 
 
@@ -91,77 +97,60 @@ def test_owner_can_offer_only_their_teams_in_the_original_course(place):
     assert not row["chat_visibility_enabled"] and not db.get_activity_assistants(row["id"])
     link = row["resource_link_id"]
     assert json.loads(row["setup_config"]) == {"team_id": team, "instance": "campus", "course": "math", "link": link}
-    for params in ({"who": other_uid, "instructor": True}, {"who": uid, "instance": "second"},
+    report(place, form(page(link, other_uid, instructor=True)))
+    for params in ({"who": uid, "instance": "second"},
                    {"who": "student", "course": "art"}):
         with pytest.raises(HTTPException) as exc:
             page(link, **params)
         assert exc.value.status_code == 403
-    issue(place, form(page(link, uid, instructor=True)))
+    report(place, form(page(link, uid, instructor=True)))
     assert "data-team-code" not in page(link, uid, instructor=True)
 
 
-def test_two_activities_on_one_team_cannot_exchange_codes_or_memberships(place):
+def test_two_workshops_have_separate_students_resources_and_logs(place):
     client, db = place["client"], place["db"]
     uid, team = instructor(place)
     link, owner = configure(place, uid, team)
     second, other_owner = configure(place, uid, team)
-    old = issue(place, owner)
-    code = issue(place, owner)
-    other_code = issue(place, other_owner)
     student = form(page(link, "one"))
     regular = call(place, f"/{team}/invitation", uid, "POST").json()["code"]
-    assert join(place, code).status_code == 400
-    assert study(place, owner, code).status_code == 403
-    assert client.post(PATH + "/manage", data={"ticket": student, "action": "issue"}).status_code == 403
-    cross_course = study(place, form(page(second, "one")), code)
-    assert cross_course.status_code == 400 and "check the class code" in cross_course.text
-    assert code not in cross_course.text and 'name="ticket"' not in cross_course.text
-    for wrong in (old, other_code, regular):
-        assert study(place, student, wrong).status_code == 400
-    before = count_creators(db)
-    profile, headers = handoff(study(place, student, code))
+    assert study(place, owner).status_code == 403
+    assert client.post(PATH + "/manage", data={"ticket": student}).status_code == 403
+    assert study(place, student, regular).status_code == 400
+    assert client.post(PATH + "/manage", data={"ticket": owner, "action": "issue"}).status_code == 400
+    with teams.connection(db) as (c, p):
+        before = c.execute(f"SELECT count(*) FROM {p}lti_creators").fetchone()[0]
+    profile, headers = handoff(study(place, student))
     assert profile["team"]["kind"] == "student" and profile["team"]["team_id"] == team
+    assert profile["team"]["member_id"] is None
     aid = create(place, headers)
     assert db.get_assistant_by_id(aid).organization_id == place["orgs"]["home"]
     assert client.get("/creator/teams", headers=headers).status_code == 403
-    assert count_creators(db) == before
-    assert client.post(PATH + "/manage", data={"ticket": owner, "action": "revoke"}).status_code == 200
-    assert study(place, form(page(link, "two")), code).status_code == 400
-    assert "Join Team" in page(second, "one")
-    assert study(place, form(page(second, "one"))).status_code == 404
-    assert "Open Team" in page(link, "one")
-    _, fresh = handoff(study(place, form(page(link, "one"))))
-    assert client.get("/creator/teams/session", headers=fresh).status_code == 200
-    member = profile["team"]["member_id"]
-    assert call(place, f"/{team}/members/{member}", uid, "DELETE").status_code in (200, 204)
-    for h in (headers, fresh):
-        assert client.get("/creator/teams/session", headers=h).status_code == 401
-    assert db.get_assistant_by_id(aid)
-    assert "Join Team" in page(link, "one")
+    assert "workshop.enter" in report(place, owner)
+    assert "workshop.enter" not in report(place, other_owner)
+    again, fresh = handoff(study(place, form(page(link, "one"))))
+    assert again["team"] == profile["team"]
+    other, outside = handoff(study(place, form(page(second, "one"))))
+    assert other["team"]["student_id"] != profile["team"]["student_id"]
+    detail = f"/creator/assistant/get_assistant/{aid}"
+    assert client.get(detail, headers=fresh).status_code == 200
+    assert client.get(detail, headers=outside).status_code == 404
+    with teams.connection(db) as (c, p):
+        assert c.execute(f"SELECT count(*) FROM {p}lti_creators").fetchone()[0] == before
+        assert not c.execute(f"SELECT 1 FROM {p}team_members WHERE team_id=? AND kind='student'", (team,)).fetchone()
 
 
 def test_disabled_activity_ends_open_sessions_and_invalidates_forms(place):
     db, client = place["db"], place["client"]
     uid, team = instructor(place)
     link, owner = configure(place, uid, team)
-    code = issue(place, owner)
     student = form(page(link, "learner"))
-    _, headers = handoff(study(place, student, code))
+    _, headers = handoff(study(place, student))
     activity = db.get_lti_activity_by_resource_link(link)
     assert db.update_lti_activity(activity["id"], status="inactive")
     assert client.get("/creator/teams/session", headers=headers).status_code == 401
-    assert study(place, student, code).status_code == 403
-    assert client.post(PATH + "/manage", data={"ticket": owner, "action": "issue"}).status_code == 403
-
-
-def test_repeated_wrong_class_codes_are_limited_per_learner(place):
-    uid, team = instructor(place)
-    link, owner = configure(place, uid, team)
-    code = issue(place, owner)
-    for _ in range(onboarding.MAX_FAILED_ATTEMPTS):
-        assert study(place, form(page(link, "no-code")), "wrong").status_code == 400
-    assert study(place, form(page(link, "no-code")), code).status_code == 429
-    handoff(study(place, form(page(link, "other-learner")), code))
+    assert study(place, student).status_code == 403
+    assert client.post(PATH + "/manage", data={"ticket": owner}).status_code == 403
 
 
 def test_only_the_owner_can_select_a_team_publication_for_another_class(place):
@@ -213,4 +202,4 @@ def test_workshop_management_requires_the_course_launch(place):
     old = pages._ticket("teams.manage", {"lti_activity_id": activity["id"], "lti_resource_link_id": link,
                                           "activity_creator_id": place["people"][uid][0]["id"]})
     assert client.post(PATH + "/manage", data={"ticket": old}).status_code == 403
-    issue(place, form(page(link, uid, instructor=True)))
+    report(place, form(page(link, uid, instructor=True)))
