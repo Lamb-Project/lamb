@@ -26,13 +26,6 @@ def activity_by_id(db, activity_id):
         return dict(zip([c[0] for c in cursor.description], row)) if row else None
 
 
-def creator_by_id(db, user_id):
-    with closing(db.get_connection()) as conn:
-        cursor = conn.execute(f'SELECT * FROM {db.table_prefix}Creator_users WHERE id=? AND enabled=1', (user_id,))
-        row = cursor.fetchone()
-        return dict(zip([c[0] for c in cursor.description], row)) if row else None
-
-
 def is_owner(activity, creator):
     return bool(creator and creator.get('organization_id') == activity.get('organization_id')
                 and (creator.get('user_email') or creator.get('email')) == activity.get('owner_email'))
@@ -50,9 +43,8 @@ def relationship(db, activity, creator):
 
 
 def creators_for_payload(db, payload):
-    if payload.get('activity_creator_id') is not None:
-        creator = creator_by_id(db, payload['activity_creator_id'])
-        return [creator] if creator else []
+    if 'activity_creator_id' in payload:
+        return []
     from lamb.lti_activity_manager import LtiActivityManager
     from types import SimpleNamespace
     try:
@@ -73,23 +65,15 @@ def require_owner(db, activity, payload):
     return creator
 
 
-def valid_creator_token(db, payload):
-    """Match the live activity on each dashboard or assessment request.
-
-    Setup has no activity yet. A Creator bridge also depends on the current
-    account and its relationship with the activity.
-    """
-    bridge = "activity_creator_id" in payload
-    if not bridge and payload.get("lti_type") not in ("dashboard", "file_eval"):
-        return True
-    activity = activity_by_id(db, payload.get("lti_activity_id"))
-    if (not activity or activity.get("status") != "active"
-            or payload.get("lti_resource_link_id") != activity.get("resource_link_id")):
+def valid_activity_session(db, payload):
+    """Reject old Creator shortcuts, including those issued before an upgrade."""
+    if "activity_creator_id" in payload:
         return False
-    if not bridge:
-        return True
-    creator = creator_by_id(db, payload["activity_creator_id"])
-    return relationship(db, activity, creator) in ("owner", "instructor")
+    if payload.get("lti_type") not in ("dashboard", "file_eval"):
+        return True  # Setup has no activity yet.
+    activity = activity_by_id(db, payload.get("lti_activity_id"))
+    return bool(activity and activity.get("status") == "active"
+                and payload.get("lti_resource_link_id") == activity.get("resource_link_id"))
 
 
 def validate_assistants(db, activity, creator, assistant_ids, *, evaluator=False):

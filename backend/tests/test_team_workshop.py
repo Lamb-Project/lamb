@@ -194,22 +194,23 @@ def test_only_the_owner_can_select_a_team_publication_for_another_class(place):
         assert response.status_code == expected, response.text
 
 
-def test_workshop_management_in_creator_requires_both_ownerships(place):
+def test_workshop_management_requires_the_course_launch(place):
     db, client = place["db"], place["client"]
     uid, team = instructor(place)
     other, _ = instructor(place)
     link, _ = configure(place, uid, team)
     activity = db.get_lti_activity_by_resource_link(link)
     lti.activity_access.record_launch(db, activity, {"lti_lms_user_id": other, "lti_lms_instance": "campus"})
-    for who, allowed in ((uid, True), (other, False)):
+    for who in (uid, other):
         headers = place["people"][who][1]
         rows = client.get("/creator/activities", headers=headers).json()["activities"]
         row = next(item for item in rows if item["id"] == activity["id"])
-        assert row["can_manage"] is allowed
+        assert row["can_manage"] is False
+        # The full app also has a GET fallback for the web client.
         response = client.post(f"/creator/activities/{activity['id']}/open", headers=headers)
-        if allowed:
-            path, proof = response.json()["url"].split("#")
-            assert path == PATH + "/manage"
-            issue(place, proof)
-        else:
-            assert response.status_code == 403
+        assert response.status_code in (404, 405)
+    assert all(route.path != "/creator/activities/{activity_id}/open" for route in client.app.routes)
+    old = pages._ticket("teams.manage", {"lti_activity_id": activity["id"], "lti_resource_link_id": link,
+                                          "activity_creator_id": place["people"][uid][0]["id"]})
+    assert client.post(PATH + "/manage", data={"ticket": old}).status_code == 403
+    issue(place, form(page(link, uid, instructor=True)))

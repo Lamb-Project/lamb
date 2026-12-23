@@ -31,7 +31,7 @@ def test_open_dashboard_stops_at_local_disablement(env):
         response = env.client.get("/lti/dashboard/" + endpoint, params=params)
         assert response.status_code == 403, endpoint
     assert env.client.post("/lti/reconfigure", data=params).status_code == 403
-    assert env.client.post("/activities/1/open").status_code == 403
+    assert env.client.post("/activities/1/open").status_code == 404
 
 
 def test_grading_views_and_an_unopened_launch_stop_together(env):

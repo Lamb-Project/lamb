@@ -40,7 +40,7 @@ def _page(status=200, **values):
 
 
 def manage_url(claims, activity):
-    fields = {k: claims[k] for k in ("activity_creator_id", "lti_lms_user_id", "lti_lms_instance",
+    fields = {k: claims[k] for k in ("lti_lms_user_id", "lti_lms_instance",
               "lti_context_id", "lti_launched_at", "lti_resource_link_id") if k in claims}
     return PREFIX + "/manage#" + _ticket("teams.manage", {**fields, "lti_activity_id": activity["id"]})
 

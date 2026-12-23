@@ -98,8 +98,9 @@ def activity_for(db, claims):
     if (claims.get("lti_activity_id") != activity["id"]
             or not lti_access.organization_allowed(db, activity["organization_id"], config["instance"])):
         raise unavailable()
-    if "activity_creator_id" not in claims:
-        validate_launch(activity, claims.get("lti_lms_instance"), claims.get("lti_context_id"))
+    if "activity_creator_id" in claims:
+        raise unavailable()
+    validate_launch(activity, claims.get("lti_lms_instance"), claims.get("lti_context_id"))
     return activity, config["team_id"]
 
 

@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { activitiesText, groupActivities } from './activities';
 
-it('explains who can manage the Team code in each language', () => {
+it('directs instructors to their course in every language', () => {
   const labels = ['en', 'ca', 'eu', 'es'].map(activitiesText);
   expect(new Set(labels.map(item => item.teams)).size).toBe(4);
-  expect(new Set(labels.map(item => item.teamOwnerOnly)).size).toBe(4);
+  expect(new Set(labels.map(item => item.access)).size).toBe(4);
+  expect(labels.every(item => item.access && !item.open)).toBe(true);
 });
 
 describe('activity course grouping', () => {

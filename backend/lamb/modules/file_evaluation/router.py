@@ -96,7 +96,7 @@ def _assert_activity(payload: dict, activity_id: int):
         raise HTTPException(status_code=403, detail="Activity does not match token")
     if not payload.get("lti_resource_link_id"):
         raise HTTPException(status_code=401, detail="Please reopen the assessment from the LMS.")
-    if not activity_access.valid_creator_token(_service.db, payload):
+    if not activity_access.valid_activity_session(_service.db, payload):
         raise HTTPException(status_code=403, detail="Activity access is no longer available")
 
 
