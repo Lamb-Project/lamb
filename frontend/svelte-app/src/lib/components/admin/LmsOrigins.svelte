@@ -5,7 +5,7 @@
 
     type Exclusion = { kind: string; id: number; origin: string };
     type Organization = { id: number; name: string; pending: boolean; origin: string | null;
-        last: string | null; known: string[]; excluded: Exclusion[] };
+        last: string | null; known: string[]; guess: string | null; excluded: Exclusion[] };
     const endpoint = '/admin/lms-origins';
     let organizations = $state<Organization[]>([]);
     let values = $state<Record<number, string>>({});
@@ -22,6 +22,14 @@
                 ? await apiJson(endpoint + '/' + org.id, { method: 'PUT',
                     body: JSON.stringify({ origin: values[org.id].trim(), confirmed: approved[org.id] }) })
                 : await apiJson(endpoint);
+            for (const next of response.organizations) {
+                // Fill in the guess. Never replace what the administrator has typed.
+                const before = organizations.find((o) => o.id === next.id)?.guess ?? '';
+                if ((values[next.id] ?? '') === before && (next.guess ?? '') !== before) {
+                    values[next.id] = next.guess ?? '';
+                    approved[next.id] = false;
+                }
+            }
             organizations = response.organizations;
             if (org) {
                 saved = org.name;
@@ -53,6 +61,7 @@
                 {#if org.known.length}
                     <p class="text-sm break-all">{$_('ltiAccess.known')} <code>{org.known.join(', ')}</code></p>
                 {/if}
+                {#if org.guess}<p class="text-sm" data-guess>{$_('ltiAccess.guess')}</p>{/if}
                 <label class="block text-sm">{$_('ltiAccess.typeLabel')}
                     <input type="text" class="block w-full max-w-lg border rounded p-2" maxlength="255"
                         disabled={busy} value={values[org.id] || ''} autocomplete="off"

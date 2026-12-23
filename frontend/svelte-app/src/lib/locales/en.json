@@ -2658,6 +2658,7 @@
     "done": "All organizations have a confirmed LMS.",
     "refused": "Latest refused signed launch",
     "known": "Previously recorded",
+    "guess": "LAMB has filled in its best guess. Confirm it or correct it.",
     "warning": "This assigns existing accounts, activities and Teams to this LMS. Two platforms can use the same number for different people. Records naming another LMS will stay unlinked.",
     "confirm": "I verified the LMS for this organization.",
     "assign": "Assign LMS",

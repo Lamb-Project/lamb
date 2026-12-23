@@ -1,8 +1,4 @@
 """Add identity references without replacing any pre-1.0 table or historical id."""
-import json
-from collections import defaultdict
-
-
 def migrate(c, p):
     def columns(table):
         return {r[1] for r in c.execute(f"PRAGMA table_info({p}{table})")}
@@ -16,7 +12,14 @@ def migrate(c, p):
         """CREATE TABLE {p}lms_origins (
             id INTEGER PRIMARY KEY, declared_id TEXT NOT NULL UNIQUE CHECK(length(trim(declared_id))>0))""",
         "ALTER TABLE {p}organizations ADD COLUMN lms_origin_id INTEGER REFERENCES {p}lms_origins(id)",
+        # 1 while an organization from before the upgrade waits for the global administrator.
         "ALTER TABLE {p}organizations ADD COLUMN lms_review INTEGER NOT NULL DEFAULT 0",
+        "UPDATE {p}organizations SET lms_review=1",
+        "ALTER TABLE {p}organizations ADD COLUMN lms_last_refused TEXT",
+        """CREATE TABLE {p}lms_unlinked (
+            organization_id INTEGER NOT NULL REFERENCES {p}organizations(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL, record_id INTEGER NOT NULL, declared_id TEXT NOT NULL,
+            PRIMARY KEY (organization_id,kind,record_id,declared_id))""",
         "CREATE UNIQUE INDEX {p}org_origin ON {p}organizations(id,lms_origin_id)",
         "CREATE UNIQUE INDEX {p}creator_org ON {p}Creator_users(id,organization_id)",
         """CREATE TABLE {p}lms_identities (
@@ -75,12 +78,13 @@ def migrate(c, p):
             c.execute(f"""CREATE TRIGGER {p}{table}_scope_{op} BEFORE {op} ON {p}{table}
                       WHEN {condition} BEGIN SELECT RAISE(ABORT,'Inconsistent LMS assignment'); END""")
 
-        guard("organization_roles", f"""NEW.role IN ('owner','admin') AND EXISTS (
-             SELECT 1 FROM {p}lti_creators WHERE creator_user_id=NEW.user_id)""")
-        guard("lti_creators", f"""EXISTS (SELECT 1 FROM {p}organization_roles
-              WHERE user_id=NEW.creator_user_id AND role IN ('owner','admin')) OR NOT EXISTS (SELECT 1 FROM {p}Creator_users u
+        guard("lti_creators", f"""NOT EXISTS (SELECT 1 FROM {p}Creator_users u
               JOIN {p}lms_identities i ON i.id=NEW.identity_id AND i.lms_user_id=u.lti_user_id
-              WHERE u.id=NEW.creator_user_id AND u.auth_provider='lti_creator' AND u.role!='admin')""")
+              WHERE u.id=NEW.creator_user_id AND u.auth_provider='lti_creator' AND u.role!='admin')
+              OR EXISTS (SELECT 1 FROM {p}lms_unlinked WHERE kind='creator' AND record_id=NEW.creator_user_id)""")
+        c.execute(f"""CREATE TRIGGER {p}lms_no_global_{op} BEFORE {op} ON {p}Creator_users
+            WHEN NEW.auth_provider='lti_creator' AND NEW.role='admin'
+            BEGIN SELECT RAISE(ABORT,'An LTI account cannot be a global administrator'); END""")
         if teams:
             guard("creator_teams", f"""NOT EXISTS (SELECT 1 FROM {p}Creator_users
                 WHERE id=NEW.id AND organization_id=NEW.organization_id AND auth_provider='team')""")
@@ -95,7 +99,11 @@ def migrate(c, p):
                        AND x.identity_id!=NEW.identity_id))""")
             guard("team_events", f"""NOT EXISTS (SELECT 1 FROM {p}team_members m
                 WHERE m.id=NEW.member_id AND m.team_id=NEW.team_id AND m.kind!='student')""")
-    backfill(c, p, columns, activity, teams)
+    if activity and "lms_user_id" in columns("lti_activity_users"):
+        c.execute(f"""INSERT INTO {p}lms_students(activity_id,lms_user_id)
+            SELECT DISTINCT u.activity_id,u.lms_user_id FROM {p}lti_activity_users u
+            JOIN {p}lti_activities a ON a.id=u.activity_id
+            WHERE length(trim(u.lms_user_id))>0 AND COALESCE(u.is_instructor,0)=0""")
 
 
 def workshop_schema(c, p):
@@ -126,44 +134,3 @@ def workshop_schema(c, p):
         WHERE activity_id<>0 AND revoked_at IS NULL""")
     c.execute(f"""UPDATE {p}team_members SET removed_at=CAST(strftime('%s','now') AS INTEGER)
         WHERE kind='student' AND removed_at IS NULL""")
-
-
-def backfill(c, p, columns, activity, teams):
-    from lamb import lms_identity as ids
-    evidence = defaultdict(set)
-    occupied = set()
-    for org, config in c.execute(f"SELECT id,config FROM {p}organizations"):
-        try:
-            locked = json.loads(config or "{}").get("lti_access", {}).get("locked_instances", [])
-            if isinstance(locked, list):
-                evidence[org].update(x.strip() for x in locked if isinstance(x, str) and x.strip())
-        except (ValueError, AttributeError):
-            occupied.add(org)
-    if "lms_instance" in columns("lti_creator_code_redemptions"):
-        for org, name in c.execute(f"""SELECT u.organization_id,r.lms_instance
-             FROM {p}lti_creator_code_redemptions r JOIN {p}Creator_users u ON u.id=r.creator_user_id"""):
-            if name and name.strip():
-                evidence[org].add(name.strip())
-    occupied.update(r[0] for r in c.execute(
-        f"SELECT DISTINCT organization_id FROM {p}Creator_users WHERE auth_provider='lti_creator'"))
-    if activity and "lms_origin" in columns("lti_activities"):
-        for org, name in c.execute(f"SELECT organization_id,lms_origin FROM {p}lti_activities"):
-            occupied.add(org)
-            if name and name.strip():
-                evidence[org].add(name.strip())
-    if teams:
-        occupied.update(r[0] for r in c.execute(f"SELECT DISTINCT organization_id FROM {p}creator_teams"))
-    for org in occupied | set(evidence):
-        names = evidence[org]
-        if len(names) != 1:
-            if org in occupied or names:
-                c.execute(f"UPDATE {p}organizations SET lms_review=? WHERE id=?", (2 if names else 1, org))
-            continue
-        name, = names
-        ids.assign(c, p, org, name, review=True)
-        ids.restore(c, p, org, name, activity, teams)
-    if activity and "lms_user_id" in columns("lti_activity_users"):
-        c.execute(f"""INSERT INTO {p}lms_students(activity_id,lms_user_id)
-            SELECT DISTINCT u.activity_id,u.lms_user_id FROM {p}lti_activity_users u
-            JOIN {p}lti_activities a ON a.id=u.activity_id
-            WHERE length(trim(u.lms_user_id))>0 AND COALESCE(u.is_instructor,0)=0""")

@@ -2658,6 +2658,7 @@
     "done": "Todas las organizaciones tienen un LMS confirmado.",
     "refused": "Último acceso firmado rechazado",
     "known": "Registrados anteriormente",
+    "guess": "LAMB ha rellenado su mejor suposición. Confírmala o corrígela.",
     "warning": "Se asignarán las cuentas, actividades y equipos existentes a este LMS. Dos plataformas pueden usar el mismo número para personas distintas. Los registros de otro LMS quedarán sin vincular.",
     "confirm": "He comprobado el LMS de esta organización.",
     "assign": "Asignar LMS",

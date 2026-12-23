@@ -12,8 +12,8 @@ An organization uses one LMS origin. The same LMS can serve multiple organizatio
 **After upgrading, existing courses wait for you.** Every existing organization needs one answer from the global administrator: which LMS does it use? Until then, its existing LTI accounts and activities do not open, for teachers or students.
 
 1. Sign in as the global administrator and open **Admin → LTI Settings**. Each organization that needs an answer is listed there.
-2. Enter the LMS identifier exactly as the LMS sends it. Moodle sends its host name. If someone has already tried to enter, the page shows the identifier LAMB refused. It is only a suggestion.
-3. Confirm. The organization's accounts, activities and Teams now belong to that LMS. This cannot be changed later from LAMB.
+2. LAMB fills in its best guess: the only LMS on record for that organization or, without one, the LMS of the last launch it refused. If the field is empty, ask someone to open an activity from the course, then select **Refresh**.
+3. Confirm the guess or correct it. Use the identifier exactly as the LMS sends it. Moodle sends its host name. The organization's accounts, activities and Teams now belong to that LMS. This cannot be changed later from LAMB.
 
 If two LMSs shared one organization, the same user number may belong to two people and LAMB cannot tell them apart. Check this before you confirm. Records that name another LMS stay unlinked and are listed on the page.
 

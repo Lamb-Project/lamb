@@ -2658,6 +2658,7 @@
     "done": "Totes les organitzacions tenen un LMS confirmat.",
     "refused": "Darrer accés signat rebutjat",
     "known": "Registrats anteriorment",
+    "guess": "LAMB ha omplert la seva millor suposició. Confirma-la o corregeix-la.",
     "warning": "S’assignaran els comptes, les activitats i els equips existents a aquest LMS. Dues plataformes poden fer servir el mateix número per a persones diferents. Els registres d’un altre LMS quedaran sense vincular.",
     "confirm": "He comprovat l’LMS d’aquesta organització.",
     "assign": "Assigna l’LMS",

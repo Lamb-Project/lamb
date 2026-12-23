@@ -142,43 +142,37 @@ def bind_activity(c, p, aid, org, oid, key, owner, by=None):
         (aid, org, oid, external(c, p, key), owner, by))
 
 
-def restore(c, p, org, name, activity=True, teams=True):
+def restore(c, p, org, name):
     """Fill verified relations only. Never infer the original instructor from the owner's email."""
     oid = origin(c, p, name)
-    # When migration 58 calls this helper its original role triggers still apply.
-    # After 59 an organization role has no bearing on the identity.
-    current = c.execute("SELECT 1 FROM sqlite_master WHERE name=?", (p+"lms_unlinked",)).fetchone()
-    excluded = (f"SELECT record_id FROM {p}lms_unlinked WHERE kind='creator'" if current else
-                f"SELECT user_id FROM {p}organization_roles WHERE role IN ('admin','owner')")
     for uid, subject in c.execute(f"""SELECT id,lti_user_id FROM {p}Creator_users
         WHERE organization_id=? AND auth_provider='lti_creator' AND role!='admin' AND length(trim(lti_user_id))>0
-        AND id NOT IN ({excluded})
+        AND id NOT IN (SELECT record_id FROM {p}lms_unlinked WHERE kind='creator')
         AND lti_user_id NOT IN (SELECT lti_user_id FROM {p}Creator_users WHERE organization_id=?
             AND lti_user_id IS NOT NULL GROUP BY lti_user_id HAVING count(*)>1)""", (org, org)).fetchall():
         creator(c, p, org, name, subject, uid)
-    if activity:
-        for aid, key, owner, kind, config, declared in c.execute(f"""SELECT a.id,a.resource_link_id,u.id,
-                a.activity_type,a.setup_config,a.lms_origin FROM {p}lti_activities a
-                LEFT JOIN {p}Creator_users u ON u.user_email=a.owner_email AND u.organization_id=a.organization_id
-                WHERE a.organization_id=?""", (org,)).fetchall():
-            if declared and not lti_access.same_instance(name, declared):
+    for aid, key, owner, kind, config, declared in c.execute(f"""SELECT a.id,a.resource_link_id,u.id,
+            a.activity_type,a.setup_config,a.lms_origin FROM {p}lti_activities a
+            LEFT JOIN {p}Creator_users u ON u.user_email=a.owner_email AND u.organization_id=a.organization_id
+            WHERE a.organization_id=?""", (org,)).fetchall():
+        if declared and not lti_access.same_instance(name, declared):
+            continue
+        if kind == "teams":
+            try:
+                team = json.loads(config or "{}").get("team_id")
+            except (ValueError, AttributeError):
+                team = None
+            if type(team) is not int or not c.execute(
+                    f"SELECT 1 FROM {p}creator_teams WHERE id=? AND organization_id=?", (team, org)).fetchone():
                 continue
-            if teams and kind == "teams":
-                try:
-                    team = json.loads(config or "{}").get("team_id")
-                except (ValueError, AttributeError):
-                    team = None
-                if type(team) is not int or not c.execute(
-                        f"SELECT 1 FROM {p}creator_teams WHERE id=? AND organization_id=?", (team, org)).fetchone():
-                    continue
-                owner = team
-            bind_activity(c, p, aid, org, oid, key, owner)
-        c.execute(f"""INSERT INTO {p}lms_instructors(activity_id,origin_id,identity_id,verified_at)
-             SELECT h.activity_id,x.origin_id,x.identity_id,h.verified_at FROM {p}activity_instructors h
-             JOIN {p}lms_activities a ON a.activity_id=h.activity_id
-             JOIN {p}lti_creators x ON x.creator_user_id=h.creator_user_id AND x.organization_id=a.organization_id
-             WHERE a.organization_id=? ON CONFLICT DO NOTHING""", (org,))
-    if teams and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (p+"team_members",)).fetchone():
+            owner = team
+        bind_activity(c, p, aid, org, oid, key, owner)
+    c.execute(f"""INSERT INTO {p}lms_instructors(activity_id,origin_id,identity_id,verified_at)
+         SELECT h.activity_id,x.origin_id,x.identity_id,h.verified_at FROM {p}activity_instructors h
+         JOIN {p}lms_activities a ON a.activity_id=h.activity_id
+         JOIN {p}lti_creators x ON x.creator_user_id=h.creator_user_id AND x.organization_id=a.organization_id
+         WHERE a.organization_id=? ON CONFLICT DO NOTHING""", (org,))
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (p+"team_members",)).fetchone():
         for member, old, identity, subject in c.execute(f"""SELECT m.id,m.actor_key,i.id,i.lms_user_id
             FROM {p}team_members m JOIN {p}creator_teams t ON t.id=m.team_id
             JOIN {p}lti_creators x ON x.creator_user_id=m.creator_user_id JOIN {p}lms_identities i ON i.id=x.identity_id

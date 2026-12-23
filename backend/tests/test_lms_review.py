@@ -36,7 +36,6 @@ def db(tmp_path):
                 (code_id,creator_user_id,identity_hash,launch_id,protocol,redeemed_at,lms_instance)
                 VALUES (1,?,?,?,'1.1',1,?)""", (people[name], name, name, origin))
         lms_schema.migrate(c.cursor(), "T_")
-        lms_review.migrate(c.cursor(), "T_", True)
     db.people = people
     return db
 
@@ -120,3 +119,21 @@ def test_the_same_number_in_two_schools_is_two_people(db):
 def test_the_database_itself_refuses_a_global_administrator_with_an_lti_account(db):
     with pytest.raises(sqlite3.IntegrityError, match="global administrator"), db.get_connection() as c:
         c.execute("UPDATE T_Creator_users SET role='admin' WHERE id=?", (db.people["ana"],))
+
+
+@pytest.mark.parametrize("known, last, expected", [
+    ([NORTH], None, NORTH), ([NORTH], SOUTH, NORTH), ([], SOUTH, SOUTH), ([], None, None),
+    ([NORTH, SOUTH], None, None), ([NORTH, SOUTH], "https://" + SOUTH, "https://" + SOUTH),
+    ([NORTH, SOUTH], "third.example", None)])
+def test_the_guess_is_the_only_lms_on_record_or_else_the_last_one_refused(known, last, expected):
+    assert lms_review.guess(known, last) == expected
+
+
+def test_a_guess_opens_nothing_and_the_administrator_can_correct_it(db):
+    # Nothing on record names the LMS of the second organization. A refused launch does.
+    assert waiting(db, ORG_B)["guess"] is None
+    lms_review.refused(db, NORTH, org=ORG_B)
+    assert waiting(db, ORG_B)["guess"] == NORTH and waiting(db, ORG_B)["pending"]
+    assert not found(db, NORTH, "1") and not lti_access.organization_allowed(db, ORG_B, NORTH)
+    lms_review.confirm(db, ORG_B, SOUTH)
+    assert found(db, SOUTH, "1") == [db.people["elsewhere"]] and not found(db, NORTH, "1")

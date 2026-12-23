@@ -1,51 +1,8 @@
-"""One explicit global administrator decision for each organization on upgrade."""
+"""After an upgrade the global administrator confirms or corrects the LMS LAMB guesses for each organization."""
 from contextlib import closing
 import json
 
 from lamb import lti_access
-
-
-def migrate(c, p, new_links):
-    c.execute(f"ALTER TABLE {p}organizations ADD COLUMN lms_last_refused TEXT")
-    c.execute(f"""CREATE TABLE {p}lms_unlinked (
-        organization_id INTEGER NOT NULL REFERENCES {p}organizations(id) ON DELETE CASCADE,
-        kind TEXT NOT NULL, record_id INTEGER NOT NULL, declared_id TEXT NOT NULL,
-        PRIMARY KEY (organization_id,kind,record_id,declared_id))""")
-    for op in ("INSERT", "UPDATE"):
-        c.execute(f"DROP TRIGGER IF EXISTS {p}organization_roles_scope_{op}")
-        c.execute(f"DROP TRIGGER IF EXISTS {p}lti_creators_scope_{op}")
-        c.execute(f"""CREATE TRIGGER {p}lti_creators_scope_{op} BEFORE {op} ON {p}lti_creators
-            WHEN NOT EXISTS (SELECT 1 FROM {p}Creator_users u
-              JOIN {p}lms_identities i ON i.id=NEW.identity_id AND i.lms_user_id=u.lti_user_id
-              WHERE u.id=NEW.creator_user_id AND u.auth_provider='lti_creator' AND u.role!='admin')
-              OR EXISTS (SELECT 1 FROM {p}lms_unlinked WHERE kind='creator' AND record_id=NEW.creator_user_id)
-            BEGIN SELECT RAISE(ABORT,'Inconsistent LMS assignment'); END""")
-        c.execute(f"""CREATE TRIGGER {p}lms_no_global_{op} BEFORE {op} ON {p}Creator_users
-            WHEN NEW.auth_provider='lti_creator' AND NEW.role='admin'
-            BEGIN SELECT RAISE(ABORT,'An LTI account cannot be a global administrator'); END""")
-
-    def exists(table):
-        return c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (p+table,)).fetchone()
-
-    if new_links:
-        # Only projections created by 58 *in this transaction* can be provisional.
-        # Never erase previous installations' memberships, courses, students or logs.
-        if exists("team_members"):
-            c.execute(f"UPDATE {p}team_members SET identity_id=NULL WHERE identity_id IS NOT NULL")
-        if exists("lms_activities"):
-            c.execute(f"DELETE FROM {p}lms_instructors")
-            c.execute(f"DELETE FROM {p}lms_activities")
-        c.execute(f"DELETE FROM {p}lti_creators")
-        c.execute(f"DROP TRIGGER IF EXISTS {p}team_has_one_origin")
-        c.execute(f"UPDATE {p}organizations SET lms_origin_id=NULL")
-        if exists('creator_teams'):
-            c.execute(f"""CREATE TRIGGER {p}team_has_one_origin BEFORE UPDATE OF lms_origin_id ON {p}organizations
-                WHEN OLD.lms_origin_id IS NOT NULL AND NEW.lms_origin_id IS NOT OLD.lms_origin_id AND EXISTS (
-                    SELECT 1 FROM {p}creator_teams WHERE organization_id=OLD.id)
-                BEGIN SELECT RAISE(ABORT,'An existing Team has a fixed origin'); END""")
-    for org, config in c.execute(f"SELECT id,config FROM {p}organizations").fetchall():
-        names = evidence(c, p, org, config)
-        c.execute(f"UPDATE {p}organizations SET lms_review=? WHERE id=?", (2 if len(names)>1 else 1, org))
 
 
 def evidence(c, p, org, config):
@@ -66,6 +23,15 @@ def evidence(c, p, org, config):
     return found
 
 
+def guess(known, last):
+    """The only LMS on record or, with none or several, the last launch refused while waiting."""
+    if len(known) == 1:
+        return known[0]
+    if last and (not known or any(lti_access.same_instance(last, name) for name in known)):
+        return last
+    return None
+
+
 def first_pending(db):
     with closing(db.get_connection()) as c:
         return c.execute(f"SELECT id FROM {db.table_prefix}organizations WHERE lms_review!=0 ORDER BY id LIMIT 1").fetchone()
@@ -83,8 +49,9 @@ def rows(db):
                 ORDER BY o.name COLLATE NOCASE,o.id""").fetchall():
             excluded = [dict(kind=k, id=i, origin=v) for k,i,v in c.execute(f"""SELECT kind,record_id,declared_id
                 FROM {p}lms_unlinked WHERE organization_id=? ORDER BY kind,record_id""", (oid,))]
+            known = evidence(c,p,oid,config) if pending else []
             result.append(dict(id=oid, name=name, origin=bound, pending=bool(pending or not bound),
-                               last=last, known=evidence(c,p,oid,config) if pending else [], excluded=excluded))
+                               last=last, known=known, guess=guess(known,last), excluded=excluded))
         return result
 
 
