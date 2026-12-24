@@ -17,7 +17,7 @@
     } = $props();
 
     // --- Locale Ready State (simplified pattern) ---
-    // Uses $derived for reactive locale tracking - see $lib/utils/useLocaleReady.js
+    // Uses $derived for reactive locale tracking
     let localeLoaded = $derived(!!$locale);
 
     // --- Computed values for variant styling ---
