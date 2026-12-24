@@ -7,12 +7,10 @@ describe('model image support', () => {
     it('prefers the selected model to the general connector setting', () => {
         expect(visionSupport('openai',yes,no)).toBe('unsupported');
         expect(visionSupport('custom',no,yes)).toBe('supported');
-        expect(visionSupport('banana_img',yes,no)).toBe('unsupported');
     });
     it('keeps undeclared support distinct from a text-only declaration', () => {
         expect(visionSupport('openai',undefined,null)).toBe('unconfirmed');
         expect(visionSupport('openai',no,undefined)).toBe('unsupported');
-        expect(visionSupport('banana_img',undefined,null)).toBe('supported');
         expect(visionSupport('other',null,undefined)).toBe('unavailable');
     });
     it('allows the teacher to see the image error without exposing provider details', () => {

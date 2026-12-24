@@ -64,16 +64,16 @@ def test_scope_is_the_host_even_when_a_visitor_administers_another_school(place)
 def test_course_names_do_not_disclose_identifiers_or_invitation_data(place):
     uid, team = workshop.instructor(place)
     link, ticket = workshop.configure(place, uid, team)
-    code = workshop.issue(place, ticket)
     for student in ("learner-1", "learner-2"):
-        proof = workshop.form(workshop.page(link, student))
-        workshop.handoff(workshop.study(place, proof, code))
+        workshop.handoff(workshop.study(place, workshop.form(workshop.page(link, student))))
+    workshop.page(link, "colleague", instructor=True)
     data = page(place, team=team)
-    assert data["pagination"]["total"] == 3
-    assert data["data"][0]["role"] == "owner"
-    assert data["data"][1:] == [{"display_name": "Ana", "role": "member"}] * 2
+    # Workshop students are not Team members. A second instructor is.
+    assert data["pagination"]["total"] == 2
+    assert [person["role"] for person in data["data"]] == ["owner", "member"]
+    assert data["data"][1] == {"display_name": "Ana", "role": "member"}
     assert all(set(person) == {"display_name", "role"} for person in data["data"])
-    assert not any(value in str(data) for value in (uid, code, "learner-", link))
+    assert not any(value in str(data) for value in (uid, "learner-", "colleague", link))
 
 
 def test_pages_keep_same_named_teams_separate_and_the_owner_first(place):

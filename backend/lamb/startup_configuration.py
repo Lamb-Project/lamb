@@ -51,7 +51,7 @@ class StartupConfiguration:
             except ValueError:
                 raise ValueError(f"{name}: expected true or false") from None
 
-    def organization_config(self, saved, assistant_defaults, provider_defaults=None):
+    def organization_config(self, saved, assistant_defaults):
         result = copy.deepcopy(saved)
         setup = result.setdefault("setups", {}).setdefault("default", {})
 
@@ -72,14 +72,10 @@ class StartupConfiguration:
         connections = {
             "openai": {"api_key": "OPENAI_API_KEY", "base_url": "OPENAI_BASE_URL"},
             "ollama": {"base_url": "OLLAMA_BASE_URL"},
-            "google": {"api_key": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
-                       "project_id": ("GOOGLE_CLOUD_PROJECT", "VERTEX_PROJECT_ID"),
-                       "location": ("GOOGLE_CLOUD_LOCATION", "VERTEX_LOCATION")},
         }
         models = {
             "openai": ("OPENAI_ENABLED", "OPENAI_MODELS", "OPENAI_MODEL"),
             "ollama": ("OLLAMA_ENABLED", "OLLAMA_MODEL", "OLLAMA_DEFAULT_MODEL"),
-            "google": ("VERTEX_ENABLED", "GEMINI_MODELS", "GEMINI_DEFAULT_MODEL"),
             "llm": ("LLM_ENABLED", "LLM_MODELS", "LLM_DEFAULT_MODEL"),
         }
         for provider in dict.fromkeys([*connections, *models]):
@@ -91,14 +87,12 @@ class StartupConfiguration:
                     (boolean, model_list, str)):
                 put("MODELS", values, field, name, parser)
             if values or provider in providers:
-                merge_missing(values, (provider_defaults or {}).get(provider, {}))
                 # Required deployment defaults (e.g. OPENAI_MODEL) alone do not
                 # make an unconfigured provider usable. Seed an enabled flag only
                 # when absent; later key rotation never changes a saved disable.
                 usable = {
                     "openai": bool(values.get("api_key") and values.get("base_url")),
                     "ollama": bool(values.get("base_url")),
-                    "google": bool(values.get("api_key") or values.get("project_id")),
                     "llm": False,
                 }
                 values.setdefault("enabled", usable[provider])
@@ -147,16 +141,10 @@ class StartupConfiguration:
         put("KNOWLEDGE_CONNECTIONS", library, "api_token", "LAMB_LIBRARY_TOKEN")
 
         features = result.setdefault("features", {})
-        for field, name in (("signup_enabled", "SIGNUP_ENABLED"),
-                            ("api_access", "API_ACCESS_ENABLED"),
-                            ("mcp_enabled", "MCP_ENABLED"),
-                            ("lti_publishing", "LTI_PUBLISHING_ENABLED"),
-                            ("rag_enabled", "RAG_ENABLED")):
-            put("FEATURES", features, field, name, boolean)
+        put("FEATURES", features, "signup_enabled", "SIGNUP_ENABLED", boolean)
+        put("FEATURES", features, "api_access", "API_ACCESS_ENABLED", boolean)
         put("FEATURES", features, "signup_key", "SIGNUP_SECRET_KEY")
-        merge_missing(features, {"signup_enabled": False, "api_access": False,
-                                 "mcp_enabled": True, "lti_publishing": True,
-                                 "rag_enabled": True})
+        merge_missing(features, {"signup_enabled": False, "api_access": False})
 
         defaults = result.setdefault("assistant_defaults", {})
         for field in ("connector", "llm", "prompt_processor", "rag_processor",

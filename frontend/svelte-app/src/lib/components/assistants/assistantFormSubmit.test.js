@@ -90,7 +90,6 @@ describe('buildAssistantPayload', () => {
 			selectedRagProcessor: 'no_rag',
 			selectedFilePath: '',
 			visionEnabled: false,
-			imageGenerationEnabled: false,
 			selectedKnowledgeBases: [],
 			selectedRubricId: '',
 			rubricFormat: 'markdown'
@@ -113,7 +112,6 @@ describe('buildAssistantPayload', () => {
 			selectedRagProcessor: 'rubric_rag',
 			selectedFilePath: '',
 			visionEnabled: false,
-			imageGenerationEnabled: false,
 			selectedKnowledgeBases: [],
 			selectedRubricId: 'rubric-123',
 			rubricFormat: 'json'
@@ -137,7 +135,6 @@ describe('buildAssistantPayload', () => {
 			selectedRagProcessor: 'simple_rag',
 			selectedFilePath: '',
 			visionEnabled: true,
-			imageGenerationEnabled: false,
 			selectedKnowledgeBases: ['kb1', 'kb2'],
 			selectedRubricId: '',
 			rubricFormat: 'markdown'

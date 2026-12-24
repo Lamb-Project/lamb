@@ -54,7 +54,7 @@ def redeem(db, activity_id, view, ticket):
         raise HTTPException(401, "Please reopen the assessment from your course.")
     claims = json.loads(row[0])
     remaining = claims["exp"] - time.time()
-    if remaining <= 1 or not session_active(claims) or not activity_access.valid_creator_token(db, claims):
+    if remaining <= 1 or not session_active(claims) or not activity_access.valid_activity_session(db, claims):
         raise HTTPException(403, "Activity access is no longer available")
     # Keep the original session limit and LMS launch time, including on Creator return.
     return auth.create_token(claims, expires_delta=timedelta(seconds=int(remaining)))

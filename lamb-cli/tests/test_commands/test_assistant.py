@@ -51,7 +51,7 @@ SAMPLE_METADATA = json.dumps({
     "llm": "gpt-4o-mini",
     "prompt_processor": "simple_augment",
     "rag_processor": "no_rag",
-    "capabilities": {"vision": False, "image_generation": False},
+    "capabilities": {"vision": False},
 })
 
 SAMPLE_ASSISTANT_WITH_METADATA = {
@@ -231,7 +231,6 @@ class TestAssistantCreate:
         assert metadata["prompt_processor"] == "context_augment"
         assert metadata["rag_processor"] == "simple_rag"
         assert metadata["capabilities"]["vision"] is True
-        assert metadata["capabilities"]["image_generation"] is False
 
     def test_temperature_and_validation(self, httpx_mock, mock_token):
         httpx_mock.add_response(json={"assistant_id": "ast-1", "name": "Preset", "publish_status": False})
@@ -329,7 +328,6 @@ class TestAssistantUpdate:
         body = json.loads(update_req.content)
         metadata = json.loads(body["metadata"])
         assert metadata["capabilities"]["vision"] is True
-        assert metadata["capabilities"]["image_generation"] is False  # preserved
 
     def test_update_name_no_metadata_fetch(self, httpx_mock, mock_token):
         """Update --name alone does NOT fetch current metadata."""
@@ -425,7 +423,6 @@ class TestBuildMetadata:
             prompt_processor="simple_augment",
             rag_processor="no_rag",
             vision=True,
-            image_generation=False,
         )
         md = json.loads(result)
         assert md["connector"] == "openai"
@@ -433,7 +430,6 @@ class TestBuildMetadata:
         assert md["prompt_processor"] == "simple_augment"
         assert md["rag_processor"] == "no_rag"
         assert md["capabilities"]["vision"] is True
-        assert md["capabilities"]["image_generation"] is False
 
 
 class TestParseMetadata:

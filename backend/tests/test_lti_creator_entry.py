@@ -1,7 +1,7 @@
 """Course teachers may enter an organization's Creator tool on either LTI version."""
 import pytest
 
-from lamb import lti_creator_router
+from lamb import lms_identity, lti_creator_router
 from tests.test_lti13_entries import entries, token_of
 from tests.test_lti_one_installation import SCHOOL, lms  # noqa: F401
 from tests.test_lti_onboarding import ORG_A
@@ -47,13 +47,27 @@ def test_course_members_keep_the_student_path_and_receive_no_creator_account(cam
                                   "urn:lti:role:ims/lis/Instructor/GuestInstructor",
                                   "urn:lti:instrole:ims/lis/Instructor",
                                   "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"])
-def test_entering_the_creator_tool_requires_the_current_teaching_role_even_after_provisioning(campus, role):
+def test_the_creator_tool_opens_an_existing_account_for_a_current_teacher_and_makes_none(campus, role):
     lms, enter = campus
-    first = enter(role)
-    assert first.status_code == 303
-    creator = token_of(first)["sub"]
-    assert enter("Learner").status_code == 403
+    refused = enter(role)
+    assert refused.status_code == 403 and "organization's code" in refused.text
+    assert lms.db.count("Creator_users") == 0
+    creator = teacher_account(lms)
     assert token_of(enter(role))["sub"] == creator
+    assert enter("Learner").status_code == 403
+
+
+def teacher_account(lms):
+    """An account at this school, as a code or a colleague's activity leaves it."""
+    uid = lms.db.create_lti_creator_user(ORG_A, "42", "ana@example.test", "Ana")
+    with lms.db.get_connection() as c:
+        lms_identity.creator(c, "T_", ORG_A, SCHOOL, "42", uid)
+    return str(uid)
+
+
+def test_the_creator_link_opens_the_same_account_on_lti13(campus):
+    lms, _ = campus
+    creator = teacher_account(lms)
     upgraded = lms.on13("creator-link", teacher=True, custom={"lamb_tool": "creator", "organization": "alpha"})
     assert upgraded.status_code == 303
     assert token_of(upgraded)["sub"] == creator and lms.db.count("Creator_users") == 1

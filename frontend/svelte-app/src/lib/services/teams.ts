@@ -2,7 +2,7 @@ import { writable } from 'svelte/store';
 import { apiJson } from './apiClient';
 import { openTeam, type Team, type TeamSession } from '$lib/session/team';
 
-export type Member = { id: number; display_name: string; kind: string; role: string; joined_at: number };
+export type Member = { id: number; display_name: string; kind: string; role: string; co_owner?: number; joined_at: number };
 export type EventRecord = {
     id: number; created_at: number; member_id: number; display_name: string;
     event: string; resource: string | null; status: number;
@@ -46,6 +46,12 @@ export function changes(id: number, before?: number): Promise<EventRecord[]> {
 
 export function invitation(id: number, revoke: boolean): Promise<{ code: string } | null> {
     return apiJson('/teams/' + id + '/invitation', { method: revoke ? 'DELETE' : 'POST' });
+}
+
+export function setCoOwner(id: number, member: number, enabled: boolean): Promise<null> {
+    return apiJson('/teams/' + id + '/members/' + member + '/co-owner', {
+        method: 'PUT', body: JSON.stringify({ enabled })
+    });
 }
 
 export function removeMember(id: number, member: number): Promise<null> {

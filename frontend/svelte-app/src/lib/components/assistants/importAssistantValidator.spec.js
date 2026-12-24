@@ -7,7 +7,6 @@ const BASE_CAPABILITIES = {
     prompt_processors: ['default_processor', 'custom_processor'],
     connectors: {
         openai: { models: ['gpt-4', 'gpt-3.5-turbo'] },
-        banana_img: { models: ['banana-v1'] },
     },
     rag_processors: ['no_rag', 'simple_rag', 'single_file_rag', 'rubric_rag']
 };
@@ -21,7 +20,7 @@ function validAssistantJSON(overrides = {}) {
             connector: 'openai',
             llm: 'gpt-4',
             rag_processor: 'no_rag',
-            capabilities: { vision: false, image_generation: false }
+            capabilities: { vision: false }
         }),
         ...overrides
     };

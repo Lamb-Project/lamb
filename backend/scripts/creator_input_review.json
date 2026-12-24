@@ -43,12 +43,6 @@
       "Creator selects a plugin, hides advanced defaults and submits an upload as multipart or a base import as JSON. It repeats array fields and sends explicit booleans.",
       "Check collection access, ownership of the job or file and the plugin's supported parameters. Treat remote job acceptance separately from the result. Recheck access for retries and reads."
     ],
-    "creator_interface.creator_move_router": [
-      "Individual Creator transfers",
-      "routes/admin/+page.svelte",
-      "Choose the destination, role, conflict strategy and usage history. Changing a choice clears the preview. If confirmation is lost, check the current organization and role before considering a new move.",
-      "Require a system administrator and a supported password account. Reject unknown inputs and unsafe dependencies. Recompute the preview in the transfer transaction, binding the operator, account, source, destination, selected resources and choices."
-    ],
     "creator_interface.organization_router": [
       "Organization and site administration",
       "routes/org-admin/+page.svelte",

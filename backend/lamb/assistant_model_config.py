@@ -1,5 +1,21 @@
 """Model selection for new-assistant forms and configuration clients."""
 
+IMAGE_UNAVAILABLE = "Image generation is not available"
+
+
+def check_connector(metadata):
+    """Old assistants remain readable. Require an explicit replacement to save them."""
+    import json
+    from fastapi import HTTPException
+    if isinstance(metadata, str):
+        try:
+            metadata = json.loads(metadata)
+        except ValueError:
+            return  # Unrelated legacy metadata is checked by the caller.
+    if isinstance(metadata, dict) and metadata.get("connector") == "banana_img":
+        raise HTTPException(422, IMAGE_UNAVAILABLE)
+
+
 MODEL_ROLES = ("default", "fast")
 
 

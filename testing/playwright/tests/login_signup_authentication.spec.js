@@ -331,11 +331,6 @@ test.describe.serial("Login, Signup & Authentication", () => {
     await expect(signupKeyInput).toBeVisible({ timeout: 3_000 });
     await signupKeyInput.fill(orgSignupKey);
 
-    // Wait for admin dropdown to load (don't select any admin — optional)
-    const adminSelect = page.locator("select#admin_user");
-    await expect(adminSelect).toBeVisible({ timeout: 10_000 });
-    await page.waitForTimeout(1000);
-
     // Submit
     const submitButton = page
       .locator(".fixed.inset-0")

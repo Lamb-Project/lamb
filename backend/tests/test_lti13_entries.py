@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.responses import JSONResponse
 
-from lamb import auth as lamb_auth, lti13_entries, lti_creator_router, lti_users_router
+from lamb import auth as lamb_auth, lti13_entries, lti_access, lti_creator_router, lti_users_router
 from tests.test_lti_one_installation import lms  # noqa: F401  (the fixture)
 from tests.test_lti_onboarding import ORG_A, ORG_B
 
@@ -35,16 +35,16 @@ def test_a_teacher_opens_lamb_creator_in_the_organization_and_keeps_the_lti11_ac
     lms = entries.lms
     # The account the organization's LTI 1.1 Creator tool made for LMS user 42.
     earlier = lms.db.create_lti_creator_user(ORG_A, '42', 'lti_creator_alpha_42@lamb-lti.local', 'Ana')
+    lti_access.save_settings(lms.db, ORG_A, {'locked_instances': ['moodle.school.example']})
     response = lms.on13('creator-link', teacher=True, custom={'lamb_tool': 'creator', 'organization': 'alpha'})
     assert response.status_code == 303 and '/assistants?token=' in response.headers['location']
     claims = token_of(response)
     assert claims['sub'] == str(earlier) and claims['lti_identity']['lms_user_id'] == '42'
     assert claims['lti13_registration_id'] == lms.school['id']      # the session belongs to the registration
     assert lms.db.count('Creator_users') == 1
-    # A teacher with no account yet gets one, as on LTI 1.1.
+    # The link opens an account and gives none: that takes a code or a colleague's activity, as on LTI 1.1.
     fresh = lms.on13('creator-link', user='43', login='ben', teacher=True, custom={'lamb_tool': 'creator', 'organization': 'alpha'})
-    assert fresh.status_code == 303 and lms.db.count('Creator_users') == 2
-    assert lms.db._one("SELECT user_email FROM T_Creator_users WHERE lti_user_id='43'")['user_email'] == 'lti_creator_alpha_43@lamb-lti.local'
+    assert fresh.status_code == 403 and "organization's code" in fresh.text and lms.db.count('Creator_users') == 1
 
 
 @pytest.mark.parametrize('custom,status,words', [
@@ -72,6 +72,14 @@ def test_a_student_opens_one_published_assistant_as_on_lti11(entries):
     # Without a login name the LMS user id is the name, as on LTI 1.1.
     entries.lms.on13('assistant-link', user='77', login='', custom={'lamb_tool': 'assistant', 'assistant': 'pub-alpha'})
     assert entries.opened[-1][:3] == ('77', 'pub-alpha', '77')
+
+
+@pytest.mark.parametrize('custom', [
+    {'lamb_tool': 'creator', 'organization': 'alpha'}, {'lamb_tool': 'assistant', 'assistant': 'pub-alpha'}, None])
+def test_a_tool_that_names_the_lms_differently_is_told_what_to_correct(entries, custom):
+    lti_access.save_settings(entries.lms.db, ORG_A, {'locked_instances': ['moodle.school.example']})
+    refused = entries.lms.on13('new-link', guid='site-id', teacher=True, custom=custom)
+    assert refused.status_code == 403 and 'calls itself “site-id”' in refused.text and not entries.opened
 
 
 @pytest.mark.parametrize('key', ['pub-beta', 'nothing-published', ''])

@@ -8,19 +8,9 @@
      * @typedef {Object} OrgFormData
      * @property {string} slug
      * @property {string} name
-     * @property {number|null} admin_user_id
      * @property {boolean} signup_enabled
      * @property {string} signup_key
      * @property {boolean} use_system_baseline
-     */
-
-    /**
-     * @typedef {Object} SystemUser
-     * @property {number} id
-     * @property {string} email
-     * @property {string} name
-     * @property {string} role
-     * @property {number} joined_at
      */
 
     // Props
@@ -45,13 +35,6 @@
     let createOrgError = $state(null);
     let createOrgSuccess = $state(false);
 
-    // --- System Org Users for Admin Selection ---
-    /** @type {Array<SystemUser>} */
-    let systemOrgUsers = $state([]);
-    let isLoadingSystemUsers = $state(false);
-    /** @type {string | null} */
-    let systemUsersError = $state(null);
-
     /**
      * Get default organization form data
      * @returns {OrgFormData}
@@ -60,7 +43,6 @@
         return {
             slug: '',
             name: '',
-            admin_user_id: null,
             signup_enabled: false,
             signup_key: '',
             use_system_baseline: true
@@ -77,53 +59,6 @@
     }
 
     /**
-     * Fetch system organization users for admin selection
-     */
-    async function fetchSystemOrgUsers() {
-        if (isLoadingSystemUsers) {
-            return;
-        }
-        
-        isLoadingSystemUsers = true;
-        systemUsersError = null;
-        
-        try {
-            const token = getAuthToken();
-            if (!token) {
-                throw new Error(localeLoaded ? $_('admin.organizations.errors.authTokenNotFound') : 'Authentication token not found. Please log in again.');
-            }
-
-            const apiUrl = getApiUrl('/admin/organizations/system/users');
-
-            const response = await axios.get(apiUrl, {
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                }
-            });
-
-            if (response.data && Array.isArray(response.data)) {
-                systemOrgUsers = response.data;
-            } else {
-                throw new Error(label('invalidResponse', "Unexpected response when loading system users."));
-            }
-        } catch (err) {
-            console.error('Error fetching system org users:', err);
-            if (axios.isAxiosError(err) && err.response?.status === 401) {
-                systemUsersError = label('denied', "Administrator permissions are required.");
-            } else if (axios.isAxiosError(err) && err.response?.data?.detail) {
-                systemUsersError = err.response.data.detail;
-            } else if (err instanceof Error) {
-                systemUsersError = err.message;
-            } else {
-                systemUsersError = label('couldNotLoad', "Could not load system users.");
-            }
-            systemOrgUsers = [];
-        } finally {
-            isLoadingSystemUsers = false;
-        }
-    }
-
-    /**
      * Handle organization creation form submission
      * @param {SubmitEvent} e - The form submission event
      */
@@ -135,7 +70,6 @@
         const formDataObj = new FormData(form);
         const slug = /** @type {string} */ (formDataObj.get('org_slug') || '').toString().trim();
         const name = /** @type {string} */ (formDataObj.get('org_name') || '').toString().trim();
-        const adminUserId = /** @type {string} */ (formDataObj.get('admin_user_id') || '').toString();
         const signupEnabled = formDataObj.get('signup_enabled') === 'on';
         const signupKey = /** @type {string} */ (formDataObj.get('signup_key') || '').toString();
         const useSystemBaseline = formDataObj.get('use_system_baseline') === 'on';
@@ -172,14 +106,11 @@
                 throw new Error(localeLoaded ? $_('admin.organizations.errors.authTokenNotFound', { default: 'Authentication token not found. Please log in again.' }) : 'Authentication token not found. Please log in again.');
             }
             
-            // Use the enhanced endpoint with admin assignment
             const apiUrl = getApiUrl('/admin/organizations/enhanced');
             
-            // Prepare the payload (admin_user_id is optional)
             const payload = {
                 slug: slug,
                 name: name,
-                admin_user_id: (adminUserId && adminUserId !== 'null' && adminUserId !== '') ? parseInt(adminUserId) : null,
                 signup_enabled: signupEnabled,
                 signup_key: signupEnabled ? signupKey.trim() : null,
                 use_system_baseline: useSystemBaseline
@@ -228,15 +159,8 @@
         onClose();
     }
 
-    // Effect to fetch users and reset form when modal opens
-    // Use untrack to prevent infinite loops - only track isOpen, not state inside the callbacks
     $effect(() => {
-        if (isOpen) {
-            untrack(() => {
-                resetForm();
-                fetchSystemOrgUsers();
-            });
-        }
+        if (isOpen) untrack(resetForm);
     });
 </script>
 
@@ -293,34 +217,6 @@
                                     required 
                                 />
                             </div>
-                        </div>
-
-                        <!-- Admin User Selection (Optional) -->
-                        <div class="mb-4 text-left">
-                            <label for="admin_user" class="block text-gray-700 text-sm font-bold mb-2">
-                                {label('administrator', "Organization admin")}
-                                <span class="text-gray-400 font-normal text-xs ml-1">{label('optional', "(optional)")}</span>
-                            </label>
-                            {#if isLoadingSystemUsers}
-                                <div class="text-gray-500 text-sm">{label('loading', "Loading system users…")}</div>
-                            {:else if systemUsersError}
-                                <div class="text-red-500 text-sm">{systemUsersError}</div>
-                            {:else}
-                                <select 
-                                    id="admin_user"
-                                    name="admin_user_id"
-                                    class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
-                                    bind:value={newOrg.admin_user_id}
-                                >
-                                    <option value={null}>{label('later', "Assign later")}</option>
-                                    {#each systemOrgUsers.filter(user => user.role !== 'admin') as user}
-                                        <option value={user.id}>{user.name} ({user.email}) - {user.role === 'member' ? label('member', "member") : user.role}</option>
-                                    {/each}
-                                </select>
-                            {/if}
-                            <p class="text-gray-600 text-xs mt-1">
-                                {label('handover', "Selecting a Creator moves their account from the system organization and makes them an administrator here. System administrators must stay in the system organization. You can leave this blank and promote a member later.")}
-                            </p>
                         </div>
 
                         <!-- Signup Configuration -->

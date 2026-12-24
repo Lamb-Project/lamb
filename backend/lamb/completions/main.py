@@ -2,7 +2,6 @@ from fastapi import APIRouter, HTTPException, Depends
 from lamb.completions.prompt_starters import rag_prompt_starters
 from fastapi.responses import StreamingResponse, Response
 from lamb.completions.image_input import ImageInputRejected
-from lamb.completions import image_access
 from fastapi.security import HTTPBearer
 bearer_security = HTTPBearer()
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -53,9 +52,6 @@ async def list_processors_and_connectors(
     # Get available LLMs for each connector (organization-aware if assistant_owner is set)
     connector_info = {}
     for connector_name, connector_module in connectors.items():
-        if (connector_name == image_access.IMAGE_CONNECTOR and auth
-                and not image_access.creator_allowed(db_manager, assistant_owner)):
-            continue
         module = importlib.import_module(f"lamb.completions.connectors.{connector_name}")
         available_llms = []
         models_with_metadata = []
@@ -172,7 +168,7 @@ def get_assistant_details(assistant: int) -> Any:
 
 def _provider_for_connector(connector: str) -> str | None:
     """Map connector name to provider string used in model_pricing table."""
-    return {"openai": "openai", "anthropic": "anthropic", "banana_img": "google"}.get(connector)
+    return {"openai": "openai", "anthropic": "anthropic"}.get(connector)
 
 
 def _check_quota(assistant_id: int, assistant_details) -> None:
@@ -253,8 +249,6 @@ def parse_plugin_config(assistant_details) -> Dict[str, str]:
 def resolve_completion_config(assistant, preference):
     from lamb.completions.org_config_resolver import OrganizationConfigResolver
     # Debug bypass is an explicit diagnostic connector, not a fallback provider.
-    if preference.get("connector") == image_access.IMAGE_CONNECTOR:
-        image_access.require_owner(db_manager, assistant.owner, assistant.organization_id)
     if preference.get('connector') == 'bypass':
         return dict(preference)
     try:
@@ -262,6 +256,7 @@ def resolve_completion_config(assistant, preference):
         installed = set(load_plugins("connectors"))
         if "model_role" in preference:
             resolved = resolver.resolve_model_for_completion(
+                requested_provider=preference.get("connector"),
                 available_providers=installed, model_role=preference["model_role"])
         else:
             resolved = resolver.resolve_model_for_completion(
