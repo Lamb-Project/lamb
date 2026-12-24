@@ -10,8 +10,9 @@ from lamb.moodle.runtime import attach_to_agent
 
 
 def test_moodle_recipes_and_generated_commands_validate():
-    pack=load_pack()
-    assert pack.version==installed_lines()['stable']
+    # Frozen guides keep the commands of their release. Only the current ones must match this LAMB.
+    pack=load_pack({'pack_line':'beta','pack_dev_mode':True})
+    assert pack.version==installed_lines()['beta']
     validate_routing(pack)
     assert validate_skill_contracts(pack)
     names={'moodle-triage','moodle-forums','moodle-course-documents','moodle-assessment-draft'}

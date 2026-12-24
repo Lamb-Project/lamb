@@ -7,7 +7,8 @@ from tests.test_aac_legacy import agent,message,tool,turn
 from lamb.aac.liteshell.shell import prepare_command
 from lamb.aac.liteshell.commands import COMMAND_REGISTRY,_rubric_form
 from lamb.aac.skill_routing import CAPABILITIES,DEFAULT_SKILL,catalogue_prompt
-from lamb.aac.skill_loader import load_skill,SKILLS_DIR
+from lamb.aac.pack_loader import load_pack
+from lamb.aac.skill_loader import load_skill
 from lamb.evaluaitor.rubric_validator import RubricValidator
 
 class Routing(unittest.IsolatedAsyncioTestCase):
@@ -111,8 +112,9 @@ class Recipes(unittest.TestCase):
             self.assertTrue(load_skill(skill,{'assistant_id':1})['prompt'])
 
     def test_all_marked_command_templates_parse_and_rubric_schema_is_valid(self):
+        # Frozen guides keep the commands of their release. Only the current ones must match this LAMB.
         count=0;rubrics=0
-        for path in SKILLS_DIR.glob('*.md'):
+        for path in load_pack({'pack_line':'beta','pack_dev_mode':True}).skills_dir.glob('*.md'):
             for block in re.findall(r'```aac-command\n(.*?)```',path.read_text(),re.S):
                 for line in block.strip().splitlines():
                     line=line.replace('CHART_ID','00000000-0000-0000-0000-000000000001')

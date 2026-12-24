@@ -60,7 +60,8 @@ class BuildTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Missing frontend glossary key'): generate_ui_glossaries(pack, locales)
 
     def test_routing_rejects_unknown_commands_skills_and_invalid_layers(self):
-        pack = load_pack()
+        # Frozen guides keep the commands of their release. Only the current ones must match this LAMB.
+        pack = load_pack({'pack_line': 'beta', 'pack_dev_mode': True})
         validate_routing(pack)
         for defect in ('bootstrap', 'default', 'capability', 'hint', 'layer'):
             routing = copy.deepcopy(pack.data('routing.yaml'))

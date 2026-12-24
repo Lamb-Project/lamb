@@ -166,8 +166,9 @@ def test_the_model_is_told_it_may_explore_within_what_is_authorized(stores):
 
 
 def test_a_pack_builds_when_a_supported_command_has_no_guide():
-    validate_routing(PackWithout(is_moodle))
-    validate_routing(PackWithout(lambda key: key.startswith('assistant.')))
+    current = load_pack({'pack_line': 'beta', 'pack_dev_mode': True})
+    validate_routing(PackWithout(is_moodle, current))
+    validate_routing(PackWithout(lambda key: key.startswith('assistant.'), current))
 
 
 def test_help_lists_the_installed_commands_whatever_the_pack_covers():
