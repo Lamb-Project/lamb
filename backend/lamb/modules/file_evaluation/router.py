@@ -272,6 +272,13 @@ async def _read_pdf(request, limit):
         return name, content, file.content_type or "application/pdf", note
 
 
+def _disposition(name):
+    """An ASCII fallback for old clients and the exact name for the rest (RFC 6266)."""
+    from urllib.parse import quote
+    plain = "".join(c if " " <= c < "\x7f" and c not in '"\\' else "_" for c in name)
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
 @router.post("/activities/{activity_id}/submissions", openapi_extra=UPLOAD_SCHEMA)
 async def upload_submission(activity_id: int, request: Request):
     # The server sees the request before reading the multipart body.
@@ -402,7 +409,7 @@ async def download_file(request: Request, activity_id: int = Query(...)):
     return StreamingResponse(
         iterfile(),
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
+        headers={"Content-Disposition": _disposition(file_name)},
     )
 
 
@@ -440,7 +447,7 @@ async def download_submission_by_id(file_submission_id: str, request: Request):
         return StreamingResponse(
             iterfile(),
             media_type="application/octet-stream",
-            headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
+            headers={"Content-Disposition": _disposition(file_name)},
         )
     except HTTPException:
         raise
