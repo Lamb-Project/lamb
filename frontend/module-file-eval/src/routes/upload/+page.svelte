@@ -162,7 +162,7 @@
 		error = '';
 		success = '';
 		try {
-			const result = await uploadFile(activityId, selectedFile, studentNote);
+			const result = await uploadFile(activityId, selectedFile, studentNote, submission?.file_submission?.id || 'none');
 			submission = result.submission;
 			// Refresh members after (re)upload in group mode
 			if (submission?.file_submission?.id && isGroupActivity()) {

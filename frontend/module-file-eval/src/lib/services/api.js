@@ -71,13 +71,14 @@ export async function apiFetch(path, opts = {}) {
 /**
  * @param {string} path
  * @param {FormData} formData
+ * @param {Record<string, string>} [headers]
  */
-export async function apiUpload(path, formData) {
+export async function apiUpload(path, formData, headers = {}) {
 	const token = await assessmentToken(baseUrl() + MODULE_PREFIX);
 	const url = `${baseUrl()}${MODULE_PREFIX}${path}`;
 	const res = await fetch(url, {
 		method: 'POST',
-		headers: { Authorization: `Bearer ${token}` },
+		headers: { ...headers, Authorization: `Bearer ${token}` },
 		body: formData
 	});
 	if (!res.ok) throw await buildApiError(res);

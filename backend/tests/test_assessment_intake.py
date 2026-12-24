@@ -112,6 +112,28 @@ def test_rules_changing_during_replacement_preserve_published_work(activity, clo
     assert current["grade"]["score"] == 7 and current["student_submission"]["sent_to_moodle"]
 
 
+def test_only_the_current_upload_can_be_replayed(activity):
+    from lamb.creation_request import CreationRequest
+    from lamb.migrations import MigrationRunner
+    with closing(activity.connect()) as conn, conn:
+        MigrationRunner(activity.svc.db)._migration_60(conn.cursor())
+    initial = activity.submit()["file_submission"]["id"]
+    request = CreationRequest("learner", "assessment.upload.1", "attempt", "fingerprint")
+
+    def send():
+        return activity.svc.create_submission(1, "owner", "new.pdf", b"%PDF-1.6 new", "application/pdf",
+                                              creation=request, previous=initial)["file_submission"]["id"]
+
+    saved = send()
+    assert send() == saved
+    assert activity.svc.get_student_submission(1, "owner", receipt=request)["file_submission"]["id"] == saved
+    updated = activity.submit(data=b"third")["file_submission"]["id"]
+    with pytest.raises(ValueError, match="replaced"):
+        send()
+    assert activity.svc.get_student_submission(1, "owner", receipt=request) is None
+    assert activity.svc.get_student_submission(1, "owner")["file_submission"]["id"] == updated
+
+
 def test_site_and_school_file_allowances_apply_even_with_chat_attachments_off(activity):
     assert activity.svc.submission_limit(1) == media_policy.DEFAULT_UPLOAD_LIMIT
     capacity(activity, 120)

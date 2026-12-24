@@ -45,7 +45,7 @@ def activity(request, tmp_path, monkeypatch):
         for sql in migrations.MIGRATION_SQL:
             conn.execute(sql.format(table_prefix='T_'))
         migrate(conn.cursor(), 'T_')
-    db = SimpleNamespace(table_prefix='T_', get_connection=connect)
+    db = SimpleNamespace(table_prefix='T_', get_connection=connect, get_organization_by_slug=lambda slug: {})
     for module in (service, grade_service, evaluation_service, database_manager):
         monkeypatch.setattr(module, 'LambDatabaseManager', lambda: db)
     monkeypatch.setattr(lti_activity_manager, 'LtiActivityManager',
