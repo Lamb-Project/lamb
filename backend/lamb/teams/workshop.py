@@ -3,7 +3,7 @@ import json
 
 from fastapi import HTTPException
 
-from lamb import activity_access, lti_access
+from lamb import lti_access
 from lamb.teams import service as teams
 
 
