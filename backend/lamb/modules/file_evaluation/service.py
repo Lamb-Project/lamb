@@ -83,18 +83,18 @@ class FileEvalService:
         finally:
             conn.close()
 
-    def submission_limit(self, activity_id, conn=None, size=0):
+    def submission_limit(self, activity_id, conn=None, size=0, *, started_at=None):
         """Check the current activity before reading a PDF and again under the write lock."""
         if conn is None:
             from contextlib import closing
             with closing(self.db.get_connection()) as reader:
                 reader.row_factory = _dict_factory
-                return self.submission_limit(activity_id, reader, size)
+                return self.submission_limit(activity_id, reader, size, started_at=started_at)
         tbl = f"{self.db.table_prefix}lti_activities"
         row = conn.execute(f"SELECT setup_config FROM {tbl} WHERE id=? AND status='active'", (activity_id,)).fetchone()
         if not row:
             raise ValueError("Activity not found")
-        return policy.check(conn, self.db.table_prefix, activity_id, _parse_setup_config(row), size)
+        return policy.check(conn, self.db.table_prefix, activity_id, _parse_setup_config(row), size, started_at=started_at)
 
     def get_activity_info(self, activity_id: int) -> Dict[str, Any]:
         """Return activity info including description, deadline, course, owner, and org.
@@ -167,7 +167,11 @@ class FileEvalService:
         lis_result_sourcedid: Optional[str] = None,
         student_note: Optional[str] = None,
         student_name: Optional[str] = None,
+        *,
+        started_at: Optional[float] = None,
     ) -> Dict[str, Any]:
+        if started_at is None:
+            started_at = policy.now()
         conn = self.db.get_connection()
         if not conn:
             raise RuntimeError("No DB connection")
@@ -178,7 +182,7 @@ class FileEvalService:
         try:
             conn.row_factory = _dict_factory
             tbl = f"{self.db.table_prefix}lti_activities"
-            self.submission_limit(activity_id, conn, len(file_bytes))
+            self.submission_limit(activity_id, conn, len(file_bytes), started_at=started_at)
             # Stage durably before taking the shared SQLite write lock.
             stored = FileStorageService.save_submission_file(
                 activity_id=activity_id, submission_id=fs_id,
@@ -188,7 +192,8 @@ class FileEvalService:
             activity = conn.execute(f"SELECT * FROM {tbl} WHERE id=? AND status='active'", (activity_id,)).fetchone()
             if not activity:
                 raise ValueError("Activity not found")
-            policy.check(conn, self.db.table_prefix, activity_id, _parse_setup_config(activity), len(file_bytes))
+            policy.check(conn, self.db.table_prefix, activity_id, _parse_setup_config(activity),
+                         len(file_bytes), started_at=started_at)
             lis_result_sourcedid, display_name = learners.current_details(
                 conn, activity_id, student_id, lis_result_sourcedid, _norm_student_name(student_name)
             )
@@ -216,7 +221,7 @@ class FileEvalService:
                     group_code = self._generate_group_code(conn)
                     group_name = self._generate_group_display_name(conn, activity_id, cfg.get("language", "en"))
                     maximum = cfg.get("max_group_size") or 1
-            now = _now()
+            now = int(started_at)
             conn.execute(
                 """INSERT INTO mod_file_eval_submissions
                    (id, activity_id, file_name, file_path, file_size, file_type,
