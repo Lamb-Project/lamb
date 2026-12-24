@@ -324,8 +324,9 @@ def test_read_back_before_one_retry(tmp_path, monkeypatch, reply, visibility):
     assert len(attempts) == (3 if visibility == 'absent' else 2)
 
 
+@pytest.mark.parametrize('behind', [0, 1, 120])
 @pytest.mark.parametrize('command', [REPLY, POST])
-def test_real_transport_rechecks_the_course_and_finds_the_saved_post(stores, tmp_path, command):
+def test_real_transport_rechecks_the_course_and_finds_the_saved_post(stores, tmp_path, command, behind):
     import time
     rt = runtime(stores)
     rt.store.configure(OPTIONS)
@@ -338,7 +339,7 @@ def test_real_transport_rechecks_the_course_and_finds_the_saved_post(stores, tmp
             writes.append(operation)
             return httpx.Response(502)
         if writes:
-            now = int(time.time())
+            now = int(time.time()) - behind  # Moodle keeps its own clock.
             if command == POST and operation == 'mod_forum_get_forum_discussions':
                 assert params['sortorder'] == ['3']
                 if params['page'] != ['0']:
@@ -358,7 +359,11 @@ def test_real_transport_rechecks_the_course_and_finds_the_saved_post(stores, tmp
         shell = LiteShell('', '', 'fixture', 1, user_id=7, moodle=session)
         assert deliver(shell, 'moodle course get 10').success
         result = deliver(shell, command)
-        assert result.success and result.data['verified'] and result.data['url'].endswith('#p91')
+        # A post dated before the attempt may be an earlier one, so the teacher checks. Never a second copy.
+        if behind:
+            assert not result.success and 'Check again' in result.error
+        else:
+            assert result.success and result.data['verified'] and result.data['url'].endswith('#p91')
         assert len(writes) == 1
         assert sum(fn == 'core_course_get_contents' for fn, _ in reads) >= 2
 

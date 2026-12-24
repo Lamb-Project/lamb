@@ -18,6 +18,7 @@ from .forum_traversal import has_warnings, positive_id
 
 logger = logging.getLogger(__name__)
 RECHECK_SECONDS = 3
+CLOCK_MARGIN = 300  # The LMS clock can trail this server.
 UNCERTAIN = (
     "Moodle may already have published this message. Check the course forum or choose Check again "
     "with the same message and destination. Nothing else was sent after the inconclusive check."
@@ -78,7 +79,7 @@ def find_message(client, record, key, params, context, started):
     if reply:
         target, rows = verified
     else:
-        rows = recent_discussions(client, params['forum_id'], started)
+        rows = recent_discussions(client, params['forum_id'], started - CLOCK_MARGIN)
     matches = []
     subject, body = plain(params['subject']), plain(params['message'])
     if not body:
@@ -89,12 +90,16 @@ def find_message(client, record, key, params, context, started):
                 # The root cannot be a reply. Missing metadata still prevents proof of absence.
                 positive_id(row['timecreated'])
                 continue
-            if positive_id(row['parentid']) != params['post_id'] or positive_id(row['timecreated']) < started:
+            if positive_id(row['parentid']) != params['post_id'] or positive_id(row['timecreated']) < started - CLOCK_MARGIN:
                 continue
-            author = row['author']['id']
+            author, stamp = row['author']['id'], positive_id(row['timecreated'])
         else:
-            author = row['userid']
+            author, stamp = row['userid'], positive_id(row['created'])
         if positive_id(author) != owner:
+            continue
+        if stamp < started:
+            if plain(row['subject']) == subject and plain(row['message']) == body:
+                raise ValueError(UNCERTAIN)  # Earlier copy, or this one on a slower clock.
             continue
         if any(row.get(k) in (True, 1, '1') for k in ('deleted', 'isdeleted', 'isprivatereply')):
             raise ValueError(UNCERTAIN)
