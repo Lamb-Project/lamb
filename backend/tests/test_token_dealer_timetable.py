@@ -61,6 +61,46 @@ def test_overlapping_windows_do_not_announce_a_false_close():
     assert sched.next_change(s, now=instant('2026-09-01T10:20')) == instant('2026-09-01T12:00')
 
 
+@pytest.mark.parametrize('minutes,start,end', [
+    (15, '09:45', '11:15'), (5, '09:55', '11:05'), (0, '10:00', '11:00'),
+])
+def test_student_access_edges(minutes, start, end):
+    s = weekly('UTC', [0], '10:00', '11:00', margin_minutes=minutes)
+    first, last = (instant('2026-10-12T' + hm) for hm in (start, end))
+    assert sched.next_change(s, now=first - timedelta(seconds=1)) == first
+    assert sched.is_open(s, now=first)
+    assert not sched.is_open(s, 'closed', first)
+    assert sched.next_change(s, now=first) == last
+    assert not sched.is_open(s, now=last)
+
+
+def test_student_margin_crosses_midnight_at_both_ends_of_term():
+    bounds = {'from': '2026-10-12', 'until': '2026-10-12'}
+    s = weekly('UTC', [0], '00:05', '23:55', margin_minutes=15, **bounds)
+    early, late = instant('2026-10-11T23:50'), instant('2026-10-13T00:10')
+    assert sched.next_change(s, now=early - timedelta(seconds=1)) == early
+    assert sched.is_open(s, now=early)
+    assert sched.next_change(s, now=early) == late
+    assert sched.is_open(s, now=late - timedelta(seconds=1))
+    assert not sched.is_open(s, now=late)
+    assert not sched.is_open(s, 'closed', early)
+    assert sched.expiry({'override': 'auto', 'schedule': s}) >= late.timestamp()
+    assert not sched.is_open(s, now=early + timedelta(days=7))
+
+
+def test_overlapping_margins_do_not_announce_a_false_closure():
+    s = weekly('UTC', [0], '09:00', '10:00', margin_minutes=15)
+    s['weekly'].append({'days': [0], 'start': '10:30', 'end': '11:00'})
+    assert sched.next_change(s, now=instant('2026-10-12T08:45')) == instant('2026-10-12T11:15')
+
+
+def test_madrid_clock_change_only_pads_actual_teaching_time():
+    s = weekly('Europe/Madrid', [6], '02:30', '03:30', margin_minutes=15)
+    assert sched.next_change(s, now=instant('2026-03-29T00:30')) == instant('2026-03-29T00:45')
+    s = weekly('Europe/Madrid', [6], '02:10', '02:30', margin_minutes=5)
+    assert sched.next_change(s, now=instant('2026-10-25T00:35')) == instant('2026-10-25T01:05')
+
+
 def test_teacher_can_add_edit_and_remove_windows_without_truncating_the_schedule(env):
     a = configure(env, pool_tokens='50000', slot_tokens='2000')
     t = lti.make_token({'type': 'manage', 'activity_id': a['id'], 'lms_user_id': 'teacher-1'})
@@ -75,6 +115,7 @@ def test_teacher_can_add_edit_and_remove_windows_without_truncating_the_schedule
 
     page = management_return(env.client, '/configure', {**first, **other})
     assert page.status_code == 200 and 'name="start_1"' in page.text and 'name="remove_1"' in page.text
+    assert env.store.get_activity(a['id'])['schedule']['margin_minutes'] == 15
     assert len(windows()) == 2 and windows()[1]['days'] == [3]
     env.client.post(path, data={**first, 'end':'11:10'})  # older editor
     assert len(windows()) == 2 and windows()[0]['end'] == '11:10'

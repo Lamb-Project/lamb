@@ -21,6 +21,7 @@ UTC = timezone.utc
 WEEKLY = {'timezone': 'Europe/Madrid', 'mode': 'weekly', 'weekly': [{'days': [0], 'start': '15:00', 'end': '17:00'}]}
 MONDAY_1600_MADRID = datetime(2026, 10, 12, 14, 0, tzinfo=UTC)   # 16:00 CEST
 MONDAY_1700_MADRID = datetime(2026, 10, 12, 15, 0, tzinfo=UTC)
+MONDAY_1715_MADRID = datetime(2026, 10, 12, 15, 15, tzinfo=UTC)  # exclusive end with the default margin
 
 
 # ── units, schedule, settings ──────────────────────────────────────────
@@ -243,7 +244,7 @@ def test_configure_issue_rotate_revoke(svc):
 def test_a_key_issued_while_closed_is_blocked_at_once(svc):
     service, proxy = svc
     aid, _ = service.configure_activity(1, 'rl-1', 't@x.edu', ['m'], WEEKLY, slot_tokens=4000)
-    service.issue_key(aid, 'u1', now=MONDAY_1700_MADRID)
+    service.issue_key(aid, 'u1', now=MONDAY_1715_MADRID)
     assert proxy.names()[-2:] == ['generate_key', 'block_key']
 
 
@@ -277,9 +278,10 @@ def test_worker_reconciles_per_key_and_only_on_change(svc, tmp_path):
     worker = Worker(service.store, UsageLedger(tmp_path / 'u.db'), lambda o: SETTINGS, lambda o: proxy)
     proxy.calls.clear()
     assert worker.reconcile(MONDAY_1600_MADRID) == {'opened': 0, 'closed': 0, 'errors': 0}
-    assert worker.reconcile(MONDAY_1700_MADRID) == {'opened': 0, 'closed': 2, 'errors': 0}
-    assert proxy.names() == ['block_key', 'block_key']
     assert worker.reconcile(MONDAY_1700_MADRID) == {'opened': 0, 'closed': 0, 'errors': 0}
+    assert worker.reconcile(MONDAY_1715_MADRID) == {'opened': 0, 'closed': 2, 'errors': 0}
+    assert proxy.names() == ['block_key', 'block_key']
+    assert worker.reconcile(MONDAY_1715_MADRID) == {'opened': 0, 'closed': 0, 'errors': 0}
 
 
 def test_teacher_actions_reach_the_proxy_at_once_and_the_worker_retries_failures(svc, tmp_path):
@@ -291,14 +293,14 @@ def test_teacher_actions_reach_the_proxy_at_once_and_the_worker_retries_failures
     assert service.block_student(k1, now=MONDAY_1600_MADRID) == {'opened': 0, 'closed': 1, 'errors': 0}
     assert proxy.names() == ['block_key']
     assert service.set_override(aid, 'closed', now=MONDAY_1600_MADRID) == {'opened': 0, 'closed': 1, 'errors': 0}
-    assert service.set_override(aid, 'open', now=MONDAY_1700_MADRID) == {'opened': 1, 'closed': 0, 'errors': 0}
+    assert service.set_override(aid, 'open', now=MONDAY_1715_MADRID) == {'opened': 1, 'closed': 0, 'errors': 0}
     proxy.fail.add('unblock_key')
-    assert service.unblock_student(k1, now=MONDAY_1700_MADRID)['errors'] == 1
+    assert service.unblock_student(k1, now=MONDAY_1715_MADRID)['errors'] == 1
     assert service.store.get_key(k1)['status'] == 'active'
     assert service.store.get_sync_state(f'key:{k1}')['last_error']
     proxy.fail.clear()
     worker = Worker(service.store, UsageLedger(tmp_path / 'u.db'), lambda o: SETTINGS, lambda o: proxy)
-    assert worker.reconcile(MONDAY_1700_MADRID) == {'opened': 1, 'closed': 0, 'errors': 0}   # retried
+    assert worker.reconcile(MONDAY_1715_MADRID) == {'opened': 1, 'closed': 0, 'errors': 0}   # retried
 
 
 def test_archived_activities_cost_nothing_once_their_keys_are_closed(svc, tmp_path):

@@ -51,7 +51,7 @@ def test_changed_default_only_applies_after_the_teacher_explicitly_accepts_it(en
 
 
 def test_a_five_minute_schedule_can_open_in_the_second_half_of_a_ten_minute_block(env):
-    env.settings['s'] = replace(env.settings['s'], slot_minutes=5)
+    env.settings['s'] = replace(env.settings['s'], slot_minutes=5, margin_minutes=0)
     a = configure(env, pool_tokens='50000', slot_tokens='2000')
     _, manager = tokens(a['id'])
     env.client.post(PREFIX + '/configure', data={

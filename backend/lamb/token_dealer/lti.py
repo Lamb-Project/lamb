@@ -315,6 +315,7 @@ def _manage(request, token, details=False):
         'request': request, 'token': token, 'a': a, 'state': _state(a, slot_minutes=minutes), 'policy': s.policy,
         'warnings': svc.warnings(a['id']), 'endpoint': public_endpoint(s.public_url), 'days': list(enumerate(DAYS)),
         'used': used, 'models': s.models, 'slot_minutes': minutes, 'next_minutes': s.slot_minutes,
+        'margin_minutes': s.margin_minutes,
         'usage_delay': timing.usage_delay_seconds(),
         'error': data.get('settings_error')})
 

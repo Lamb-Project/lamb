@@ -12,6 +12,16 @@ CONNECTED = {'token_dealer': {'proxy_url': 'http://proxy:4000', 'proxy_admin_key
                               'public_url': 'https://llm.x/v1', 'models': ['course-model']}}
 
 
+def test_org_admin_can_set_zero_student_access_margin():
+    assert settings_view(CONNECTED, False, env={})['margin_minutes'] == 15
+    for minutes in (0, 7, 15, 60):
+        saved = apply_update(CONNECTED, {'margin_minutes': minutes}, False, env={})
+        assert settings_view(saved, False, env={})['margin_minutes'] == minutes
+    for bad in (-1, False, 1.5, None, '0', 1441):
+        with pytest.raises(SettingsError):
+            apply_update(CONNECTED, {'margin_minutes': bad}, False, env={})
+
+
 def test_org_admin_sees_policy_but_not_the_proxy_connection():
     view = settings_view(CONNECTED, is_system_admin=False, env={})
     assert view['proxy_configured'] and view['public_url'] == 'https://llm.x/v1'

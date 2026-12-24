@@ -4,7 +4,7 @@
     type Policy = {
         enabled: boolean; policy: string; teacher_allowance_tokens: number | null;
         notice_retention: string; notice_contact: string;
-        teacher_allowances: Record<string,number>; models: string[]; slot_minutes:number; timezone:string;
+        teacher_allowances: Record<string,number>; models: string[]; slot_minutes:number; margin_minutes:number; timezone:string;
     };
     type Settings = Policy & {
         can_edit_infrastructure:boolean; public_url:string; public_url_from_environment:boolean;
@@ -18,7 +18,7 @@
     import { getTokenDealerSettings, saveTokenDealerSettings, getTokenDealerUsage } from '$lib/services/tokenDealerService';
     let {org = null}: {org?:string|null} = $props();
     let status = $state<View|null>(null), usage = $state<Usage|null>(null);
-    let form = $state<Form>({enabled:false, policy:'per_student', teacher_allowance_tokens:undefined, notice_retention:'', notice_contact:'', models:[], slot_minutes:10, timezone:'UTC'});
+    let form = $state<Form>({enabled:false, policy:'per_student', teacher_allowance_tokens:undefined, notice_retention:'', notice_contact:'', models:[], slot_minutes:10, margin_minutes:15, timezone:'UTC'});
     let exceptions = $state<{email:string, tokens:number}[]>([]);
     let infra = $state({proxy_url:'', public_url:'', proxy_admin_key:''});
     let busy = $state(false);
@@ -39,7 +39,7 @@
         const v = s.settings;
         form = {enabled:v.enabled, policy:v.policy, teacher_allowance_tokens:v.teacher_allowance_tokens ?? undefined,
                 notice_retention:v.notice_retention || '', notice_contact:v.notice_contact || '',
-                models:[...v.models], slot_minutes:v.slot_minutes, timezone:v.timezone};
+                models:[...v.models], slot_minutes:v.slot_minutes, margin_minutes:v.margin_minutes ?? 15, timezone:v.timezone};
         exceptions = Object.entries(v.teacher_allowances).map(([email, tokens]) => ({email, tokens}));
         infra = {proxy_url:v.proxy_url || '', public_url:v.public_url || '', proxy_admin_key:''};
     }
@@ -74,6 +74,7 @@
         busy = true; error = null; notice = null;
         const body = {...form, teacher_allowance_tokens: form.teacher_allowance_tokens ?? null,
             slot_minutes:Number(form.slot_minutes),
+            margin_minutes:Number(form.margin_minutes),
             teacher_allowances:Object.fromEntries(exceptions.filter(x => x.email.trim()).map(x => [x.email.trim(), Number(x.tokens)]))};
         if (status.settings.can_edit_infrastructure) Object.assign(body, infra);
         try {
@@ -173,6 +174,9 @@
                     <span class="help">{$_('modelAccess.access.refill')}</span></label>
                 <label>{$_('modelAccess.access.timezone')}<input name="timezone" bind:value={form.timezone} placeholder="Europe/Madrid" disabled={busy} /></label>
             </div>
+            <label>{$_('modelAccess.access.margin')}
+                <input type="number" name="margin_minutes" min="0" max="1440" step="1" required bind:value={form.margin_minutes} disabled={busy} />
+            </label>
             {#if existingActivities}
                 <p class="help" data-testid="existing-activities-note">
                     {$_('modelAccess.access.existing', { values: { count: existingActivities } })}

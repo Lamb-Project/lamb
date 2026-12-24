@@ -78,6 +78,11 @@
             <label><input type="radio" name="mode" value="always" required {% if not a.invalid_controls and a.schedule.mode != 'weekly' %}checked{% endif %}> Open all the time</label>
             <label><input type="radio" name="mode" value="weekly" {% if a.schedule.mode == 'weekly' %}checked{% endif %}> Open during weekly windows</label>
             <p>Choose the days for each window and enter times in {{ slot_minutes }}-minute steps. Use the course time zone below.</p>
+            <p>Saving weekly hours allows access {{ margin_minutes }} minutes before and after each window.
+                Token allowances still reset at their usual times.</p>
+            {% if a.schedule.mode == 'weekly' and a.schedule.get('margin_minutes', 0) != margin_minutes %}
+                <p>Current access margin is {{ a.schedule.get('margin_minutes', 0) }} minutes.</p>
+            {% endif %}
             {% set existing = a.schedule.weekly or [] %}
             {% for w in (existing or [{}]) + [{}] %}
             {% set suffix = '_' ~ loop.index0 if loop.index0 else '' %}

@@ -1215,6 +1215,7 @@
       "add": "Añadir una excepción",
       "models": "Modelos que pueden ofrecer los docentes",
       "emptyModels": "El proxy aún no muestra ningún modelo.",
+      "margin": "Minutos de acceso del alumnado antes y después de cada clase (0 para el horario exacto)",
       "slot": "Franja de tiempo",
       "minutes": "{count} minutos",
       "refill": "El límite de cada estudiante se renueva al inicio de cada franja.",

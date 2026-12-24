@@ -1215,6 +1215,7 @@
       "add": "Gehitu salbuespena",
       "models": "Irakasleek eskain ditzaketen ereduak",
       "emptyModels": "Proxyak oraindik ez du eredurik erakusten.",
+      "margin": "Ikasleek eskola bakoitzaren aurretik eta ondoren sartzeko dituzten minutuak (0 ordutegi zehatza erabiltzeko)",
       "slot": "Denbora-tartea",
       "minutes": "{count} minutu",
       "refill": "Ikasle bakoitzaren muga denbora-tarte bakoitzaren hasieran berritzen da.",

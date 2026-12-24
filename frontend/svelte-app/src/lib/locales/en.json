@@ -1215,6 +1215,7 @@
       "add": "Add exception",
       "models": "Models teachers may offer",
       "emptyModels": "The proxy lists no models yet.",
+      "margin": "Minutes of student access before and after each class (0 for exact hours)",
       "slot": "Time slot",
       "minutes": "{count} minutes",
       "refill": "Per-student slot limits refill at the start of each slot.",

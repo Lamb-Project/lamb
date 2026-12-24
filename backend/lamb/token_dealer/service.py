@@ -309,6 +309,8 @@ class TokenDealerService:
                 raise SettingsError('The organization interval changed. Reload the activity and check it again.')
             minutes = requested_interval
         schedule = sched.validate(schedule, minutes)
+        if schedule['mode'] == 'weekly':
+            schedule['margin_minutes'] = settings.margin_minutes
         saved_schedule = {**schedule, 'slot_minutes': minutes}
         committed = pool_tokens or 0
         if existing and total_tokens and not pool_tokens:

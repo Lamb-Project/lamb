@@ -1215,6 +1215,7 @@
       "add": "Afegeix una excepció",
       "models": "Models que poden oferir els docents",
       "emptyModels": "El servidor intermediari encara no mostra cap model.",
+      "margin": "Minuts d’accés de l’alumnat abans i després de cada classe (0 per a l’horari exacte)",
       "slot": "Franja de temps",
       "minutes": "{count} minuts",
       "refill": "El límit de cada estudiant es renova quan comença cada franja.",
