@@ -129,7 +129,7 @@ async def lifespan(app: FastAPI):
         shutdown.push_async_callback(_stop_database_maintenance, app, maintenance)
         _start_database_maintenance(maintenance)
 
-        storage_cleanup = asyncio.create_task(cleanup_loop(private_data_root), name='private_storage_cleanup')
+        storage_cleanup = asyncio.create_task(cleanup_loop(private_data_root, db), name='private_storage_cleanup')
         try:
             yield
         finally:
