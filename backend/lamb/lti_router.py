@@ -15,30 +15,21 @@ Session management:
 Endpoint: POST /lamb/v1/lti/launch
 """
 
-from fastapi import APIRouter, HTTPException, Query, Request
-from typing import Annotated
-import sqlite3
-from starlette.concurrency import run_in_threadpool
-from fastapi.responses import RedirectResponse, JSONResponse, HTMLResponse
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
-from lamb import auth as lamb_auth, lti_access
+from lamb import auth as lamb_auth
+from lamb import lti_access  # noqa: F401 (tests replace its checks through this module)
 from lamb.lti_activity_manager import LtiActivityManager
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
-from lamb.modules import get_all_modules, get_module
-from lamb.modules.setup import module_options, positive_id, selected_assistants
+from lamb.modules import get_module
 import os
-import json
-import time
-import secrets
 from datetime import timedelta
-from lamb.modules.base import LTIContext
-from lamb.lti13 import is_scoped
-from lamb.lti13.store import Store
-from lamb.lti13.protocol import browser_response, validate_launch
+from lamb.lti13.store import Store  # noqa: F401 (lti_routes.launch reads it from here)
+from lamb.lti13.protocol import browser_response, validate_launch  # noqa: F401 (as above)
 from lamb.lti13.router import router as lti13_router
-from lamb import lti_onboarding, activity_access, lti_problem
-from lamb.teams import launch as team_launch, workshop as team_workshop
+from lamb import activity_access
 
 logger = get_logger(__name__, component="LTI_UNIFIED")
 

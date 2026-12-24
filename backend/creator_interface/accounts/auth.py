@@ -99,7 +99,6 @@ async def login(response: Response, email: str = Form(...), password: str = Form
 )
 async def get_current_profile(auth: AuthContext = Depends(get_auth_context)):
     """Return the current user's profile based on their auth token."""
-    creator = current()
     email = auth.user.get("email", "")
     name = auth.user.get("name", "")
 
