@@ -99,6 +99,7 @@
 
     // Create user modal state
     let isCreateUserModalOpen = $state(false);
+    /** @type {import('svelte').ComponentProps<typeof UserForm>['newUser']} */
     let newUser = $state({
         email: '',
         name: '',
