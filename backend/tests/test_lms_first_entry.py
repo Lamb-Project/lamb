@@ -30,6 +30,7 @@ def db(tmp_path):
             c.execute("""INSERT INTO T_lti_activities (id,resource_link_id,organization_id,owner_email,activity_type,lms_origin)
                          VALUES (?,?,?,'ana@example.test','chat',?)""", (aid, str(aid), ORG_A, origin))
         lms_schema.migrate(c.cursor(), "T_")
+        lms_schema.instructor_status(c.cursor(), "T_")
     db.people = people
     return db
 

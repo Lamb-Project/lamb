@@ -35,8 +35,9 @@
 		if (!d) return '';
 		return new Intl.DateTimeFormat($locale || 'en', {
 			dateStyle: 'long',
-			timeStyle: 'short'
-		}).format(d);
+			timeStyle: 'short',
+			timeZone: activityView?.activity_info?.timezone
+		}).format(d) + ' ' + (activityView?.activity_info?.timezone || '');
 	}
 
 	/** @param {number | null | undefined} ts Unix seconds */
@@ -161,7 +162,7 @@
 		error = '';
 		success = '';
 		try {
-			const result = await uploadFile(activityId, selectedFile, studentNote);
+			const result = await uploadFile(activityId, selectedFile, studentNote, submission?.file_submission?.id || 'none');
 			submission = result.submission;
 			// Refresh members after (re)upload in group mode
 			if (submission?.file_submission?.id && isGroupActivity()) {

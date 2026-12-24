@@ -44,8 +44,15 @@ def test_setup_utc_offset_and_teacher_edits_in_seconds_or_milliseconds_match(clo
         assert not policy.state(cfg)["deadline_needs_review"]
 
 
-def test_wall_time_is_preserved_for_the_teacher_to_resolve():
-    for value in ("2020-01-15T13:00", "2020-01-15", "invalid older value"):
+def test_wall_time_uses_the_system_zone(monkeypatch):
+    from zoneinfo import ZoneInfo
+    monkeypatch.setattr(policy.system_time, "local_zone", lambda: ZoneInfo("Europe/Madrid"))
+    for month, utc_hour in (("01", "12"), ("07", "11")):
+        wall = f"2027-{month}-15T13:00"
+        assert policy.deadline_seconds(wall) == policy.deadline_seconds(f"2027-{month}-15T{utc_hour}:00Z")
+    with pytest.raises(ValueError):
+        policy.validate_deadline("2027-03-28T02:30")
+    for value in ("2027-03-28T02:30", "2020-01-15", "invalid older value"):
         assert policy.state({"deadline": value}) == {"deadline_needs_review": True, "submissions_closed": False}
     for empty in (None, ""):
         assert policy.state({"deadline": empty}) == {"deadline_needs_review": False, "submissions_closed": False}
@@ -105,6 +112,28 @@ def test_rules_changing_during_replacement_preserve_published_work(activity, clo
     assert current["grade"]["score"] == 7 and current["student_submission"]["sent_to_moodle"]
 
 
+def test_only_the_current_upload_can_be_replayed(activity):
+    from lamb.creation_request import CreationRequest
+    from lamb.migrations import MigrationRunner
+    with closing(activity.connect()) as conn, conn:
+        MigrationRunner(activity.svc.db)._migration_60(conn.cursor())
+    initial = activity.submit()["file_submission"]["id"]
+    request = CreationRequest("learner", "assessment.upload.1", "attempt", "fingerprint")
+
+    def send():
+        return activity.svc.create_submission(1, "owner", "new.pdf", b"%PDF-1.6 new", "application/pdf",
+                                              creation=request, previous=initial)["file_submission"]["id"]
+
+    saved = send()
+    assert send() == saved
+    assert activity.svc.get_student_submission(1, "owner", receipt=request)["file_submission"]["id"] == saved
+    updated = activity.submit(data=b"third")["file_submission"]["id"]
+    with pytest.raises(ValueError, match="replaced"):
+        send()
+    assert activity.svc.get_student_submission(1, "owner", receipt=request) is None
+    assert activity.svc.get_student_submission(1, "owner")["file_submission"]["id"] == updated
+
+
 def test_site_and_school_file_allowances_apply_even_with_chat_attachments_off(activity):
     assert activity.svc.submission_limit(1) == media_policy.DEFAULT_UPLOAD_LIMIT
     capacity(activity, 120)
@@ -118,6 +147,40 @@ def test_site_and_school_file_allowances_apply_even_with_chat_attachments_off(ac
     assert len(path(activity.submit(data=b"12345678")).read_bytes()) == 17
     with pytest.raises(policy.SubmissionTooLarge):
         activity.submit(data=b"123456789")
+
+
+@pytest.mark.parametrize("replacement", [False, True])
+def test_deadline_and_receipt_use_server_start_before_reading_pdf(activity, clock, monkeypatch, replacement):
+    if replacement:
+        activity.submit()
+    start = clock[0]
+    settings(activity, deadline=start + 5)
+    app = FastAPI()
+    app.include_router(router.router)
+    monkeypatch.setattr(router, "_service", activity.svc)
+    monkeypatch.setattr(router, "_decode_jwt", lambda request: {})
+    monkeypatch.setattr(router, "_assert_activity", lambda payload, aid: None)
+    monkeypatch.setattr(router, "_require_learner", lambda payload: "owner")
+    read_pdf = router._read_pdf
+
+    async def slow_pdf(*args):
+        clock[0] += 15
+        return await read_pdf(*args)
+
+    monkeypatch.setattr(router, "_read_pdf", slow_pdf)
+    with TestClient(app) as client:
+        def upload():
+            # The only time that counts comes from the server.
+            return client.post("/activities/1/submissions?started_at=1",
+                               files={"file": ("draft.pdf", b"%PDF-1.6 slow")})
+        response = upload()
+        assert response.status_code == 200, response.text
+        latest = activity.svc.get_student_submission(1, "owner")["file_submission"]
+        assert latest["uploaded_at"] == start
+        assert clock[0] == start + 15
+        assert upload().status_code == 409
+        assert clock[0] == start + 15
+        assert activity.svc.get_student_submission(1, "owner")["file_submission"]["id"] == latest["id"]
 
 
 def test_browser_upload_limits_and_deadline_have_distinct_feedback(activity, clock, monkeypatch):

@@ -176,6 +176,18 @@ def folder_status(batch_id: str, session: str = typer.Option(..., '--session')):
     document_run(['folder', 'status', batch_id], session)
 
 
+@document_groups['folder'].command('retry')
+def folder_retry(batch_id: str, session: str = typer.Option(..., '--session')):
+    """Retry approved files refused before ingestion."""
+    document_run(['folder', 'retry', batch_id], session)
+
+
+@document_groups['folder'].command('stop')
+def folder_stop(batch_id: str, session: str = typer.Option(..., '--session')):
+    """Stop the approved batch between files. Completed files stay available."""
+    document_run(['folder', 'stop', batch_id], session)
+
+
 @document_groups['folder'].command('finish')
 def folder_finish(batch_id: str, session: str = typer.Option(..., '--session'), confirm: Optional[str] = typer.Option(None, '--confirm')):
     document_run(['folder', 'finish', batch_id], session, confirm)

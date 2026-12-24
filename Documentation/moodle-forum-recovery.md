@@ -4,9 +4,9 @@ Use `moodle runs` to recover the last result after a lost reply or Stop. Use `mo
 
 ## What coverage means
 
-A check looks for new posts within the requested half-open interval up to the start of the run. A late reply cannot change the traversal order. The check observes Moodle over time. Changes in forum membership, a moved discussion or a change to the root post can make coverage partial.
+The search reads discussions in order of last activity. It stops at an ordinary discussion older than the requested window. Old pinned and starred discussions can come first. A discussion created before the end of the window can still contain matching posts even when its latest reply is newer. Without reliable dates LAMB reads the thread.
 
-A short page may be followed by visible discussions. Reading continues to the first empty page. The reader verifies each nonempty page by its ordered discussion IDs, root post IDs and pinning. An empty page with a warning immediately ends that forum with partial coverage. Repeated pages, malformed responses, hidden or deleted material and oversized discussions leave an explicit gap. A transient read error pauses for continuation. An unavailable forum does not prevent checking other forums.
+The search checks each nonempty page again, ending with page one. A moving thread can trigger one more scan of that forum, updating the observation time up to the requested end date. A second movement leaves coverage incomplete. Other forums retain the evidence observed when LAMB read them. A short page may be followed by visible discussions. An empty page with a warning immediately ends that forum with partial coverage. Repeated pages, malformed responses, hidden or deleted material and oversized discussions leave an explicit gap. A transient read error pauses for continuation. An unavailable forum does not prevent checking other forums.
 
 The limits of 160 requests and 90 seconds per step, 12 steps, 1,920 requests, 2,000 posts and 2 MiB of retained source per run are safety ceilings. A step also has a post limit of at most 200. Authorizing courses, listing and checking pages and loading each discussion all cost requests. The time limit is checked before a request. An in-flight Moodle request can take additional time. Check `coverage.complete`, `budget.stopped_reason` and `continue_command` before interpreting results.
 
@@ -20,7 +20,7 @@ A previously released mixed-course result is immutable. If any retained course l
 
 LAMB persists the previous cursor transition and reserves the next request together, before contacting Moodle. A crash or Stop may charge an unused request. An interrupted read may be repeated after recovery. Retained post IDs are unique. Stop is checked again after a checkpoint and before a remote request. Publication saves the final cursor separately from the immutable result.
 
-Continuation version 2 uses [Moodle creation order](https://github.com/moodle/moodle/blob/MOODLE_405_STABLE/mod/forum/classes/local/vaults/discussion_list.php#L58-L66) and includes the root post ID in its page fingerprint. Paused runs with missing or unfamiliar versions require a new check. Their recovery listing explains this and their saved evidence remains readable with current permissions until expiry.
+Continuation version 3 uses Moodle's last-post order and includes the activity date in its page fingerprint. The request budget still protects courses with many active threads. Paused runs with missing or unfamiliar versions require a new check. Their recovery listing explains this and their saved evidence remains readable with current permissions until expiry.
 
 ## Reproducing the checks
 
@@ -37,9 +37,11 @@ LAMB retains up to 256 recent post and discussion locations of each kind per ses
 
 ## When Moodle may already have published a message
 
-If LEGATUS cannot confirm delivery, open the forum in Moodle and look for the post. Wait for any in-flight request to finish. If the post exists, leave it there. If you have checked that the post is missing, publish it directly in Moodle. Do not approve the request again or ask LEGATUS to reword it.
+If Moodle loses the response, LAMB reads the thread or recent discussions. An exact match from the connected author in the right place since the attempt confirms publication. LAMB gives you the link. If the message is absent, LAMB waits three seconds and checks again. Only two conclusive misses allow a single resend of the approved message. LAMB verifies the course and target again before sending. Moodle's clock may run behind LAMB's. If an identical message is dated up to five minutes before the attempt, LAMB sends nothing and asks you to check the forum. A very late first delivery, or a clock further behind, can still cause a duplicate.
 
-Moodle can publish a post even when LAMB receives a timeout or an unreadable response. Before sending, LAMB saves a timestamp and a fingerprint of the account, site, course, target and message in private storage for that Creator. It saves no text in that record. While the outcome is uncertain, LAMB blocks the same message to the same target, including after a restart or reconnection. A positive Moodle acknowledgement or a definite refusal clears the reservation. There is no automatic expiration or resend. Changing the text or using a different Creator account can produce another post. This check cannot establish what Moodle saved.
+If Moodle is unavailable or the evidence is unclear, LAMB stops. Ask LEGATUS to check again using the identical message and destination. A similar post needs your review. Changing the message or switching accounts could cause a duplicate.
+
+Before delivery LAMB records a timestamp and a fingerprint of the account, site, course, target and message. This private record contains no message text. Restarting LAMB or reconnecting preserves the check. Acknowledgement, a verified match or an explicit refusal clears the reservation so you can later send the same text intentionally.
 
 The existing private storage inventory counts pending outcomes under `forum_outcomes`. It returns sizes and counts without exposing the message or its fingerprint. Routine cleanup can reclaim abandoned temporary files after an hour. It preserves pending outcomes. After restoring a backup, check Moodle for any posts that may have been sent after the snapshot. A restored school cannot know about those later submissions.
 

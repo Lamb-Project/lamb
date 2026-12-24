@@ -38,11 +38,16 @@ def client(rt, post=None):
 
 
 def interrupt(rt, new=False):
-    shell, sent = client(rt)
     cmd, approved = prepare(rt) if new else reviewed(rt, listed(rt))
-    # One successful transfer, then the delivery time budget elapses.
-    with patch('lamb.moodle.folders.time', SimpleNamespace(time=time.time, monotonic=Mock(side_effect=[0,0,61]))):
-        data = run(shell, cmd, confirmed=True, review=approved)
+    # Stop between two files without losing the durable list.
+    def pause(n):
+        if n == 1:
+            stopped = rt.execute('folder.stop', {'batch_id': approved['review_id']})
+            assert stopped['stopping']
+        return {'file_registry_id': n}
+    shell, sent = client(rt, pause)
+    data = run(shell, cmd, confirmed=True, review=approved)
+    assert data['stopped']
     assert data['outcome']=='retryable' and data['counts']=={'completed':1,'not_started':2}
     assert data['can_continue'] and len(sent)==1
     return shell, sent, data
@@ -148,7 +153,7 @@ def test_terminal_batch_never_asks_aac_for_another_confirmation(outcome):
     a, _, shell = agent([])
     shell.execute.return_value = ShellResult(True,data={'status':'partial','outcome':outcome,'can_continue':False})
     result = asyncio.run(a._execute_tool(tool('moodle folder finish batch')))
-    assert not a.pending_action and result['action_executed'] is False
+    assert not a.pending_action and result['data']['outcome'] == outcome
 
 
 def test_temporary_download_then_conversion_failure_and_quota_recovery(folder):
@@ -180,3 +185,72 @@ def test_credential_rotation_does_not_transfer_an_unused_approval(folder):
     assert not asyncio.run(shell.execute(command,confirmed=True,review=approved)).success
     assert not asyncio.run(shell.execute('moodle folder finish '+approved['review_id'],confirmed=True)).success
     assert not sent
+
+
+@pytest.mark.asyncio
+async def test_long_import_keeps_running_and_reports_each_file(folder):
+    rt, _, _ = folder
+    cmd, approved = reviewed(rt, listed(rt))
+    shell, sent = client(rt)
+    events = []
+    class Bridge:
+        async def emit(self, event):
+            events.append(event)
+        async def request(self):
+            pass
+    shell.frontend = Bridge().request
+    with patch('lamb.moodle.folders.time', SimpleNamespace(time=time.time, monotonic=Mock(side_effect=[0, 0, 70]))):
+        result = await shell.execute(cmd, confirmed=True, review=approved)
+    assert result.success and result.data['outcome'] == 'completed' and len(sent) == 3
+    assert [e['current'] for e in events if e['status'] == 'moodle_batch'] == [1, 2, 3]
+
+
+@pytest.mark.asyncio
+async def test_disconnect_does_not_cancel_approved_work(folder):
+    from lamb.moodle.batch_worker import _tasks
+    rt, _, _ = folder
+    cmd, approved = reviewed(rt, listed(rt))
+    shell, sent = client(rt)
+    entered, release = asyncio.Event(), asyncio.Event()
+    post = shell._http_client.post.side_effect
+    async def hold(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        return await post(*args, **kwargs)
+    shell._http_client.post.side_effect = hold
+    turn = asyncio.create_task(shell.execute(cmd, confirmed=True, review=approved))
+    await asyncio.wait_for(entered.wait(), 5)
+    turn.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await turn
+    release.set()
+    await asyncio.gather(*tuple(_tasks))
+    assert len(set(sent)) == 3
+
+
+def test_access_is_checked_before_each_new_file(folder):
+    rt, _, _ = folder
+    cmd, approved = reviewed(rt, listed(rt))
+    shell, sent = client(rt)
+    with patch.object(rt, 'validate_result_binding', side_effect=[None, PermissionError('lost role')]):
+        result = asyncio.run(shell.execute(cmd, confirmed=True, review=approved))
+    assert not result.success and len(sent) == 1
+    resumed = run(shell, 'moodle folder finish ' + approved['review_id'])
+    assert resumed['outcome'] == 'completed' and len(set(sent)) == len(sent) == 3
+
+
+def test_retry_selects_only_a_definite_refusal(folder):
+    rt, _, _ = folder
+    def answer(n):
+        if n == 2:
+            raise APIResponseError(403, 'not allowed')
+        return {'file_registry_id': n}
+    shell, sent = client(rt, answer)
+    cmd, approval = reviewed(rt, listed(rt))
+    data = run(shell, cmd, confirmed=True, review=approval)
+    assert data['counts'] == {'completed': 2, 'failed': 1}
+    again = run(shell, data['retry_command'])
+    assert len(sent) == 4 and sent[3] == sent[1]
+    assert again['outcome'] == 'completed' and 'retry_command' not in again
+    run(shell, data['retry_command'])
+    assert len(sent) == 4

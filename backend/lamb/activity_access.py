@@ -58,10 +58,51 @@ def owner_for_payload(db, activity, payload):
     return next((c for c in creators_for_payload(db, payload) if is_owner(activity, c)), None)
 
 
-def require_owner(db, activity, payload):
-    creator = owner_for_payload(db, activity, payload)
-    if not creator:
-        raise HTTPException(403, 'Only the activity owner can change settings')
+def current_instructor(db, activity, subject, instance):
+    """Match the latest teaching launch on exactly this LMS installation and link."""
+    if not subject or not instance:
+        return False
+    origin, scope = launch_scope(db, activity['resource_link_id'], instance)
+    if not origin or not same_scope(activity.get('lms_scope'), scope, db):
+        return False
+    from lamb import lms_identity
+    p = db.table_prefix
+    with closing(db.get_connection()) as conn:
+        origin = lms_identity.recorded_name(conn, p, origin)
+        link = lms_identity.external(conn, p, activity['resource_link_id'])
+        return bool(conn.execute(f"""SELECT 1 FROM {p}lms_instructors i
+            JOIN {p}lms_identities u ON u.id=i.identity_id AND u.origin_id=i.origin_id
+            JOIN {p}lms_activities a ON a.activity_id=i.activity_id AND a.origin_id=i.origin_id
+            JOIN {p}lms_origins o ON o.id=i.origin_id
+            WHERE i.active=1 AND i.activity_id=? AND u.lms_user_id=? AND o.declared_id=?
+            AND a.organization_id=? AND a.lms_link_id=?""", (
+                activity['id'], subject, origin, activity['organization_id'], link
+            )).fetchone())
+
+
+def teaching_session(payload):
+    return payload.get('lti_type') == 'dashboard' or (
+        payload.get('lti_type') == 'file_eval' and payload.get('is_instructor') is True)
+
+
+def require_instructor(db, activity, payload):
+    if (not teaching_session(payload) or payload.get('lti_activity_id') != activity['id']
+            or not valid_activity_session(db, payload)):
+        raise HTTPException(403, 'Open this activity as an instructor in your course')
+
+
+def selection_account(db, activity, payload):
+    """Only the activity's Team or the instructor's own Creator can supply assistants."""
+    require_instructor(db, activity, payload)
+    from lamb.teams.launch import activity_team
+    team = activity_team(db, payload)
+    if team:
+        creator = db.get_creator_user_by_id(team["id"])
+    else:
+        creator = next((c for c in creators_for_payload(db, payload)
+                        if c['organization_id'] == activity['organization_id']), None)
+    if not creator or creator['organization_id'] != activity['organization_id']:
+        raise HTTPException(403, 'No account available to select assistants for this activity')
     return creator
 
 
@@ -72,8 +113,12 @@ def valid_activity_session(db, payload):
     if payload.get("lti_type") not in ("dashboard", "file_eval"):
         return True  # Setup has no activity yet.
     activity = activity_by_id(db, payload.get("lti_activity_id"))
-    return bool(activity and activity.get("status") == "active"
-                and payload.get("lti_resource_link_id") == activity.get("resource_link_id"))
+    if (not activity or activity.get("status") != "active"
+            or payload.get("lti_resource_link_id") != activity.get("resource_link_id")):
+        return False
+    if teaching_session(payload):
+        return current_instructor(db, activity, payload.get("lti_lms_user_id"), payload.get("lti_lms_instance"))
+    return payload.get("lti_type") == "file_eval" and not payload.get("is_instructor")
 
 
 def validate_assistants(db, activity, creator, assistant_ids, *, evaluator=False):

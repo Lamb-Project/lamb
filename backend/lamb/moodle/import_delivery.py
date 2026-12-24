@@ -124,6 +124,15 @@ async def deliver(prepared, http, runtime, owner_id, *, course_history=None):
         data = prepared.data
         review_id = data['review']['review_id']
         ticket = store.get('reviews', review_id)
+        prior_id = data.pop('retry_failure_id', None)
+        if prior_id and ticket.get('import_id') == prior_id and ticket.get('failed_result'):
+            previous_receipt = store.get('receipts', prior_id)
+            if (previous_receipt['status'] != 'failed' or not previous_receipt.get('refused_before_upload')
+                    or previous_receipt['review'] != data['review']):
+                raise PermissionError('This upload cannot be retried safely')
+            # Keep the old failure receipt. Only the new attempt supersedes the ticket.
+            ticket.pop('failed_result')
+            ticket.pop('import_id')
         if ticket.get('failed_result'): return ticket['failed_result']
         if ticket.get('import_id'):
             return await finish(store.get('receipts', ticket['import_id']), store, http, runtime)
@@ -216,7 +225,8 @@ async def deliver(prepared, http, runtime, owner_id, *, course_history=None):
                 receipt.update(status='processing', result=result)
         except Exception as error:
             if definite_refusal(error):
-                receipt['result'] = {'message': 'Destination refused the import before ingestion. Review again to retry.'}
+                receipt['refused_before_upload'] = True
+                receipt['result'] = {'message': 'Destination refused the import before ingestion.'}
                 return failed_attempt(receipt, store)
             raise
         store.put('receipts', import_id, receipt)

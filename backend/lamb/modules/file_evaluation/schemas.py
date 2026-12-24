@@ -39,16 +39,19 @@ class GradeProposal(BaseModel):
     file_submission_id: str = Field(min_length=1)
     ai_score: Score
     ai_comment: Optional[str]
+    acknowledged_failure: bool = Field(default=False, strict=True)
 
 
 class AcceptGrades(BaseModel):
-    proposals: List[GradeProposal] = Field(min_length=1)
+    proposals: List[GradeProposal] = Field(min_length=1, max_length=50)
 
     @field_validator("proposals")
     @classmethod
     def once_per_submission(cls, proposals):
         if len({item.file_submission_id for item in proposals}) != len(proposals):
             raise ValueError("Select each submission only once.")
+        if any(p.ai_score < 5 and not p.acknowledged_failure for p in proposals):
+            raise ValueError("Acknowledge each proposed grade below 5/10 before confirming this page.")
         return proposals
 
 

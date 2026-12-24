@@ -90,7 +90,8 @@ def test_owner_can_offer_only_their_teams_in_the_original_course(place):
         assert client.post(LTI + "/configure", json={**data, **extra}).status_code == 400
     res = client.post(LTI + "/configure", json={**data, "course": "wrong", "deadline": "2028", "instance": "wrong"})
     assert res.status_code == 200, res.text
-    assert client.post(LTI + "/configure", json=data).status_code == 400
+    # Setup without an instructor launch of the saved workshop cannot edit it.
+    assert client.post(LTI + "/configure", json=data).status_code == 403
     with teams.connection(db) as (c, p):
         row = c.execute(f"SELECT * FROM {p}lti_activities WHERE owner_email=? AND activity_type='teams'",
                         (place["people"][uid][0]["user_email"],)).fetchone()

@@ -10,7 +10,7 @@ vi.mock('$app/stores', async () => {
     return { page: writable({ url: new URL('http://localhost/m/chat/dashboard?token=demo&resource_link_id=lab%20A%26B') }) };
 });
 
-const info = { is_owner: true, identify_chat_originator: true, chat_visibility_enabled: true,
+const info = { is_owner: true, can_manage: true, identify_chat_originator: true, chat_visibility_enabled: true,
     activity_name: 'Laboratory', org_name: 'School', owner_name: 'Teacher' };
 const stats = { assistants: [1, 2].map(id => ({
     id, name: 'Tutor ' + id, chat_count: 21, message_count: 21
@@ -98,7 +98,7 @@ it('loads each list once, keeps the activity intact and pages both independently
 
 it('does not request suppressed lists or offer a disabled control for changing an old activity', async () => {
     serve(route => route === 'info' ? feedback({ ...info,
-        identify_chat_originator: false, chat_visibility_enabled: false, is_owner: false }) : undefined);
+        identify_chat_originator: false, chat_visibility_enabled: false, is_owner: false, can_manage: false }) : undefined);
     render(Dashboard);
     await screen.findByText('Transcript review is disabled');
     expect(calls).toHaveLength(2);

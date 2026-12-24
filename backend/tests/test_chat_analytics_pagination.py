@@ -74,6 +74,16 @@ class ActivityPagination(unittest.TestCase):
         threshold = 1790000005
         self.assert_pages(7, [r[1] for r in self.expected if r[0] >= threshold], start_date=datetime.fromtimestamp(threshold))
 
+    def test_search_reads_the_messages_and_never_the_files_kept_with_them(self):
+        messages = {'q': {'content': 'Old question', 'files': [{'name': 'private-name.pdf'}]},
+                    'a': {'content': [{'type': 'text', 'text': 'Old answer'}, 'loose'], 'sources': [{'document': ['private body']}]},
+                    'odd': 'not a message'}
+        for cid, chat in (('imported', json.dumps({'history': {'messages': messages}})), ('damaged', '{')):
+            self.db.execute('INSERT INTO activity_chat_reports VALUES(?,?,?,?,?,?,25,1,NULL)', (cid, 'student', cid, 1, 1, chat))
+        self.db.commit()
+        found = lambda text: self.service.get_chats_for_assistant(25, search_content=text)['total']
+        self.assertEqual([found(t) for t in ('old QUESTION', 'Old answer', 'private-name', 'private body', 'loose')], [1, 1, 0, 0, 0])
+
     def test_internal_chats_beyond_one_hundred(self):
         self.seed(0, 151)
         for size in (20, 50, 100):

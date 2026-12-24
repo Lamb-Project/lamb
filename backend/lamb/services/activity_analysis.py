@@ -96,7 +96,7 @@ class AnalysisStore:
                                  'original_characters': len(content), 'provided_characters': min(len(content), allowance),
                                  'truncated': len(content) > allowance,
                                  **({'interrupted': True} if msg.get('interrupted') else {}),
-                                 **({'attachment_count': msg['attachment_count']} if msg.get('attachment_count') else {})})
+                                 **({k: msg[k] for k in ('attachment_count', 'attachment_types') if k in msg})})
                 remaining -= min(len(content), allowance)
             turns.append(message_count)
             source = summary.get('source', 'unknown')

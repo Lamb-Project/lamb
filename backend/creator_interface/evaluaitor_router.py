@@ -18,7 +18,9 @@ from fastapi.responses import JSONResponse, Response
 
 
 # Import business logic functions
+from lamb.creation_request import CreationRequest
 from lamb.evaluaitor import rubric_service
+from lamb.evaluaitor.rubric_database import RubricChanged
 from lamb.evaluaitor.ai_generator import generate_rubric_ai
 from creator_interface.request_data import invalid, read_object, text_fields
 from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_context
@@ -78,6 +80,7 @@ async def create_rubric(
         }
 
         # Call business logic function
+        creation = CreationRequest.read(request, creator_user, 'rubric.create', [title, description, metadata, scoringType, maxScore, criteria_data])
         result = rubric_service.create_rubric_logic(
             title=title,
             description=description,
@@ -86,7 +89,8 @@ async def create_rubric(
             scoring_type=scoringType,
             max_score=maxScore,
             user_email=creator_user['email'],
-            organization_id=creator_user.get('organization_id', 1)
+            organization_id=creator_user.get('organization_id', 1),
+            **({'creation': creation} if creation else {})
         )
         from lamb.teams.workspace import created
         created(getattr(request.state, "team_auth", None), (result.get("rubric") or {}).get("rubric_id"))
@@ -94,6 +98,8 @@ async def create_rubric(
 
     except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="Invalid criteria JSON")
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
@@ -252,11 +258,14 @@ async def update_rubric(
             criteria=criteria_data,
             scoring_type=scoringType,
             max_score=maxScore,
-            user_email=creator_user['email']
+            user_email=creator_user['email'],
+            expected_revision=submitted.get("revision", existing_rubric.get("revision")),
         )
 
         return result
 
+    except RubricChanged as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
     except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="Invalid criteria JSON")
     except ValueError as e:
@@ -378,15 +387,19 @@ async def duplicate_rubric(
     POST /creator/rubrics/{rubric_id}/duplicate
     """
     try:
+        creation = CreationRequest.read(request, creator_user, 'rubric.duplicate', rubric_id)
         result = rubric_service.duplicate_rubric_logic(
             rubric_id=rubric_id,
             user_email=creator_user['email'],
-            organization_id=creator_user.get('organization_id', 1)
+            organization_id=creator_user.get('organization_id', 1),
+            **({'creation': creation} if creation else {})
         )
         from lamb.teams.workspace import created
         created(getattr(request.state, "team_auth", None), (result.get("rubric") or {}).get("rubric_id"))
         return result
 
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -411,16 +424,21 @@ async def import_rubric(
         # Read file content
         content = await file.read()
 
+        import hashlib
+        creation = CreationRequest.read(request, creator_user, 'rubric.import', [file.filename, hashlib.sha256(content).hexdigest()])
         result = rubric_service.import_rubric_logic(
             file_content=content,
             filename=file.filename,
             user_email=creator_user['email'],
-            organization_id=creator_user.get('organization_id', 1)
+            organization_id=creator_user.get('organization_id', 1),
+            **({'creation': creation} if creation else {})
         )
         from lamb.teams.workspace import created
         created(getattr(request.state, "team_auth", None), (result.get("rubric") or {}).get("rubric_id"))
         return result
 
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
@@ -541,15 +559,17 @@ async def ai_generate_rubric(request: Request, auth: AuthContext = Depends(get_a
         if not prompt or not prompt.strip():
             invalid("prompt", "Provide instructions for generating the rubric.")
 
-        # Call AI generator directly
-        result = generate_rubric_ai(
-            user_prompt=prompt,
-            user_email=creator_user['email'],
-            language=language,
-            model=model
-        )
+        def generate():
+            return generate_rubric_ai(user_prompt=prompt, user_email=creator_user['email'],
+                                      language=language, model=model)
 
-        return result
+        creation = CreationRequest.read(request, creator_user, 'rubric.generate', [prompt, language, model])
+        if creation is None:
+            return generate()
+        from lamb.database_manager import LambDatabaseManager
+        from lamb.evaluaitor.drafts import generate_once
+        from starlette.concurrency import run_in_threadpool
+        return await run_in_threadpool(generate_once, LambDatabaseManager(), creation, generate)
 
     except HTTPException:
         raise

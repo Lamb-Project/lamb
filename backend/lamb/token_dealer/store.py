@@ -34,10 +34,12 @@ def needs_restoration(key):
     return bool(key and key['status'] == 'revoked' and key['status_reason'] == 'instructor')
 
 
-def _controls(raw_schedule, raw_models, override):
+def _controls(raw_schedule, raw_models, override, system_zone=None):
     """Parse once per class for the batch, then again before a gateway change."""
     try:
         schedule = json.loads(raw_schedule)
+        if system_zone:
+            schedule['timezone'] = system_zone
         minutes = schedule.pop('slot_minutes', None)
         if minutes is not None and (type(minutes) is not int or minutes <= 0):
             raise ValueError
@@ -121,7 +123,7 @@ class TokenDealerStore:
         activity = dict(row)
         if not activity.pop('available'):
             activity['status'] = 'unavailable'
-        activity.update(_controls(activity.pop('schedule_json'), activity.pop('models_json'), activity['override']))
+        activity.update(_controls(activity.pop('schedule_json'), activity.pop('models_json'), activity['override'], self._zone()))
         return activity
 
     def start_transition(self, obj, desired):
@@ -131,12 +133,15 @@ class TokenDealerStore:
                       "ON CONFLICT(object) DO UPDATE SET desired=excluded.desired, applied=NULL, applied_at=NULL",
                       (obj, desired))
 
-    @staticmethod
-    def _activity(row):
+    def _zone(self):
+        from lamb.system_time import zone_name
+        return zone_name(self.db) if self.require_lti else None
+
+    def _activity(self, row):
         if row is None:
             return None
         a = dict(row)
-        controls = _controls(a.pop('schedule_json'), a.pop('models_json'), a['override'])
+        controls = _controls(a.pop('schedule_json'), a.pop('models_json'), a['override'], self._zone())
         # The owner must still be able to repair an active class. Retain the
         # actual lifecycle status for management and allowance accounting.
         controls.pop('status', None)
@@ -157,7 +162,7 @@ class TokenDealerStore:
                             f"VALUES ({', '.join('?' for _ in cols)}, ?, ?)", [f[k] for k in cols] + [now, now])
             return cur.lastrowid
 
-    def update_activity(self, activity_id, *, sync_key_policy=False, repair_controls=False, **f):
+    def update_activity(self, activity_id, *, sync_key_policy=False, repair_controls=False, expected_models=None, **f):
         f = dict(f)
         if 'models' in f:
             f['models_json'] = json.dumps(f.pop('models'))
@@ -172,6 +177,12 @@ class TokenDealerStore:
                 # The form explicitly asks for hours again. Honour any
                 # manual closure, including one made while the owner saved.
                 changes.append("override = CASE WHEN override='open' THEN 'auto' ELSE override END")
+            if expected_models is not None:
+                c.execute('BEGIN IMMEDIATE')
+                row = c.execute(f"SELECT models_json FROM {self.tp}token_dealer_activities WHERE id=?",
+                                (activity_id,)).fetchone()
+                if not row or json.loads(row[0]) != expected_models:
+                    raise KeyChanged('The instructor changed models while the gateway was updating')
             c.execute(f"UPDATE {self.tp}token_dealer_activities SET {', '.join(changes)}, updated_at = ? "
                       f"WHERE id = ?", [f[k] for k in cols] + [int(time.time()), activity_id])
             if sync_key_policy:
@@ -231,6 +242,34 @@ class TokenDealerStore:
             return [self._activity(r) for r in c.execute(q + " ORDER BY id", args).fetchall()]
 
     # ── keys ───────────────────────────────────────────────────────────
+    def teacher_accounts(self, organization_id):
+        """One allowance per configuring LMS instructor in this organization.
+
+        Personal ownership identifies older links without a recorded setup actor.
+        Keep unlinked legacy and standalone accounts on their stored billing address.
+        """
+        p = self.tp
+        with closing(self._conn()) as c, c:
+            c.execute("BEGIN")
+            owners = {}
+            if self.require_lti:
+                owners = dict(c.execute(f"""SELECT a.resource_link_id, COALESCE(x.configured_by, u.identity_id)
+                    FROM {p}lti_activities a
+                    JOIN {p}lms_activities x ON x.activity_id=a.id AND x.organization_id=a.organization_id
+                    LEFT JOIN {p}lti_creators u ON u.creator_user_id=x.owner_id AND u.organization_id=x.organization_id
+                    WHERE a.organization_id=? AND a.activity_type='llm_access'""", (organization_id,)))
+            accounts = {}
+            for aid, link, email, kid, retired in c.execute(f"""
+                    SELECT a.id, a.resource_link_id, a.owner_email, k.id, k.revoked_at
+                    FROM {p}token_dealer_activities a LEFT JOIN {p}token_dealer_keys k
+                    ON k.activity_id=a.id AND k.organization_id=a.organization_id
+                    WHERE a.organization_id=?""", (organization_id,)):
+                owner = owners.get(link) or email.lower()
+                owners[aid] = owner
+                if kid is not None:
+                    accounts[aid, kid] = owner, retired
+            return owners, accounts
+
     def report_catalog(self, organization_id):
         """One read transaction for activity ownership, course identity and optional rates.
 
@@ -416,7 +455,7 @@ class TokenDealerStore:
         keys are closed cost nothing per cycle, however many accumulate."""
         q = (f"SELECT k.id, k.status, k.proxy_token, k.expires_at, k.organization_id, k.activity_id, k.lms_user_id, "
              f"CASE WHEN {self._active} THEN 'active' ELSE 'unavailable' END AS activity_status, "
-             f"a.override, a.schedule_json, a.total_tokens, a.slot_tokens, s.applied, "
+             f"a.override, a.owner_email, a.schedule_json, a.total_tokens, a.slot_tokens, s.applied, "
              f"old.activity_id IS NOT NULL AS has_history, p.desired AS policy_revision, "
              f"a.models_json "
              f"FROM {self.tp}token_dealer_keys k JOIN {self.tp}token_dealer_activities a ON a.id = k.activity_id "
@@ -426,16 +465,16 @@ class TokenDealerStore:
              f"LEFT JOIN {self.tp}token_dealer_sync_state p ON p.object='policy:' || k.id AND p.desired IS NOT p.applied "
              f"WHERE k.status IN ('active', 'blocked') AND COALESCE(k.status_reason,'') NOT LIKE 'revoking:%' "
              f"AND (({self._active}) OR s.applied IS NULL OR s.applied != 'closed') ORDER BY k.id")
-        controls, out = {}, []
+        controls, out, zone = {}, [], self._zone()
         with closing(self._conn()) as c:
             for r in c.execute(q):
                 aid = r['activity_id']
                 if aid not in controls:
-                    controls[aid] = _controls(r['schedule_json'], r['models_json'], r['override'])
+                    controls[aid] = _controls(r['schedule_json'], r['models_json'], r['override'], zone)
                 out.append({'key': {'id': r['id'], 'status': r['status'], 'proxy_token': r['proxy_token'],
                                      'expires_at': r['expires_at'], 'lms_user_id': r['lms_user_id'], 'has_history': r['has_history']},
                             'activity': {'id': aid, 'organization_id': r['organization_id'], 'status': r['activity_status'],
-                                         'override': r['override'], **controls[aid],
+                                         'override': r['override'], 'owner_email': r['owner_email'], **controls[aid],
                                          'slot_tokens': r['slot_tokens'], 'total_tokens': r['total_tokens']},
                             'policy_revision': r['policy_revision'], 'applied': r['applied']})
         return out

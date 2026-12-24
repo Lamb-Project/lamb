@@ -23,6 +23,8 @@
   // Local state
   let loading = $state(true);
   let saving = $state(false);
+  /** @type {string | undefined} */
+  let revision;
   /** @type {string|null} */
   let error = $state(null);
   /** @type {string|null} */
@@ -101,6 +103,7 @@
       if (request !== active) return;
       const data = editorRubric(row, rubricId);
       if (!data || request.signal.aborted) throw new Error('Invalid rubric response');
+      revision = row.revision;
       rubricStore.loadRubric(data);
     } catch {
       if (request === active) error = $locale ? $_('rubrics.editor.loadError') : 'Failed to load rubric';
@@ -137,6 +140,7 @@
       // Prepare full rubric data for API
       const fullRubricData = {
         ...rubricData,
+        revision,
         rubricId: rubricId,
         metadata: {
           ...rubricData.metadata,
@@ -150,12 +154,19 @@
       if (!saved || request.signal.aborted) throw new Error('Missing update confirmation');
 
       // This is the committed row. Another GET can fail, or return a later edit.
+      revision = row.revision;
       rubricStore.loadRubric(saved);
       isEditMode = false;
       successMessage = $locale ? $_('rubrics.editor.updated') : 'Rubric updated';
       dismiss = setTimeout(() => { successMessage = null; }, 3000);
-    } catch {
-      if (request === active) error = $locale ? $_('rubrics.editor.updateUnconfirmed')
+    } catch (reason) {
+      if (request !== active) return;
+      if (reason instanceof Error && 'status' in reason && reason.status === 409) {
+        error = $locale ? $_('rubrics.editor.saveConflict')
+          : 'Another edit was saved. Your changes are still here. Save a copy or reopen the latest version.';
+        return;
+      }
+      error = $locale ? $_('rubrics.editor.updateUnconfirmed')
         : 'Update unconfirmed. Your edits are still here. Check the saved rubric before trying again.';
     } finally {
       if (request === active) {
@@ -230,7 +241,7 @@
       window.location.assign(base + '/evaluaitor/' + encodeURIComponent(id));
     } catch {
       if (request === active) error = $locale ? $_('rubrics.editor.copyUnconfirmed')
-        : 'Check the rubric list before creating another copy.';
+        : 'Not saved yet. Try again.';
     } finally {
       if (request === active) {
         clearTimeout(expiry);

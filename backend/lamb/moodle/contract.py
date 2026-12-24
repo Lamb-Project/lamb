@@ -107,7 +107,7 @@ def command_specs():
                 click.Option(['--forum-id'], type=click.IntRange(min=1),
                              help='Choose the forum in the verified course for the live discussion check.'),
                 click.Option(['--discussion-page'],type=click.IntRange(min=0,max=9999),
-                             help='Optional zero-based page in creation order, as shown by Moodle news.'),
+                             help='Optional zero-based page in activity order, as shown by Moodle news.'),
             ])
             if key=='forum.reply':
                 parser.params.append(click.Option(['--discussion-id'],type=click.IntRange(min=1),
@@ -133,25 +133,11 @@ def command_specs():
     return result
 
 
-@lru_cache(maxsize=1)
-def cache_specs():
-    sections = click.Choice(['course', 'forums', 'assignments', 'enrolment', 'calendar'])
-    result = {}
-    for key, desc in (('sync', 'Refresh the private course cache'),
-                      ('cache.show', 'Read a private cache section with its sync time')):
-        parser = click.Command(key.split('.')[-1], params=[
-            click.Argument(['course_id'], type=click.IntRange(min=1)),
-            click.Option(['--section'], required=key == 'cache.show', type=sections),
-        ], help=desc, add_help_option=False)
-        result[key] = CommandSpec(key, desc, 'auto', parser)
-    return result
-
-
 def shell_specs():
     """The same Click metadata drives discovery and parsing. Filter by live access before displaying it."""
     from .document_contract import document_specs
     from .task_contract import task_specs
-    return {**command_specs(), **task_specs(), **document_specs(), **cache_specs()}
+    return {**command_specs(), **task_specs(), **document_specs()}
 
 
 def help_spec(tokens):
@@ -178,12 +164,6 @@ def prepare_moodle(command):
     document = parse_document(tokens)
     if document is not None:
         return document
-    if tokens[:2] == ['moodle', 'sync']:
-        spec = cache_specs()['sync']
-        return spec, spec.parse(tokens[2:])
-    if tokens[:3] == ['moodle', 'cache', 'show']:
-        spec = cache_specs()['cache.show']
-        return spec, spec.parse(tokens[3:])
     if len(tokens) < 3 or tokens[0] != 'moodle':
         raise ValueError('Use moodle GROUP COMMAND; consult the Moodle command reference')
     key = '.'.join(tokens[1:3])

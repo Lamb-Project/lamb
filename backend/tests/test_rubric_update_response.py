@@ -23,6 +23,17 @@ class RubricUpdateResponse(unittest.TestCase):
         self.assertEqual(response['rubric_data'],data)
         self.assertEqual(response,self.manager.get_rubric_by_id('rubric','owner@test'))
 
+    def test_two_tabs_and_a_lost_response(self):
+        from lamb.evaluaitor.rubric_database import RubricChanged
+        first = self.manager.get_rubric_by_id('rubric', 'owner@test')
+        save = lambda title: self.manager.update_rubric('rubric', {'title': title}, 'owner@test',
+                                                        expected_revision=first['revision'])
+        committed = save("New title")
+        self.assertEqual(save("New title"), committed)
+        with self.assertRaises(RubricChanged):
+            save("Stale tab")
+        self.assertEqual(self.manager.get_rubric_by_id('rubric', 'owner@test'), committed)
+
     def test_foreign_owner_cannot_update(self):
         with self.assertRaisesRegex(Exception,'access denied'):
             self.manager.update_rubric('rubric',{'title':'Unauthorized'},'foreign@test')

@@ -95,11 +95,11 @@ def test_a_guide_that_exists_is_still_read_first_and_is_not_an_unguided_attempt(
     a, _, shell = prepared(load_pack())
     attach_to_agent(a, rt.store)
 
-    first = asyncio.run(a._execute_tool(tool('lamb moodle sync 10')))
+    first = asyncio.run(a._execute_tool(tool('lamb moodle course get 10')))
     assert first['skill_loaded'] == 'moodle-triage' and not first['success']
     assert 'run the command again' in first['error']
     shell.execute.assert_not_awaited()
-    assert asyncio.run(a._execute_tool(tool('lamb moodle sync 10')))['success']
+    assert asyncio.run(a._execute_tool(tool('lamb moodle course get 10')))['success']
     assert unguided(a) == []
 
 
@@ -166,8 +166,9 @@ def test_the_model_is_told_it_may_explore_within_what_is_authorized(stores):
 
 
 def test_a_pack_builds_when_a_supported_command_has_no_guide():
-    validate_routing(PackWithout(is_moodle))
-    validate_routing(PackWithout(lambda key: key.startswith('assistant.')))
+    current = load_pack({'pack_line': 'beta', 'pack_dev_mode': True})
+    validate_routing(PackWithout(is_moodle, current))
+    validate_routing(PackWithout(lambda key: key.startswith('assistant.'), current))
 
 
 def test_help_lists_the_installed_commands_whatever_the_pack_covers():

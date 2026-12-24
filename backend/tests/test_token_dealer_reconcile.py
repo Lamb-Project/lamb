@@ -5,10 +5,12 @@ from threading import Event
 
 import pytest
 
+from lamb.token_dealer.ledger import UsageLedger
 from lamb.token_dealer.proxy_client import ProxyUnavailable
+from lamb.token_dealer.settings import Settings
 from lamb.token_dealer.store import TokenDealerStore
 from lamb.token_dealer.worker import Worker
-from tests.test_token_dealer import MONDAY_1600_MADRID as during, MONDAY_1700_MADRID as after
+from tests.test_token_dealer import MONDAY_1600_MADRID as during, MONDAY_1715_MADRID as after
 from tests.test_token_dealer import FakeProxy, WEEKLY, store, svc  # noqa: F401
 
 
@@ -109,7 +111,7 @@ def test_quiet_worker_uses_the_batch_snapshot_only(svc, monkeypatch):
     assert proxy.calls == []
 
 
-def _separate_worker(db, started, release, interrupt):
+def _separate_worker(db, usage, started, release, interrupt):
     proxy = FakeProxy()
 
     def before_ack(token):
@@ -119,7 +121,7 @@ def _separate_worker(db, started, release, interrupt):
             raise SystemExit(0)  # Simulate a restart between sending and recording an open.
 
     proxy.unblock_key = before_ack
-    worker = Worker(TokenDealerStore(db), None, None, lambda org: proxy)
+    worker = Worker(TokenDealerStore(db), UsageLedger(usage), lambda org: Settings(enabled=True, models=['m']), lambda org: proxy)
     assert worker.reconcile(during)['opened'] == 1
 
 
@@ -135,7 +137,7 @@ def test_web_and_separate_worker_agree_after_gateway_request(svc, monkeypatch, i
         saved.set()
 
     monkeypatch.setattr(service.store, 'set_key_status', record)
-    process = context.Process(target=_separate_worker, args=(service.store.db, started, release, interrupt))
+    process = context.Process(target=_separate_worker, args=(service.store.db, service.ledger.path, started, release, interrupt))
     process.start()
     try:
         assert started.wait(15)
@@ -192,8 +194,13 @@ def test_rotation_keeps_a_retired_key_closed_when_deletion_needs_retry(svc, monk
     assert proxy.names().index('unblock_key') < proxy.names().index('block_key')
     assert [row['id'] for row in service.store.pending_deletions()] == [kid]
     proxy.fail.clear()
+    proxy.calls.clear()
     assert not worker.reconcile(during)['errors']
-    assert proxy.names()[-1] == 'delete_keys'
+    assert proxy.names()[0] == 'delete_keys'
+    # The replacement key records its remaining allowance once, and then nothing is left to send.
+    proxy.calls.clear()
+    assert not worker.reconcile(during)['errors']
+    assert proxy.calls == []
     assert service.store.get_sync_state(f'key:{kid}')['applied'] == 'deleted'
 
 

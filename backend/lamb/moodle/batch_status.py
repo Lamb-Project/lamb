@@ -60,10 +60,12 @@ def _file(storage, ticket, identity, index):
     if state not in ACTIONS and state != 'completed':
         state = 'unreadable'
     row = {'path':expected['path'], 'status':state, 'import_id':import_id, 'result':result}
+    if state == 'failed' and receipt and receipt.get('refused_before_upload'):
+        row['can_retry'] = True
     if state == 'outcome_unknown' and import_id:
         row['reconcile_command'] = 'moodle import reconcile ' + import_id
     if state in ACTIONS:
-        row['action'] = ACTIONS[state]
+        row['action'] = 'Use the batch retry command after correcting the refusal.' if row.get('can_retry') else ACTIONS[state]
         row['reason'] = (result or {}).get('job_status') or state
     return row
 
@@ -108,11 +110,16 @@ def status(runtime, ticket):
               **({'kb_creation':creation} if creation else {}),
               'files':files, 'counts':counts, 'skipped':review['skipped'],
               'next_command':'moodle folder finish ' + review['review_id'] if can_continue else None}
+    from .batch_worker import stop_path
+    if can_continue and stop_path(storage, review['review_id']).exists():
+        result['stopped'] = True
     if ticket.get('key') == 'import.course':
         result['duplicate_count'] = sum(bool(row.get('duplicate')) for row in files)
     if creation and creation['status'] != 'completed':
         for row in files:
             row['action'] = creation.get('note', 'Inspect the destination before continuing.')
+    if any(row.get('can_retry') for row in files):
+        result['retry_command'] = 'moodle folder retry ' + review['review_id']
     if 'outcome_unknown' in states:
         result['reconcile_command'] = 'moodle folder reconcile ' + review['review_id']
     if outcome == 'reconciliation_needed' and (ticket.get('kb_creation') or {}).get('status') == 'outcome_unknown':

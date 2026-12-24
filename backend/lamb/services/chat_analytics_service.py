@@ -11,7 +11,7 @@ from typing import NamedTuple
 from lamb import teacher_access
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
-from lamb.native_chat import file_counts, transcript
+from lamb.native_chat import attachment_types, transcript
 
 logger = get_logger(__name__, component="SERVICE")
 
@@ -57,9 +57,7 @@ class ChatAnalyticsService:
             AND a.organization_id=? AND a.status='active'"""
         if whole_assistant:
             return condition + ")", (self.reviewer[0],)
-        return condition + f"""
-            AND (a.owner_email=? OR EXISTS (SELECT 1 FROM {p}activity_instructors i
-                WHERE i.activity_id=a.id AND i.creator_user_id=? AND i.verified_at>?)))""", tuple(self.reviewer)
+        return condition + f" AND {teacher_access.teaching_filter(p)})", (*self.reviewer, self.reviewer[2])
 
     def _sources(self, assistant_id, *, aggregate=False):
         """One set of authorized predicates for every projection and saved reference."""
@@ -150,8 +148,15 @@ class ChatAnalyticsService:
                 # A legacy user filter must never expand into the whole transcript set.
                 condition += " AND 0"
             if search_content:
-                condition += " AND c.chat LIKE ?"
-                args += (f"%{search_content}%",)
+                # Search what the reader can see, never file names or contents kept with an imported message.
+                condition += """ AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(c.chat) THEN c.chat END,
+                    '$.history.messages') m WHERE CASE WHEN m.type='object' THEN
+                      CASE json_type(m.value,'$.content')
+                        WHEN 'text' THEN json_extract(m.value,'$.content') LIKE ?
+                        WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(m.value,'$.content') part
+                          WHERE CASE WHEN part.type='object' THEN json_extract(part.value,'$.text') LIKE ? END)
+                      END END)"""
+                args += (f"%{search_content}%",) * 2
             actor = spec.actor if aggregate else "NULL"
             pieces.append(f"""SELECT c.id, {spec.title} AS title, c.created_at, c.updated_at, c.chat,
                                {actor} AS actor, '{name}' AS source FROM {spec.table} WHERE {condition}""")
@@ -194,9 +199,9 @@ class ChatAnalyticsService:
         if len(matches) != 1:
             return None
         origin, (title, created, updated, raw) = matches[0]
-        counts = file_counts(self._execute_query, self.lamb_db.table_prefix, chat_id) if origin == "activity" else None
+        attachments = attachment_types(self._execute_query, self.lamb_db.table_prefix, chat_id) if origin == "activity" else None
         try:
-            messages = transcript(json.loads(raw or "{}"), counts=counts, iso=True)
+            messages = transcript(json.loads(raw or "{}"), attachments=attachments, iso=True)
         except (ValueError, TypeError):
             logger.warning("Unable to parse stored conversation")
             return None

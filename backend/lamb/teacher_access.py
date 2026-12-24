@@ -14,6 +14,15 @@ def cutoff(now=None) -> int:
     return int(now or time.time()) - READ_DAYS * 86400
 
 
+def teaching_filter(p):
+    """The activity owner or a recent teacher, unless the LMS changed their role."""
+    return f"""(a.owner_email=? OR EXISTS (SELECT 1 FROM {p}activity_instructors i
+        WHERE i.activity_id=a.id AND i.creator_user_id=? AND i.verified_at>?))
+        AND NOT EXISTS (SELECT 1 FROM {p}lms_instructors t
+            JOIN {p}lti_creators u ON u.identity_id=t.identity_id AND u.origin_id=t.origin_id
+            WHERE t.activity_id=a.id AND u.creator_user_id=? AND t.active=0)"""
+
+
 def teaches(db, auth, assistant_id: int) -> bool:
     """Whether this Creator user teaches an active activity that uses the assistant."""
     p = db.table_prefix
@@ -26,10 +35,9 @@ def teaches(db, auth, assistant_id: int) -> bool:
             WHERE a.organization_id=? AND a.status='active'
               AND (EXISTS (SELECT 1 FROM {p}lti_activity_assistants b WHERE b.activity_id=a.id AND b.assistant_id=?)
                    OR EXISTS (SELECT 1 FROM {p}activity_chat_reports r WHERE r.activity_id=a.id AND r.assistant_id=?))
-              AND (a.owner_email=? OR EXISTS (SELECT 1 FROM {p}activity_instructors i
-                   WHERE i.activity_id=a.id AND i.creator_user_id=? AND i.verified_at>?))
+              AND {teaching_filter(p)}
             LIMIT 1""", (organization, assistant_id, assistant_id, user.get("email") or user.get("user_email") or "",
-                         user["id"], cutoff())).fetchone()
+                         user["id"], cutoff(), user["id"])).fetchone()
     return row is not None
 
 

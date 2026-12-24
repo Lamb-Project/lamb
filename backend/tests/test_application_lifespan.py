@@ -21,7 +21,7 @@ def school(tmp_path, monkeypatch):
     runner = Mock()
     monkeypatch.setattr(main, "LambDatabaseManager", Mock(return_value=db))
     monkeypatch.setattr(private_storage, "data_root", lambda: tmp_path)
-    monkeypatch.setattr(storage, "migrate_legacy_cache", Mock())
+    monkeypatch.setattr(storage, "remove_retired_course_copies", Mock())
     monkeypatch.setattr(migrations, "MigrationRunner", Mock(return_value=runner))
     monkeypatch.setattr(frontend, "get_mailbox", Mock())
     monkeypatch.setattr(main, "discover_modules", Mock())
@@ -31,7 +31,7 @@ def school(tmp_path, monkeypatch):
     monkeypatch.setattr(assessment, "ensure_mod_file_eval_student_name_column", Mock())
     monkeypatch.setattr(creator, "_news_refresh_task", None)
     monkeypatch.setattr(creator, "refresh_news_cache_background", AsyncMock())
-    monkeypatch.setattr(storage_lifecycle, "cleanup_loop", lambda root: asyncio.Event().wait())
+    monkeypatch.setattr(storage_lifecycle, "cleanup_loop", lambda root, db: asyncio.Event().wait())
     monkeypatch.setenv("DB_MAINTENANCE_ENABLED", "true")
     monkeypatch.setenv("DB_CHECKPOINT_CRON", "*/30")
     for name in ("DB_OPTIMIZE_HOUR", "DB_OPTIMIZE_MINUTE", "DB_VACUUM_DAY",

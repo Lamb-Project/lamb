@@ -942,10 +942,15 @@ def check_new_rubric(title, options):
                        form['scoringType'], float(form['maxScore']))
 
 
+def creation_headers():
+    from uuid import uuid4
+    return {'Idempotency-Key': str(uuid4())}
+
+
 @register("rubric.create")
 async def rubric_create(ctx, args, kwargs):
     """Create rubric: rubric create TITLE --criteria JSON [--description TEXT] [--max-score N]. Server validates levels and weights. Use @step.id for --rubric-id."""
-    result = await ctx.http.post('/creator/rubrics', data=_rubric_form({}, {**kwargs, 'title': args[0]}))
+    result = await ctx.http.post('/creator/rubrics', headers=creation_headers(), data=_rubric_form({}, {**kwargs, 'title': args[0]}))
     # Keep Creator's response intact. Plans must bind the public UUID, never the
     # numeric database row or the title-derived rubricId inside rubric_data.
     if isinstance(result, dict) and result.get('success') is True:
@@ -961,7 +966,10 @@ async def rubric_update(ctx, args, kwargs):
     """Edit rubric: rubric update ID [--title TEXT] [--criteria JSON]. Unspecified fields and criteria are preserved."""
     if not set(kwargs) - {'o', 'output'}: raise ValueError('Provide at least one rubric field to update')
     current = await ctx.http.get(f'/creator/rubrics/{args[0]}')
-    return await ctx.http.put(f'/creator/rubrics/{args[0]}', data=_rubric_form(current, kwargs))
+    form = _rubric_form(current, kwargs)
+    if current.get("revision"):
+        form["revision"] = current["revision"]
+    return await ctx.http.put(f'/creator/rubrics/{args[0]}', data=form)
 
 
 @register("kb.jobs")
@@ -1151,7 +1159,7 @@ async def rubric_share(ctx, args, kwargs):
 @register("rubric.duplicate")
 async def rubric_duplicate(ctx, args, kwargs):
     """Duplicate an accessible rubric: rubric duplicate ID."""
-    return _unwrap(await ctx.http.post(f'/creator/rubrics/{args[0]}/duplicate'))
+    return _unwrap(await ctx.http.post(f'/creator/rubrics/{args[0]}/duplicate', headers=creation_headers()))
 
 
 @register("rubric.generate")
@@ -1160,7 +1168,7 @@ async def rubric_generate(ctx, args, kwargs):
     body = {'prompt': args[0], 'language': kwargs.get('language', kwargs.get('lang', 'en'))}
     if body['language'] not in {'en', 'es', 'ca', 'eu'}: raise ValueError('Unsupported language')
     if kwargs.get('model', kwargs.get('m')): body['model'] = kwargs.get('model', kwargs.get('m'))
-    data = _unwrap(await ctx.http.post('/creator/rubrics/ai-generate', json=body))
+    data = _unwrap(await ctx.http.post('/creator/rubrics/ai-generate', headers=creation_headers(), json=body))
     if not isinstance(data, dict) or not data.get('success'): raise ValueError(data.get('error', 'Rubric generation failed') if isinstance(data, dict) else 'Invalid generation response')
     return data.get('rubric', {})
 

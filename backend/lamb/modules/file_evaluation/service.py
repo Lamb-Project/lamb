@@ -11,6 +11,7 @@ import time as _time
 import json
 from typing import Optional, Dict, Any, List
 from lamb.database_manager import LambDatabaseManager
+from lamb.system_time import zone_name
 from . import submission_policy as policy
 from lamb.logging_config import get_logger
 from . import learners
@@ -83,18 +84,18 @@ class FileEvalService:
         finally:
             conn.close()
 
-    def submission_limit(self, activity_id, conn=None, size=0):
+    def submission_limit(self, activity_id, conn=None, size=0, *, started_at=None):
         """Check the current activity before reading a PDF and again under the write lock."""
         if conn is None:
             from contextlib import closing
             with closing(self.db.get_connection()) as reader:
                 reader.row_factory = _dict_factory
-                return self.submission_limit(activity_id, reader, size)
+                return self.submission_limit(activity_id, reader, size, started_at=started_at)
         tbl = f"{self.db.table_prefix}lti_activities"
         row = conn.execute(f"SELECT setup_config FROM {tbl} WHERE id=? AND status='active'", (activity_id,)).fetchone()
         if not row:
             raise ValueError("Activity not found")
-        return policy.check(conn, self.db.table_prefix, activity_id, _parse_setup_config(row), size)
+        return policy.check(conn, self.db.table_prefix, activity_id, _parse_setup_config(row), size, started_at=started_at)
 
     def get_activity_info(self, activity_id: int) -> Dict[str, Any]:
         """Return activity info including description, deadline, course, owner, and org.
@@ -140,10 +141,15 @@ class FileEvalService:
 
             owner_display = row.get("owner_name") or row.get("owner_email") or ""
 
+            status = policy.state(cfg)
+            deadline = cfg.get("deadline")
+            if not status["deadline_needs_review"]:
+                deadline = policy.validate_deadline(deadline)
             return {
                 "description": cfg.get("description"),
-                "deadline": cfg.get("deadline"),
-                **policy.state(cfg),
+                "deadline": deadline,
+                "timezone": zone_name(self.db),
+                **status,
                 "upload_limit_bytes": policy.limit_bytes(conn, self.db.table_prefix, activity_id),
                 "course_name": row.get("context_title") or "",
                 "context_title": row.get("context_title") or "",
@@ -167,7 +173,13 @@ class FileEvalService:
         lis_result_sourcedid: Optional[str] = None,
         student_note: Optional[str] = None,
         student_name: Optional[str] = None,
+        *,
+        started_at: Optional[float] = None,
+        creation=None,
+        previous=None,
     ) -> Dict[str, Any]:
+        if started_at is None:
+            started_at = policy.now()
         conn = self.db.get_connection()
         if not conn:
             raise RuntimeError("No DB connection")
@@ -178,17 +190,24 @@ class FileEvalService:
         try:
             conn.row_factory = _dict_factory
             tbl = f"{self.db.table_prefix}lti_activities"
-            self.submission_limit(activity_id, conn, len(file_bytes))
+            self.submission_limit(activity_id, conn, len(file_bytes), started_at=started_at)
             # Stage durably before taking the shared SQLite write lock.
             stored = FileStorageService.save_submission_file(
                 activity_id=activity_id, submission_id=fs_id,
                 file_name=file_name, file_bytes=file_bytes,
             )
-            conn.execute("BEGIN IMMEDIATE")
+            replay = None
+            if creation:
+                cur = conn.cursor()
+                cur.row_factory = None
+                replay = creation.begin(cur, self.db.table_prefix)
+            else:
+                conn.execute("BEGIN IMMEDIATE")
             activity = conn.execute(f"SELECT * FROM {tbl} WHERE id=? AND status='active'", (activity_id,)).fetchone()
             if not activity:
                 raise ValueError("Activity not found")
-            policy.check(conn, self.db.table_prefix, activity_id, _parse_setup_config(activity), len(file_bytes))
+            policy.check(conn, self.db.table_prefix, activity_id, _parse_setup_config(activity),
+                         len(file_bytes), started_at=started_at)
             lis_result_sourcedid, display_name = learners.current_details(
                 conn, activity_id, student_id, lis_result_sourcedid, _norm_student_name(student_name)
             )
@@ -196,6 +215,13 @@ class FileEvalService:
                 "SELECT * FROM mod_file_eval_student_submissions WHERE student_id=? AND activity_id=?",
                 (student_id, activity_id),
             ).fetchone()
+            current = existing["file_submission_id"] if existing else "none"
+            if replay:
+                if not existing or current != replay:
+                    raise ValueError("This upload has been replaced. Reopen the submission.")
+                return self._build_submission_view(conn, current, existing["id"])
+            if previous is not None and previous != current:
+                raise ValueError("A different submission was saved. Reopen it before replacing it.")
             if existing:
                 ss_id = existing["id"]
                 old = conn.execute(
@@ -216,7 +242,7 @@ class FileEvalService:
                     group_code = self._generate_group_code(conn)
                     group_name = self._generate_group_display_name(conn, activity_id, cfg.get("language", "en"))
                     maximum = cfg.get("max_group_size") or 1
-            now = _now()
+            now = int(started_at)
             conn.execute(
                 """INSERT INTO mod_file_eval_submissions
                    (id, activity_id, file_name, file_path, file_size, file_type,
@@ -234,6 +260,8 @@ class FileEvalService:
                        VALUES (?,?,?,?,?,?,?)""",
                     (ss_id, fs_id, student_id, activity_id, lis_result_sourcedid, now, display_name),
                 )
+            if creation:
+                creation.record(conn, self.db.table_prefix, fs_id)
             view = self._build_submission_view(conn, fs_id, ss_id)
             conn.commit()
             committed = True
@@ -304,7 +332,7 @@ class FileEvalService:
 
     # ── Queries ───────────────────────────────────────────────────────────
 
-    def get_student_submission(self, activity_id: int, student_id: str) -> Optional[Dict[str, Any]]:
+    def get_student_submission(self, activity_id: int, student_id: str, *, receipt=None) -> Optional[Dict[str, Any]]:
         conn = self.db.get_connection()
         if not conn:
             return None
@@ -316,6 +344,10 @@ class FileEvalService:
                 (activity_id, student_id),
             ).fetchone()
             if not ss:
+                return None
+            if receipt and not conn.execute(f"""SELECT 1 FROM {self.db.table_prefix}creation_requests
+                    WHERE owner=? AND operation=? AND request_id=? AND resource_id=? AND expires_at>?""",
+                    (*receipt.identity, ss["file_submission_id"], _now())).fetchone():
                 return None
             return self._build_submission_view(conn, ss["file_submission_id"], ss["id"])
         finally:

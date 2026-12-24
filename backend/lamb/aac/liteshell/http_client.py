@@ -48,6 +48,9 @@ class AsyncLambClient:
             )
         return self._client
 
+    def for_worker(self):
+        return AsyncLambClient(self._token)
+
     async def close(self):
         if self._client:
             await self._client.aclose()
@@ -71,6 +74,14 @@ class AsyncLambClient:
     async def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         client = await self._get_client()
         try:
+            if method == 'POST' and kwargs.get('headers', {}).get('Idempotency-Key'):
+                try:
+                    first = await client.request(method, path, **kwargs)
+                except httpx.TransportError:
+                    pass
+                else:
+                    if first.status_code < 500:
+                        return self._handle_response(first)
             resp = await client.request(method, path, **kwargs)
         except httpx.TimeoutException as exc:
             raise ValueError(f"Request timed out: {exc}") from exc

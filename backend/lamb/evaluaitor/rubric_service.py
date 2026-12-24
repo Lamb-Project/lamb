@@ -118,7 +118,7 @@ def create_rubric_logic(
     scoring_type: str,
     max_score: float,
     user_email: str,
-    organization_id: int
+    organization_id: int, *, creation=None
 ) -> Dict[str, Any]:
     """
     Create a new rubric
@@ -146,6 +146,7 @@ def create_rubric_logic(
 
         # Create rubric
         result = db_manager.create_rubric(
+            **({'creation': creation} if creation else {}),
             rubric_data=full_rubric_data,
             owner_email=user_email,
             organization_id=organization_id
@@ -169,7 +170,8 @@ def update_rubric_logic(
     criteria: List[Dict[str, Any]],
     scoring_type: str,
     max_score: float,
-    user_email: str
+    user_email: str,
+    expected_revision: str | None = None,
 ) -> Dict[str, Any]:
     """
     Update an existing rubric
@@ -219,7 +221,8 @@ def update_rubric_logic(
         result = db_manager.update_rubric(
             rubric_id=rubric_id,
             rubric_data=full_rubric_data,
-            owner_email=user_email
+            owner_email=user_email,
+            expected_revision=expected_revision,
         )
 
         return result
@@ -356,7 +359,7 @@ def delete_rubric_logic(rubric_id: str, user_email: str) -> bool:
         raise
 
 
-def duplicate_rubric_logic(rubric_id: str, user_email: str, organization_id: int) -> Dict[str, Any]:
+def duplicate_rubric_logic(rubric_id: str, user_email: str, organization_id: int, *, creation=None) -> Dict[str, Any]:
     """
     Duplicate a rubric as template
     
@@ -381,6 +384,7 @@ def duplicate_rubric_logic(rubric_id: str, user_email: str, organization_id: int
 
         # Create duplicate
         new_rubric = db_manager.duplicate_rubric(
+            **({'creation': creation} if creation else {}),
             rubric_id=rubric_id,
             new_owner_email=user_email
         )
@@ -448,7 +452,7 @@ def import_rubric_logic(
     file_content: bytes,
     filename: str,
     user_email: str,
-    organization_id: int
+    organization_id: int, *, creation=None
 ) -> Dict[str, Any]:
     """
     Import rubric from JSON file
@@ -489,6 +493,7 @@ def import_rubric_logic(
         # Create rubric (private by default)
         db_manager = RubricDatabaseManager()
         result = db_manager.create_rubric(
+            **({'creation': creation} if creation else {}),
             rubric_data=rubric_data,
             owner_email=user_email,
             organization_id=organization_id,

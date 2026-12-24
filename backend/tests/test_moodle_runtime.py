@@ -54,12 +54,7 @@ def test_mid_request_disconnect_withholds_result(stores):
     assert not asyncio.run(shell.execute('moodle enrol my-courses')).success
 
 
-def test_cache_commands_parse_and_have_read_policy():
-    key,_,params,_=prepare_command('moodle sync 10 --section forums')
-    assert key=='moodle.sync' and params=={'course_id':10,'section':'forums'}
-    assert ActionAuthorizer().check(key)=='auto'
-    key,_,params,_=prepare_command('moodle cache show 10 --section forums')
-    assert key=='moodle.cache.show' and params['course_id']==10
+def test_forum_reply_requires_approval():
     assert ActionAuthorizer().check('moodle.forum.reply')=='ask'
 
 
@@ -69,7 +64,7 @@ def test_dynamic_capability_is_appended_only_when_changed(stores):
     rt=runtime(stores)
     agent=SimpleNamespace(shell=SimpleNamespace(allowed_commands={'assistant.get'}),skill_state={},conversation=[],model='fixture-driver')
     attach_to_agent(agent,rt.store)
-    assert 'moodle.sync' in agent.shell.allowed_commands
+    assert 'moodle.course.get' in agent.shell.allowed_commands
     assert 'moodle.forum.reply' not in agent.shell.allowed_commands
     first=list(agent.conversation)
     attach_to_agent(agent,rt.store)

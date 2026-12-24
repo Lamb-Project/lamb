@@ -3,7 +3,7 @@
 import json
 import time
 from lamb.database_manager import LambDatabaseManager
-from lamb.native_chat import file_counts, transcript
+from lamb.native_chat import attachment_types, transcript
 from lamb.modules.chat.student import database
 
 
@@ -118,8 +118,8 @@ class ChatModuleService:
                 if pages:
                     row["assigned_pages"] = pages
             if cid is not None and rows:
-                counts = file_counts(db.execute, p, cid)
-                rows[0]["messages"] = transcript(json.loads(rows[0].pop("chat")), counts=counts)
+                attachments = attachment_types(db.execute, p, cid)
+                rows[0]["messages"] = transcript(json.loads(rows[0].pop("chat")), attachments=attachments)
         return rows, total
 
     def get_dashboard_chats(self, activity, assistant_id=None, page=1, per_page=20):

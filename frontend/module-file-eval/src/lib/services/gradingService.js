@@ -1,3 +1,4 @@
+import { downloadName } from './downloadName.js';
 import { apiDownload, apiFetch } from './api.js';
 
 /**
@@ -89,9 +90,7 @@ export async function downloadSubmission(fileSubmissionId, fileName) {
 	const blob = await res.blob();
 	const a = document.createElement('a');
 	a.href = URL.createObjectURL(blob);
-	const cd = res.headers.get('content-disposition') || '';
-	const match = cd.match(/filename="?([^"]+)"?/);
-	a.download = match ? match[1] : fileName || 'download';
+	a.download = downloadName(res.headers.get('content-disposition'), fileName);
 	a.click();
 	URL.revokeObjectURL(a.href);
 }
@@ -102,7 +101,7 @@ export async function downloadSubmission(fileSubmissionId, fileName) {
  * @param {Object} config
  * @param {string} [config.description]
  * @param {import('./assessment').AssignmentPlacement} [config.assignment_to_evaluator]
- * @param {number|null} [config.deadline] Unix timestamp in seconds, null clears it
+ * @param {number|string|null} [config.deadline] Unix seconds or system wall time, null clears it
  */
 export async function updateActivityConfig(activityId, config) {
 	return apiFetch(`/activities/${activityId}/setup-config`, {

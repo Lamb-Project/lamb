@@ -20,7 +20,7 @@
         <span class="badge {{ 'open' if state.open else 'closed' }}">
             {{ 'Open' if state.open else 'Closed' }}{% if state.next_change %} · {{ 'closes' if state.open else 'opens' }} {{ state.next_change }} ({{ state.timezone }}){% endif %}
         </span>
-        {% if activity_context.is_owner and not a.invalid_controls %}<form method="POST" action="override">
+        {% if not a.invalid_controls %}<form method="POST" action="override">
             <input type="hidden" name="token" value="{{ token }}">
             {% for v, label in [('auto', 'Follow timetable'), ('open', 'Open now'), ('closed', 'Close now')] %}
             <button name="override" value="{{ v }}" class="{{ 'chosen' if a.override == v else '' }}" aria-pressed="{{ 'true' if a.override == v else 'false' }}">{{ label }}</button>
@@ -65,18 +65,24 @@
         </form>
         <p class="hint">Failed includes provider and model errors. Counts usually arrive within {{ usage_delay }} seconds and can take longer during an outage.</p>
     </section>
-    {% if activity_context.is_owner %}<details>
+    <details>
         <summary>Change limits and timetable</summary>
-        {% if next_minutes != slot_minutes %}
-        <p role="status">This activity still uses {{ slot_minutes }}-minute slots.
-            Saving will switch it to the organization's current {{ next_minutes }}-minute slots. Check your timetable first.</p>
-        {% endif %}
         <form method="POST" action="configure">
+            {% if next_minutes != slot_minutes %}
+            <label><input type="checkbox" name="use_interval" value="{{ next_minutes }}">
+                Change the allowance interval from {{ slot_minutes }} to {{ next_minutes }} minutes
+                (the current organization default). Check the times below before changing it.</label>
+            {% endif %}
             <input type="hidden" name="token" value="{{ token }}">
             <div>Models: {% for m in models %}<label><input type="checkbox" name="models" value="{{ m }}" {% if m in a.models %}checked{% endif %}> {{ m }}</label>{% endfor %}</div>
             <label><input type="radio" name="mode" value="always" required {% if not a.invalid_controls and a.schedule.mode != 'weekly' %}checked{% endif %}> Open all the time</label>
             <label><input type="radio" name="mode" value="weekly" {% if a.schedule.mode == 'weekly' %}checked{% endif %}> Open during weekly windows</label>
-            <p>Choose the days for each window and enter times in {{ next_minutes }}-minute steps. Use the course time zone below.</p>
+            <p>Choose the days for each window and enter times in {{ slot_minutes }}-minute steps. Times use the system time zone shown below.</p>
+            <p>Saving weekly hours allows access {{ margin_minutes }} minutes before and after each window.
+                Token allowances still reset at their usual times.</p>
+            {% if a.schedule.mode == 'weekly' and a.schedule.get('margin_minutes', 0) != margin_minutes %}
+                <p>Current access margin is {{ a.schedule.get('margin_minutes', 0) }} minutes.</p>
+            {% endif %}
             {% set existing = a.schedule.weekly or [] %}
             {% for w in (existing or [{}]) + [{}] %}
             {% set suffix = '_' ~ loop.index0 if loop.index0 else '' %}
@@ -85,8 +91,8 @@
             <fieldset>
                 <legend>Window {{ loop.index }}</legend>
                 <div>
-                    <label>Start <input type="time" name="start{{ suffix }}" min="00:00" step="{{ next_minutes * 60 }}" value="{{ w.start or ('' if extra else '15:00') }}"></label>
-                    <label>End <input type="time" name="end{{ suffix }}" min="00:00" step="{{ next_minutes * 60 }}" value="{{ w.end or ('' if extra else '17:00') }}"></label>
+                    <label>Start <input type="time" name="start{{ suffix }}" min="00:00" step="{{ slot_minutes * 60 if next_minutes == slot_minutes else 60 }}" value="{{ w.start or ('' if extra else '15:00') }}"></label>
+                    <label>End <input type="time" name="end{{ suffix }}" min="00:00" step="{{ slot_minutes * 60 if next_minutes == slot_minutes else 60 }}" value="{{ w.end or ('' if extra else '17:00') }}"></label>
                 </div>
                 <div>{% for i, d in days %}<label><input type="checkbox" name="days{{ suffix }}" value="{{ i }}" {% if i in (w.days or []) %}checked{% endif %}> {{ d }}</label>{% endfor %}</div>
                 {% if not extra and existing|length > 1 %}
@@ -98,17 +104,17 @@
             <div>
                 <label>From <input type="date" name="from" value="{{ a.schedule.get('from', '') }}"></label>
                 <label>Until <input type="date" name="until" value="{{ a.schedule.get('until', '') }}"></label>
-                <label>Time zone <input type="text" name="timezone" value="{{ a.schedule.timezone }}"{% if a.invalid_controls %} required{% endif %}></label>
+                <span>System time zone {{ system_zone }}</span>
             </div>
             <div>
-                <label>Pool <input type="number" name="pool_tokens" min="1" value="{{ a.pool_tokens or '' }}"></label>
-                <label>Per student, {{ next_minutes }} min <input type="number" name="slot_tokens" min="1" value="{{ a.slot_tokens or '' }}"></label>
-                <label>Per student, total <input type="number" name="total_tokens" min="1" value="{{ a.total_tokens or '' }}"></label>
+                <label>Whole activity (0 for unlimited) <input type="number" name="pool_tokens" min="0" value="{{ a.pool_tokens or 0 }}"></label>
+                <label>Per student, per interval <input type="number" name="slot_tokens" required min="1" value="{{ a.slot_tokens or '' }}"></label>
+                <label>Per student, total <input type="number" name="total_tokens" required min="1" value="{{ a.total_tokens or '' }}"></label>
             </div>
-            <p class="hint">Changes apply when the gateway confirms them. Policy of this organization: {{ policy }}.</p>
+            <p class="hint">Changes apply when the gateway confirms them.</p>
             <button>Save</button>
         </form>
-    </details>{% endif %}
+    </details>
     {% if not details %}
     <form method="POST" action="students">
         <input type="hidden" name="token" value="{{ token }}">

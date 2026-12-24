@@ -48,7 +48,7 @@ class AIRubricGenerator:
         if not self.api_key:
             raise ValueError("OpenAI API key not configured for organization")
         
-        self.client = OpenAI(api_key=self.api_key, base_url=self.base_url)
+        self.client = OpenAI(api_key=self.api_key, base_url=self.base_url, max_retries=0)
         
         logger.info(f"AI Rubric Generator initialized for {user_email} with model {self.default_model}")
     
@@ -453,7 +453,8 @@ Respond with ONLY the JSON object for the user's request. No markdown, no explan
         return prompt
     
     
-    def _generate_markdown(self, rubric_data: Dict[str, Any]) -> str:
+    @staticmethod
+    def _generate_markdown(rubric_data: Dict[str, Any]) -> str:
         """
         Generate markdown representation of rubric.
         

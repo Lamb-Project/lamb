@@ -1,26 +1,13 @@
-"""Organization settings for token-dealer, read from the organization's config JSON under
-"token_dealer". The organization admin chooses the policy; teachers work inside it.
-
-    "token_dealer": {
-      "enabled": true,
-      "proxy_url": "http://litellm:4000",          # admin API, internal
-      "proxy_admin_key": "sk-...",                  # never shown to creators or students
-      "public_url": "https://llm.example.edu/v1",   # what students paste into their tools
-      "policy": "pool" | "per_student" | "both",
-      "teacher_allowance_tokens": 2000000,          # default per teacher; null = no limit
-      "teacher_allowances": {"teacher@example.edu": 5000000},
-      "models": ["course-model"],                   # public names the proxy serves
-      "slot_minutes": 10,
-      "timezone": "Europe/Madrid"                  # timetable zone of new activities
-    }
-
-URL and admin key fall back to TOKEN_DEALER_PROXY_URL, TOKEN_DEALER_PROXY_ADMIN_KEY and
-TOKEN_DEALER_PUBLIC_URL, so one proxy can serve every organization of a deployment.
-"""
+"""Organization settings for LLM Access. Token limits stop runaway clients."""
 import os
 from dataclasses import dataclass, field
 
-POLICIES = ('pool', 'per_student', 'both')
+from lamb.system_time import DEFAULT_ZONE
+
+STUDENT_INTERVAL = 100_000
+STUDENT_TOTAL = 5_000_000
+TEACHER_INTERVAL = 10_000_000
+TEACHER_TOTAL = 500_000_000
 
 
 NOTICE_VERSION = '2026-12-15'
@@ -36,19 +23,21 @@ class Settings:
     proxy_url: str = ''
     proxy_admin_key: str = field(default='', repr=False)
     public_url: str = ''
-    policy: str = 'per_student'
-    teacher_allowance_tokens: int | None = None
+    teacher_allowance_tokens: int = TEACHER_TOTAL
+    teacher_interval_tokens: int = TEACHER_INTERVAL
+    default_model: str = ''
     teacher_allowances: dict = field(default_factory=dict)
     models: list = field(default_factory=list)
     slot_minutes: int = 10
-    timezone: str = 'UTC'
+    margin_minutes: int = 15
+    timezone: str = DEFAULT_ZONE
 
     notice_retention: str = ''
     notice_contact: str = ''
 
     @property
     def notice_version(self):
-        """A school edit invalidates a checkmark from an earlier copy of the page."""
+        """Record the wording shown on the page the student actually acknowledged."""
         if not (self.notice_retention or self.notice_contact):
             return NOTICE_VERSION
         import hashlib
@@ -65,47 +54,52 @@ class Settings:
 
 def from_org_config(config, env=os.environ):
     raw = (config or {}).get('token_dealer') or {}
-    policy = raw.get('policy', 'per_student')
-    if policy not in POLICIES:
-        raise SettingsError(f'policy must be one of {POLICIES}')
+    margin = raw.get('margin_minutes', 15)
+    if type(margin) is not int or not 0 <= margin <= 1440:
+        raise SettingsError('Access margin must be a whole number from 0 to 1440 minutes')
     slot = int(raw.get('slot_minutes', 10))
     if slot <= 0 or 60 % slot:
         raise SettingsError('slot_minutes must divide 60')
     allowances = {k.lower(): int(v) for k, v in (raw.get('teacher_allowances') or {}).items()}
     default = raw.get('teacher_allowance_tokens')
+    interval = raw.get('teacher_interval_tokens')
+    if any(type(n) is not int or n < 0 for n in (default, interval) if n is not None):
+        raise SettingsError('Teacher limits must be non-negative whole numbers')
+    models = list(raw.get('models') or [])
+    setup = ((config or {}).get('setups') or {}).get('default') or {}
+    target = raw.get('default_model') or (setup.get('global_default_model') or {}).get('model')
+    if target not in models:
+        target = models[0] if models else ''
     proxy_url = (raw.get('proxy_url') or env.get('TOKEN_DEALER_PROXY_URL', '')).rstrip('/')
     return Settings(
         enabled=bool(raw.get('enabled', False)),
         proxy_url=proxy_url,
         proxy_admin_key=raw.get('proxy_admin_key') or env.get('TOKEN_DEALER_PROXY_ADMIN_KEY', ''),
         public_url=(raw.get('public_url') or env.get('TOKEN_DEALER_PUBLIC_URL') or proxy_url).rstrip('/'),
-        policy=policy,
-        teacher_allowance_tokens=None if default is None else int(default),
+        teacher_allowance_tokens=TEACHER_TOTAL if default is None else default,
+        teacher_interval_tokens=TEACHER_INTERVAL if interval is None else interval,
+        default_model=target,
         teacher_allowances=allowances,
-        models=list(raw.get('models') or []),
+        models=models,
         slot_minutes=slot,
-        timezone=raw.get('timezone') or 'UTC',
+        margin_minutes=margin,
+        timezone=(config or {}).get('system_timezone') or DEFAULT_ZONE,
         notice_retention=raw.get('notice_retention') or '',
         notice_contact=raw.get('notice_contact') or '',
     )
 
 
-def check_limits(policy, pool_tokens, slot_tokens, total_tokens):
-    """Validate an activity's limits against the organization policy; raise SettingsError if it
-    forbids the combination."""
-    for name, v in (('pool_tokens', pool_tokens), ('slot_tokens', slot_tokens), ('total_tokens', total_tokens)):
-        if v is not None and int(v) <= 0:
-            raise SettingsError(f'{name} must be positive')
-    per_student = slot_tokens is not None or total_tokens is not None
-    if policy == 'pool' and pool_tokens is None:
-        raise SettingsError('this organization gives each activity a pool: set pool_tokens')
-    if policy == 'per_student':
-        if pool_tokens is not None:
-            raise SettingsError('this organization uses per-student allowances only: no pool')
-        if not per_student:
-            raise SettingsError('set a slot or a total allowance per student')
-    if policy == 'both' and (pool_tokens is None or not per_student):
-        raise SettingsError('this organization requires a pool and a per-student allowance')
+def limits(pool, interval, total):
+    """Zero means unlimited only on the optional activity ceiling."""
+    if interval is None:
+        interval = STUDENT_INTERVAL
+    if total is None:
+        total = STUDENT_TOTAL
+    for name, value, minimum in (('pool_tokens', pool if pool is not None else 0, 0),
+                                 ('slot_tokens', interval, 1), ('total_tokens', total, 1)):
+        if type(value) is not int or value < minimum:
+            raise SettingsError(f'{name} must be a whole number of at least {minimum}')
+    return pool or None, interval, total
 
 
 def pool_sizing_warning(pool_tokens, slot_tokens, students):

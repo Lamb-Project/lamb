@@ -1,3 +1,4 @@
+import { postCreation } from './creationRequest';
 import { activeToken } from '$lib/session/team';
 import { browser } from '$app/environment';
 // Routed through apiFetch so 401 triggers global session recovery (#352).
@@ -158,7 +159,7 @@ export async function fetchShowcaseRubrics() {
 /**
  * A single read or update returns the stored row. A new copy wraps it in a receipt.
  * The outer ID is authoritative because a duplicate can carry the old ID inside its JSON.
- * @typedef {{rubric_id?: string, rubricId?: string, rubric_data?: RubricData|string, rubricData?: RubricData|string, success?: boolean}} RubricRow
+ * @typedef {{revision?: string, rubric_id?: string, rubricId?: string, rubric_data?: RubricData|string, rubricData?: RubricData|string, success?: boolean}} RubricRow
  * @param {RubricRow} row
  * @param {string} expectedId
  * @returns {RubricData | null}
@@ -231,6 +232,12 @@ export function savedRubricId(result) {
     return row?.rubric_id || row?.rubricId || result?.rubricId || (typeof row?.id === 'string' ? row.id : undefined);
 }
 
+/** @param {RubricReceipt} result */
+function validReceipt(result) {
+    const id = savedRubricId(result);
+    return typeof id === 'string' && id.trim().length > 0;
+}
+
 /**
  * Create a new rubric
  * @param {RubricData} rubricData - The rubric data to create
@@ -260,35 +267,20 @@ export async function createRubric(rubricData, signal) {
     const apiUrl = '/rubrics';
     console.log('Creating rubric at:', apiUrl);
 
-    const response = await apiFetch(apiUrl, {
+    return postCreation(apiUrl, {
         signal,
-        method: 'POST',
         headers: {
             'Authorization': `Bearer ${token}`
             // Don't set Content-Type for FormData, let browser set it
         },
         body: formData
-    });
-
-    if (!response.ok) {
-        let errorDetail = 'Failed to create rubric';
-        try {
-            const error = await response.json();
-            errorDetail = error?.detail || errorDetail;
-        } catch (e) {
-            // Ignore
-        }
-        console.error('API error response status:', response.status, 'Detail:', errorDetail);
-        throw new Error(errorDetail);
-    }
-
-    return await response.json();
+    }, result => validReceipt(result));
 }
 
 /**
  * Update an existing rubric
  * @param {string} rubricId - The rubric ID to update
- * @param {RubricData} rubricData - The updated rubric data
+ * @param {RubricData & {revision?: string}} rubricData - The updated rubric data
  * @param {AbortSignal} [signal] - Cancels work for an editor that has closed
  * @returns {Promise<RubricRow>} The stored rubric
  * @throws {Error} If not authenticated, not owner, or update fails
@@ -314,6 +306,7 @@ export async function updateRubric(rubricId, rubricData, signal) {
     // Keep IDs in criteria (backend validator requires them)
     formData.append('criteria', JSON.stringify(rubricData.criteria || []));
 
+    if (rubricData.revision) formData.append('revision', rubricData.revision);
     const apiUrl = `/rubrics/${rubricId}`;
     console.log('Updating rubric at:', apiUrl);
 
@@ -327,6 +320,7 @@ export async function updateRubric(rubricId, rubricData, signal) {
     });
 
     if (!response.ok) {
+        if (response.status === 409) throw Object.assign(new Error('Rubric changed'), {status: 409});
         let errorDetail = `Failed to update rubric with ID ${rubricId}`;
         try {
             const error = await response.json();
@@ -399,26 +393,11 @@ export async function duplicateRubric(rubricId) {
     const apiUrl = `/rubrics/${rubricId}/duplicate`;
     console.log('Duplicating rubric at:', apiUrl);
 
-    const response = await apiFetch(apiUrl, {
-        method: 'POST',
+    return postCreation(apiUrl, {
         headers: {
             'Authorization': `Bearer ${token}`
         }
-    });
-
-    if (!response.ok) {
-        let errorDetail = `Failed to duplicate rubric with ID ${rubricId}`;
-        try {
-            const error = await response.json();
-            errorDetail = error?.detail || errorDetail;
-        } catch (e) {
-            // Ignore
-        }
-        console.error('API error response status:', response.status, 'Detail:', errorDetail);
-        throw new Error(errorDetail);
-    }
-
-    return await response.json();
+    }, result => validReceipt(result) && savedRubricId(result) !== rubricId);
 }
 
 /**
@@ -687,27 +666,12 @@ export async function importRubric(file) {
     const apiUrl = '/rubrics/import';
     console.log('Importing rubric at:', apiUrl);
 
-    const response = await apiFetch(apiUrl, {
-        method: 'POST',
+    return postCreation(apiUrl, {
         headers: {
             'Authorization': `Bearer ${token}`
         },
         body: formData
-    });
-
-    if (!response.ok) {
-        let errorDetail = 'Failed to import rubric';
-        try {
-            const error = await response.json();
-            errorDetail = error?.detail || errorDetail;
-        } catch (e) {
-            // Ignore
-        }
-        console.error('API error response status:', response.status, 'Detail:', errorDetail);
-        throw new Error(errorDetail);
-    }
-
-    return await response.json();
+    }, result => validReceipt(result));
 }
 
 /**
@@ -738,35 +702,13 @@ export async function aiGenerateRubric(prompt, language = 'en', model = null) {
 
     const requestBody = { prompt, language, ...(model ? { model } : {}) };
 
-    const response = await apiFetch(apiUrl, {
-        method: 'POST',
+    return postCreation(apiUrl, {
         headers: {
             'Authorization': `Bearer ${token}`,
             'Content-Type': 'application/json'
         },
         body: JSON.stringify(requestBody)
-    });
-
-    if (!response.ok) {
-        let errorDetail = 'Failed to generate rubric with AI';
-        try {
-            const error = await response.json();
-            errorDetail = error?.detail || error?.error || errorDetail;
-        } catch (e) {
-            // Ignore JSON parse error
-        }
-        console.error('API error response status:', response.status, 'Detail:', errorDetail);
-        throw new Error(errorDetail);
-    }
-
-    const result = await response.json();
-    
-    // Handle both success and failure responses
-    if (!result.success && result.error) {
-        console.warn('AI generation failed:', result.error);
-    }
-    
-    return result;
+    }, result => typeof result?.success === "boolean");
 }
 
 /**

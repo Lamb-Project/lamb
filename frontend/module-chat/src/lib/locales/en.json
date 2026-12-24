@@ -83,6 +83,7 @@
 			"shared": "shared",
 			"author": "Author",
 			"noMatch": "No assistants match the current filters. Adjust the filters above.",
+			"replaceUnavailable": "This activity uses assistants that you cannot select. If you save, your selection replaces them.",
 			"options": "Options",
 			"groupRange": "Between 2 and 20 students",
 			"unsaved": "Not saved",
@@ -109,12 +110,12 @@
 			"llm_access_name": "LLM access",
 			"llm_access_about": "Students get a personal key to use a course model in their coding tools. You set the schedule and token limits.",
 			"llm_access_title": "Activity name shown to students",
-			"llm_access_pool_tokens": "Tokens shared by all students in this activity",
-			"llm_access_slot_tokens": "Tokens per student per time slot (10 minutes unless your organization chose otherwise)",
-			"llm_access_total_tokens": "Total tokens per student"
+			"llm_access_pool_tokens": "Whole activity (0 for unlimited)",
+			"llm_access_slot_tokens": "Tokens per student per interval (default 100,000)",
+			"llm_access_total_tokens": "Total per student (default 5,000,000)"
 		},
 		"deadlineInfo": {
-			"zone": "Your time zone",
+			"zone": "System time zone",
 			"invalid": "This local time does not exist. Choose another time.",
 			"legacy": "This older deadline has no time zone. Leave it unchanged to retain the original value or choose a new time in your time zone."
 		},

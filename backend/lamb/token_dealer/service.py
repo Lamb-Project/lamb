@@ -14,7 +14,7 @@ from functools import cache
 from . import schedule as sched
 from .proxy_client import ProxyError
 from .interval import prior_in_slot, slot_limit, slot_state, slot_update
-from .settings import SettingsError, check_limits, pool_sizing_warning
+from .settings import SettingsError, limits, pool_sizing_warning
 from .store import needs_restoration
 from .units import tokens_to_units, units_to_tokens
 
@@ -36,9 +36,30 @@ def user_ref(organization_id, lms_user_id):
     return 'lamb-u-' + hashlib.sha256(f'{organization_id}:{lms_user_id}'.encode()).hexdigest()[:16]
 
 
+def teacher_usage(store, ledger, organization_id, settings, now):
+    from .interval import window
+    _, start, end = window({'slot_minutes': settings.slot_minutes}, now)
+    owners, accounts = store.teacher_accounts(organization_id)
+    return owners, ledger.teacher_totals(organization_id, accounts, start, end)
+
+
+def teacher_stop(settings, email, usage, activity=None):
+    if not settings.enabled:
+        return 'LLM access is disabled for this organization.'
+    owners, totals = usage
+    account = owners.get(activity) or email.lower()
+    total, interval = totals.get(account, (0, 0))
+    allowance = settings.allowance_for(email)
+    if allowance is not None and total >= allowance:
+        return 'The instructor has reached the organization’s total limit.'
+    if interval >= settings.teacher_interval_tokens:
+        return 'The instructor has reached the organization’s limit for this interval.'
+    return None
+
+
 def desired_state(activity, key, now):
     """'open' or 'closed': what the proxy should do with this key now."""
-    if key['status'] != 'active' or activity['status'] != 'active' or activity.get('invalid_controls'):
+    if activity.get('usage_stop') or key['status'] != 'active' or activity['status'] != 'active' or activity.get('invalid_controls'):
         return 'closed'
     return 'open' if sched.is_open(activity['schedule'], activity['override'], now) else 'closed'
 
@@ -140,6 +161,7 @@ def reconcile_key(store, client_for, activity, key, applied, now, out, used=None
             live['slot_minutes'] = activity.get('slot_minutes')
         elif activity.get('slot_minutes') and live['slot_minutes'] != activity['slot_minutes']:
             return
+        live['usage_stop'] = activity.get('usage_stop')
         current = dict(key, status=live['key_status'], expires_at=live['expires_at'])
         change = _pending(store, live, current, live['applied'], now, used, slot_used, live['policy_revision'])
         if change:
@@ -247,70 +269,44 @@ class TokenDealerService:
         return self._ledger
 
     # ── allocation ─────────────────────────────────────────────────────
-    def allocated(self, organization_id, owner_email, exclude_activity=None):
-        """Tokens a teacher has committed: activity pools, plus per-student totals of issued keys
-        in activities without a pool. Slot-only keys commit nothing up front."""
-        total = 0
-        for a in self.store.list_activities(organization_id=organization_id, owner_email=owner_email):
-            if a['id'] == exclude_activity:
-                continue
-            if a['pool_tokens']:
-                total += a['pool_tokens']
-            elif a['total_tokens']:
-                total += a['total_tokens'] * len(self.store.list_keys(activity_id=a['id']))
-        return total
-
-    def _check_allocation(self, settings, organization_id, owner_email, extra, exclude_activity=None):
-        allowance = settings.allowance_for(owner_email)
-        if allowance is None:
-            return
-        used = self.allocated(organization_id, owner_email, exclude_activity)
-        if used + extra > allowance:
-            message = f'This needs {extra} tokens. The teacher has {allowance - used} of {allowance} left.'
-            if (owner_email or '').lower().endswith('@lamb-lti.local'):
-                message += ' ' + EMAIL_WARNING
-            raise AllocationError(message)
+    def teacher_stop(self, org, owner, now, activity=None):
+        settings = self.settings_for(org)
+        return teacher_stop(settings, owner, teacher_usage(self.store, self.ledger, org, settings, now), activity)
 
     def can_create_activity(self, organization_id, owner_email):
-        """Whether this teacher could set up an activity whose students get keys: the smallest
-        limits the organization's policy accepts must fit in what is left of the allowance.
-        A policy with a pool needs at least one token of pool; per-student limits alone commit
-        nothing when the activity is created."""
-        settings = self.settings_for(organization_id)
-        if not settings.enabled:
-            return False
-        smallest = 1 if settings.policy in ('pool', 'both') else 0
-        try:
-            self._check_allocation(settings, organization_id, owner_email, smallest)
-        except AllocationError:
-            return False
-        return True
+        return not self.teacher_stop(organization_id, owner_email, datetime.now(timezone.utc))
 
     # ── activities ─────────────────────────────────────────────────────
     def configure_activity(self, organization_id, resource_link_id, owner_email, models, schedule,
                            pool_tokens=None, slot_tokens=None, total_tokens=None, owner_name=None,
-                           context_id=None, context_title=None, activity_name=None):
+                           context_id=None, context_title=None, activity_name=None, requested_interval=None):
         """Create the activity, or update it if this LTI resource link already has one. Returns
         (activity_id, warnings)."""
         settings = self.settings_for(organization_id)
         if not settings.enabled:
             raise SettingsError('LLM access is not enabled for this organization')
-        check_limits(settings.policy, pool_tokens, slot_tokens, total_tokens)
+        pool_tokens, slot_tokens, total_tokens = limits(pool_tokens, slot_tokens, total_tokens)
         bad = [m for m in models if m not in settings.models]
         if not models or bad:
             raise SettingsError(f'models must be chosen from {settings.models}')
-        schedule = sched.validate(schedule, settings.slot_minutes)
-        # Keep the interval this activity was configured with. A later
-        # organization default takes effect when the teacher saves again.
-        saved_schedule = {**schedule, 'slot_minutes': settings.slot_minutes}
         existing = self.store.get_activity_by_resource_link(resource_link_id)
         if existing and existing['organization_id'] != organization_id:
             raise SettingsError('this LTI link belongs to another organization')
-        committed = pool_tokens or 0
-        if existing and total_tokens and not pool_tokens:
-            committed = total_tokens * len(self.store.list_keys(activity_id=existing['id']))
-        self._check_allocation(settings, organization_id, owner_email, committed,
-                               exclude_activity=existing['id'] if existing else None)
+        # A timetable edit must not change the rate of an existing allowance.
+        minutes = (existing or {}).get('slot_minutes') or settings.slot_minutes
+        if requested_interval is not None:
+            if requested_interval != settings.slot_minutes:
+                raise SettingsError('The organization interval changed. Reload the activity and check it again.')
+            minutes = requested_interval
+        schedule = sched.validate({**schedule, 'timezone': settings.timezone}, minutes)
+        if schedule['mode'] == 'weekly':
+            schedule['margin_minutes'] = settings.margin_minutes
+        saved_schedule = {**schedule, 'slot_minutes': minutes}
+        if existing:
+            # A covering instructor controls the activity, but never acquires the bill.
+            owner_email, owner_name = existing['owner_email'], existing['owner_name']
+        elif reason := self.teacher_stop(organization_id, owner_email, datetime.now(timezone.utc), resource_link_id):
+            raise AllocationError(reason)
         client = self.client_for(organization_id)
         fields = dict(models=models, schedule=saved_schedule, pool_tokens=pool_tokens, slot_tokens=slot_tokens,
                       total_tokens=total_tokens, owner_email=owner_email, owner_name=owner_name,
@@ -328,7 +324,7 @@ class TokenDealerService:
         else:
             activity_id = existing['id']
             client.update_team(existing['proxy_team_id'], models=models, max_budget=tokens_to_units(pool_tokens))
-            interval_changed = slot_tokens and existing.get('slot_minutes') != settings.slot_minutes
+            interval_changed = slot_tokens and existing.get('slot_minutes') != minutes
             changed = bool(interval_changed or (existing['slot_tokens'], existing['total_tokens'], existing['models'])
                            != (slot_tokens, total_tokens, models))
             self.store.update_activity(activity_id, sync_key_policy=changed,
@@ -344,7 +340,7 @@ class TokenDealerService:
         warnings = [w] if w else []
         if a.get('invalid_controls'):
             warnings.append('Check the timetable and models. LAMB cannot read the saved settings. '
-                            'The activity owner must choose the models, hours and time zone again. '
+                            'An instructor must choose the models and hours again. '
                             'The new timetable replaces Open now. A manual closure stays in force. '
                             'Existing keys may still work until the gateway confirms closure.')
         if any(is_revoking(k) for k in keys):
@@ -378,6 +374,7 @@ class TokenDealerService:
         if a.get('invalid_controls'):
             a['status'] = 'unavailable'
         if a['status'] == 'active':
+            a['usage_stop'] = self.teacher_stop(a['organization_id'], a['owner_email'], now, a['id'])
             if a['total_tokens']:
                 prior = prior_spend(self.store, self.ledger, activity_id)
             if a['slot_tokens'] and not a.get('slot_minutes'):
@@ -425,16 +422,13 @@ class TokenDealerService:
         if replace and (not old or (expected_key_id is not None and str(old['id']) != str(expected_key_id))):
             raise SettingsError('Your key has changed. Open this activity again.')
         settings = self.settings_for(a['organization_id'])
-        if notice_version is not None and notice_version != settings.notice_version:
-            raise SettingsError('Read and accept the notice again. The school has updated it.')
         if not settings.enabled:
             raise SettingsError('LLM access is not enabled for this organization')
-        # A replacement uses the same commitment, even when the teacher has no allowance left.
-        if not replace and a['total_tokens'] and not a['pool_tokens']:
-            self._check_allocation(settings, a['organization_id'], a['owner_email'], a['total_tokens'])
         ref = user_ref(a['organization_id'], lms_user_id)
         expires_at = sched.expiry(a)
         now = now or datetime.now(timezone.utc)
+        if reason := self.teacher_stop(a['organization_id'], a['owner_email'], now, a['id']):
+            raise AllocationError(reason)
         is_open = sched.is_open(a['schedule'], a['override'], now)
         client = self.client_for(a['organization_id'])
         remaining = a['total_tokens']

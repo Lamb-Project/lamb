@@ -93,6 +93,7 @@ class ChatMessage(BaseModel):
     timestamp: Optional[str] = None
     interrupted: bool = False
     attachment_count: int = 0
+    attachment_types: list[str] = []
 
 
 class ChatDetailResponse(BaseModel):

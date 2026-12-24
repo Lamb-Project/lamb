@@ -23,3 +23,13 @@ test('only selected proposals on the displayed page survive, without a teacher g
 	assert.deepEqual(proposal, [{ label: 'Student a', filename: 'a.pdf',
 		proposal: { file_submission_id: 'a', ai_score: 9, ai_comment: 'Proposed' } }]);
 });
+
+test('each failing proposal requires a fresh acknowledgement on every review', () => {
+	const rows = [row('a', { ai_score: 0 }), row('b', { ai_score: 4.99 }), row('c', { ai_score: 5 })];
+	const selected = new Set(['a', 'b', 'c']);
+	const review = proposalsOnPage(rows, selected);
+	assert.deepEqual(review.map(r => r.proposal.acknowledged_failure), [false, false, undefined]);
+	review[0].proposal.acknowledged_failure = true;
+	assert.equal(review[1].proposal.acknowledged_failure, false);
+	assert.equal(proposalsOnPage(rows, selected)[0].proposal.acknowledged_failure, false);
+});

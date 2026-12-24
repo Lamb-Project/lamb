@@ -285,14 +285,19 @@ def add_creator_message(chat, key, role, content, timestamp, *, interrupted=Fals
         history["currentId"] = key
 
 
-def file_counts(query, prefix, chat_id):
-    """Count attached files for a teacher without revealing filenames or file contents."""
+def attachment_types(query, prefix, chat_id):
+    """Project sent attachments to safe types without ever selecting names or file data."""
     table = validate_prefix(prefix) + "conversation_attachments"
-    return dict(query(f"""SELECT message_id, COUNT(*) FROM {table}
-        WHERE conversation_id=? AND message_id!='' GROUP BY message_id""", (chat_id,)))
+    kinds = {"application/pdf": "PDF", "text/plain": "TXT", "text/markdown": "MD",
+             "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WebP", "image/gif": "GIF"}
+    result = {}
+    for key, mime in query(f"""SELECT message_id, mime FROM {table}
+            WHERE conversation_id=? AND message_id!='' ORDER BY message_id, mime""", (chat_id,)):
+        result.setdefault(key, []).append(kinds.get((mime or "").lower(), "FILE"))
+    return result
 
 
-def transcript(chat, *, iso=False, links=False, counts=None):
+def transcript(chat, *, iso=False, links=False, attachments=None):
     """One view of the selected dialogue for the dashboard, analytics and Creator."""
     result = []
     for key, node in transcript_items(chat):
@@ -305,8 +310,9 @@ def transcript(chat, *, iso=False, links=False, counts=None):
                    "content": message_text(node.get("content"))}
         if node.get("interrupted"):
             message["interrupted"] = True
-        if counts and counts.get(key):
-            message["attachment_count"] = counts[key]
+        if attachments and attachments.get(key):
+            message["attachment_count"] = len(attachments[key])
+            message["attachment_types"] = attachments[key]
         if links:
             message.update(parentId=result[-1]["id"] if result else None, childrenIds=[])
             if result:

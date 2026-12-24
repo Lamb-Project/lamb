@@ -104,7 +104,10 @@ def activity_for(db, claims):
 
 def manage(db, claims, before=None):
     """Only a signed instructor launch for this instance can mint a manage ticket."""
+    from lamb.activity_access import current_instructor
     activity, team_id = activity_for(db, claims)
+    if not current_instructor(db, activity, claims.get("lti_lms_user_id"), claims.get("lti_lms_instance")):
+        raise unavailable()
     with teams.connection(db) as (c, p):
         team = c.execute(f"SELECT name FROM {p}creator_teams WHERE id=? AND organization_id=?",
                          (team_id, activity["organization_id"])).fetchone()

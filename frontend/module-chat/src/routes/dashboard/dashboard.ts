@@ -13,7 +13,7 @@ export const pageSize = 20;
 type Account = { creator_user_id: number; organization_id?: number; organization_name?: string; user_name?: string };
 export type Activity = {
     activity_name: string; org_name: string; lms_origin?: string; context_id?: string; context_title?: string;
-    created_at?: number; owner_name: string; creator_access?: Account[]; team_name?: string; is_owner: boolean;
+    created_at?: number; owner_name: string; creator_access?: Account[]; team_name?: string; is_owner: boolean; can_manage: boolean;
     identify_chat_originator: boolean; chat_visibility_enabled: boolean;
 };
 type Assistant = {
@@ -25,7 +25,7 @@ export type Stats = {
 type Participant = { name: string; first_access?: number; last_access?: number; access_count: number };
 type AssignedPage = { alias: string; number: number; title: string; revision: number };
 type Chat = { assigned_pages?: AssignedPage[]; chat_id: string; title: string; assistant_name: string; student_name?: string; message_count: number; updated_at: number };
-type Message = { role: string; content: string; speaker?: string; interrupted?: boolean; attachment_count?: number };
+type Message = { role: string; content: string; speaker?: string; interrupted?: boolean; attachment_count?: number; attachment_types?: string[] };
 export type Transcript = { messages: Message[]; student_name?: string };
 export type Students = { students: Participant[]; total: number };
 export type Chats = { chats: Chat[]; total: number };

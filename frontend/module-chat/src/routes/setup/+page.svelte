@@ -123,6 +123,11 @@
         filterAndSortAssistants(availableAssistants, selectedActivity, showSharedAssistants, includeRubricAssistants)
     );
 
+    let replacesUnavailable = $derived(
+        (setupData?.existing_activity?.assistant_ids ?? []).some(
+            /** @param {number} id */ id => !availableAssistants.some(a => a.id === id))
+    );
+
     let emptyDueToFilters = $derived(
         baseAssistantsForActivity.length > 0 && assistantsForCurrentActivity.length === 0
     );
@@ -143,24 +148,26 @@
             const saved = existing && existing.activity_type === selectedActivity
                 && String(existing.organization_id) === String(selectedOrg) ? existing : null;
             draft = previous?.values ?? (saved ? {
-                ...initialOptions(selectedActivity, saved.setup_config ?? {}),
+                ...initialOptions(selectedActivity, saved.setup_config ?? {}, setupData?.timezone),
                 identify_chat_originator: saved.identify_chat_originator
             } : {});
-            selectedAssistants = previous?.assistants ?? [...(saved?.assistant_ids ?? [])];
+            // A covering instructor can only choose their own assistants. Leave out the ones they
+            // cannot select, which would block Save, and tell them (see `replacesUnavailable`).
+            const selectable = new Set((setupData?.orgs_with_assistants?.[selectedOrg] ?? []).map(/** @param {Assistant} a */ a => a.id));
+            selectedAssistants = previous?.assistants
+                ?? (saved?.assistant_ids ?? []).filter(/** @param {number} id */ id => selectable.has(id));
             saveError = null;
             lastScope = scope;
         });
     });
 
     let dynamicOptions = $derived(submittedOptions(
-        selectedActivity, currentModuleFields, draft, selectedAssistants, setupData?.existing_activity
+        selectedActivity, currentModuleFields, draft, selectedAssistants, setupData?.existing_activity, setupData?.timezone
     ));
 
-    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const timeZone = $derived(setupData?.timezone || 'Europe/Madrid');
     const invalidDeadline = $derived(selectedActivity === 'file_evaluation'
         && Boolean(draft.deadline) && dynamicOptions.deadline === '');
-    const keepsWallTime = $derived(selectedActivity === 'file_evaluation'
-        && Boolean(dynamicOptions.deadline) && !/(?:Z|[+-]\d\d:?\d\d)$/i.test(dynamicOptions.deadline));
 
     // Default first option for select/radio fields (options come from /lti/setup/info)
     $effect(() => {
@@ -361,6 +368,10 @@
                         <h2 class="text-lg font-semibold text-gray-800 mb-1">{step('assistants', "Select Assistants")}</h2>
                         <p class="text-sm text-gray-600 mb-3">{step('intro', "Choose which AI assistants will be available in this activity.")}</p>
 
+                        {#if replacesUnavailable}
+                            <p class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3">{step('replaceUnavailable', "This activity uses assistants that you cannot select. If you save, your selection replaces them.")}</p>
+                        {/if}
+
                         <!-- Filters -->
                         <div class="flex flex-wrap items-center gap-x-5 gap-y-1 mb-3">
                             <label class="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
@@ -506,14 +517,10 @@
                                         />
                                         {#if f.name === 'deadline' && selectedActivity === 'file_evaluation'}
                                             <p id="deadline-note" class="mt-1 text-sm text-gray-600">
-                                                {$locale ? $_('setupHub.deadlineInfo.zone') : 'Your time zone'}: {timeZone}
+                                                {$locale ? $_('setupHub.deadlineInfo.zone') : 'System time zone'}: {timeZone}
                                                 {#if invalidDeadline}
                                                     <span class="block text-red-700" role="alert">
                                                         {$locale ? $_('setupHub.deadlineInfo.invalid') : 'This local time does not exist. Choose another time.'}
-                                                    </span>
-                                                {:else if keepsWallTime}
-                                                    <span class="block text-amber-800">
-                                                        {$locale ? $_('setupHub.deadlineInfo.legacy') : 'This older deadline has no time zone.'}
                                                     </span>
                                                 {/if}
                                             </p>

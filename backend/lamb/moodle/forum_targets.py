@@ -25,6 +25,7 @@ class Target:
     discussion: int
     page: int
     root: int
+    order: int = 4
 
 
 def _remember(context, key, identity, hint):
@@ -50,7 +51,7 @@ def remember_evidence(context,rows):
         if not all(row.get(field) for field in ('course_id','forum_id','discussion_id','id')):
             continue
         hint = {'course':row['course_id'], 'forum':row['forum_id'], 'discussion':row['discussion_id'],
-                'page':row.get('discussion_page')}
+                'page':row.get('discussion_page'), 'order':1}
         _remember(context,'forum_discussions',hint['discussion'],hint)
         _remember(context,'forum_posts',row['id'],hint)
 
@@ -91,7 +92,8 @@ def locate(client,course,forums,params,context):
         if not queue:
             break
         fid,page = queue.popleft()
-        rows,warned = discussion_page(client,fid,page)
+        order = 1 if hint.get('order') == 1 or params.get('discussion_page') is not None else 4
+        rows,warned = discussion_page(client,fid,page,order=order)
         ids = {(fid,row[0]) for row in rows}
         if len(ids)!=len(rows) or ids & visited or warned:
             continue
@@ -104,7 +106,7 @@ def locate(client,course,forums,params,context):
             did,root = found[0]
             if post is not None and hint.get('root',root) != root:
                 raise PermissionError(NO_TARGET)
-            return Target(course,fid,did,page,root)
+            return Target(course,fid,did,page,root,order)
         if rows and start is None:
             queue.append((fid,page+1))
     raise PermissionError(NO_TARGET)
@@ -135,12 +137,13 @@ def thread(client,target,*,parent=None):
                 or not isinstance(row.get('capabilities',{}),dict)
                 or row.get('capabilities',{}).get('reply') in (False,0,'0')):
             raise PermissionError(NO_TARGET)
-    fresh,warned = discussion_page(client,target.forum,target.page,
+    fresh,warned = discussion_page(client,target.forum,target.page,order=target.order,
                                    reply_to=target.discussion if parent is not None else None)
     if warned or [(did,root) for did,root,_ in fresh if did==target.discussion] != [(target.discussion,target.root)]:
         raise PermissionError(NO_TARGET)
-    if parent is None:
-        return [Post(**row).model_dump(mode='json') for row in posts.values() if not unavailable(row)]
+    if parent is not None:
+        return list(posts.values())
+    return [Post(**row).model_dump(mode='json') for row in posts.values() if not unavailable(row)]
 
 
 def read_posts(client,course,modules,params,context):

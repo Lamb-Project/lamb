@@ -213,7 +213,6 @@ class ActionAuthorizer:
             if key in document_specs(): return document_specs()[key].policy
             from lamb.moodle.task_contract import task_specs
             if key in task_specs(): return 'auto'
-            if key in {'sync','cache.show'}: return 'auto'
             if key=='import.file': return 'ask'
             spec=command_specs().get(key)
             return spec.policy if spec else 'never'

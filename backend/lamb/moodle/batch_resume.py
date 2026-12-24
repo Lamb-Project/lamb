@@ -52,7 +52,7 @@ def _current(client, record, module, source):
     return fresh[0]
 
 
-def prepare_remaining(runtime, client, record, token, ticket):
+def prepare_remaining(runtime, client, record, token, ticket, *, retry=False):
     """Caller checked the owner, Moodle account, current teaching role and confirmation."""
     from .folders import PreparedFolder
 
@@ -61,9 +61,10 @@ def prepare_remaining(runtime, client, record, token, ticket):
     require_destination(runtime, current['destination'])
     binding = runtime.result_binding()
     course = ticket['review']['source']['course_id']
-    pending = {'not_started', 'retryable'}
+    def selected(row):
+        return row.get('can_retry') if retry else row['status'] in {'not_started', 'retryable'}
     catalog = {}
-    if any(row['status'] in pending for row in current['files']):
+    if any(selected(row) for row in current['files']):
         for module in modules(client, course):
             mid = module.get('id')
             if type(mid) is int or (isinstance(mid, str) and mid.isdecimal()):
@@ -71,10 +72,10 @@ def prepare_remaining(runtime, client, record, token, ticket):
                 catalog[key] = None if key in catalog else module
     children, blocked = [], {}
     for identity, row in zip(ticket['children'], current['files']):
-        if row['status'] in {'processing','replacement_ready'}:
+        if not retry and row['status'] in {'processing','replacement_ready'}:
             children.append(ResumeImport(storage.get('receipts', row['import_id']), storage))
             continue
-        if row['status'] not in pending:
+        if not selected(row):
             continue
         stage = 'source_changed'
         try:
@@ -93,6 +94,8 @@ def prepare_remaining(runtime, client, record, token, ticket):
                 blocked[identity] = 'source_changed'
                 continue
             data['review'] = child['review']
+            if retry:
+                data['retry_failure_id'] = row['import_id']
             children.append(data)
         except (KeyError, TypeError, IndexError, AttributeError, ValueError, OSError) as exc:
             blocked[identity] = 'retryable' if transient_failure(exc) else stage

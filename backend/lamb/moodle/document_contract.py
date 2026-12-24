@@ -34,7 +34,9 @@ def document_specs():
         'Check the destination of your approved batch and recover a verified receipt. Never starts an upload or creates a KB.')
     add('folder.status', [click.Argument(['batch_id'])], 'Report each file in your approved folder or course batch; status inspection never starts uploads.')
 
-    add('folder.finish', [click.Argument(['batch_id'])], 'Resume the exact approved folder or course batch after rechecking scope and sources; never duplicate completed uploads.', 'ask')
+    add('folder.finish', [click.Argument(['batch_id'])], 'Resume only the approved batch after checking access and unchanged sources. No second approval.')
+    add('folder.retry', [click.Argument(['batch_id'])], 'Retry only approved files refused before ingestion. Never repeat an uncertain upload.')
+    add('folder.stop', [click.Argument(['batch_id'])], 'Stop an approved import before its next file. Keep completed files.')
     for kind in ('file', 'page', 'book'):
         add('import.' + kind, [click.Argument(['source_ref']), click.Option(['--to'], type=click.Choice(['kb'])),
             click.Argument(['kb_id'], required=False, type=click.IntRange(min=1)), click.Option(['--single-file'], is_flag=True)] + options(),
