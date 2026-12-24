@@ -62,9 +62,12 @@ def test_failed_classroom_stream_preserves_draft_and_attachment(uploads, monkeyp
     assert original["attachments"][0]["message_id"] == ""
     assert original["revision"] > 0
     assert not original["answer_pending"]
+    # The unsent question is the student's draft. It is not left as the title that teachers read.
+    assert "First try" not in uploads["client"].get(f"{api}/history").text
     completed, mid = files.send(uploads, api, cid, "Try again", [token])
     assert json.loads(completed.text.splitlines()[-1]) == {"done": True}
     assert [m["content"] for m in detail()["messages"]] == ["Try again", "Saved answer"]
+    assert "Try again" in uploads["client"].get(f"{api}/history").text
     assert detail()["attachments"][0]["message_id"] == mid
     sent = json.dumps(calls[-1])
     assert "First try" not in sent and "Part of a reply" not in sent and sent.count("Worksheet 42") == 1

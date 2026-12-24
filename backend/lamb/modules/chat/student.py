@@ -686,8 +686,20 @@ async def turn(activity: int, cid: UUID, body: Turn, request: Request):
 
     with database() as (db, p):
         pictures = conversations.reads_pictures(db, p, find_chat(db, p, cid, uid, activity)["assistant_id"])
-    events = await conversations.turn(LambDatabaseManager(), key, cid, body.content, body.revision,
-                                      body.request_id, guard=guard, attachments=body.attachments, pictures=pictures)
+
+    def forget_draft_title():
+        # A rejected first question is a draft again. Its text must not remain as the title.
+        with database() as (db, p):
+            db.execute(f"""UPDATE {p}activity_conversations SET title='' WHERE conversation_id=? AND title=?
+                AND NOT EXISTS (SELECT 1 FROM {p}conversations c, json_each(c.chat,'$.history.messages') WHERE c.id=?)""",
+                (str(cid), body.content[:80], str(cid)))
+
+    try:
+        events = await conversations.turn(LambDatabaseManager(), key, cid, body.content, body.revision,
+                                          body.request_id, guard=guard, attachments=body.attachments, pictures=pictures)
+    except HTTPException:
+        forget_draft_title()
+        raise
 
     async def stream():
         async with aclosing(events):
@@ -697,6 +709,7 @@ async def turn(activity: int, cid: UUID, body: Turn, request: Request):
                 elif kind == "done":
                     yield pack({"done": True}) + "\n"
                 else:
+                    forget_draft_title()
                     yield pack({"error": value}) + "\n"
 
     return StreamingResponse(
