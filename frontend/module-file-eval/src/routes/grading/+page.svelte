@@ -409,12 +409,15 @@
 
 	function reviewSelected() {
 		if (reviewBusy || proposals.length === 0) return;
-		review = proposals;
+		// Snapshot the current page. Reopening must require fresh acknowledgements.
+		review = proposalsOnPage(getPaginatedSubmissions(), selectedIds);
 		proposalDialog.showModal();
 	}
 
+	const awaitingAcknowledgement = $derived(review.some(row => row.proposal.acknowledged_failure === false));
+
 	async function confirmGrades() {
-		if (reviewBusy || review.length === 0) return;
+		if (reviewBusy || !review.length || awaitingAcknowledgement) return;
 		accepting = true;
 		proposalDialog.close();
 		resetMessages();
@@ -499,6 +502,12 @@
 					<strong class="min-w-0 break-words">{row.label} · {row.filename}</strong>
 					<span class="font-semibold">{row.proposal.ai_score}/10</span>
 				</div>
+				{#if row.proposal.acknowledged_failure !== undefined}
+					<label class="mt-2 flex items-center gap-2 text-sm font-medium text-red-800">
+						<input type="checkbox" bind:checked={row.proposal.acknowledged_failure} />
+						{$_('fileEval.grading.confirmFailure', { values: { name: row.label } })}
+					</label>
+				{/if}
 				{#if row.proposal.ai_comment}
 					<p class="mt-2 whitespace-pre-wrap break-words text-sm">{row.proposal.ai_comment}</p>
 				{/if}
@@ -510,7 +519,7 @@
 			{$_('fileEval.grading.cancel')}
 		</button>
 		<button type="button" class="rounded-lg bg-green-700 px-4 py-2 text-white disabled:opacity-50"
-			disabled={reviewBusy || !review.length} onclick={confirmGrades}>
+			disabled={reviewBusy || !review.length || awaitingAcknowledgement} onclick={confirmGrades}>
 			{$_('fileEval.grading.reviewConfirm', { values: { count: review.length } })}
 		</button>
 	</div>
