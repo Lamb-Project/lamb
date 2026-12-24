@@ -8,8 +8,6 @@ import time
 import secrets
 from lamb.modules.base import LTIContext
 from lamb.lti13 import is_scoped
-from lamb.lti13.store import Store
-from lamb.lti13.protocol import browser_response, validate_launch
 from lamb import lti_onboarding, activity_access, lti_problem
 from lamb.teams import workshop as team_workshop
 
@@ -30,13 +28,16 @@ async def lti_launch(request: Request):
        NO  + student    -> "not configured yet" page
     """
     from lamb.lti_router import (
+        Store,
         _create_setup_jwt,
         _get_activity_module,
         _onboarding_page,
+        browser_response,
         db_manager,
         logger,
         manager,
         templates,
+        validate_launch,
     )
     try:
         form_data = await request.form()

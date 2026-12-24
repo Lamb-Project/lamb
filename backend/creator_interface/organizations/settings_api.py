@@ -136,10 +136,9 @@ def _apply_school_model(defaults: dict, providers: dict, name: str, choice: dict
         return
     enabled = providers[provider].get("models", [])
     if model not in enabled:
-        if enabled:
-            model = enabled[0]
-        else:
-            provider, model = "", ""
+        replacement = enabled[0] if enabled else ""
+        logger.warning("%s: model %r is not enabled for %s. Saved %r instead.", name, model, provider, replacement)
+        provider, model = (provider if enabled else ""), replacement
     defaults[name] = {"provider": provider, "model": model}
 
 
