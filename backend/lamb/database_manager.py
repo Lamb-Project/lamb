@@ -1256,8 +1256,7 @@ class LambDatabaseManager:
     def migrate_organization_comprehensive(self, source_org_id: int, target_org_id: int,
                                            source_org_slug: str, conflict_strategy: str = "rename",
                                            preserve_admin_roles: bool = False,
-                                           delete_source: bool = False,
-                                           publication_policy: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
+                                           delete_source: bool = False) -> Dict[str, Any]:
         """Move resources and optionally retire an empty source in one transaction."""
         connection = self.get_connection()
         if not connection:
@@ -1265,8 +1264,7 @@ class LambDatabaseManager:
         try:
             with connection:
                 return transfer(connection.cursor(), self.table_prefix, source_org_id, target_org_id,
-                                source_org_slug, conflict_strategy, preserve_admin_roles, delete_source, int(time.time()),
-                                publication_policy=publication_policy)
+                                source_org_slug, conflict_strategy, preserve_admin_roles, delete_source, int(time.time()))
         finally:
             connection.close()
 
@@ -3471,14 +3469,14 @@ class LambDatabaseManager:
     def publish_assistant(self, assistant_id: int, assistant_name: str, assistant_owner: str,
                           group_id: str, group_name: str, oauth_consumer_name: Optional[str]) -> bool:  # Allow None for oauth_consumer_name
         """Publish, change or withdraw a link without displacing another assistant's link."""
-        from lamb.publication_quotas import check_transition
+        from lamb.assistant_availability import check_publish
         connection = self.get_connection()
         if connection:
             try:
                 with connection:
                     cursor = connection.cursor()
                     cursor.execute("BEGIN IMMEDIATE")
-                    check_transition(connection, self.table_prefix, assistant_id, oauth_consumer_name)
+                    check_publish(connection, self.table_prefix, assistant_id, oauth_consumer_name)
                     cursor.execute(f"""
                         INSERT INTO {self.table_prefix}assistant_publish
                         (assistant_id, assistant_name, assistant_owner, group_id,
@@ -3513,14 +3511,14 @@ class LambDatabaseManager:
         Updates group/oauth fields in place (name/owner are unchanged on update).
         Returns True if a publication row was updated.
         """
-        from lamb.publication_quotas import check_transition
+        from lamb.assistant_availability import check_publish
         connection = self.get_connection()
         if connection:
             try:
                 with connection:
                     cursor = connection.cursor()
                     cursor.execute("BEGIN IMMEDIATE")
-                    check_transition(connection, self.table_prefix, assistant_id, oauth_consumer_name)
+                    check_publish(connection, self.table_prefix, assistant_id, oauth_consumer_name)
                     cursor.execute(f"""
                         UPDATE {self.table_prefix}assistant_publish
                         SET group_id = ?, group_name = ?, oauth_consumer_name = ?

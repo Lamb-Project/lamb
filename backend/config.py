@@ -22,15 +22,6 @@ def _env_float(name: str, default: float) -> float:
     return value if value > 0 else default
 
 
-# An explicit zero permits drafts and unpublishing only for regular Creators.
-try:
-    MAX_PUBLISHED_ASSISTANTS = int(os.getenv("MAX_PUBLISHED_ASSISTANTS", "5"))
-except ValueError:
-    MAX_PUBLISHED_ASSISTANTS = 5
-if MAX_PUBLISHED_ASSISTANTS < 0:
-    MAX_PUBLISHED_ASSISTANTS = 5
-
-
 # Server Configuration
 DEV_MODE = _env_bool("DEV_MODE", False)
 LAMB_ENVIRONMENT = os.getenv("LAMB_ENVIRONMENT", "local").strip().lower()

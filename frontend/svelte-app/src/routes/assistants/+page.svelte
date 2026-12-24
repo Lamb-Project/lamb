@@ -5,8 +5,6 @@
     import { showSession, sidebarBusy } from '$lib/stores/aacStore.svelte';
     import AssistantsList from '$lib/components/AssistantsList.svelte';
     import AssistantAvailability from '$lib/components/AssistantAvailability.svelte';
-    import PublicationMeter from '$lib/components/PublicationMeter.svelte';
-    import { publicationUsage } from '$lib/services/publicationQuotas';
     import AssistantForm from '$lib/components/assistants/AssistantForm.svelte'; 
     import AssistantSharingModal from '$lib/components/assistants/AssistantSharingModal.svelte';
     import ChatInterface from '$lib/components/ChatInterface.svelte';
@@ -138,22 +136,8 @@
     // --- Publish State ---
     let isPublishing = $state(false);
     let publishError = $state('');
-    /** @type {import('$lib/services/publicationQuotas').Usage | null} */
-    let quota = $state(null);
-    let usageRequest = 0;
     const unavailable = $derived(selectedAssistantData?.enabled === false);
-    const publicationBlocked = $derived.by(() => (unavailable || quota?.can_publish === false) && !selectedAssistantData?.published);
-
-    async function refreshPublicationUsage() {
-        const id = ++usageRequest;
-        try {
-            const latest = await publicationUsage();
-            if (id === usageRequest) quota = typeof latest?.can_publish === 'boolean' ? latest : null;
-        } catch {
-            // The server always enforces the limit. A failed refresh must not strand the owner.
-            if (id === usageRequest) quota = null;
-        }
-    }
+    const publicationBlocked = $derived.by(() => unavailable && !selectedAssistantData?.published);
 
     // --- Notification Modal State ---
     /** @type {{ isOpen: boolean, title: string, message: string, variant: 'success' | 'error' | 'info' }} */
@@ -382,8 +366,6 @@
         // This ensures existing KBs get registered in kb_registry table
         // Fire and forget - don't await to avoid blocking page initialization
         if (browser && userToken) {
-            void refreshPublicationUsage();
-            window.addEventListener('focus', refreshPublicationUsage);
             console.log("Triggering initial KB fetch for auto-registration");
             getKnowledgeBases()
                 .then(() => console.log("Initial KB fetch completed successfully"))
@@ -456,7 +438,6 @@
 
     onDestroy(() => {
         detailFetchSeq++;
-        if (browser) window.removeEventListener('focus', refreshPublicationUsage);
         console.log("Assistants page unmounting");
         if (unsubscribePage) {
             unsubscribePage();
@@ -712,7 +693,6 @@
             showNotification('error', 'Error', publishError);
         } finally {
             isPublishing = false;
-            void refreshPublicationUsage();
         }
     }
 
@@ -894,9 +874,6 @@
 
 <div class="flex flex-wrap gap-3 items-center justify-between mb-4">
     <h1 class="text-3xl font-bold text-brand">{currentLocale ? $_('assistants.title') : 'Learning Assistants'}</h1>
-    {#if quota && (currentView === 'list' || (currentView === 'detail' && isOwner))}
-        <PublicationMeter usage={quota} />
-    {/if}
 </div>
 
 <!-- Tabs/View Navigation -->
@@ -1143,7 +1120,7 @@
                                 ? 'bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-400 disabled:cursor-not-allowed' 
                                 : 'bg-green-600 hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed'}`}
                             onclick={handlePublishToggle}
-                            title={unavailable ? $_('assistantAvailability.beforePublish') : publicationBlocked ? $_('publicationQuota.blocked') : undefined}
+                            title={unavailable ? $_('assistantAvailability.beforePublish') : undefined}
                             disabled={isPublishing || publicationBlocked}
                         >
                             {#if isPublishing}

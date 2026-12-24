@@ -9,8 +9,10 @@ class InvalidAvailability(ValueError):
         self.detail = {"code": code, "message": message}
 
 
-def check_publish(c, p, assistant_id):
-    """Called under the same write lock as the publication and its quota check."""
+def check_publish(c, p, assistant_id, consumer):
+    """Under the publication write lock, allow drafts and withdrawal even when disabled."""
+    if consumer is None or consumer == "null":
+        return
     if c.execute(f"SELECT 1 FROM {p}assistants WHERE id=? AND enabled=0", (assistant_id,)).fetchone():
         raise InvalidAvailability("disabled_assistant_cannot_be_published",
                                   "Enable this assistant before publishing it.")

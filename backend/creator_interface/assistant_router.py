@@ -17,7 +17,6 @@ from lamb.services.organization_service import OrganizationService
 from creator_interface.assistant_defaults import read_defaults, require_defaults_admin
 from creator_interface.request_data import assistant_input, invalid, read_object
 from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_context
-from lamb.publication_quotas import PublicationLimitReached
 from lamb.assistant_availability import InvalidAvailability, set_enabled
 from lamb.teams.workspace import mark_team_drafts
 from creator_interface.list_page import ListPage
@@ -1695,8 +1694,6 @@ async def publish_assistant(assistant_id: int, publish_request: PublishRequest, 
 
     except InvalidAvailability as problem:
         raise HTTPException(400, detail=problem.detail) from problem
-    except PublicationLimitReached as problem:
-        raise HTTPException(403, detail=str(problem)) from problem
     except HTTPException as he:
         # Log specific HTTP exceptions raised within the logic
         logger.error(f"HTTPException during publish/unpublish for assistant {assistant_id}: Status={he.status_code}, Detail={he.detail}")

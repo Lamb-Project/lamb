@@ -156,11 +156,10 @@ def test_signup_uses_the_selected_organization(school, monkeypatch, found, creat
         db.assign_organization_role.assert_not_called()
 
 
-def test_both_profile_shapes_and_the_exported_handler_are_preserved(school, monkeypatch):
+def test_both_profile_shapes_and_the_exported_handler_are_preserved(school):
     client, _, context = school
     context.user["name"] = "Lee"
     context.organization = {"id": 7, "name": "Art"}
-    monkeypatch.setattr(main, "publication_profile", lambda *_: {})
     summary = client.get("/creator/user/current")
     assert summary.json() == {"id": 8, "email": context.user["email"], "name": "Lee"}
     profile = client.get("/creator/me")

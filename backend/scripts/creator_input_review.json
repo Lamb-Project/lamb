@@ -174,12 +174,6 @@
       "lib/services/personalFiles.ts",
       "The personal file view requests a listing or a particular file.",
       "Check the authenticated owner, available root and file handle. Serve only the selected account's files."
-    ],
-    "creator_interface.publication_quotas_router": [
-      "Publication quotas",
-      "lib/services/publicationQuotas.js",
-      "The administrator chooses a Creator or organization, submits an integer cap, or clears it with a null value.",
-      "Resolve the target in the permitted organization. Validate the strict nonnegative cap and recheck usage during publication. Treat zero and no cap separately."
     ]
   },
   "manual": {

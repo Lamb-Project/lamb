@@ -13,11 +13,9 @@ from lamb.aac.router import router as aac_router
 from lamb.services.test_router import router as test_router
 from .learning_assistant_proxy import router as learning_assistant_proxy_router
 from .organization_router import router as organization_router
-from .publication_quotas_router import router as publication_quotas_router
 from .teams_router import router as teams_router
 from .team_access import team_request
 from lamb.teams import team_owner
-from lamb.publication_quotas import profile as publication_profile
 from .lti_onboarding_router import router as lti_onboarding_router
 from fastapi import APIRouter, Query, Request, Form, HTTPException, File, UploadFile, Depends, BackgroundTasks
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -138,7 +136,6 @@ router.include_router(knowledges_router, prefix="/knowledgebases")
 
 # Include the organization management router
 router.include_router(organization_router, prefix="/admin")
-router.include_router(publication_quotas_router, prefix="/admin")
 router.include_router(teams_router)
 # Creator codes for instructors who arrive by LTI without an account (#562)
 router.include_router(lti_onboarding_router, prefix="/admin")
@@ -574,7 +571,6 @@ async def get_current_profile(auth: AuthContext = Depends(get_auth_context)):
             # Shown at the top right of LAMB Creator; the switcher appears with more than one (#562)
             "organization": {"id": auth.organization.get("id"), "name": auth.organization.get("name")},
             "lti_organizations": await run_in_threadpool(_lti_organizations, auth),
-            **await run_in_threadpool(publication_profile, db_manager, auth.user["id"]),
         }
     }
 
