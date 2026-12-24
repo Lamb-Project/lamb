@@ -10,7 +10,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request, Depends
 from pydantic import BaseModel, Field, StrictBool
 
-from lamb import lti_onboarding, lti_access, lms_review
+from lamb import lti_onboarding, lti_access
 from lamb.auth_context import AuthContext, get_auth_context
 from .organization_router import db_manager, verify_organization_admin_access
 
@@ -24,29 +24,6 @@ class LmsWhitelist(BaseModel):
 
 class OrganizationLock(BaseModel):
     locked_instances: list[str] = Field(default_factory=list, max_length=lti_access.LIMIT)
-
-
-class OriginConfirmation(BaseModel):
-    origin: str = Field(min_length=1, max_length=lti_access.MAX_LENGTH)
-    confirmed: StrictBool
-
-
-@router.get('/lms-origins', tags=['Admin - LTI'])
-def origins(auth: AuthContext = Depends(get_auth_context)):
-    auth.require_system_admin()
-    return {'organizations': lms_review.rows(db_manager)}
-
-
-@router.put('/lms-origins/{org_id}', tags=['Admin - LTI'])
-def confirm_origin(org_id: int, body: OriginConfirmation, auth: AuthContext = Depends(get_auth_context)):
-    auth.require_system_admin()
-    if not body.confirmed:
-        raise HTTPException(400, 'Confirm the origin and its effect on existing records.')
-    try:
-        lms_review.confirm(db_manager, org_id, body.origin)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return {'organizations': lms_review.rows(db_manager)}
 
 
 @router.get('/lti-access', tags=['Admin - LTI'])
@@ -73,9 +50,8 @@ def _lock_view(organization, auth):
     """What the lock screen shows: the lock, the installation this administrator came in
     from, and the ones already seen launching into the organization. Only a system
     administrator may type an identifier that is neither."""
-    origin, pending = lms_review.state(db_manager, organization['id'])
-    return {'locked_instances': [origin] if origin and not pending else [],
-            'pending': pending,
+    origin = lti_access.organization_lms(db_manager, organization['id'])
+    return {'locked_instances': [origin] if origin else [],
             'my_instance': lti_access.session_instance(auth.token_payload),
             'seen_instances': lti_access.seen_instances(db_manager, organization['id']),
             'can_type': bool(auth.is_system_admin),
@@ -96,10 +72,8 @@ async def set_organization_lock(request: Request, body: OrganizationLock, org: O
     try:
         wanted = lti_access.validate_instances(body.locked_instances)
         view = _lock_view(organization, auth)
-        if view['pending']:
-            raise ValueError('The global administrator must confirm this organization in LTI Settings.')
         if view['locked_instances'] and not wanted:
-            raise ValueError('A confirmed LMS origin cannot be removed.')
+            raise ValueError('The organization's LMS cannot be removed.')
         known = view['locked_instances'] + view['seen_instances'] + [view['my_instance']]
         if not auth.is_system_admin and any(v not in known for v in wanted):
             raise ValueError('Choose the LMS you opened LAMB from, or one already used with this organization.')

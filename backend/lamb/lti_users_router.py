@@ -158,8 +158,6 @@ async def process_lti_connection(request: Request):
             if organization:
                 lti_access.require_organization(db_manager, organization, instance)
         except ValueError as exc:
-            from lamb import lms_review
-            lms_review.refused(db_manager, instance, org=organization["id"])
             raise HTTPException(403, str(exc)) from exc
 
         username = post_data.get("ext_user_username", "") or post_data.get("user_id", "")

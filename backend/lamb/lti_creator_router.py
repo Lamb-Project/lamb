@@ -90,6 +90,7 @@ def creator_redirect(request: Request, org: dict, lti_user_id: str, user_name: s
     from lamb import lms_identity
     from lamb.lti13.store import installation_of
     name = installation_of(lms_instance, db_manager)
+    lms_identity.enter(db_manager, lms_instance, lti_user_id)
     creator_user = next((account for account in lms_identity.accounts(db_manager, name, lti_user_id)
                          if account["organization_id"] == org["id"]), None)
     if not creator_user:
@@ -218,8 +219,6 @@ async def lti_creator_launch(request: Request):
         try:
             lti_access.require_organization(db_manager, org, lms_instance)
         except ValueError as exc:
-            from lamb import lms_review
-            lms_review.refused(db_manager, lms_instance, org=org["id"])
             raise HTTPException(403, str(exc)) from exc
         
         # LMS placement can change. Check the current course role on every launch,

@@ -9,10 +9,10 @@ LMS and one launch address, so the tool in the LMS names the entry with custom p
 The account and the conversations are those of LTI 1.1: the LMS user and the login name are the same on
 both versions (#579). A registration reaches only the organizations it lists.
 """
-from fastapi import HTTPException, Request
+from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
-from lamb import lms_identity, lms_review, lti_access, lti_problem
+from lamb import lti_access, lti_problem
 from lamb.database_manager import LambDatabaseManager
 
 db_manager = LambDatabaseManager()
@@ -21,15 +21,6 @@ db_manager = LambDatabaseManager()
 def entry_of(verified) -> str:
     """The entry an LTI 1.3 launch asks for, or '' for a LAMB activity."""
     return str((verified.get('custom') or {}).get('lamb_tool') or '').strip().lower()
-
-
-def _require_organization(organization, instance):
-    """An organization that waits after an upgrade says so, as on LTI 1.1, instead of seeming unknown."""
-    try:
-        lti_access.require_organization(db_manager, organization, instance)
-    except lms_identity.PendingOrigin as exc:
-        lms_review.refused(db_manager, instance, org=organization["id"])
-        raise HTTPException(403, str(exc)) from exc
 
 
 async def open_entry(request: Request, verified: dict, entry: str):
@@ -44,7 +35,7 @@ async def open_entry(request: Request, verified: dict, entry: str):
         try:
             if not organization or organization.get('is_system'):
                 raise ValueError('unknown organization')
-            _require_organization(organization, instance)
+            lti_access.require_organization(db_manager, organization, instance)
         except ValueError:
             return lti_problem.page(request, {}, 'unknown_organization', 404, slug)
         if not verified.get('is_instructor'):
@@ -61,7 +52,7 @@ async def open_entry(request: Request, verified: dict, entry: str):
             organization = lti_users_router._published_organization(key)
             if not organization:
                 raise ValueError('unknown organization')
-            _require_organization(organization, instance)
+            lti_access.require_organization(db_manager, organization, instance)
         except ValueError:
             return lti_problem.page(request, {}, 'unknown_assistant', 404, key)
         from lamb.modules.chat.student import in_frame

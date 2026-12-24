@@ -55,7 +55,6 @@ def env(tmp_path, monkeypatch):
         c.execute('CREATE TABLE T_organizations (id INTEGER PRIMARY KEY, name TEXT, slug TEXT, config TEXT)')
         c.executemany('INSERT INTO T_organizations VALUES (?,?,?,?)', [(1,'One','one','{}'), (2,'Two','two','{}')])
         lms_schema.migrate(c.cursor(), 'T_')
-        c.execute('UPDATE T_organizations SET lms_review=0')  # created after the upgrade
     store = Store(db)
     config = dict(name='Platform', issuer='https://platform.example', client_id='client-1',
                   authorization_url='https://platform.example/authorize', token_url='https://platform.example/token',

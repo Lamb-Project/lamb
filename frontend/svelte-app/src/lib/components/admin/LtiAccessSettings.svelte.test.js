@@ -23,7 +23,7 @@ describe('optional LMS admission settings', () => {
     it('locks the organization to the LMS the administrator came from, with nothing to type', async () => {
         apiFetch.mockResolvedValueOnce(reply({ ...open, my_instance: 'atenea.upc.edu' }));
         render(LtiAccessSettings, { org: 'faculty' });
-        expect(await screen.findByText(/No LMS origin/)).toBeInTheDocument();
+        expect(await screen.findByText(/No LMS yet/)).toBeInTheDocument();
         expect(apiFetch).toHaveBeenCalledWith('/admin/org-admin/settings/lti-access?org=faculty', { method: 'GET' });
         expect(screen.getByText('You opened LAMB from atenea.upc.edu.')).toBeInTheDocument();
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
@@ -31,18 +31,17 @@ describe('optional LMS admission settings', () => {
         await fireEvent.click(screen.getByRole('button', { name: 'Assign LMS · atenea.upc.edu' }));
         await screen.findByText('LMS access settings saved.');
         expect(body()).toEqual({ locked_instances: ['atenea.upc.edu'] });
-        expect(screen.getByText(/^Confirmed LMS/)).toBeInTheDocument();
+        expect(screen.getByText('atenea.upc.edu')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Assign LMS · atenea.upc.edu' })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     });
 
-    it('sends migrated organizations to the global administrator', async () => {
-        apiFetch.mockResolvedValueOnce(reply({ ...open, pending: true, can_type: true, seen_instances: ['other.example'] }));
+    it('says that the first LTI entry sets the LMS', async () => {
+        apiFetch.mockResolvedValueOnce(reply(open));
         render(LtiAccessSettings, {});
-        expect(await screen.findByText(/global administrator must confirm/)).toBeInTheDocument();
+        expect(await screen.findByText(/The first LTI entry will set it/)).toBeInTheDocument();
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
-        expect(apiFetch).toHaveBeenCalledTimes(1);
     });
 
     it('lets the system administrator type an identifier and edit the whitelist before saving it', async () => {

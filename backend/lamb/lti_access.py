@@ -1,8 +1,6 @@
 """Which LMS may launch into LAMB, and into each organization.
 
-Each organization belongs to one LMS installation (lms_identity). After an upgrade the global
-administrator names it (lms_review); a new organization takes it from its first authorized
-instructor. A system administrator may also restrict the whole of LAMB to a whitelist of
+Each organization belongs to one LMS installation: the one of its first LTI entry (lms_identity). A system administrator may also restrict the whole of LAMB to a whitelist of
 installations, which is off by default.
 
 LTI 1.1 authenticates a launch with a shared secret, and the installation identifier is a
@@ -116,7 +114,7 @@ def locked_instances(organization):
 
 def require_organization(db, organization, instance):
     """Refuse a launch into this organization: on LTI 1.3 when its registration does not list
-    the organization, including its single confirmed LMS origin."""
+    the organization, and on both versions when it belongs to another LMS."""
     from contextlib import closing
     from lamb import lms_identity
     from lamb.lti13.store import installation_of
@@ -137,6 +135,16 @@ def require_organization(db, organization, instance):
     if lock and not _listed(instance, lock):
         raise ValueError("This LMS is not connected to the organization.")
     return instance
+
+
+def organization_lms(db, organization_id):
+    """What the organization's LMS calls itself, or None before its first LTI entry."""
+    from contextlib import closing
+    p = db.table_prefix
+    with closing(db.get_connection()) as c:
+        row = c.execute(f"""SELECT l.declared_id FROM {p}organizations o
+            JOIN {p}lms_origins l ON l.id=o.lms_origin_id WHERE o.id=?""", (organization_id,)).fetchone()
+    return row[0] if row else None
 
 
 def other_name(db, instance):
@@ -223,9 +231,7 @@ def save_settings(db, organization_id, settings):
                 raise ValueError("Choose one LMS origin for this organization")
             if names:
                 from lamb import lms_identity
-                name = names[0]
-                lms_identity.assign(connection, db.table_prefix, organization_id, name)
-                lms_identity.restore(connection, db.table_prefix, organization_id, name)
+                lms_identity.assign(connection, db.table_prefix, organization_id, names[0])
         config = json.loads(row[0] or '{}')
         current = config.get(KEY) if isinstance(config.get(KEY), dict) else {}
         config[KEY] = {k: v for k, v in {**current, **settings}.items() if k not in LEGACY_KEYS}

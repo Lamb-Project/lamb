@@ -104,7 +104,6 @@ def identity_tables(c):
     """The tables of LMS origins, with organizations created after the upgrade: none waits for an answer."""
     from lamb import lms_schema
     lms_schema.migrate(c.cursor(), 'T_')
-    c.execute('UPDATE T_organizations SET lms_review=0')
 
 
 @pytest.fixture

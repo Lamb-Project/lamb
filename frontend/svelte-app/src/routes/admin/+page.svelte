@@ -21,7 +21,6 @@
     // Import admin components
     import AdminDashboard from '$lib/components/admin/AdminDashboard.svelte';
     import ServiceLog from '$lib/components/admin/ServiceLog.svelte';
-    import LmsOrigins from '$lib/components/admin/LmsOrigins.svelte';
     import LtiAccessSettings from '$lib/components/admin/LtiAccessSettings.svelte';
     import UserDashboard from '$lib/components/UserDashboard.svelte';
     import UserForm from '$lib/components/admin/shared/UserForm.svelte';
@@ -2342,7 +2341,6 @@
         <OrganizationMigration source={migrationSourceOrg} schools={organizations} token={$user.token}
             close={() => migrationSourceOrg = null} refresh={fetchOrganizations} />
     {:else if currentView === 'lti-settings'}
-        <LmsOrigins />
         <LtiAccessSettings global={true} />
         <CourseTool />
 

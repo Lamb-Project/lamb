@@ -11,15 +11,8 @@ def migrate(c, p):
     for sql in (
         """CREATE TABLE {p}lms_origins (
             id INTEGER PRIMARY KEY, declared_id TEXT NOT NULL UNIQUE CHECK(length(trim(declared_id))>0))""",
+        # Empty until the organization's first LTI entry (lms_identity.assign).
         "ALTER TABLE {p}organizations ADD COLUMN lms_origin_id INTEGER REFERENCES {p}lms_origins(id)",
-        # 1 while an organization from before the upgrade waits for the global administrator.
-        "ALTER TABLE {p}organizations ADD COLUMN lms_review INTEGER NOT NULL DEFAULT 0",
-        "UPDATE {p}organizations SET lms_review=1",
-        "ALTER TABLE {p}organizations ADD COLUMN lms_last_refused TEXT",
-        """CREATE TABLE {p}lms_unlinked (
-            organization_id INTEGER NOT NULL REFERENCES {p}organizations(id) ON DELETE CASCADE,
-            kind TEXT NOT NULL, record_id INTEGER NOT NULL, declared_id TEXT NOT NULL,
-            PRIMARY KEY (organization_id,kind,record_id,declared_id))""",
         "CREATE UNIQUE INDEX {p}org_origin ON {p}organizations(id,lms_origin_id)",
         "CREATE UNIQUE INDEX {p}creator_org ON {p}Creator_users(id,organization_id)",
         """CREATE TABLE {p}lms_identities (
@@ -80,8 +73,7 @@ def migrate(c, p):
 
         guard("lti_creators", f"""NOT EXISTS (SELECT 1 FROM {p}Creator_users u
               JOIN {p}lms_identities i ON i.id=NEW.identity_id AND i.lms_user_id=u.lti_user_id
-              WHERE u.id=NEW.creator_user_id AND u.auth_provider='lti_creator' AND u.role!='admin')
-              OR EXISTS (SELECT 1 FROM {p}lms_unlinked WHERE kind='creator' AND record_id=NEW.creator_user_id)""")
+              WHERE u.id=NEW.creator_user_id AND u.auth_provider='lti_creator' AND u.role!='admin')""")
         c.execute(f"""CREATE TRIGGER {p}lms_no_global_{op} BEFORE {op} ON {p}Creator_users
             WHEN NEW.auth_provider='lti_creator' AND NEW.role='admin'
             BEGIN SELECT RAISE(ABORT,'An LTI account cannot be a global administrator'); END""")

@@ -17,7 +17,6 @@
     /** @type {string[]} */ let allowed = $state([]);
     let enabled = $state(false);
     let restricted = $state(false);
-    let pending = $state(false);
     let mine = $state('');
     let canType = $state(false);
     let typed = $state('');
@@ -41,7 +40,7 @@
         allowed = data.allowed_instances || [];
         restricted = Boolean(data.whitelist_enabled);
         if (global) { enabled = restricted; instances = [...allowed]; canType = true; }
-        else { pending = !!data.pending; instances = data.locked_instances || []; mine = data.my_instance || ''; canType = Boolean(data.can_type); }
+        else { instances = data.locked_instances || []; mine = data.my_instance || ''; canType = Boolean(data.can_type); }
     }
 
     let isMounted = true;
@@ -61,7 +60,6 @@
         try {
             apply(await request('PUT', body));
             notice = $_('ltiAccess.saved');
-            window.dispatchEvent(new CustomEvent('lamb-lti-access-changed'));
         } catch (e) { error = e instanceof Error ? e.message : $_('ltiAccess.saveError'); }
         finally { saving = false; }
     }
@@ -89,8 +87,6 @@
     {#if error}<p role="alert" class="mb-3 text-red-700">{error}</p>{/if}
     {#if notice}<p role="status" class="mb-3 text-green-700">{notice}</p>{/if}
     {#if loading}<p>{$_('ltiAccess.loading')}</p>
-    {:else if !global && pending}
-        <p data-lti-lock-state="pending" class="text-amber-800">{$_('ltiAccess.pending')}</p>
     {:else if !global && instances.length}
         <p data-lti-lock-state="locked" class="break-all">{$_('ltiAccess.lockedTo')} <code>{instances[0]}</code></p>
     {:else}
@@ -122,8 +118,6 @@
                         class="rounded bg-brand px-4 py-2 text-white disabled:opacity-50">
                         {$_('ltiAccess.lockMine', { values: { instance: mine } })}
                     </button>
-                {:else if !mine && !canType && suggestions.length === 0 && instances.length === 0}
-                    <p class="text-sm text-gray-600">{$_('ltiAccess.noMine')}</p>
                 {/if}
             {/if}
             {#if suggestions.length}

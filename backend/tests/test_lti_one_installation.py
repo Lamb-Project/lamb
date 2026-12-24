@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from lamb import activity_access, lms_identity, lms_review, lti_access, lti_onboarding as onboarding, lti_router
+from lamb import activity_access, lms_identity, lti_access, lti_onboarding as onboarding, lti_router
 from lamb.lti13 import CLAIM, grades, network, protocol, store as store_module
 from lamb.lti13.keys import KeyRing
 from lamb.lti13.store import Store
@@ -149,48 +149,33 @@ def test_an_activity_set_up_on_lti13_is_the_same_activity_on_lti11(lms):
     assert lms.db.count('lti_activities') == 1
 
 
-def waits(lms):
-    """The organization as an upgrade leaves it, until the global administrator names its LMS."""
-    with lms.db.get_connection() as c:
-        c.execute('UPDATE T_organizations SET lms_review=1, lms_origin_id=NULL WHERE id=?', (ORG_A,))
-
-
 def test_an_activity_from_before_installations_were_recorded(lms):
     lms.activity('12')  # set up on LAMB 0.8: no installation on record
-    waits(lms)
-    # No LMS takes it by itself, on either version, whatever other activities it opened.
-    for opened in (lms.on13('12'), lms.on11('12')):
-        assert opened.status_code == 403 and 'LMS origin' in opened.text
-    assert lms.scope('12') == ''
-    # Once the administrator names the LMS its activities are its own, and nobody else's.
-    lms_review.confirm(lms.db, ORG_A, SCHOOL)
-    assert lms.on13('12').json()['activity'] == lms.on11('12').json()['activity'] == '12'
+    # The first entry sets the LMS of its organization, and it opens on both versions.
+    assert lms.on11('12').json()['activity'] == lms.on13('12').json()['activity'] == '12'
+    # Nobody else's activity 12 is that one.
     stranger = lms.register('https://other.example')
-    assert lms.on13('12', guid=OTHER, registration=stranger).status_code == 403
+    assert 'activity' not in lms.on13('12', guid=OTHER, registration=stranger).headers['content-type']
+    assert lms.db.count('lti_activities') == 1
+
+
+def test_a_first_entry_on_lti_13_needs_the_organization_on_its_registration(lms):
+    lms.activity('12', organization=ORG_B)
+    assert lms.on13('12').headers['content-type'].startswith('text/html')  # a new, empty link
+    assert lms.db._one('SELECT lms_origin_id FROM T_organizations WHERE id=?', (ORG_B,))['lms_origin_id'] is None
 
 
 def test_the_administrator_declares_the_installation_of_a_platform_that_names_itself_differently(lms):
     # Moodle names itself by its address or by a site id, as each of its tools is configured.
     lms.activity('12')
-    waits(lms)
-    lms_review.confirm(lms.db, ORG_A, SCHOOL)
+    assert lms.on11('12').json()['activity'] == '12'
     undeclared = lms.register('https://moved.example')
     for teacher in (True, False):  # never the creator-code page, which no code could get past
         told = lms.on13('12', guid='site-id', registration=undeclared, teacher=teacher)
         assert told.status_code == 403 and 'site-id' in told.text and 'LTI 1.3 registration' in told.text
-    assert lms.db.count('lti_activities') == 1 and lms.scope('12') == ''
+    assert lms.db.count('lti_activities') == 1
     declared = lms.register('https://moved-too.example', installation=SCHOOL)
     assert lms.on13('12', guid='site-id', registration=declared).json()['activity'] == '12'
-
-
-def test_a_waiting_organization_says_so_to_a_tool_that_names_its_lms_differently(lms):
-    lms.activity('57', json.dumps(['1.1', SCHOOL]))
-    waits(lms)
-    site = lms.register('https://moved.example')
-    refused = lms.on13('57', guid='site-id', registration=site)
-    assert refused.status_code == 403 and 'LMS origin with the administrator' in refused.text
-    row = lms.db._one('SELECT lms_last_refused, lms_review FROM T_organizations WHERE id=?', (ORG_A,))
-    assert row == {'lms_last_refused': 'site-id', 'lms_review': 1}
 
 
 def test_a_teacher_is_the_same_person_on_both_versions(lms):

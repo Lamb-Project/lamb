@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.responses import JSONResponse
 
-from lamb import auth as lamb_auth, lms_review, lti13_entries, lti_access, lti_creator_router, lti_users_router
+from lamb import auth as lamb_auth, lti13_entries, lti_access, lti_creator_router, lti_users_router
 from tests.test_lti_one_installation import lms  # noqa: F401  (the fixture)
 from tests.test_lti_onboarding import ORG_A, ORG_B
 
@@ -76,38 +76,10 @@ def test_a_student_opens_one_published_assistant_as_on_lti11(entries):
 
 @pytest.mark.parametrize('custom', [
     {'lamb_tool': 'creator', 'organization': 'alpha'}, {'lamb_tool': 'assistant', 'assistant': 'pub-alpha'}, None])
-def test_an_organization_waiting_after_an_upgrade_says_so_and_the_launch_suggests_its_lms(entries, custom):
-    lms = entries.lms
-    lms.activity('57')  # from before installations were recorded
-    with lms.db.get_connection() as c:
-        c.execute('UPDATE T_organizations SET lms_review=1')
-    last = lambda org: lms.db._one('SELECT lms_last_refused FROM T_organizations WHERE id=?', (org,))['lms_last_refused']
-    refused = lms.on13('57', teacher=True, custom=custom)
-    assert refused.status_code == 403 and 'LMS origin with the administrator' in refused.text
-    assert last(ORG_A) == 'moodle.school.example' and last(ORG_B) is None and not entries.opened
-    lms_review.confirm(lms.db, ORG_A, 'moodle.school.example')
-    if custom is None:
-        assert lms.on13('57', teacher=True).json()['activity'] == '57'
-
-
-@pytest.mark.parametrize('custom', [
-    {'lamb_tool': 'creator', 'organization': 'alpha'}, {'lamb_tool': 'assistant', 'assistant': 'pub-alpha'}, None])
 def test_a_tool_that_names_the_lms_differently_is_told_what_to_correct(entries, custom):
     lti_access.save_settings(entries.lms.db, ORG_A, {'locked_instances': ['moodle.school.example']})
     refused = entries.lms.on13('new-link', guid='site-id', teacher=True, custom=custom)
     assert refused.status_code == 403 and 'calls itself “site-id”' in refused.text and not entries.opened
-
-
-@pytest.mark.parametrize('custom', [
-    {'lamb_tool': 'creator', 'organization': 'beta'}, {'lamb_tool': 'assistant', 'assistant': 'pub-beta'}, None])
-def test_a_platform_suggests_nothing_for_an_organization_its_registration_does_not_list(entries, custom):
-    lms = entries.lms
-    lms.activity('57', organization=ORG_B)
-    with lms.db.get_connection() as c:
-        c.execute('UPDATE T_organizations SET lms_review=1')
-    refused = lms.on13('57', teacher=True, custom=custom)
-    assert 'LMS origin' not in refused.text
-    assert lms.db._one('SELECT lms_last_refused FROM T_organizations WHERE id=?', (ORG_B,))['lms_last_refused'] is None
 
 
 @pytest.mark.parametrize('key', ['pub-beta', 'nothing-published', ''])

@@ -11,10 +11,6 @@ import time
 from lamb import lti_accounts, lti_access
 
 
-class PendingOrigin(ValueError):
-    """The first launch cannot claim a migrated organization."""
-
-
 class OtherOrigin(ValueError):
     """The organization belongs to an LMS with another name."""
 
@@ -36,21 +32,24 @@ def origin(c, p, name):
     return c.execute(f"SELECT id FROM {p}lms_origins WHERE declared_id=?", (name,)).fetchone()[0]
 
 
-def check(c, p, org, name, *, review=False):
-    row = c.execute(f"""SELECT l.declared_id,o.lms_review FROM {p}organizations o
+def check(c, p, org, name):
+    """The organization's LMS, or None before its first LTI entry."""
+    row = c.execute(f"""SELECT l.declared_id FROM {p}organizations o
         LEFT JOIN {p}lms_origins l ON l.id=o.lms_origin_id WHERE o.id=?""", (org,)).fetchone()
-    if row and row[0] and not lti_access.same_instance(row[0], name):
+    if not row:
+        raise ValueError("Organization not found.")
+    if row[0] and not lti_access.same_instance(row[0], name):
         raise OtherOrigin("This LMS is not connected to the organization.")
-    if not row or (row[1] and not review):
-        raise PendingOrigin("Check this organization's LMS origin with the administrator")
     return row[0]
 
 
-def assign(c, p, org, name, *, review=False):
-    current = check(c, p, org, name, review=review)
+def assign(c, p, org, name):
+    """The first LTI entry sets the organization's LMS and links what it already had. It stays set."""
+    current = check(c, p, org, name)
     oid = origin(c, p, current or name)
     if not current:
-        c.execute(f"UPDATE {p}organizations SET lms_origin_id=?,lms_review=0 WHERE id=?", (oid, org))
+        c.execute(f"UPDATE {p}organizations SET lms_origin_id=? WHERE id=?", (oid, org))
+        link_existing(c, p, org, oid, name)
     return oid
 
 
@@ -78,6 +77,21 @@ def creator(c, p, org, name, subject, uid):
     return who
 
 
+def enter(db, instance, subject):
+    """Set the LMS of the organizations where this instructor already has an account and nobody has entered yet."""
+    from lamb.lti13.store import installation_of
+    p = db.table_prefix
+    with closing(db.get_connection()) as c:
+        orgs = [row[0] for row in c.execute(f"""SELECT DISTINCT u.organization_id FROM {p}Creator_users u
+            JOIN {p}organizations o ON o.id=u.organization_id WHERE o.lms_origin_id IS NULL
+            AND u.auth_provider='lti_creator' AND u.enabled=1 AND u.lti_user_id=?""", (str(subject or ""),))]
+    for org in orgs:
+        if lti_access.organization_allowed(db, org, instance):
+            with closing(db.get_connection()) as c, c:
+                c.execute("BEGIN IMMEDIATE")
+                assign(c, p, org, installation_of(instance, db))
+
+
 def accounts(db, name, subject):
     p = db.table_prefix
     if not name or not subject:
@@ -89,7 +103,7 @@ def accounts(db, name, subject):
             FROM {p}lms_origins o JOIN {p}lms_identities i ON i.origin_id=o.id
             JOIN {p}lti_creators x ON x.identity_id=i.id
             JOIN {p}Creator_users u ON u.id=x.creator_user_id AND u.organization_id=x.organization_id
-            JOIN {p}organizations g ON g.id=x.organization_id AND g.lms_review=0
+            JOIN {p}organizations g ON g.id=x.organization_id
             WHERE o.declared_id=? AND i.lms_user_id=? AND u.enabled=1 AND u.auth_provider='lti_creator'
                   AND u.role!='admin' AND u.lti_user_id=i.lms_user_id ORDER BY u.id""", (name, subject))
         return [dict(zip([col[0] for col in cur.description], row)) for row in cur]
@@ -114,11 +128,11 @@ def resolve(c, p, name, link):
     return row[0] if row else None
 
 
-def waiting(c, p, link, organizations):
-    """Whether this older activity is in one of these organizations and that organization waits."""
+def unassigned(c, p, link):
+    """The organization of this older activity, when no LMS has entered it yet."""
     row = c.execute(f"""SELECT o.id FROM {p}lti_activities a JOIN {p}organizations o ON o.id=a.organization_id
-        WHERE a.resource_link_id=? AND o.lms_review!=0""", (link,)).fetchone()
-    return bool(row and row[0] in organizations)
+        WHERE a.resource_link_id=? AND o.lms_origin_id IS NULL""", (link,)).fetchone()
+    return row[0] if row else None
 
 
 def legacy_key(c, p, name, link):
@@ -127,47 +141,39 @@ def legacy_key(c, p, name, link):
     match = resolve(c, p, name, link)
     if match:
         return match
-    row = c.execute(f"""SELECT l.declared_id,a.lms_origin,o.lms_review FROM {p}lti_activities a
-        JOIN {p}organizations o ON o.id=a.organization_id LEFT JOIN {p}lms_origins l ON l.id=o.lms_origin_id
-        WHERE a.resource_link_id=?""", (link,)).fetchone()
+    alias = "lti11." + hashlib.sha256(name.encode()).hexdigest() + "." + link
     if link.startswith("lti11."):
         # A platform may send text that looks like an internal alias. Only
         # resolve() above can match an existing mapping for such a link.
-        return "lti11." + hashlib.sha256(name.encode()).hexdigest() + "." + link
-    if row and row[2]:
-        raise PendingOrigin("The administrator must confirm this activity's LMS origin")
-    if row and row[0] and row[1] and not lti_access.same_instance(row[0], row[1]):
-        if any(lti_access.same_instance(value, name) for value in row[:2]):
-            raise ValueError("An administrator must reconcile this activity's LMS")
-    if row and not any(value and not lti_access.same_instance(value, name) for value in row[:2]):
-        return link
-    if row:
-        return "lti11." + hashlib.sha256(name.encode()).hexdigest() + "." + link
-    return None
+        return alias
+    row = c.execute(f"""SELECT COALESCE(l.declared_id,a.lms_origin,'') FROM {p}lti_activities a
+        JOIN {p}organizations o ON o.id=a.organization_id LEFT JOIN {p}lms_origins l ON l.id=o.lms_origin_id
+        WHERE a.resource_link_id=?""", (link,)).fetchone()
+    if not row:
+        return None
+    return link if not row[0] or lti_access.same_instance(row[0], name) else alias
 
 
 def bind_activity(c, p, aid, org, oid, key, owner, by=None):
     c.execute(f"""INSERT INTO {p}lms_activities
         (activity_id,organization_id,origin_id,lms_link_id,owner_id,configured_by)
-        VALUES (?,?,?,?,?,?) ON CONFLICT(activity_id) DO NOTHING""",
+        VALUES (?,?,?,?,?,?) ON CONFLICT(activity_id) DO UPDATE
+            SET configured_by=COALESCE(configured_by,excluded.configured_by)
+        ON CONFLICT DO NOTHING""",
         (aid, org, oid, external(c, p, key), owner, by))
 
 
-def restore(c, p, org, name):
-    """Fill verified relations only. Never infer the original instructor from the owner's email."""
-    oid = origin(c, p, name)
+def link_existing(c, p, org, oid, name):
+    """Link the accounts, activities and Team members the organization had before its first entry."""
     for uid, subject in c.execute(f"""SELECT id,lti_user_id FROM {p}Creator_users
         WHERE organization_id=? AND auth_provider='lti_creator' AND role!='admin' AND length(trim(lti_user_id))>0
-        AND id NOT IN (SELECT record_id FROM {p}lms_unlinked WHERE kind='creator')
         AND lti_user_id NOT IN (SELECT lti_user_id FROM {p}Creator_users WHERE organization_id=?
             AND lti_user_id IS NOT NULL GROUP BY lti_user_id HAVING count(*)>1)""", (org, org)).fetchall():
         creator(c, p, org, name, subject, uid)
-    for aid, key, owner, kind, config, declared in c.execute(f"""SELECT a.id,a.resource_link_id,u.id,
-            a.activity_type,a.setup_config,a.lms_origin FROM {p}lti_activities a
+    for aid, key, owner, kind, config in c.execute(f"""SELECT a.id,a.resource_link_id,u.id,
+            a.activity_type,a.setup_config FROM {p}lti_activities a
             LEFT JOIN {p}Creator_users u ON u.user_email=a.owner_email AND u.organization_id=a.organization_id
             WHERE a.organization_id=?""", (org,)).fetchall():
-        if declared and not lti_access.same_instance(name, declared):
-            continue
         if kind == "teams":
             try:
                 team = json.loads(config or "{}").get("team_id")
@@ -199,10 +205,6 @@ def actor_key(name, subject):
 def record(c, p, activity, name, subject, display, *, teaching, setup=False, team=None):
     """Keep student records local to the activity, even for an instructor elsewhere."""
     org, aid = activity["organization_id"], activity["id"]
-    if c.execute(f"SELECT 1 FROM {p}lms_unlinked WHERE kind='activity' AND record_id=?", (aid,)).fetchone():
-        raise ValueError("An administrator must reconcile this activity's LMS")
-    if not teaching and not check(c, p, org, name):
-        raise ValueError("An administrator must confirm this activity's LMS before students enter")
     oid = assign(c, p, org, name)
     owner = c.execute(f"""SELECT id,auth_provider FROM {p}Creator_users
         WHERE organization_id=? AND user_email=?""", (org, activity.get("owner_email"))).fetchone()
@@ -241,8 +243,6 @@ def personal(c, p, org, name, subject, display, now):
         WHERE organization_id=? AND lti_user_id=?""", (org, subject)).fetchone()
     if row:
         if row[1] != "lti_creator" or not row[2] or row[3] == "admin":
-            return
-        if c.execute(f"SELECT 1 FROM {p}lms_unlinked WHERE kind='creator' AND record_id=?", (row[0],)).fetchone():
             return
         uid = row[0]
     else:

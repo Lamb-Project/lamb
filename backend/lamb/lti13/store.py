@@ -286,13 +286,11 @@ class Store:
         The LMS's own identifier when an activity set up on LTI 1.1 from this installation has
         it; else the opaque key of an activity set up on LTI 1.3 from this installation; else
         a new opaque key under this registration. An activity from before installations were
-        recorded has none: a platform takes it only when LAMB has seen its installation on
-        LTI 1.1, or the system administrator declared the installation on the registration.
-        While its organization waits for that administrator the launch reaches it only to be
-        refused there, which suggests the installation to confirm.
+        recorded names none: it opens when its organization is on the registration and no LMS
+        has entered it yet, and that entry sets the organization's LMS.
         """
         from lamb.activity_access import scope_instance
-        from lamb.lti_access import same_instance, seen_instances
+        from lamb.lti_access import same_instance
         with self.connection() as c:
             from lamb import lms_identity
             match = lms_identity.resolve(c, self.p, installation, external_id)
@@ -301,13 +299,8 @@ class Store:
             recorded = self._activity_scope(c, external_id)
             if recorded is not None:
                 owner = scope_instance(self.db, recorded)
-                if lms_identity.waiting(c, self.p, external_id, registration['organization_ids']):
-                    return external_id
-                if owner:
-                    if same_instance(owner, installation):
-                        return external_id
-                elif (registration['installation_declared']
-                      or any(same_instance(seen, installation) for seen in seen_instances(self.db))):
+                if (same_instance(owner, installation) if owner
+                        else lms_identity.unassigned(c, self.p, external_id) in registration['organization_ids']):
                     return external_id
             opaque = self._opaque_activity(c, installation, external_id, (registration['id'], deployment_id))
         return opaque or self.object_id(registration['id'], deployment_id, 'resource', external_id)
