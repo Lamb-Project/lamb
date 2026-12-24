@@ -36,7 +36,7 @@ def list_members(db, organization_id, team_id, *, limit, offset):
         scope = f"FROM {p}team_members WHERE team_id=? AND removed_at IS NULL"
         total = c.execute("SELECT COUNT(*) " + scope, (team_id,)).fetchone()[0]
         rows = c.execute(f"""
-            SELECT display_name, role {scope}
+            SELECT display_name, CASE WHEN co_owner THEN 'owner' ELSE role END AS role {scope}
             ORDER BY role='owner' DESC, display_name COLLATE NOCASE, id LIMIT ? OFFSET ?
         """, (team_id, limit, offset))
         return page_data([dict(row) for row in rows], total, limit, offset, {}, "display_name", "asc")

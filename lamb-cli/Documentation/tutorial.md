@@ -132,7 +132,6 @@ Select a RAG processor:
 Choose [no_rag]:
 
 Enable vision? [y/N]:
-Enable image generation? [y/N]:
 ```
 
 You can also force the wizard with `--interactive` / `-i`:
@@ -180,9 +179,6 @@ Additional options:
 ```bash
 # Enable vision capability
 lamb assistant create "Vision Bot" --connector openai --llm gpt-4o --vision
-
-# Enable image generation
-lamb assistant create "Art Bot" --connector openai --llm gpt-4o --image-generation
 
 # Set RAG parameters
 lamb assistant create "RAG Bot" --rag-top-k 5 --rag-collections "collection1,collection2"
@@ -556,10 +552,10 @@ lamb org get university-a
 lamb org create "University A" --slug university-a
 ```
 
-Assign an admin during creation:
+To assign an administrator, promote a member who already belongs to that organization.
 
 ```bash
-lamb org create "University A" --slug university-a --admin-user-id user-123
+lamb org set-role university-a 123 admin
 ```
 
 Enable self-signup with a key:

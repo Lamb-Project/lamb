@@ -12,7 +12,6 @@
     import * as adminService from '$lib/services/adminService'; // Import admin service for bulk operations
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
     import OrganizationMigration from '$lib/components/admin/migration/OrganizationMigration.svelte';
-    import CreatorMove from '$lib/components/admin/migration/CreatorMove.svelte';
     import NotificationModal from '$lib/components/modals/NotificationModal.svelte';
     
     // Import filtering/pagination components
@@ -1452,8 +1451,6 @@
 
     /** @type {import('$lib/components/admin/migration/migration').School | null} */
     let migrationSourceOrg = $state(null);
-    /** @type {import('$lib/components/admin/migration/creatorMove').Account | null} */
-    let movingCreator = $state(null);
 
     /**
      * Act as a creator to give support (#523). The server decides who may act as whom.
@@ -1841,13 +1838,6 @@
                                                 {localeLoaded ? $_('admin.users.actions.changePassword', { default: 'Password' }) : 'Password'}
                                             </button>
                                         {/if}
-                                        {#if user.role !== 'admin' && user.auth_provider === 'password' && user.user_type === 'creator' && user.organization?.slug}
-                                            <button class="inline-flex items-center gap-1 text-brand hover:underline"
-                                                aria-label={`${$_('creatorMove.title')} ${user.email}`}
-                                                onclick={() => movingCreator = user}>
-                                                {$_('creatorMove.title')}
-                                            </button>
-                                        {/if}
                                         <!-- Act as this creator (#523) -->
                                         {#if !(currentUserData && currentUserData.email === user.email) && user.role !== 'admin'}
                                             <button
@@ -2098,14 +2088,6 @@
     onPasswordChange={(pwd) => { passwordChangeData.new_password = pwd; }}
 />
 
-{#if movingCreator && currentView === 'users'}
-    <CreatorMove account={movingCreator} schools={organizationsForUsers}
-        token={getAuthToken()} loading={isLoadingOrganizationsForUsers}
-        reloadSchools={fetchOrganizationsForUsers}
-        close={() => movingCreator = null}
-        refresh={async () => { await fetchUsers(); return !usersError; }} />
-{/if}
-
 <!-- Create User Modal (Shared Component) -->
 <UserForm
     isOpen={isCreateUserModalOpen}
@@ -2191,7 +2173,9 @@
                             <div class="mt-4">
                                 <h4 class="text-sm font-medium text-gray-700 mb-2">Features:</h4>
                                 <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
-                                    {#each Object.entries(selectedOrgConfig.features) as [feature, enabled]}
+                                    {#each Object.entries(selectedOrgConfig.features).filter(([name]) =>
+                                        ['sharing_enabled', 'signup_enabled', 'api_access', 'teams', 'student_uploads', 'creator_uploads'].includes(name)
+                                    ) as [feature, enabled]}
                                         <div class="flex items-center text-xs">
                                             <span class="w-2 h-2 rounded-full mr-2 {enabled ? 'bg-green-500' : 'bg-gray-300'}"></span>
                                             <span class="capitalize">{feature.replace('_', ' ')}</span>
@@ -2201,22 +2185,6 @@
                             </div>
                         {/if}
 
-                        {#if selectedOrgConfig.limits && selectedOrgConfig.limits.usage}
-                            <div class="mt-4">
-                                <h4 class="text-sm font-medium text-gray-700 mb-2">Usage Limits:</h4>
-                                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                                    <div>
-                                        <strong>Tokens/Month:</strong> {selectedOrgConfig.limits.usage.tokens_per_month?.toLocaleString() || 'Unlimited'}
-                                    </div>
-                                    <div>
-                                        <strong>Max Assistants:</strong> {selectedOrgConfig.limits.usage.max_assistants || 'Unlimited'}
-                                    </div>
-                                    <div>
-                                        <strong>Storage:</strong> {selectedOrgConfig.limits.usage.storage_gb || 'Unlimited'} GB
-                                    </div>
-                                </div>
-                            </div>
-                        {/if}
                     </div>
                 {/if}
                 

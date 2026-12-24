@@ -7,7 +7,7 @@
     import type { Team } from '$lib/session/team';
     import {
         listTeams, createTeam, joinTeam, enterTeam, teamChoices, details, changes, invitation,
-        removeMember, type TeamDetail, type EventRecord
+        removeMember, setCoOwner, type TeamDetail, type EventRecord
     } from '$lib/services/teams';
 
     let t = $derived(teamText($locale));
@@ -134,6 +134,13 @@
         finally { busy = false; }
     }
 
+    function delegate(id: number, member: number, enabled: boolean) {
+        return run(() => manage(id), id, async () => {
+            confirming = null;
+            await setCoOwner(id, member, enabled);
+        });
+    }
+
     function remove(id: number, member: number) {
         return run(() => manage(id), id, async () => {
             confirming = null;
@@ -250,9 +257,12 @@
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <div>
                                                 <strong>{person.display_name}</strong>
-                                                <span class="text-xs text-slate-600">#{person.id} · {person.role === 'owner' ? t.owner : action(person.kind, t)}</span>
+                                                <span class="text-xs text-slate-600">#{person.id} · {person.co_owner ? t.coOwner : person.role === 'owner' ? t.owner : action(person.kind, t)}</span>
                                             </div>
-                                            {#if person.role !== 'owner' && confirming !== person.id}
+                                            {#if person.kind === 'instructor' && person.role === 'member' && confirming !== person.id && selected.members.some(m => m.id === selected?.member_id && m.role === 'owner')}
+                                                <button disabled={blocked} data-delegate onclick={() => delegate(id, person.id, !person.co_owner)}>{person.co_owner ? t.demote : t.promote}</button>
+                                            {/if}
+                                            {#if !person.co_owner && person.role !== 'owner' && confirming !== person.id}
                                                 <button disabled={blocked} data-remove onclick={() => confirming = person.id}>{t.remove}</button>
                                             {/if}
                                         </div>

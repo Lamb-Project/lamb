@@ -65,7 +65,7 @@ LTI_SETUP_JWT_EXPIRY = timedelta(hours=2)
 
 def _create_dashboard_jwt(activity, instructor_user, lms_user_id: str,
                            lms_email: str = "", username: str = "", lms_instance: str = "",
-                           launched_at: int = 0, creator_user_id: int = None) -> str:
+                           launched_at: int = 0) -> str:
     """Issue a LAMB JWT for instructor dashboard access."""
     return lamb_auth.create_token({
         "lti_type": "dashboard",
@@ -77,9 +77,8 @@ def _create_dashboard_jwt(activity, instructor_user, lms_user_id: str,
         "lti_lms_user_id": lms_user_id,
         "lti_lms_email": lms_email,
         "lti_lms_instance": lms_instance,
-        **({'activity_creator_id': creator_user_id} if creator_user_id is not None else {}),
         **({"lti_launched_at": int(launched_at)} if launched_at else {}),
-    }, expires_delta=timedelta(hours=1) if creator_user_id is not None else LTI_DASHBOARD_JWT_EXPIRY)
+    }, expires_delta=LTI_DASHBOARD_JWT_EXPIRY)
 
 
 def _create_setup_jwt(creator_users, lms_user_id: str, lms_email: str,
@@ -107,7 +106,7 @@ def _validate_lti_jwt(token: str, expected_type: str) -> dict | None:
     payload = lamb_auth.decode_token(token)
     if not payload:
         return None
-    if payload.get("lti_type") != expected_type or not activity_access.valid_creator_token(db_manager, payload):
+    if payload.get("lti_type") != expected_type or not activity_access.valid_activity_session(db_manager, payload):
         return None
     return payload
 
@@ -231,7 +230,10 @@ async def lti_launch(request: Request):
             # LTI 1.3 from this installation is the same activity here, and the learner's
             # grades return through Basic Outcomes again.
             store = Store()
-            resource_link_id = store.legacy_activity_key(lms_instance, resource_link_id)
+            try:
+                resource_link_id = store.legacy_activity_key(lms_instance, resource_link_id)
+            except ValueError as exc:
+                raise HTTPException(403, str(exc)) from exc
             ctx = LTIContext(
                 resource_link_id=resource_link_id, lms_user_id=lms_user_id, lms_email=lms_email,
                 username=username, display_name=display_name, roles=roles,
@@ -272,6 +274,7 @@ async def lti_launch(request: Request):
             activity_access.record_launch(db_manager, activity, {
                 "lti_lms_user_id": lms_user_id, "lti_lms_instance": lms_instance,
                 "lti_context_id": context_id, "lti_context_title": context_title,
+                "lti_display_name": display_name,
             }, instructor=ctx.is_instructor, outcome_url=None if workshop_launch else lis_outcome_service_url)
 
             public_base = manager.get_public_base_url(request)
@@ -289,6 +292,9 @@ async def lti_launch(request: Request):
             return await run_in_threadpool(module.on_student_launch, ctx)
 
         # -- NOT CONFIGURED --
+        name = lti_access.other_name(db_manager, lms_instance) if is_lti13 else ""
+        if name:
+            return lti_problem.page(request, post_data, "other_lms_name", 403, name)
         if not ctx.is_instructor:
             logger.info(f"Student arrived at unconfigured activity {resource_link_id}")
             nonce = secrets.token_urlsafe(18)
@@ -307,6 +313,8 @@ async def lti_launch(request: Request):
         logger.info(f"Instructor setup flow for {resource_link_id}")
         # Who the instructor is: the LMS user and the installation, never the email
         # (15 November 2026), and the same person on LTI 1.1 and LTI 1.3 (#579).
+        from lamb import lms_identity
+        lms_identity.enter(db_manager, lms_instance, lms_user_id)
         creator_users = manager.identify_instructor(lms_user_id=lms_user_id, lms_instance=lms_instance)
 
         if not creator_users:
@@ -427,9 +435,8 @@ async def lti_setup_info(request: Request, token: str = ""):
             'chat_visibility_enabled': bool(existing.get('chat_visibility_enabled'))} if existing else None),
         "resource_link_id": resource_link_id,
         "context_title": data.get("lti_context_title", ""),
-        "creator_session": data.get("activity_creator_id") is not None,
         "needs_org_selection": needs_org_selection,
-        "creator_access": [] if data.get("activity_creator_id") else lti_onboarding.creator_access(db_manager, manager, data),
+        "creator_access": lti_onboarding.creator_access(db_manager, manager, data),
         "can_add_organization": data.get("lti_type") == "setup" and lti_onboarding.within_session(data),
         "org_names": org_names,
         "orgs_with_assistants": orgs_with_assistants,
@@ -571,12 +578,17 @@ async def lti_configure_activity(request: Request):
                 {"detail": f"Activity type '{activity_type}' is not available to you in this organization"},
                 status_code=400)
 
+        selected_team = payload.get("team_id")
+        if existing_activity and selected_team is not None:
+            raise HTTPException(400, "The activity's Team cannot be changed")
         if activity_type == "teams":
             if existing_activity:
                 raise HTTPException(400, "A Team workshop is fixed to its original activity")
             if assistant_ids or chat_visibility_enabled:
                 raise HTTPException(400, "Team workshops have no assigned chats or transcripts")
-            extras = team_workshop.setup(db_manager, data, creator_user, payload.get("team_id"))
+            extras = team_workshop.setup(db_manager, data, creator_user, selected_team)
+        elif selected_team is not None:
+            team_workshop.setup(db_manager, data, creator_user, selected_team)
 
         if existing_activity:
             activity_access.require_owner(db_manager, existing_activity, data)
@@ -629,7 +641,8 @@ async def lti_configure_activity(request: Request):
         }
         try:
             if not existing_activity:
-                activity_access.record_launch(db_manager, activity, data)
+                activity_access.record_launch(db_manager, activity, data, setup=True,
+                                              team=selected_team)
             # Reconfiguring a chat must retain its group and enrolled students.
             if not existing_activity or activity_type != 'chat':
                 module.on_activity_configured(activity['id'], setup_data)
@@ -661,16 +674,10 @@ async def lti_configure_activity(request: Request):
 
         dashboard_token = _create_dashboard_jwt(
             activity, instructor_user, lms_user_id, lms_email, username=username,
-            lms_instance=data.get("lti_lms_instance", ""), launched_at=lti_onboarding.launched_at(data) or 0,
-            creator_user_id=data.get('activity_creator_id'))
+            lms_instance=data.get("lti_lms_instance", ""), launched_at=lti_onboarding.launched_at(data) or 0)
 
         public_base = manager.get_public_base_url(request)
         at = activity.get("activity_type") or "chat"
-        if at == 'llm_access' and data.get('activity_creator_id') is not None:
-            from lamb.token_dealer import lti as td_pages, wiring as td_wiring
-            td = td_wiring.store().get_activity_by_resource_link(resource_link_id)
-            td_token = td_pages.make_token({**data, 'type': 'manage', 'activity_id': td['id']})
-            return JSONResponse({'status': 'success', 'redirect_url': f'{public_base}{td_pages.PREFIX}/manage?token={td_token}'})
         module_redirect = module.configured_redirect(public_base, activity, lms_user_id, lms_email,
             lms_instance=data.get('lti_lms_instance', ''))
         if module_redirect:
@@ -723,8 +730,6 @@ def _creator_users_for(claims: dict):
     """The instructor's LTI creator accounts, identified from the LMS user and instance a launch
     token carries (a ticket, a setup, dashboard or return token). Read again each time: an
     organization just added is there, a disabled account is not."""
-    if 'activity_creator_id' in claims:
-        return activity_access.creators_for_payload(db_manager, claims)
     try:
         found = manager.identify_instructor(lms_user_id=claims.get("lti_lms_user_id") or "",
                                             lms_instance=claims.get("lti_lms_instance") or "")
@@ -1019,6 +1024,15 @@ async def lti_info():
 # Instructor Dashboard
 # =============================================================================
 
+@router.post("/dashboard/team")
+async def dashboard_team(request: Request):
+    form = await request.form()
+    ticket = _validate_lti_jwt(str(form.get("ticket", "")), "dashboard")
+    if not ticket:
+        raise HTTPException(403, "Open the activity in your course")
+    return await run_in_threadpool(team_launch.open_activity_team, db_manager, ticket)
+
+
 @router.get("/dashboard/info")
 async def lti_dashboard_info(request: Request, resource_link_id: str = "", token: str = ""):
     """Return JSON data for the instructor dashboard header."""
@@ -1033,6 +1047,7 @@ async def lti_dashboard_info(request: Request, resource_link_id: str = "", token
     if not activity:
         return JSONResponse({"detail": "Activity not found"}, status_code=404)
 
+    team = team_launch.activity_team(db_manager, data)
     is_owner = bool(activity_access.owner_for_payload(db_manager, activity, data))
 
     org = db_manager.get_organization_by_id(activity['organization_id'])
@@ -1048,7 +1063,8 @@ async def lti_dashboard_info(request: Request, resource_link_id: str = "", token
         "chat_visibility_enabled": bool(activity.get('chat_visibility_enabled')),
         "identify_chat_originator": bool(activity.get("identify_chat_originator")),
         "is_owner": is_owner,
-        "creator_access": [] if data.get("activity_creator_id") else lti_onboarding.creator_access(db_manager, manager, data),
+        "team_name": team["name"] if team else None,
+        "creator_access": lti_onboarding.creator_access(db_manager, manager, data),
     })
 
 
@@ -1139,7 +1155,7 @@ def lti_dashboard_export(resource_link_id: str = "", token: str = "", assistant_
     if (activity.get("activity_type") != "chat" or activity.get("status") != "active"
             or activity["id"] != data.get("lti_activity_id") or not activity.get("chat_visibility_enabled")):
         raise HTTPException(403, "This activity does not allow chat export")
-    if data.get("activity_creator_id") is None and not data.get("lti_lms_user_id"):
+    if not data.get("lti_lms_user_id"):
         raise HTTPException(403, "Open the activity from your course again")
     return export_dashboard_chats(db_manager, activity, data, assistant_id)
 

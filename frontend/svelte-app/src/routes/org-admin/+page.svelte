@@ -21,8 +21,6 @@
     import { _ as usageText } from '$lib/i18n';
     import AssistantSharingModal from '$lib/components/assistants/AssistantSharingModal.svelte';
     import OrgApiAccessSettings from '$lib/components/admin/OrgApiAccessSettings.svelte';
-    import CreatorImageAccess from '$lib/components/admin/CreatorImageAccess.svelte';
-    import OrgImageSettings from '$lib/components/admin/OrgImageSettings.svelte';
     import OrgMediaSettings from '$lib/components/admin/OrgMediaSettings.svelte';
     import OrgAdminKeys from '$lib/components/admin/OrgAdminKeys.svelte';
     import ServiceLog from '$lib/components/admin/ServiceLog.svelte';
@@ -2707,7 +2705,6 @@
                                                             {user.enabled ? $_('organizationAdmin.people.enabled') : $_('organizationAdmin.people.disabled')}
                                                         </span>
                                                     </div>
-                                                    <CreatorImageAccess {user} orgSlug={targetOrgSlug} saved={fetchUsers} />
                                                 </td>
                                                 <!-- Actions -->
                                                 <td class="px-6 py-4 whitespace-nowrap text-xs font-medium">
@@ -3687,7 +3684,6 @@
                                 </div>
                             </div>
                         </div>
-                        <OrgImageSettings orgSlug={targetOrgSlug} changed={() => usersLoaded = false} />
                         {/if}
 
                         <!-- Knowledge Base Settings Tab -->

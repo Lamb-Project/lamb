@@ -94,7 +94,6 @@ def get_org(
 def create_org(
     name: str = typer.Argument(..., help="Organization name."),
     slug: str = typer.Option(..., "--slug", "-s", help="Organization slug (URL-safe identifier)."),
-    admin_user_id: Optional[str] = typer.Option(None, "--admin-user-id", help="Assign an admin user by ID."),
     signup_enabled: Optional[bool] = typer.Option(None, "--signup-enabled/--signup-disabled", help="Enable self-signup."),
     signup_key: Optional[str] = typer.Option(None, "--signup-key", help="Signup key for self-registration."),
     output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
@@ -102,8 +101,6 @@ def create_org(
     """Create a new organization."""
     fmt = output or get_output_format()
     body: dict = {"name": name, "slug": slug}
-    if admin_user_id is not None:
-        body["admin_user_id"] = admin_user_id
     if signup_enabled is not None:
         body["signup_enabled"] = signup_enabled
     if signup_key is not None:

@@ -56,19 +56,15 @@ def test_team_ownership_is_separate_from_a_direct_share(place, teacher):
     assert aid not in choices() and not access_keys.assistant_ids(db, active)
 
 
-def test_disabled_and_unavailable_assistants_are_absent_from_choices(place, teacher, monkeypatch):
-    from lamb.completions import image_access
-
+def test_disabled_assistants_are_absent_from_choices(place, teacher):
     client, db, org, uid, headers, _ = teacher
     email = place["people"]["member"][0]["email"]
     retired = assistant(db, org, email, "Retired", True)
-    unavailable = assistant(db, org, email, "Image", True)
     with closing(db.get_connection()) as conn, conn:
         conn.execute(f"UPDATE {db.table_prefix}assistants SET enabled=0 WHERE id=?", (retired,))
-    monkeypatch.setattr(image_access, "blocked_assistants", lambda c, p, ids: {unavailable})
     selected = client.get(API + "/assistants", headers=headers).json()
     chosen = {a["id"] for a in selected}
-    assert place["assistants"]["published"] in chosen and not chosen & {retired, unavailable}
+    assert place["assistants"]["published"] in chosen and retired not in chosen
     made = client.post(API, headers=headers, json={}).json()
     assert set(made["assistant_ids"]) == chosen
     assert access_keys.assistant_ids(db, access_keys.from_bearer(db, made["api_key"])) == chosen

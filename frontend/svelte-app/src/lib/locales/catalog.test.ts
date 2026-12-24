@@ -110,7 +110,7 @@ describe('Creator messages', () => {
 				expect(message, key).toContain('Núria-007');
 				expect(message, key).not.toContain('{');
 			}
-			for (const key of ['admin.users.modal.bulkDisableConfirm', 'admin.users.modal.bulkEnableConfirm', 'share_success', 'share_with_selected']) {
+			for (const key of ['admin.users.modal.bulkDisableConfirm', 'admin.users.modal.bulkEnableConfirm', 'admin.users.bulkActions.selected', 'admin.users.resultsCount.total']) {
 				const one = format(key, { values: { count: 1 } });
 				const many = format(key, { values: { count: 17 } });
 				expect(many).toContain('17');

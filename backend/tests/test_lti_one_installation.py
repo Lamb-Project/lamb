@@ -15,13 +15,13 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from lamb import activity_access, lti_onboarding as onboarding, lti_router
+from lamb import activity_access, lms_identity, lti_access, lti_onboarding as onboarding, lti_router
 from lamb.lti13 import CLAIM, grades, network, protocol, store as store_module
 from lamb.lti13.keys import KeyRing
 from lamb.lti13.store import Store
 from lamb.lti_activity_manager import LtiActivityManager
 from tests.test_lti13 import launch as launch13
-from tests.test_lti_onboarding import FakeDb, ORG_A, ORG_B
+from tests.test_lti_onboarding import FakeDb, ORG_A, ORG_B, identity_tables
 
 SCHOOL, OTHER = 'moodle.school.example', 'moodle.other.example'
 TEACHER = next(iter(protocol.INSTRUCTOR_ROLES))
@@ -35,9 +35,10 @@ def lms(tmp_path, monkeypatch):
     db = FakeDb(tmp_path / 'lamb.db')
     with db.get_connection() as c:
         c.execute('''CREATE TABLE T_lti_activities (id INTEGER PRIMARY KEY AUTOINCREMENT, resource_link_id TEXT UNIQUE,
-            organization_id INTEGER, status TEXT, activity_type TEXT, owner_email TEXT, context_id TEXT, context_title TEXT,
+            organization_id INTEGER, status TEXT, activity_type TEXT, owner_email TEXT, context_id TEXT, context_title TEXT, setup_config TEXT,
             lis_outcome_service_url TEXT, updated_at INTEGER)''')
         activity_access.migrate(c.cursor(), 'T_')
+        identity_tables(c)
     db.get_lti_activity_by_resource_link = lambda key: db._one('SELECT * FROM T_lti_activities WHERE resource_link_id=?', (key,))
     def update(activity_id, **fields):
         with db.get_connection() as c:
@@ -97,6 +98,8 @@ def lms(tmp_path, monkeypatch):
 
     def activity(key, scope='', organization=ORG_A, owner=''):
         with db.get_connection() as c:
+            if scope:  # setting it up from this LMS also gave the organization its origin
+                lms_identity.assign(c, 'T_', organization, json.loads(scope)[1])
             return c.execute('''INSERT INTO T_lti_activities (resource_link_id, organization_id, status, activity_type,
                 owner_email, lms_scope) VALUES (?,?,'active','chat',?,?)''', (key, organization, owner, scope)).lastrowid
 
@@ -115,10 +118,12 @@ def test_an_activity_set_up_on_lti11_is_the_same_activity_on_lti13_and_back(lms)
     assert (after['activity'], after['user'], after['username'], after['version']) == ('57', '42', 'ana', '1.3.0')
     assert json.loads(lms.scope('57')) == ['1.1', SCHOOL]
     # The same number in another LMS is another activity, on either version.
-    stranger = lms.register('https://other.example')
+    stranger = lms.register('https://other.example', organizations=(ORG_B,))
     waiting = lms.on13('57', guid=OTHER, registration=stranger)
     assert waiting.status_code == 200 and 'activity' not in waiting.text[:20] and waiting.headers['content-type'].startswith('text/html')
-    assert lms.on11('57', guid=OTHER).status_code == 403  # as before this change: the number is taken by the first LMS
+    elsewhere = lms.on11('57', guid=OTHER)
+    assert elsewhere.status_code == 200 and elsewhere.headers['content-type'].startswith('text/html')
+    assert lms.db.count('lti_activities') == 1
 
 
 def test_an_activity_set_up_on_lti13_is_the_same_activity_on_lti11(lms):
@@ -126,7 +131,7 @@ def test_an_activity_set_up_on_lti13_is_the_same_activity_on_lti11(lms):
     first = lms.on13('90', teacher=True)
     assert first.status_code == 200 and 'Creator code' in first.text
     key = lms.db._one("SELECT id FROM T_lti13_objects WHERE kind='resource' AND external_id='90'")['id']
-    lms.activity(key)
+    lms.activity(key, json.dumps(['1.3', SCHOOL]))
     on13 = lms.on13('90').json()
     assert on13['activity'] == key and json.loads(lms.scope(key)) == ['1.3', SCHOOL]
     # The administrator changes the tool back to LTI 1.1.
@@ -146,20 +151,31 @@ def test_an_activity_set_up_on_lti13_is_the_same_activity_on_lti11(lms):
 
 def test_an_activity_from_before_installations_were_recorded(lms):
     lms.activity('12')  # set up on LAMB 0.8: no installation on record
-    # A platform LAMB has never seen on LTI 1.1 does not take it.
-    assert lms.on13('12').headers['content-type'].startswith('text/html')
-    assert lms.scope('12') == ''
-    # Once the installation has been seen on LTI 1.1 (any activity), its activities are its own.
-    lms.activity('13')
-    assert lms.on11('13').json()['activity'] == '13'
-    assert lms.on13('12').json()['activity'] == '12'
-    assert json.loads(lms.scope('12')) == ['1.3', SCHOOL]
+    # The first entry sets the LMS of its organization, and it opens on both versions.
+    assert lms.on11('12').json()['activity'] == lms.on13('12').json()['activity'] == '12'
+    # Nobody else's activity 12 is that one.
+    stranger = lms.register('https://other.example')
+    assert 'activity' not in lms.on13('12', guid=OTHER, registration=stranger).headers['content-type']
+    assert lms.db.count('lti_activities') == 1
 
 
-def test_the_administrator_declares_the_installation_of_a_platform_never_seen_on_lti11(lms):
+def test_a_first_entry_on_lti_13_needs_the_organization_on_its_registration(lms):
+    lms.activity('12', organization=ORG_B)
+    assert lms.on13('12').headers['content-type'].startswith('text/html')  # a new, empty link
+    assert lms.db._one('SELECT lms_origin_id FROM T_organizations WHERE id=?', (ORG_B,))['lms_origin_id'] is None
+
+
+def test_the_administrator_declares_the_installation_of_a_platform_that_names_itself_differently(lms):
+    # Moodle names itself by its address or by a site id, as each of its tools is configured.
     lms.activity('12')
-    declared = lms.register('https://moved.example', installation=SCHOOL)
-    assert lms.on13('12', guid='', registration=declared).json()['activity'] == '12'
+    assert lms.on11('12').json()['activity'] == '12'
+    undeclared = lms.register('https://moved.example')
+    for teacher in (True, False):  # never the creator-code page, which no code could get past
+        told = lms.on13('12', guid='site-id', registration=undeclared, teacher=teacher)
+        assert told.status_code == 403 and 'site-id' in told.text and 'LTI 1.3 registration' in told.text
+    assert lms.db.count('lti_activities') == 1
+    declared = lms.register('https://moved-too.example', installation=SCHOOL)
+    assert lms.on13('12', guid='site-id', registration=declared).json()['activity'] == '12'
 
 
 def test_a_teacher_is_the_same_person_on_both_versions(lms):
@@ -178,7 +194,7 @@ def test_a_teacher_is_the_same_person_on_both_versions(lms):
     token = lti_router.lamb_auth.decode_token(setup.headers['location'].split('token=')[1])
     assert token['lti_creator_user_ids'] == [ana['id']] and token['lti13_registration_id'] == lms.school['id']
     # The same user number from another LMS is asked for a code, on either version.
-    stranger = lms.register('https://other.example')
+    stranger = lms.register('https://other.example', organizations=(ORG_B,))
     assert 'Creator code' in lms.on13('92', teacher=True, guid=OTHER, registration=stranger).text
     assert 'Creator code' in lms.on11('92', teacher=True, guid=OTHER).text
     # She owns her activity whichever version she comes in on.

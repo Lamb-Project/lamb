@@ -164,14 +164,6 @@ if LAMB_ENVIRONMENT == "production":
     from lamb.admin_password import validate_production_password
     validate_production_password(LAMB_ADMIN_PASSWORD, LAMB_ADMIN_EMAIL)
 
-# Google Gemini Image Generation Configuration
-# GEMINI_MODELS: Comma-separated list of available Gemini image generation models
-# GEMINI_DEFAULT_MODEL: Default model to use when assistant specifies an invalid model
-GEMINI_DEFAULT_MODEL = os.getenv(
-    'GEMINI_DEFAULT_MODEL', 'gemini-2.5-flash-image-preview')
-GEMINI_MODELS = os.getenv(
-    'GEMINI_MODELS', 'gemini-2.5-flash-image-preview,gemini-3-pro-image-preview')
-
 # LLM Client Pool Configuration
 # Controls shared HTTP client pools for OpenAI and Ollama connectors
 LLM_REQUEST_TIMEOUT = int(os.getenv('LLM_REQUEST_TIMEOUT', '120'))

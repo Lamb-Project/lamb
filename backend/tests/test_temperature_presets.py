@@ -65,22 +65,16 @@ async def test_command_round_trip():
 
 @pytest.mark.asyncio
 async def test_model_capability_preserves_existing_fields(monkeypatch):
-    from lamb.completions.connectors import banana_img
     monkeypatch.setattr(runner, "load_plugins", lambda name: {x: None for x in
-                        ["openai", "ollama", "banana_img", "bypass"]} if name == "connectors" else {})
+                        ["openai", "ollama", "bypass"]} if name == "connectors" else {})
     monkeypatch.setattr(openai, "get_available_llms", lambda **kw: ["gpt-4o", "o3"])
     monkeypatch.setattr(ollama, "get_available_llms", AsyncMock(return_value=["llama:3b"]))
-    monkeypatch.setattr(banana_img, "get_available_llms", lambda **kw: ["img"])
-    monkeypatch.setattr(banana_img, "get_available_llms_with_metadata",
-                        lambda **kw: [{"id": "img", "forced_capabilities": {"image_generation": True}}])
     data = (await runner.list_processors_and_connectors(auth=None))["connectors"]
     assert data["openai"]["available_llms"] == ["gpt-4o", "o3"]
     assert data["openai"]["models"] == [{"id": "gpt-4o", "accepts_temperature": True},
                                         {"id": "o3", "accepts_temperature": False}]
     assert data["ollama"]["models"][0]["accepts_temperature"]
     assert not data["bypass"]["models"][0]["accepts_temperature"]
-    assert not data["banana_img"]["models"][0]["accepts_temperature"]
-    assert data["banana_img"]["models"][0]["forced_capabilities"]["image_generation"]
 
 
 def provider(monkeypatch, connector, model, fallback):

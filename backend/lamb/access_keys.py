@@ -265,9 +265,7 @@ def activity_assistant_rows(c, p, activity_id: int):
                           (evaluator, activity[2], DELETED_OWNER)).fetchone() if evaluator else None
         if named and named[0] not in {r["id"] for r in result}:
             result.append(dict(id=named[0], name=named[1]))
-    from lamb.completions.image_access import blocked_assistants
-    blocked = blocked_assistants(c, p, (row["id"] for row in result))
-    return [row for row in result if row["id"] not in blocked]
+    return result
 
 
 def assistant_ids(db, key: Key) -> Set[int]:
@@ -290,8 +288,6 @@ def assistant_ids(db, key: Key) -> Set[int]:
         )}
         if not named:
             return set()
-        from lamb.completions.image_access import blocked_assistants
-        named -= blocked_assistants(c, p, named)
         if key.origin == "teacher":
             owner = c.execute(f"SELECT id, user_email FROM {p}Creator_users WHERE id=?", (key.owner_user_id,)).fetchone()
             if not owner:
@@ -381,15 +377,12 @@ def describe(db, key_id: int) -> Optional[dict]:
 
 def teacher_published(db, organization_id, user_id, email):
     """Offer the same personal and directly shared publications that a teacher key opens."""
-    from lamb.completions.image_access import blocked_assistants
-
     p = db.table_prefix
     with closing(_connect(db)) as c:
         rows = c.execute(f"""SELECT id, name FROM {p}assistants
             WHERE enabled=1 AND id IN ({_published_for_teacher_sql(p)}) ORDER BY name, id""",
             (email, organization_id, user_id, organization_id)).fetchall()
-        blocked = blocked_assistants(c, p, (row["id"] for row in rows))
-        return [dict(row) for row in rows if row["id"] not in blocked]
+        return [dict(row) for row in rows]
 
 
 def organization_published(db, organization_id: int) -> list:

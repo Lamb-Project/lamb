@@ -31,10 +31,9 @@ def export_dashboard_chats(db, activity, claims, assistant_id):
     fields = """SELECT c.id, ac.title, c.created_at, c.updated_at, c.chat, c.assistant_id,
                        s.name AS assistant_name,
                        COALESCE(CASE WHEN ? THEN NULLIF(u.user_display_name, '') END, 'Student') AS user_label """
-    actor = claims.get("activity_creator_id")
     return ChatCSV(db, fields + sources, [identify, *params], name=activity.get("activity_name") or "activity",
-                   organization_id=activity["organization_id"], actor_id=actor,
-                   lti_user_id=None if actor is not None else claims["lti_lms_user_id"],
+                   organization_id=activity["organization_id"], actor_id=None,
+                   lti_user_id=claims["lti_lms_user_id"],
                    target_type="activity", target_id=activity["id"],
                    filters={"assistant_id": assistant_id, "identify_chat_originator": identify})
 

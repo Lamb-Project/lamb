@@ -1,7 +1,7 @@
 """Admin CRUD + assistant sharing — maps to admin_and_sharing_flow.spec.js.
 
-Part 1: Create user, create org with user as admin, disable user, delete org.
-Part 2: Create two users, create org, have user1 create an assistant,
+Part 1: Create user, create org, disable user, delete org.
+Part 2: Create org, create two members, have user1 create an assistant,
         share it with user2 via API, verify user2 can see it, cleanup.
 """
 
@@ -65,33 +65,28 @@ class TestAdminAndSharing:
 
     # --- Part 2: Assistant Sharing -----------------------------------------
 
+    def test_sharing_create_org(self, cli: LambCLI, timestamp: str):
+        """Create the organization before its members."""
+        slug = f"sharing-org-{timestamp}"
+        cli.run_json("org", "create", f"Sharing Org {timestamp}", "-s", slug).assert_success()
+        TestAdminAndSharing.sharing_org_slug = slug
+
     def test_sharing_create_user1(self, cli: LambCLI, timestamp: str):
-        """Create first user (future org admin)."""
+        """Create first user in the sharing organization."""
         email = f"sharing_u1_{timestamp}@test.com"
         name = f"Sharing User1 {timestamp}"
         result = cli.run_json(
-            "user", "create", email, name, "test_password_123",
+            "user", "create", email, name, "test_password_123", "--org", self.sharing_org_slug,
         )
         result.assert_success()
         TestAdminAndSharing.sharing_user1_id = str(result.json.get("id", ""))
-
-    def test_sharing_create_org(self, cli: LambCLI, timestamp: str):
-        """Create org with first user as admin."""
-        slug = f"sharing-org-{timestamp}"
-        name = f"Sharing Org {timestamp}"
-        args = ["org", "create", name, "-s", slug]
-        if self.sharing_user1_id:
-            args += ["--admin-user-id", self.sharing_user1_id]
-        result = cli.run_json(*args)
-        result.assert_success()
-        TestAdminAndSharing.sharing_org_slug = slug
 
     def test_sharing_create_user2(self, cli: LambCLI, timestamp: str):
         """Create second user."""
         email = f"sharing_u2_{timestamp}@test.com"
         name = f"Sharing User2 {timestamp}"
         result = cli.run_json(
-            "user", "create", email, name, "test_password_123",
+            "user", "create", email, name, "test_password_123", "--org", self.sharing_org_slug,
         )
         result.assert_success()
         TestAdminAndSharing.sharing_user2_id = str(result.json.get("id", ""))

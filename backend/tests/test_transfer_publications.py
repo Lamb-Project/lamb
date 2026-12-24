@@ -1,10 +1,9 @@
-"""People, publications and local limits on the two transfer previews."""
+"""People, publications and local limits on organization transfer previews."""
 from contextlib import closing
 from uuid import uuid4
 
 from lamb import publication_quotas as quotas
 from tests.test_admin_keys import assistant, place
-from tests.test_creator_move import preview, send
 from tests.test_organization_migration import creator, pair, post, rows
 from tests.test_teams import make
 
@@ -50,21 +49,6 @@ def test_a_skipped_publication_does_not_consume_a_destination_slot(place):
     assert rows(db, "SELECT organization_id FROM {p}assistants WHERE id=?", source) == [(a,)]
     assert quotas.profile(db, uid) == dict(published_assistants_count=0, max_published_assistants=1,
                                            quota_source="organization", can_publish=True)
-
-
-def test_individual_preview_uses_the_destination_limit_and_requires_confirmation_again(place):
-    db = place["db"]
-    _, target, a, b = pair(place)
-    uid, _ = creator(db, a)
-    set_limit(db, b, None, 2)
-    first = preview(place, uid, target)
-    assert first["can_move"] and first["publication_policy"] == {"destination_limit": 2, "source_overrides": 0}
-    set_limit(db, b, None, 0)
-    assert send(place, uid, target, first["preview_id"]).status_code == 409
-    second = preview(place, uid, target)
-    assert second["publication_policy"]["destination_limit"] == 0
-    assert send(place, uid, target, second["preview_id"]).status_code == 200
-    assert not quotas.profile(db, uid)["can_publish"]
 
 
 def test_a_team_adds_a_workspace_and_can_own_resources_without_adding_a_person(place):

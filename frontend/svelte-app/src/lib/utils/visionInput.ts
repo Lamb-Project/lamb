@@ -4,7 +4,6 @@ type Declaration = { capabilities?: { vision_input?: boolean } } | undefined | n
 export function visionSupport(connector: string, plugin: Declaration, model: Declaration) {
     const declared = model?.capabilities?.vision_input ?? plugin?.capabilities?.vision_input;
     if (typeof declared === 'boolean') return declared ? 'supported' : 'unsupported';
-    if (connector === 'banana_img') return 'supported';
     if (connector === 'openai') return 'unconfirmed';
     return 'unavailable';
 }
