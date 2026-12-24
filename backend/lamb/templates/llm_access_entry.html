@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LLM access</title>
+  {% include "llm_access_style.html" %}
+</head>
+<body>
+<main>
+  <h1>LLM access</h1>
+  <p id="status" role="status">Opening your activity…</p>
+  <noscript>Enable JavaScript and reopen the activity from your course.</noscript>
+  <form method="post" action="{{ kind }}">
+    <input type="hidden" name="token">
+  </form>
+</main>
+<script nonce="{{ nonce }}">
+(async () => {
+    const form = document.forms[0];
+    const kind = form.getAttribute('action');
+    const ticket = new URLSearchParams(location.hash.slice(1)).get('launch');
+    try {
+        history.replaceState(null, '', location.pathname);
+        if (!ticket) throw new Error();
+        const response = await fetch('start', {
+            method: 'POST',
+            body: new URLSearchParams({ kind, ticket }),
+            redirect: 'error',
+            cache: 'no-store'
+        });
+        if (!response.ok) throw new Error();
+        const session = await response.json();
+        if (!session.token) throw new Error();
+        form.elements.token.value = session.token;
+        form.submit();
+    } catch {
+        document.querySelector('#status').textContent =
+            'This link could not be opened. Open the activity again from your course.';
+    }
+})();
+</script>
+</body>
+</html>

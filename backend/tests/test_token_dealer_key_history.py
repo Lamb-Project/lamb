@@ -17,7 +17,7 @@ def test_repeated_replacement_form_keeps_the_key_just_delivered(env):
     a, token = _student(env)
     answer = {'token':token, 'accept':lti.NOTICE_VERSION}
     assert 'sk-secret-1' in env.client.post(PREFIX+'/issue', data=answer).text
-    page = env.client.get(PREFIX+'/student', params={'token':token})
+    page = env.client.post(PREFIX+'/student', data={'token':token})
     form = dict(re.findall('name="([^"]*)" value="([^"]*)"', page.text))
     assert form['rotate'] == '1' and form['current_key'] == '1'
     assert 'sk-secret-2' in env.client.post(PREFIX+'/issue', data=form).text
@@ -36,7 +36,7 @@ def test_last_success_ignores_out_of_order_failed_and_repeated_rows(env):
     ledger = wiring.ledger()
     index = env.store.key_index()
     def read():
-        return env.client.get(PREFIX+'/student', params={'token':token}).text
+        return env.client.post(PREFIX+'/student', data={'token':token}).text
     assert 'No successful request logged' in read()
     when = '2026-10-12T12:31:07+02:00'
     rows = [log('new','hash-1',start=when), log('old','hash-1'),
@@ -50,7 +50,7 @@ def test_last_success_ignores_out_of_order_failed_and_repeated_rows(env):
     label = '2026-10-12 10:31:07 UTC'
     assert label in read()
     teacher = lti.make_token({'type':'manage','activity_id':a['id'],'lms_user_id':'teacher-1'})
-    assert label not in env.client.get(PREFIX+'/manage', params={'token':teacher}).text
+    assert label not in env.client.post(PREFIX+'/manage', data={'token':teacher}).text
     assert label in env.client.post(PREFIX+'/students',data={'token':teacher}).text
     env.client.post(PREFIX+'/issue',data={'token':token,'accept':lti.NOTICE_VERSION,
                                            'rotate':'1','current_key':str(key['id'])})

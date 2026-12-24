@@ -59,10 +59,11 @@ def test_chat_still_needs_an_assistant(env):
 def test_llm_access_is_configured_without_assistants_and_redirects_to_its_page(env, monkeypatch):
     mod = get_module('llm_access')
     monkeypatch.setattr(mod, 'on_activity_configured', lambda aid, data: env.calls.append(('module', aid, data['pool_tokens'])))
-    monkeypatch.setattr(mod, 'configured_redirect', lambda base, a, u, e, **kw: f'{base}/lamb/v1/modules/llm_access/manage?token=x')
+    monkeypatch.setattr(mod, 'configured_redirect', lambda base, a, u, e, **kw: f'{base}/lamb/v1/modules/llm_access/manage#launch=x')
     r = env.client.post('/lamb/v1/lti/configure', json={'token': 't', 'organization_id': 3, 'activity_type': 'llm_access',
                                                          'pool_tokens': '5000'})
-    assert r.status_code == 200 and r.json()['redirect_url'].endswith('/llm_access/manage?token=x')
+    assert r.status_code == 200 and r.json()['redirect_url'].endswith('/llm_access/manage#launch=x')
+    assert r.headers['cache-control'] == 'no-store'
     assert env.calls == [('create', 'llm_access', []), ('module', 9, '5000')]
 
 
