@@ -88,7 +88,7 @@ def test_discussion_paging_includes_later_pages():
     result = run(raw)
     assert len(result['posts']) == 51
     assert result['coverage']['complete']
-    assert [p['page'] for f, p in raw.calls if f == 'mod_forum_get_forum_discussions'] == [0, 1, 2, 0, 1]
+    assert [p['page'] for f, p in raw.calls if f == 'mod_forum_get_forum_discussions'] == [0, 1, 2, 1, 0]
 
 
 @pytest.mark.parametrize('guard,limit', [({'max_calls': 4}, 'request_or_time_limit'), ({'max_seconds': 0}, None)])
@@ -284,3 +284,51 @@ def test_result_publication_failure_preserves_previous_legacy_snapshot(tmp_path)
     assert st.read(new) == {'n':3}
     with pytest.raises(PermissionError):
         st.read(first)
+
+
+def test_activity_order_handles_old_pins_favourites_and_historical_windows():
+    raw = Fixture()
+    raw.courses = [1]
+    normal = raw.call
+    before = STAMP - 90 * 86400
+    after = STAMP + 90 * 86400
+    def listing(fn, **kw):
+        if fn != 'mod_forum_get_forum_discussions':
+            return normal(fn, **kw)
+        assert kw['sortorder'] == 1
+        def row(n, created, modified, **flags):
+            return {'id': n * 10, 'discussion': n, 'created': created, 'timemodified': modified,
+                    'pinned': False, **flags}
+        if kw['page'] == 0:
+            return {'discussions': [row(100, before, before, pinned=True),
+                                    row(101, before, before, starred=True)]}
+        assert kw['page'] == 1
+        return {'discussions': [row(102, after, after), row(103, before, after), row(104, before, before)]}
+    raw.call = listing
+    result = run(raw)
+    assert result['coverage']['complete']
+    assert [row['id'] for row in result['posts']] == [1030]
+    assert [params['discussionid'] for fn, params in raw.calls if fn == 'mod_forum_get_discussion_posts'] == [103]
+
+
+@pytest.mark.parametrize('moves', [1, 2])
+def test_one_move_rescans_and_a_second_marks_coverage_partial(moves):
+    raw = Fixture()
+    raw.courses = [1]
+    normal = raw.call
+    pages = []
+    def listing(fn, **kw):
+        if fn != 'mod_forum_get_forum_discussions':
+            return normal(fn, **kw)
+        assert kw['page'] == 0
+        pages.append(kw['page'])
+        return {'discussions': [
+            {'id': n * 10, 'discussion': n, 'created': STAMP - 90 * 86400, 'pinned': False,
+             'timemodified': STAMP if n <= 100 + min(moves, len(pages)//2) else STAMP - 90 * 86400}
+            for n in (100, 101, 102, 103)]}
+    raw.call = listing
+    result = run(raw)
+    assert result['coverage']['complete'] == (moves == 1)
+    assert sorted(row['id'] for row in result['posts']) == [1000, 1010]
+    if moves == 2:
+        assert result['courses'][0]['forums'][0]['reason'] == 'discussion_paging_changed'

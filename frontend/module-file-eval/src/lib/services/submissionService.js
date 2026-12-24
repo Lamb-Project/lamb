@@ -1,17 +1,41 @@
 import { downloadName } from './downloadName.js';
 import { apiDownload, apiFetch, apiUpload } from './api.js';
 
+/** @type {WeakMap<File, {activity: string, previous: string, note: string, key: string}>} */
+const pending = new WeakMap();
+
 /**
  * @param {number|string} activityId
  * @param {File} file
  * @param {string} [studentNote]
+ * @param {string} [previous]
  * @returns {Promise<{submission: import('./assessment').LearnerSubmission}>}
  */
-export async function uploadFile(activityId, file, studentNote = '') {
+export async function uploadFile(activityId, file, studentNote = '', previous = 'none') {
 	const fd = new FormData();
 	fd.append('file', file);
 	if (studentNote) fd.append('student_note', studentNote);
-	return apiUpload(`/activities/${activityId}/submissions`, fd);
+	const activity = String(activityId);
+	let attempt = pending.get(file);
+	if (!attempt || attempt.activity !== activity || attempt.note !== studentNote || attempt.previous !== previous) {
+		attempt = { activity, previous, note: studentNote, key: crypto.randomUUID() };
+		pending.set(file, attempt);
+	}
+	const headers = { 'Idempotency-Key': attempt.key, 'X-Previous-Submission': previous };
+	try {
+		const result = await apiUpload(`/activities/${activityId}/submissions`, fd, headers);
+		pending.delete(file);
+		return result;
+	} catch (error) {
+		// Read back this exact upload, including when the deadline has just passed.
+		try {
+			const submission = await apiFetch(`/submissions/me?activity_id=${activityId}`, { headers });
+			pending.delete(file);
+			return { submission };
+		} catch {
+			throw error;
+		}
+	}
 }
 
 /** @param {number|string} activityId */

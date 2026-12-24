@@ -10,7 +10,7 @@ from .forum_activity import (PAGE_SIZE, MAX_SOURCE_BYTES, TaskLimit, TaskCancell
                              failure_reason, validate_request, transient_failure)
 from .scope import MoodleScope
 
-CURSOR_VERSION = 2
+CURSOR_VERSION = 3
 MAX_RUN_POSTS = 2000
 MAX_RUN_CALLS = 1920
 MAX_STEPS = 12
@@ -54,9 +54,9 @@ def has_warnings(response):
     return bool(warnings)
 
 
-def discussion_page(client, forum_id, page, *, reply_to=None):
+def discussion_page(client, forum_id, page, *, reply_to=None, order=4):
     data = client.call('mod_forum_get_forum_discussions', forumid=forum_id,
-                       page=page, perpage=PAGE_SIZE, sortorder=4)
+                       page=page, perpage=PAGE_SIZE, sortorder=order)
     rows = data['discussions']
     if not isinstance(rows, list) or len(rows) > PAGE_SIZE:
         raise ValueError('Invalid discussion page')
@@ -73,9 +73,47 @@ def discussion_page(client, forum_id, page, *, reply_to=None):
     return signature,has_warnings(data)
 
 
-def page_data(client,forum_id,page):
-    signature,warned = discussion_page(client,forum_id,page)
-    return [r[0] for r in signature],hashlib.sha256(json.dumps(signature).encode()).hexdigest(),warned
+def activity_page(client, forum_id, page, lower, upper):
+    """Sort by latest activity. Pinned and starred rows precede the ordinary order."""
+    data = client.call('mod_forum_get_forum_discussions', forumid=forum_id,
+                       page=page, perpage=PAGE_SIZE, sortorder=1)
+    rows = data['discussions']
+    if not isinstance(rows, list) or len(rows) > PAGE_SIZE:
+        raise ValueError('Invalid discussion page')
+    ids, signature, stop, timed = [], [], not rows, False
+    for row in rows:
+        did = positive_id(row['discussion'])
+        if positive_id(row.get('forum', forum_id)) != forum_id:
+            raise ValueError('Mismatched discussion inventory')
+        modified, created = row.get('timemodified'), row.get('created')
+        dated = type(modified) is int and modified > 0 and type(created) is int and 0 < created <= modified
+        timed |= dated
+        signature.append([did, positive_id(row['id']), row.get('pinned'), row.get('starred'),
+                          modified if dated else None, row.get('numreplies') if dated else None])
+        if dated and modified < lower:
+            if row.get('pinned') in (False, 0, '0') and row.get('starred', False) in (False, 0, '0'):
+                stop = True
+            continue
+        if dated and created >= upper:
+            continue
+        ids.append(did)
+    digest = hashlib.sha256(json.dumps(signature).encode()).hexdigest()
+    return ids, digest, has_warnings(data), stop, timed, bool(rows)
+
+
+def moved(state, entry, timed):
+    """One bounded rescan when a new reply moves threads between pages."""
+    cur = state['cursor']
+    if not timed or cur.get('rescan'):
+        entry.update(status='partial', reason='discussion_paging_changed')
+        _next_forum(state)
+        return
+    window = state['snapshot']['window']
+    cutoff = min(datetime.fromisoformat(window['until']).timestamp(), time.time())
+    window['observed_before'] = datetime.fromtimestamp(cutoff, timezone.utc).isoformat()
+    cur.update(phase='read', page=0, ids=None, index=0, hashes=[], seen=[], posts=None,
+               post_index=0, verify_page=0, rescan=True)
+    entry['discussions_checked'] = 0
 
 
 def require_retained_access(scope, state):
@@ -98,8 +136,7 @@ def advance(client, owner_id, state, *, progress=None, authorized=lambda: None):
 
     A response buffer allows a thread larger than a step's post limit to make
     progress. On resume its forum page is checked again before using that buffer.
-    Each nonempty page is rechecked once at the end. A changed page stops the
-    current forum and preserves partial coverage for the rest of the check.
+    Recheck page zero last. A second movement is recorded as incomplete coverage.
     """
     from .runs import CheckpointError
     snapshot = state['snapshot']
@@ -168,48 +205,55 @@ def advance(client, owner_id, state, *, progress=None, authorized=lambda: None):
             try:
                 if cur['phase'] == 'verify':
                     page = cur['verify_page']
-                    _, digest, warned = page_data(client, entry['id'], page)
-                    if warned or digest != cur['hashes'][page]:
-                        entry.update(status='partial', reason='moodle_warnings' if warned else 'discussion_paging_changed')
+                    _, digest, warned, _, timed, _ = activity_page(client, entry['id'], page, lower, upper)
+                    if warned:
+                        entry.update(status='partial', reason='moodle_warnings')
                         _next_forum(state); continue
-                    cur['verify_page'] += 1
-                    if cur['verify_page'] == len(cur['hashes']):
+                    if digest != cur['hashes'][page]:
+                        moved(state, entry, timed)
+                        checked_page = None
+                        continue
+                    cur['verify_page'] -= 1
+                    if cur['verify_page'] < 0:
                         entry['status'] = 'partial' if entry.get('reason') else 'ok'
                         _next_forum(state)
                     continue
                 key = (ci, state['forum_index'], cur['page'])
                 if checked_page != key:
-                    ids, digest, warned = page_data(client, entry['id'], cur['page'])
+                    upper = datetime.fromisoformat(snapshot['window']['observed_before']).timestamp()
+                    ids, digest, warned, stop, timed, has_rows = activity_page(client, entry['id'], cur['page'], lower, upper)
                     if not ids and warned:
                         entry.update(status='partial',reason='moodle_warnings')
                         _next_forum(state); continue
                     if cur['ids'] is not None and (ids != cur['ids'] or digest != cur['digest']):
-                        entry.update(status='partial', reason='discussion_paging_changed')
-                        _next_forum(state); continue
+                        moved(state, entry, timed)
+                        checked_page = None
+                        continue
                     if cur['ids'] is None:
                         if len(ids) != len(set(ids)) or set(ids) & set(cur['seen']):
-                            entry.update(status='partial', reason='discussion_paging_changed')
-                            _next_forum(state); continue
+                            moved(state, entry, timed)
+                            checked_page = None
+                            continue
                         if state['discussions_seen'] + len(ids) > MAX_DISCUSSIONS:
                             raise TaskLimit('run_inventory_limit')
                         state['discussions_seen'] += len(ids)
-                        cur.update(ids=ids, digest=digest, index=0)
+                        cur.update(ids=ids, digest=digest, index=0, stop=stop, has_rows=has_rows)
                         cur['seen'].extend(ids)
                     if warned:
                         entry['reason'] = 'moodle_warnings'
                     checked_page = key
                 if cur['index'] >= len(cur['ids']):
-                    # Short pages can be followed by visible discussions. Read through the first
-                    # empty page, then recheck the nonempty pages whose lineages we used.
-                    if cur['ids']:
+                    # A short or entirely pinned page can precede more visible discussions.
+                    if cur['has_rows']:
                         cur['hashes'].append(cur['digest'])
-                        cur['page'] += 1
-                        cur['ids'] = None
-                    elif cur['hashes']:
-                        cur['phase'] = 'verify'
-                    else:
+                    if cur['stop'] and not cur['hashes']:
                         entry['status'] = 'partial' if entry.get('reason') else 'ok'
                         _next_forum(state)
+                    elif cur['stop']:
+                        cur.update(phase='verify', verify_page=len(cur['hashes']) - 1)
+                    else:
+                        cur['page'] += 1
+                        cur['ids'] = None
                     continue
                 did = cur['ids'][cur['index']]
                 if cur['posts'] is None:
@@ -236,7 +280,8 @@ def advance(client, owner_id, state, *, progress=None, authorized=lambda: None):
                     if post.get('isdeleted') or post.get('deleted'):
                         entry.setdefault('reason','deleted_post')
                     elif pid in seen_posts:
-                        entry.setdefault('reason','duplicate_post')
+                        if not cur.get('rescan'):
+                            entry.setdefault('reason','duplicate_post')
                     elif lower <= stamp < upper:
                         if added >= state['params'].get('max_posts', 200):
                             raise TaskLimit('step_post_limit')

@@ -240,6 +240,15 @@ class DocumentCommandBody(BaseModel):
     confirm: str | None = None
 
 
+@router.post('/batches/{batch_id}/stop')
+def stop_import(batch_id: str, store=Depends(store_for)):
+    from .runtime import MoodleRuntime
+    try:
+        return MoodleRuntime(store).execute('folder.stop', {'batch_id': batch_id})
+    except (ValueError, PermissionError, FileNotFoundError):
+        raise HTTPException(404, 'No accessible import with that ID') from None
+
+
 @router.post('/documents/sessions')
 def start_document_session(store=Depends(store_for)):
     import uuid
@@ -272,6 +281,7 @@ async def document_command(body: DocumentCommandBody, request: Request,
             raise ValueError('Use document listing/import commands in this endpoint')
         runtime = MoodleRuntime(store, owner_email=auth.user['email'])
         storage = store_for_runtime(runtime)
+        runtime.document_endpoint = True
         session_path = storage.path('sessions', body.session)
         storage.get('sessions', body.session)  # Reject nonexistent handles before making a lock file.
         fd = os.open(str(session_path) + '.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
@@ -289,10 +299,9 @@ async def document_command(body: DocumentCommandBody, request: Request,
                 review = None
                 if body.confirm and spec.key in IMPORT_KEYS:
                     review = storage.get('reviews', body.confirm)['review']
-                if spec.key in {'import.finish', 'folder.finish'}:
-                    identity = params.get('import_id') or params['batch_id']
-                    lookup = 'folder.status' if spec.key == 'folder.finish' else 'import.status'
-                    current = await asyncio.to_thread(runtime.execute, lookup, params)
+                if spec.key == 'import.finish':
+                    identity = params['import_id']
+                    current = await asyncio.to_thread(runtime.execute, 'import.status', params)
                     if not current['can_continue']: return current
                     if body.confirm != identity:
                         return {'awaiting_confirmation': True, 'id': identity,

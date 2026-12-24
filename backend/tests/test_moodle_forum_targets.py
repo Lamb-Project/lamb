@@ -31,7 +31,7 @@ class Course(Fixture):
             return [{'id':10,'name':'Units','modules':[{'id':i*2,'instance':i,'modname':'forum'} for i in ids]}]
         if fn=='mod_forum_get_forum_discussions':
             self.pages+=1
-            assert kw['perpage']==50 and kw['sortorder']==4
+            assert kw['perpage']==50 and kw['sortorder'] in (1, 4)
             base=kw['forumid']*10000+kw['page']*50
             rows=[{'id':n+10000000,'discussion':n,'forum':kw['forumid']} for n in range(base,base+50)]
             if self.pages==2 and self.change=='moved':

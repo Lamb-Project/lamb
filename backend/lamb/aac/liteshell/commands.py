@@ -966,7 +966,10 @@ async def rubric_update(ctx, args, kwargs):
     """Edit rubric: rubric update ID [--title TEXT] [--criteria JSON]. Unspecified fields and criteria are preserved."""
     if not set(kwargs) - {'o', 'output'}: raise ValueError('Provide at least one rubric field to update')
     current = await ctx.http.get(f'/creator/rubrics/{args[0]}')
-    return await ctx.http.put(f'/creator/rubrics/{args[0]}', data=_rubric_form(current, kwargs))
+    form = _rubric_form(current, kwargs)
+    if current.get("revision"):
+        form["revision"] = current["revision"]
+    return await ctx.http.put(f'/creator/rubrics/{args[0]}', data=form)
 
 
 @register("kb.jobs")

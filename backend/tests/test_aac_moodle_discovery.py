@@ -29,8 +29,8 @@ def test_each_available_operation_has_read_only_help(stores):
     shell = connected(rt)
     keys = rt.available()
     assert {'moodle.assign.grade', 'moodle.forum.post', 'moodle.forum.reply'} <= keys
-    assert {'moodle.course.list', 'moodle.import.course', 'moodle.chart.read', 'moodle.sync',
-            'moodle.cache.show', 'moodle.file.read', 'moodle.news'} <= keys
+    assert {'moodle.course.list', 'moodle.import.course', 'moodle.chart.read',
+            'moodle.file.read', 'moodle.news'} <= keys
 
     async def check():
         for key in sorted(keys):
@@ -52,7 +52,6 @@ def test_each_available_operation_has_read_only_help(stores):
     ('moodle forum activity -h', ('moodle news', '--course')),
     ('moodle file read --help', ('Usage:', 'Policy: auto')),
     ('lamb moodle import course --help', ('--module', '--new-kb', 'Policy: ask')),
-    ('moodle cache show -h', ('COURSE_ID', '--section')),
 ])
 def test_syntax_comes_from_the_installed_parser_without_a_guide(stores, command, expected):
     result = asyncio.run(connected(runtime(stores)).execute(command))

@@ -194,7 +194,6 @@ def test_symlink_category_and_corrupt_references_fail_closed(storage, tmp_path):
 
 @pytest.mark.parametrize("kind,pattern,other", [
     ("charts", ".pending-", ".write-"),
-    ("course-cache", ".write-", ".pending-"),
 ])
 def test_interrupted_chart_and_course_writes_use_their_own_age_and_lock(storage, kind, pattern, other):
     folder = storage.moodle / 'charts/1/7' if kind == 'charts' else storage.tasks / kind

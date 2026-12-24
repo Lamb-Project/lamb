@@ -175,6 +175,8 @@ class FileEvalService:
         student_name: Optional[str] = None,
         *,
         started_at: Optional[float] = None,
+        creation=None,
+        previous=None,
     ) -> Dict[str, Any]:
         if started_at is None:
             started_at = policy.now()
@@ -194,7 +196,13 @@ class FileEvalService:
                 activity_id=activity_id, submission_id=fs_id,
                 file_name=file_name, file_bytes=file_bytes,
             )
-            conn.execute("BEGIN IMMEDIATE")
+            replay = None
+            if creation:
+                cur = conn.cursor()
+                cur.row_factory = None
+                replay = creation.begin(cur, self.db.table_prefix)
+            else:
+                conn.execute("BEGIN IMMEDIATE")
             activity = conn.execute(f"SELECT * FROM {tbl} WHERE id=? AND status='active'", (activity_id,)).fetchone()
             if not activity:
                 raise ValueError("Activity not found")
@@ -207,6 +215,13 @@ class FileEvalService:
                 "SELECT * FROM mod_file_eval_student_submissions WHERE student_id=? AND activity_id=?",
                 (student_id, activity_id),
             ).fetchone()
+            current = existing["file_submission_id"] if existing else "none"
+            if replay:
+                if not existing or current != replay:
+                    raise ValueError("This upload has been replaced. Reopen the submission.")
+                return self._build_submission_view(conn, current, existing["id"])
+            if previous is not None and previous != current:
+                raise ValueError("A different submission was saved. Reopen it before replacing it.")
             if existing:
                 ss_id = existing["id"]
                 old = conn.execute(
@@ -245,6 +260,8 @@ class FileEvalService:
                        VALUES (?,?,?,?,?,?,?)""",
                     (ss_id, fs_id, student_id, activity_id, lis_result_sourcedid, now, display_name),
                 )
+            if creation:
+                creation.record(conn, self.db.table_prefix, fs_id)
             view = self._build_submission_view(conn, fs_id, ss_id)
             conn.commit()
             committed = True
@@ -315,7 +332,7 @@ class FileEvalService:
 
     # ── Queries ───────────────────────────────────────────────────────────
 
-    def get_student_submission(self, activity_id: int, student_id: str) -> Optional[Dict[str, Any]]:
+    def get_student_submission(self, activity_id: int, student_id: str, *, receipt=None) -> Optional[Dict[str, Any]]:
         conn = self.db.get_connection()
         if not conn:
             return None
@@ -327,6 +344,10 @@ class FileEvalService:
                 (activity_id, student_id),
             ).fetchone()
             if not ss:
+                return None
+            if receipt and not conn.execute(f"""SELECT 1 FROM {self.db.table_prefix}creation_requests
+                    WHERE owner=? AND operation=? AND request_id=? AND resource_id=? AND expires_at>?""",
+                    (*receipt.identity, ss["file_submission_id"], _now())).fetchone():
                 return None
             return self._build_submission_view(conn, ss["file_submission_id"], ss["id"])
         finally:

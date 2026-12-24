@@ -348,6 +348,8 @@ class AutoWork:
         entry = {**item, 'command': command, 'title': str(item.get('title', identifier))[:250],
                  'when': when, 'status': 'pending'}
         # Freeze concrete external reviews at preparation, just like an exact action.
+        if key in {'moodle.folder.stop', 'moodle.folder.finish', 'moodle.folder.retry'}:
+            raise ValueError('Batch controls require concrete targets before plan approval. Use them separately.')
         if key.startswith('moodle.') and mutation(key, kwargs):
             if preview != shlex.join(shlex.split(command)) and any(REF.fullmatch(t) for t in shlex.split(command)):
                 raise ValueError('External writes require concrete targets before plan approval')

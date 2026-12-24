@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Form, BackgroundTasks, Query, Requ
 from fastapi.responses import JSONResponse, StreamingResponse
 from .launch import redeem
 from . import submission_policy as policy
+from lamb.creation_request import CreationRequest
 import os
 import json
 import sqlite3
@@ -280,6 +281,10 @@ def _disposition(name):
     return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 
+def _upload_request(request, activity_id, student_id, content=None):
+    return CreationRequest.read(request, {"id": student_id}, f"assessment.upload.{activity_id}", content)
+
+
 @router.post("/activities/{activity_id}/submissions", openapi_extra=UPLOAD_SCHEMA)
 async def upload_submission(activity_id: int, request: Request):
     # The server sees the request before reading the multipart body.
@@ -292,7 +297,12 @@ async def upload_submission(activity_id: int, request: Request):
     try:
         limit = _service.submission_limit(activity_id, started_at=started_at)
         filename, content, content_type, student_note = await _read_pdf(request, limit)
+        import hashlib
+        previous = request.headers.get("X-Previous-Submission")
+        receipt = _upload_request(request, activity_id, student_id,
+                                  [filename, hashlib.sha256(content).hexdigest(), student_note, previous])
         result = _service.create_submission(
+            creation=receipt, previous=previous,
             activity_id=activity_id,
             student_id=student_id,
             file_name=filename,
@@ -343,7 +353,8 @@ async def my_submission(request: Request, activity_id: int = Query(...)):
     payload = _decode_jwt(request)
     _assert_activity(payload, activity_id)
     student_id = _require_learner(payload)
-    sub = _service.get_student_submission(activity_id, student_id)
+    receipt = _upload_request(request, activity_id, student_id)
+    sub = _service.get_student_submission(activity_id, student_id, receipt=receipt)
     if not sub:
         raise HTTPException(status_code=404, detail="No submission found")
     return _student_view(sub)

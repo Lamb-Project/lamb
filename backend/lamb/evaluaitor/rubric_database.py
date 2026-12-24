@@ -12,6 +12,25 @@ from typing import Optional
 from datetime import datetime
 
 from ..database_manager import LambDatabaseManager
+from ..creation_request import digest
+
+
+class RubricChanged(ValueError):
+    """The stored rubric changed while this editor was open."""
+
+
+def _versioned(row):
+    row["rubric_data"] = json.loads(row["rubric_data"])
+    row["revision"] = digest(row["rubric_data"])
+    return row
+
+
+def _editable(document):
+    # The server stamps a different time even for a retry of the same edit.
+    data = dict(document)
+    if isinstance(data.get("metadata"), dict):
+        data["metadata"] = {k: v for k, v in data["metadata"].items() if k != "modifiedAt"}
+    return data
 
 
 class RubricDatabaseManager:
@@ -156,10 +175,7 @@ class RubricDatabaseManager:
                     # Not accessible
                     return None
 
-                # Parse JSON data
-                rubric_dict['rubric_data'] = json.loads(rubric_dict['rubric_data'])
-
-                return rubric_dict
+                return _versioned(rubric_dict)
 
         except sqlite3.Error as e:
             logging.error(f"Error getting rubric {rubric_id}: {e}")
@@ -302,7 +318,7 @@ class RubricDatabaseManager:
             if connection:
                 connection.close()
 
-    def update_rubric(self, rubric_id: str, rubric_data: dict, owner_email: str) -> dict:
+    def update_rubric(self, rubric_id: str, rubric_data: dict, owner_email: str, *, expected_revision=None) -> dict:
         """
         Update an existing rubric
 
@@ -320,38 +336,29 @@ class RubricDatabaseManager:
 
         try:
             with connection:
-                cursor = connection.cursor()
+                connection.execute("BEGIN IMMEDIATE")
+                table = self.db_manager.table_prefix + "rubrics"
 
-                # Verify ownership
-                cursor.execute(f"""
-                    SELECT id FROM {self.db_manager.table_prefix}rubrics
-                    WHERE rubric_id = ? AND owner_email = ?
-                """, (rubric_id, owner_email))
+                def read_owned():
+                    cur = connection.execute(f"""SELECT r.*, o.slug AS organization_slug
+                        FROM {table} r JOIN {self.db_manager.table_prefix}organizations o ON o.id=r.organization_id
+                        WHERE r.rubric_id=? AND r.owner_email=?""", (rubric_id, owner_email))
+                    row = cur.fetchone()
+                    if not row:
+                        raise ValueError("Rubric not found or access denied")
+                    return _versioned(dict(zip((col[0] for col in cur.description), row)))
 
-                if not cursor.fetchone():
-                    raise Exception("Rubric not found or access denied")
-
-                # Update rubric
-                title = rubric_data.get('title', 'Untitled Rubric')
-                description = rubric_data.get('description', '')
-                rubric_data_json = json.dumps(rubric_data)
-                updated_at = int(datetime.now().timestamp())
-
-                cursor.execute(f"""
-                    UPDATE {self.db_manager.table_prefix}rubrics
-                    SET title = ?, description = ?, rubric_data = ?, updated_at = ?
-                    WHERE rubric_id = ? AND owner_email = ?
-                """, (title, description, rubric_data_json, updated_at, rubric_id, owner_email))
-
-                if cursor.rowcount == 0:
-                    raise Exception("Rubric update failed")
-
-            # The read opens another connection, so commit the write transaction
-            # before fetching the response or it will return the previous version.
-            updated_rubric = self.get_rubric_by_id(rubric_id, owner_email)
-            if not updated_rubric:
-                raise Exception("Failed to retrieve updated rubric")
-            return updated_rubric
+                current = read_owned()
+                if _editable(current["rubric_data"]) == _editable(rubric_data):
+                    return current
+                if expected_revision is not None and current["revision"] != expected_revision:
+                    raise RubricChanged("Another edit was saved. Your changes have not been applied.")
+                connection.execute(f"""UPDATE {table}
+                    SET title=?, description=?, rubric_data=?, updated_at=? WHERE rubric_id=? AND owner_email=?""",
+                    (rubric_data.get("title", "Untitled Rubric"), rubric_data.get("description", ""),
+                     json.dumps(rubric_data), int(datetime.now().timestamp()), rubric_id, owner_email))
+                # Capture this exact result under the lock. The context commits before return.
+                return read_owned()
 
         except sqlite3.Error as e:
             logging.error(f"Error updating rubric {rubric_id}: {e}")

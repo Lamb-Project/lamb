@@ -63,8 +63,8 @@ async def lifespan(app: FastAPI):
     from lamb.private_storage import data_root
     # Fail visibly before serving if storage would fall back to cwd or static.
     private_data_root = await asyncio.to_thread(data_root)
-    from lamb.moodle.storage import migrate_legacy_cache
-    await asyncio.to_thread(migrate_legacy_cache)
+    from lamb.moodle.storage import remove_retired_course_copies
+    await asyncio.to_thread(remove_retired_course_copies)
 
     # Run database migrations once at startup (idempotent — the
     # schema_version table ensures each migration only runs once even

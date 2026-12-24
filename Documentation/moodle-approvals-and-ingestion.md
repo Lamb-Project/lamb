@@ -80,16 +80,18 @@ The existing `status` reports all files completed or partial. Use `outcome` to c
 |---|---|
 | `completed` | No further action. |
 | `running` | A KB job is pending. When it finishes, use the offered command to verify it. |
-| `retryable` | Resolve the temporary problem and approve continuing the remaining exact files. |
+| `retryable` | Resolve the temporary problem and continue the remaining approved files. |
 | `terminal_partial` | Some files completed. Review the reasons and start a fresh review for any corrected files only. |
 | `failed` | No work remains on this approval. Check the refusal and prepare a corrected selection. |
 | `reconciliation_needed` | The destination may have accepted a request. Inspect the KB and its job history before doing anything else. |
+
+One approval covers the whole reviewed list even after you close the browser. Choose Stop or run `moodle folder stop BATCH_ID` to stop before the next file. You keep completed uploads. If the server restarts, sign in again and check the batch status. Use `moodle folder retry BATCH_ID` for eligible failures before upload. Check uncertain deliveries before taking any further action.
 
 Only responses with `can_continue` set offer `moodle folder finish BATCH_ID`. A continuation rechecks ownership, reads pending files only and skips added or changed material. A changed proposal requires a fresh review. Check individual file results before choosing another selection.
 
 ### When the new knowledge base may already exist
 
-If the reply to creation is lost, use `moodle folder reconcile BATCH_ID` in AAC or `lamb moodle folder reconcile BATCH_ID --session SESSION` in the CLI. This looks up a private request ID bound to the owner, collection and Chroma index. It can restore a missing local registration. It never creates a collection, sends a document or deletes content. If the receipt matches, inspect the recovered destination and approve continuing the remaining documents.
+If the reply to creation is lost, use `moodle folder reconcile BATCH_ID` in AAC or `lamb moodle folder reconcile BATCH_ID --session SESSION` in the CLI. This looks up a private request ID bound to the owner, collection and Chroma index. It can restore a missing local registration. It never creates a collection, sends a document or deletes content. If the receipt matches, inspect the recovered destination and continue the remaining approved documents.
 
 The KB upgrade adds a private `moodle_creations` table on startup. It holds a request ID, the collection ID, its Chroma ID and the owner ID. Removing a collection removes its receipt. Old KBs without receipts cannot be matched by name alone. If creation was the only uncertain operation, no files were sent. Check the directory and use a fresh `--to kb ID` review for the verified destination.
 

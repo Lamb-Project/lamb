@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 import time
+import asyncio
 from .document_sources import digest, modules
 from .documents import KB_TYPES, MAX_BYTES, session_scope, Download
 from .scope import MoodleScope
@@ -170,7 +171,13 @@ def confirm_folder(runtime, client, record, token, params, review):
     return PreparedFolder(ticket, children, storage)
 
 
-async def deliver_folder(prepared, http, runtime, owner):
+async def deliver_folder(prepared, http, runtime, owner, emit=None):
+    """Keep the original signed-in client alive across a browser disconnect."""
+    from .batch_worker import run_batch
+    return await run_batch(prepared, http, runtime, owner, emit)
+
+
+async def transfer(prepared, http, runtime, owner, emit, stopped):
     from .import_delivery import deliver
     storage, ticket = prepared.store, prepared.ticket
     identity = ticket['review']['review_id']
@@ -204,10 +211,16 @@ async def deliver_folder(prepared, http, runtime, owner):
         ticket = storage.get('reviews', identity)
     from .course_history import CourseHistory, UnverifiedPriorImport
     history = CourseHistory() if ticket['key'] == 'import.course' and not ticket.get('kb_creation') else None
-    started = time.monotonic()
+    scope = dict(ticket['binding'], course_id=ticket['review']['source']['course_id'])
+    total = len(ticket['children'])
     for child in prepared.children:
-        if time.monotonic() - started > 60: break
-        if runtime.result_binding() != ticket['binding']: raise PermissionError('Moodle connection changed; inspect batch status')
+        if stopped():
+            break
+        if runtime.result_binding() != ticket['binding']:
+            raise PermissionError('Moodle connection changed. Inspect batch status.')
+        await asyncio.to_thread(runtime.validate_result_binding, scope, 'moodle.folder.status')
+        if stopped():
+            break
         if isinstance(child, ResumeImport):
             delivery = child
             review_id = child.receipt['review']['review_id']
@@ -218,6 +231,13 @@ async def deliver_folder(prepared, http, runtime, owner):
             download = Download(child['filename'], storage.decode(child['content']), child['content_type'])
             delivery = PreparedImport(download, child, storage)
             review_id = child['review']['review_id']
+        if review_id not in ticket['children']:
+            raise PermissionError('This file was not part of the approved list')
+        if emit:
+            await emit({'status': 'moodle_batch', 'batch_id': identity,
+                        'current': ticket['children'].index(review_id) + 1, 'total': total})
+        if stopped():
+            break
         try:
             await deliver(delivery, http, runtime, owner, course_history=history)
         except Exception as error:

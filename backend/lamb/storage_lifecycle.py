@@ -63,7 +63,6 @@ class OwnerStorage:
             'evidence': (self.tasks / 'results', 16 * 4 * 1024 * 1024, '24h; live run references protected from quota eviction'),
             'runs': (self.tasks / 'runs', 4 * 8 * 1024 * 1024, '24h; live runs not evicted'),
             'charts': (self.moodle / 'charts' / str(self.org) / str(self.owner), 100 * 128 * 1024, 'durable; no automatic expiry'),
-            'course_cache': (self.tasks / 'course-cache', None, 'rebuildable; retained until explicit source refresh'),
         }
         inventory = {
             'forum_outcomes': forum_records.inventory(forum_records.folder(self.moodle, self.org, self.owner))
@@ -149,14 +148,11 @@ class OwnerStorage:
             for cat in CATEGORIES:
                 temporaries(store.root / cat)
 
-        # CourseCache.update and ChartStore.save can leave a private staging
-        # file after a crash. Only their own writer prefix expires. Saved
-        # snapshots, deletion markers and the course cache have no such TTL.
         charts = self.moodle / 'charts' / str(self.org) / str(self.owner)
         # A pending forum outcome is durable even if the teacher is inactive.
         # Only a staged atomic write is eligible for the existing cleanup rule.
         outcomes = forum_records.folder(self.moodle, self.org, self.owner)
-        for folder, pattern in ((self.tasks / 'course-cache', '.write-*'), (charts, '.pending-*'),
+        for folder, pattern in ((charts, '.pending-*'),
                                 (outcomes, '.pending-*')):
             if folder.exists():
                 with file_lock(folder, blocking=False):

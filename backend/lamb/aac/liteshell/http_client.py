@@ -48,6 +48,9 @@ class AsyncLambClient:
             )
         return self._client
 
+    def for_worker(self):
+        return AsyncLambClient(self._token)
+
     async def close(self):
         if self._client:
             await self._client.aclose()

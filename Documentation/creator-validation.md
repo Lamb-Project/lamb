@@ -1,6 +1,6 @@
 # Creator input validation
 
-This checkout registers **302 operations** at **240 paths**. FastAPI declares request bodies for 96 operations. The review accounts for 44 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
+This checkout registers **303 operations** at **241 paths**. FastAPI declares request bodies for 96 operations. The review accounts for 45 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
 
 Use the operation row to find its handler. Plain field names are query parameters unless marked as path or header inputs. A question mark means the field may be omitted. An equals sign introduces the declared default. The body model table below expands JSON model names. The table excludes response models, authentication credentials and example data.
 
@@ -38,7 +38,7 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Learning activities](#learning-activities) (1)
 - [Learning scenarios](#learning-scenarios) (9)
 - [Libraries](#libraries) (19)
-- [Moodle](#moodle) (16)
+- [Moodle](#moodle) (17)
 - [Notepads](#notepads) (6)
 - [Organization and site administration](#organization-and-site-administration) (64)
 - [Personal files](#personal-files) (2)
@@ -97,15 +97,15 @@ The owner and explicit recipients can read assistant history. Activity teachers 
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `GET analytics/assistant/{assistant_id}/analysis-context` | `path assistant_id integer`<br>`start_date? string or null`<br>`end_date? string or null`<br>`dimensions? string = "full"`<br>`limit? integer >= 1 <= 50 = 20`<br>`scenario_id? string or null` | [`analysis_context`](../backend/creator_interface/analytics_router.py#L184)<br>`require_analysis_access` |
-| `GET analytics/assistant/{assistant_id}/analysis-reports/{report_id}` | `path assistant_id integer`<br>`path report_id string`<br>`draft? boolean = false` | [`analysis_report`](../backend/creator_interface/analytics_router.py#L215)<br>`require_analysis_access`, `require_report_activity_access` |
-| `GET analytics/assistant/{assistant_id}/analysis-reports` | `path assistant_id integer` | [`analysis_reports`](../backend/creator_interface/analytics_router.py#L198)<br>`require_analysis_access`, `require_report_activity_access` |
-| `GET analytics/assistant/{assistant_id}/chats/export` | `path assistant_id integer`<br>`start_date? string or null`<br>`end_date? string or null`<br>`user_id? string or null`<br>`search_content? string or null`<br>`format? string matches ^csv$ = "csv"`<br>`source? activity / lamb_internal / api or null` | [`export_assistant_chats`](../backend/creator_interface/analytics_router.py#L279)<br>`_require_chat_access` |
-| `GET analytics/assistant/{assistant_id}/chats/{chat_id}` | `path assistant_id integer`<br>`path chat_id string`<br>`source? activity / lamb_internal / api or null` | [`get_chat_detail`](../backend/creator_interface/analytics_router.py#L309)<br>`_require_chat_access` |
-| `GET analytics/assistant/{assistant_id}/chats` | `path assistant_id integer`<br>`start_date? string or null`<br>`end_date? string or null`<br>`user_id? string or null`<br>`search_content? string or null`<br>`page? integer >= 1 = 1`<br>`per_page? integer >= 1 <= 100 = 20`<br>`source? activity / lamb_internal / api or null` | [`list_assistant_chats`](../backend/creator_interface/analytics_router.py#L236)<br>`_require_chat_access` |
-| `GET analytics/assistant/{assistant_id}/stats` | `path assistant_id integer`<br>`start_date? string or null`<br>`end_date? string or null`<br>`source? activity / lamb_internal / api or null` | [`get_assistant_stats`](../backend/creator_interface/analytics_router.py#L339)<br>`check_assistant_access_for_analytics` |
-| `GET analytics/assistant/{assistant_id}/timeline` | `path assistant_id integer`<br>`period? string = "day"`<br>`start_date? string or null`<br>`end_date? string or null`<br>`source? activity / lamb_internal / api or null` | [`get_assistant_timeline`](../backend/creator_interface/analytics_router.py#L378)<br>`check_assistant_access_for_analytics` |
-| `POST analytics/assistant/{assistant_id}/analysis-reports/{report_id}` | `path assistant_id integer`<br>`path report_id string`<br>JSON `AnalysisReportInput` | [`save_analysis_report`](../backend/creator_interface/analytics_router.py#L226)<br>`require_analysis_access`, `require_report_activity_access` |
+| `GET analytics/assistant/{assistant_id}/analysis-context` | `path assistant_id integer`<br>`start_date? string or null`<br>`end_date? string or null`<br>`dimensions? string = "full"`<br>`limit? integer >= 1 <= 50 = 20`<br>`scenario_id? string or null` | [`analysis_context`](../backend/creator_interface/analytics_router.py#L185)<br>`require_analysis_access` |
+| `GET analytics/assistant/{assistant_id}/analysis-reports/{report_id}` | `path assistant_id integer`<br>`path report_id string`<br>`draft? boolean = false` | [`analysis_report`](../backend/creator_interface/analytics_router.py#L216)<br>`require_analysis_access`, `require_report_activity_access` |
+| `GET analytics/assistant/{assistant_id}/analysis-reports` | `path assistant_id integer` | [`analysis_reports`](../backend/creator_interface/analytics_router.py#L199)<br>`require_analysis_access`, `require_report_activity_access` |
+| `GET analytics/assistant/{assistant_id}/chats/export` | `path assistant_id integer`<br>`start_date? string or null`<br>`end_date? string or null`<br>`user_id? string or null`<br>`search_content? string or null`<br>`format? string matches ^csv$ = "csv"`<br>`source? activity / lamb_internal / api or null` | [`export_assistant_chats`](../backend/creator_interface/analytics_router.py#L280)<br>`_require_chat_access` |
+| `GET analytics/assistant/{assistant_id}/chats/{chat_id}` | `path assistant_id integer`<br>`path chat_id string`<br>`source? activity / lamb_internal / api or null` | [`get_chat_detail`](../backend/creator_interface/analytics_router.py#L310)<br>`_require_chat_access` |
+| `GET analytics/assistant/{assistant_id}/chats` | `path assistant_id integer`<br>`start_date? string or null`<br>`end_date? string or null`<br>`user_id? string or null`<br>`search_content? string or null`<br>`page? integer >= 1 = 1`<br>`per_page? integer >= 1 <= 100 = 20`<br>`source? activity / lamb_internal / api or null` | [`list_assistant_chats`](../backend/creator_interface/analytics_router.py#L237)<br>`_require_chat_access` |
+| `GET analytics/assistant/{assistant_id}/stats` | `path assistant_id integer`<br>`start_date? string or null`<br>`end_date? string or null`<br>`source? activity / lamb_internal / api or null` | [`get_assistant_stats`](../backend/creator_interface/analytics_router.py#L340)<br>`check_assistant_access_for_analytics` |
+| `GET analytics/assistant/{assistant_id}/timeline` | `path assistant_id integer`<br>`period? string = "day"`<br>`start_date? string or null`<br>`end_date? string or null`<br>`source? activity / lamb_internal / api or null` | [`get_assistant_timeline`](../backend/creator_interface/analytics_router.py#L379)<br>`check_assistant_access_for_analytics` |
+| `POST analytics/assistant/{assistant_id}/analysis-reports/{report_id}` | `path assistant_id integer`<br>`path report_id string`<br>JSON `AnalysisReportInput` | [`save_analysis_report`](../backend/creator_interface/analytics_router.py#L227)<br>`require_analysis_access`, `require_report_activity_access` |
 
 ## Assistant test cases
 
@@ -365,19 +365,20 @@ Validate configuration and current Moodle identity. Use the command's own argume
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE moodle/charts/{chart_id}` | `path chart_id string` | [`remove_chart`](../backend/lamb/moodle/router.py#L347) |
+| `DELETE moodle/charts/{chart_id}` | `path chart_id string` | [`remove_chart`](../backend/lamb/moodle/router.py#L356) |
 | `DELETE moodle/connection` | No declared inputs | [`disconnect`](../backend/lamb/moodle/router.py#L131) |
-| `GET moodle/charts/{chart_id}/image.svg` | `path chart_id string` | [`chart_image`](../backend/lamb/moodle/router.py#L362) |
-| `GET moodle/charts/{chart_id}` | `path chart_id string` | [`chart_snapshot`](../backend/lamb/moodle/router.py#L333) |
-| `GET moodle/charts` | `offset? integer = 0` | [`chart_listing`](../backend/lamb/moodle/router.py#L318) |
+| `GET moodle/charts/{chart_id}/image.svg` | `path chart_id string` | [`chart_image`](../backend/lamb/moodle/router.py#L371) |
+| `GET moodle/charts/{chart_id}` | `path chart_id string` | [`chart_snapshot`](../backend/lamb/moodle/router.py#L342) |
+| `GET moodle/charts` | `offset? integer = 0` | [`chart_listing`](../backend/lamb/moodle/router.py#L327) |
 | `GET moodle/connection/summary` | No declared inputs | [`connection_overview`](../backend/lamb/moodle/router.py#L102) |
 | `GET moodle/connection` | No declared inputs | [`connection_status`](../backend/lamb/moodle/router.py#L86) |
 | `GET moodle/results/{result_id}` | `path result_id string` | [`task_result`](../backend/lamb/moodle/router.py#L225) |
+| `POST moodle/batches/{batch_id}/stop` | `path batch_id string`<br>No body | [`stop_import`](../backend/lamb/moodle/router.py#L243) |
 | `POST moodle/connection/qr-command` | `platform? string = "macos"`<br>Raw QR image, 5 MiB limit. Decode for the requested platform without connecting. | [`prepare_qr_command`](../backend/lamb/moodle/router.py#L175)<br>`require_connection_url` |
 | `POST moodle/connection/qr-image` | Raw QR image. Reject input larger than 5 MiB. Check the passport before connecting. | [`connect_qr_image`](../backend/lamb/moodle/router.py#L153)<br>`require_connection_url` |
 | `POST moodle/connection` | JSON `ConnectBody` | [`connect`](../backend/lamb/moodle/router.py#L114) |
-| `POST moodle/documents/commands` | JSON `DocumentCommandBody` | [`document_command`](../backend/lamb/moodle/router.py#L257) |
-| `POST moodle/documents/sessions` | No body | [`start_document_session`](../backend/lamb/moodle/router.py#L243) |
+| `POST moodle/documents/commands` | JSON `DocumentCommandBody` | [`document_command`](../backend/lamb/moodle/router.py#L266) |
+| `POST moodle/documents/sessions` | No body | [`start_document_session`](../backend/lamb/moodle/router.py#L252) |
 | `POST moodle/tasks` | JSON `TaskBody` | [`run_task`](../backend/lamb/moodle/router.py#L201) |
 | `PUT moodle/approval-preferences` | JSON `ApprovalPreferencesBody` | [`approval_preferences`](../backend/lamb/moodle/router.py#L53) |
 | `PUT moodle/settings` | JSON `SettingsBody` | [`configure`](../backend/lamb/moodle/router.py#L140) |
@@ -426,8 +427,8 @@ Resolve the target on the server. Apply the operation's required role and policy
 | `GET admin/org-admin/settings/media` | `org? string or null` | [`get_media_settings`](../backend/creator_interface/organization_router.py#L2630) |
 | `GET admin/org-admin/settings/moodle` | `org? string or null` | [`get_moodle_settings`](../backend/creator_interface/organization_router.py#L4709)<br>`from_config` |
 | `GET admin/org-admin/settings/signup` | `org? string or null` | [`get_signup_settings`](../backend/creator_interface/organization_router.py#L2331)<br>`verify_organization_admin_access` |
-| `GET admin/org-admin/settings/token-dealer` | `org? string or null` | [`get_token_dealer_settings`](../backend/creator_interface/organization_router.py#L4786) |
-| `GET admin/org-admin/token-dealer/usage` | `org? string or null` | [`get_token_dealer_usage`](../backend/creator_interface/organization_router.py#L4828) |
+| `GET admin/org-admin/settings/token-dealer` | `org? string or null` | [`get_token_dealer_settings`](../backend/creator_interface/organization_router.py#L4789) |
+| `GET admin/org-admin/token-dealer/usage` | `org? string or null` | [`get_token_dealer_usage`](../backend/creator_interface/organization_router.py#L4833) |
 | `GET admin/org-admin/users` | `org? string or null` | [`list_organization_users`](../backend/creator_interface/organization_router.py#L1778)<br>`verify_organization_admin_access` |
 | `GET admin/organizations/list` | No declared inputs | [`list_organizations_for_users`](../backend/creator_interface/organization_router.py#L397)<br>`verify_admin_access` |
 | `GET admin/organizations/{slug}/assistant-defaults` | `path slug string` | [`get_organization_assistant_defaults`](../backend/creator_interface/organization_router.py#L3960)<br>`require_defaults_admin` |
@@ -463,7 +464,7 @@ Resolve the target on the server. Apply the operation's required role and policy
 | `PUT admin/org-admin/settings/media` | `org? string or null`<br>JSON `OrgMediaSettings` | [`update_media_settings`](../backend/creator_interface/organization_router.py#L2638)<br>`normalize_list` |
 | `PUT admin/org-admin/settings/moodle` | `org? string or null`<br>JSON Moodle settings. Follow SettingsBody including strict flags, mode, base_url and write_groups.<br>The server validates the complete settings model, including the write groups. | [`update_moodle_settings`](../backend/creator_interface/organization_router.py#L4721)<br>`from_config`, `model_validate` |
 | `PUT admin/org-admin/settings/signup` | `org? string or null`<br>JSON `OrgAdminSignupSettings` | [`update_signup_settings`](../backend/creator_interface/organization_router.py#L2367)<br>`validate_signup_key_format`, `validate_signup_key_uniqueness`, `verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/token-dealer` | `org? string or null`<br>JSON settings. Policy keys are enabled, policy, teacher_allowance_tokens, teacher_allowances, models, slot_minutes and timezone. Site settings add proxy_url, public_url and proxy_admin_key. | [`update_token_dealer_settings`](../backend/creator_interface/organization_router.py#L4792)<br>`apply_update` |
+| `PUT admin/org-admin/settings/token-dealer` | `org? string or null`<br>JSON settings. Policy keys are enabled, policy, teacher_allowance_tokens, teacher_allowances, models, slot_minutes and timezone. Site settings add proxy_url, public_url and proxy_admin_key. | [`update_token_dealer_settings`](../backend/creator_interface/organization_router.py#L4795)<br>`apply_update` |
 | `PUT admin/org-admin/users/{user_id}` | `path user_id integer`<br>`org? string or null`<br>JSON `OrgAdminUserUpdate` | [`update_organization_user`](../backend/creator_interface/organization_router.py#L1912)<br>`verify_organization_admin_access` |
 | `PUT admin/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults. Known textual settings and the rag_placeholders list are checked. Extension keys survive. | [`update_organization_assistant_defaults`](../backend/creator_interface/organization_router.py#L3999)<br>`read_defaults`, `require_defaults_admin` |
 | `PUT admin/organizations/{slug}/config` | `path slug string`<br>JSON `object`<br>Site-level full organization configuration. This operation replaces the document. Use the narrower settings routes to change one section. | [`update_organization_config`](../backend/creator_interface/organization_router.py#L1277)<br>`sanitize_org_config`, `verify_admin_access` |
@@ -520,21 +521,21 @@ Validate rubric content, scope and visibility. Preserve omitted metadata on part
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE rubrics/{rubric_id}` | `path rubric_id string` | [`delete_rubric`](../backend/creator_interface/evaluaitor_router.py#L344) |
-| `GET rubrics/accessible` | `limit? integer >= 1 <= 200 = 50`<br>`search? string length <= 256 or null`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`page_info? boolean = false`<br>`selected_id? string length <= 128 or null`<br>`sort_by? name / created_at / updated_at = "updated_at"`<br>`sort_order? asc / desc = "desc"` | [`get_accessible_rubrics`](../backend/creator_interface/evaluaitor_router.py#L141) |
-| `GET rubrics/public` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`subject? string length <= 256 or null`<br>`grade_level? string length <= 256 or null`<br>`search? string length <= 256 or null`<br>`is_shared? boolean or null`<br>`sort_by? name / created_at / updated_at or null`<br>`sort_order? asc / desc = "desc"`<br>`page_info? boolean = false` | [`list_public_rubrics`](../backend/creator_interface/evaluaitor_router.py#L128) |
-| `GET rubrics/{rubric_id}/export/json` | `path rubric_id string` | [`export_rubric_json`](../backend/creator_interface/evaluaitor_router.py#L431) |
-| `GET rubrics/{rubric_id}/export/markdown` | `path rubric_id string` | [`export_rubric_markdown`](../backend/creator_interface/evaluaitor_router.py#L465) |
-| `GET rubrics/{rubric_id}` | `path rubric_id string` | [`get_rubric`](../backend/creator_interface/evaluaitor_router.py#L171) |
-| `GET rubrics` | `tab? my / templates = "my"`<br>`limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`subject? string length <= 256 or null`<br>`grade_level? string length <= 256 or null`<br>`search? string length <= 256 or null`<br>`is_shared? boolean or null`<br>`sort_by? name / created_at / updated_at or null`<br>`sort_order? asc / desc = "desc"`<br>`page_info? boolean = false` | [`list_rubrics`](../backend/creator_interface/evaluaitor_router.py#L116) |
-| `POST rubrics/ai-generate` | JSON with nonblank prompt and optional language and model. | [`ai_generate_rubric`](../backend/creator_interface/evaluaitor_router.py#L502)<br>`invalid`, `read_object`, `text_fields` |
-| `POST rubrics/import` | Multipart `file string binary` | [`import_rubric`](../backend/creator_interface/evaluaitor_router.py#L399) |
-| `POST rubrics/{rubric_id}/ai-modify` | `path rubric_id string`<br>Form `prompt string length >= 10 length <= 1000` | [`ai_modify_rubric`](../backend/creator_interface/evaluaitor_router.py#L561) |
-| `POST rubrics/{rubric_id}/duplicate` | `path rubric_id string`<br>No body | [`duplicate_rubric`](../backend/creator_interface/evaluaitor_router.py#L369) |
-| `POST rubrics` | Form `title string`, `description? string = ""`, `subject? string = ""`, `gradeLevel? string = ""`, `scoringType? string = "points"`, `maxScore? number = 10.0`, `criteria string` | [`create_rubric`](../backend/creator_interface/evaluaitor_router.py#L51) |
-| `PUT rubrics/{rubric_id}/showcase` | `path rubric_id string`<br>Form `is_showcase boolean` | [`update_rubric_showcase`](../backend/creator_interface/evaluaitor_router.py#L300) |
-| `PUT rubrics/{rubric_id}/visibility` | `path rubric_id string`<br>Form `is_public boolean` | [`update_rubric_visibility`](../backend/creator_interface/evaluaitor_router.py#L269) |
-| `PUT rubrics/{rubric_id}` | `path rubric_id string`<br>Form `title string`, `description? string = ""`, `subject? string = ""`, `gradeLevel? string = ""`, `scoringType? string = "points"`, `maxScore? number = 10.0`, `criteria string`<br>The server distinguishes omitted subject and gradeLevel fields from explicit edits. | [`update_rubric`](../backend/creator_interface/evaluaitor_router.py#L199) |
+| `DELETE rubrics/{rubric_id}` | `path rubric_id string` | [`delete_rubric`](../backend/creator_interface/evaluaitor_router.py#L353) |
+| `GET rubrics/accessible` | `limit? integer >= 1 <= 200 = 50`<br>`search? string length <= 256 or null`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`page_info? boolean = false`<br>`selected_id? string length <= 128 or null`<br>`sort_by? name / created_at / updated_at = "updated_at"`<br>`sort_order? asc / desc = "desc"` | [`get_accessible_rubrics`](../backend/creator_interface/evaluaitor_router.py#L147) |
+| `GET rubrics/public` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`subject? string length <= 256 or null`<br>`grade_level? string length <= 256 or null`<br>`search? string length <= 256 or null`<br>`is_shared? boolean or null`<br>`sort_by? name / created_at / updated_at or null`<br>`sort_order? asc / desc = "desc"`<br>`page_info? boolean = false` | [`list_public_rubrics`](../backend/creator_interface/evaluaitor_router.py#L134) |
+| `GET rubrics/{rubric_id}/export/json` | `path rubric_id string` | [`export_rubric_json`](../backend/creator_interface/evaluaitor_router.py#L449) |
+| `GET rubrics/{rubric_id}/export/markdown` | `path rubric_id string` | [`export_rubric_markdown`](../backend/creator_interface/evaluaitor_router.py#L483) |
+| `GET rubrics/{rubric_id}` | `path rubric_id string` | [`get_rubric`](../backend/creator_interface/evaluaitor_router.py#L177) |
+| `GET rubrics` | `tab? my / templates = "my"`<br>`limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`subject? string length <= 256 or null`<br>`grade_level? string length <= 256 or null`<br>`search? string length <= 256 or null`<br>`is_shared? boolean or null`<br>`sort_by? name / created_at / updated_at or null`<br>`sort_order? asc / desc = "desc"`<br>`page_info? boolean = false` | [`list_rubrics`](../backend/creator_interface/evaluaitor_router.py#L122) |
+| `POST rubrics/ai-generate` | JSON with nonblank prompt and optional language and model. | [`ai_generate_rubric`](../backend/creator_interface/evaluaitor_router.py#L520)<br>`invalid`, `read_object`, `text_fields` |
+| `POST rubrics/import` | Multipart `file string binary` | [`import_rubric`](../backend/creator_interface/evaluaitor_router.py#L412) |
+| `POST rubrics/{rubric_id}/ai-modify` | `path rubric_id string`<br>Form `prompt string length >= 10 length <= 1000` | [`ai_modify_rubric`](../backend/creator_interface/evaluaitor_router.py#L581) |
+| `POST rubrics/{rubric_id}/duplicate` | `path rubric_id string`<br>No body | [`duplicate_rubric`](../backend/creator_interface/evaluaitor_router.py#L378) |
+| `POST rubrics` | Form `title string`, `description? string = ""`, `subject? string = ""`, `gradeLevel? string = ""`, `scoringType? string = "points"`, `maxScore? number = 10.0`, `criteria string` | [`create_rubric`](../backend/creator_interface/evaluaitor_router.py#L53) |
+| `PUT rubrics/{rubric_id}/showcase` | `path rubric_id string`<br>Form `is_showcase boolean` | [`update_rubric_showcase`](../backend/creator_interface/evaluaitor_router.py#L309) |
+| `PUT rubrics/{rubric_id}/visibility` | `path rubric_id string`<br>Form `is_public boolean` | [`update_rubric_visibility`](../backend/creator_interface/evaluaitor_router.py#L278) |
+| `PUT rubrics/{rubric_id}` | `path rubric_id string`<br>Form `title string`, `description? string = ""`, `subject? string = ""`, `gradeLevel? string = ""`, `scoringType? string = "points"`, `maxScore? number = 10.0`, `criteria string`<br>The server distinguishes omitted subject and gradeLevel fields from explicit edits. | [`update_rubric`](../backend/creator_interface/evaluaitor_router.py#L205) |
 
 ## Saved chats
 
