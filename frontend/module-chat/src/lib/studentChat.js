@@ -89,7 +89,10 @@ export function activityClient(activity) {
 	/** @param {Response} response */
 	async function refused(response) {
 		let code = '';
-		try { code = (await response.json())?.detail?.code || ''; } catch { code = ''; }
+		try {
+			const detail = (await response.json())?.detail;
+			code = detail === 'Image generation is not available' ? 'imageUnavailable' : detail?.code || '';
+		} catch { code = ''; }
 		return Object.assign(new Error(typeof code === 'string' && code ? code : statuses[response.status] || 'failed'),
 			{ status: response.status });
 	}

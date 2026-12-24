@@ -452,6 +452,7 @@
 
             if (!response.ok) {
                 const problem = await response.json().catch(() => null);
+                if (problem?.detail === 'Image generation is not available') throw new Error('imageUnavailable');
                 const code = uploadFailure(problem?.detail?.code);
                 if (pending.length && (code || response.status === 413)) {
                     // A refused upload has no stored turn. Keep the question and files for correction.
@@ -504,20 +505,12 @@
                     fetchChatList();
                 }
 
-                if (responseData.object === 'image_generation' && responseData.images) {
-                    messages = messages.map(msg =>
-                        msg.id === assistantMessageId
-                        ? { ...msg, images: responseData.images, content: responseData.images.length > 0 ? `Generated ${responseData.images.length} image(s)` : 'No images generated' }
-                        : msg
-                    );
-                } else {
-                    const content = responseData.choices?.[0]?.message?.content || JSON.stringify(responseData, null, 2);
-                    messages = messages.map(msg =>
-                        msg.id === assistantMessageId
-                        ? { ...msg, content: content }
-                        : msg
-                    );
-                }
+                const content = responseData.choices?.[0]?.message?.content || JSON.stringify(responseData, null, 2);
+                messages = messages.map(msg =>
+                    msg.id === assistantMessageId
+                    ? { ...msg, content: content }
+                    : msg
+                );
             }
 
             // Update chat title if this was the first message
@@ -539,7 +532,7 @@
             // Session-expired errors from apiFetch are already redirecting.
             if (isSessionExpired(error)) return;
             if (isMounted && messages.some(msg => msg.id === assistantMessageId)) {
-                chatError = error?.message === 'imageRejected' ? 'rejected' : 'failed';
+                chatError = error?.message === 'imageUnavailable' ? 'imageUnavailable' : error?.message === 'imageRejected' ? 'rejected' : 'failed';
                 // Keep actual text if a reply was interrupted. Never send an alert in later model context.
                 if (!currentAssistantContent.trim()) {
                     messages = messages.filter(msg => msg.id !== assistantMessageId);

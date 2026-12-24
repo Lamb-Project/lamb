@@ -90,17 +90,6 @@ async def invoke_small_fast_model(
                 use_small_fast_model=False
             )
         
-        elif provider == 'google':
-            from lamb.completions.connectors import google
-            return await google.llm_connect(
-                messages=messages,
-                stream=stream,
-                body=body,
-                llm=model,
-                assistant_owner=assistant_owner,
-                use_small_fast_model=False
-            )
-        
         else:
             raise ValueError(f"Unsupported provider for small-fast-model: {provider}")
     

@@ -27,6 +27,14 @@ describe('the chat request', () => {
 		expect(savedTurn([q,{...answer,interrupted:true}], 'q')).toBe('interrupted');
 	});
 });
+	it('explains why a retired assistant cannot answer', async () => {
+		const response = new Response(JSON.stringify({detail:'Image generation is not available'}), {status:503});
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+		try {
+			await expect(activityClient('12').turn('chat', {}, new AbortController().signal, vi.fn()))
+				.rejects.toThrow('imageUnavailable');
+		} finally { vi.unstubAllGlobals(); }
+	});
 	it.each(['imageRejected', 'unrecognized'])('filters the stream error %s', async code => {
 		const response = new Response(JSON.stringify({error:code}) + '\n');
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));

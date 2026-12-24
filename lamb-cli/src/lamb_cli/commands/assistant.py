@@ -111,7 +111,7 @@ def _named_options(capabilities: dict) -> dict[str, list[str]]:
     policy = capabilities.get("enabled_text_models")
     options = {}
     for connector, info in (capabilities.get("connectors") or {}).items():
-        if isinstance(policy, dict) and connector not in policy and connector not in ("banana_img", "bypass"):
+        if isinstance(policy, dict) and connector not in policy and connector != "bypass":
             continue
         enabled = policy.get(connector) if isinstance(policy, dict) else None
         found = (info or {}).get("available_llms") or []
@@ -152,7 +152,6 @@ def _build_metadata(
     prompt_processor: str,
     rag_processor: str,
     vision: bool = False,
-    image_generation: bool = False,
     model_role: Optional[str] = None,
 ) -> str:
     """Build the metadata JSON string for the assistant."""
@@ -161,7 +160,6 @@ def _build_metadata(
         "rag_processor": rag_processor,
         "capabilities": {
             "vision": vision,
-            "image_generation": image_generation,
         },
     }
     if model_role or (not connector and not llm):
@@ -203,7 +201,7 @@ def _interactive_wizard(client, current: Optional[dict] = None) -> dict:
     preferred = current.get("model_role", "default")
     if old_connector and old_model:
         policy = capabilities.get("enabled_text_models")
-        disabled = (isinstance(policy, dict) and old_connector not in ("banana_img", "bypass")
+        disabled = (isinstance(policy, dict) and old_connector != "bypass"
                     and (old_connector not in policy or (isinstance(policy[old_connector], list)
                          and old_model not in policy[old_connector])))
         if disabled:
@@ -231,14 +229,12 @@ def _interactive_wizard(client, current: Optional[dict] = None) -> dict:
                             current.get("rag_processor") or defaults.get("rag_processor") or "no_rag")
     flags = current.get("capabilities") or {}
     vision = typer.confirm("Enable vision?", default=flags.get("vision", False))
-    image_gen = typer.confirm("Enable image generation?", default=flags.get("image_generation", False))
 
     stderr_console.print("\n[bold cyan]--- Configuration Summary ---[/bold cyan]")
     stderr_console.print(f"  Model:            {connector + '/' + llm if connector and llm else choice}")
     stderr_console.print(f"  Prompt Processor: {pp}")
     stderr_console.print(f"  RAG Processor:    {rag}")
     stderr_console.print(f"  Vision:           {vision}")
-    stderr_console.print(f"  Image Generation: {image_gen}\n")
     return {
         "connector": connector,
         "llm": llm,
@@ -246,7 +242,6 @@ def _interactive_wizard(client, current: Optional[dict] = None) -> dict:
         "prompt_processor": pp,
         "rag_processor": rag,
         "vision": vision,
-        "image_generation": image_gen,
     }
 
 
@@ -295,7 +290,6 @@ def create_assistant(
     rubric_id: Optional[str] = typer.Option(None, "--rubric-id", help="Accessible rubric ID."),
     rubric_format: Optional[str] = typer.Option(None, "--rubric-format", help="Rubric rendering format."),
     vision: bool = typer.Option(False, "--vision/--no-vision", help="Enable vision capability."),
-    image_generation: bool = typer.Option(False, "--image-generation/--no-image-generation", help="Enable image generation."),
     rag_top_k: Optional[int] = typer.Option(None, "--rag-top-k", help="Number of RAG chunks."),
     rag_collections: Optional[str] = typer.Option(
         None, "--rag-collections", help="Comma-separated knowledge base IDs (see 'lamb kb list'); an exact, unambiguous name is resolved to its ID."
@@ -336,7 +330,7 @@ def create_assistant(
             client.get("/creator/aac/files/validate", params={"reference":file_path})
         if rubric_id:
             client.get(f"/creator/rubrics/{rubric_id}")
-        if has_config_flags or model_role or vision or image_generation:
+        if has_config_flags or model_role or vision:
             if model_role is None and not (connector and llm):
                 defaults = _fetch_defaults(client)
                 if connector or llm:
@@ -353,7 +347,6 @@ def create_assistant(
                 prompt_processor=prompt_processor or "simple_augment",
                 rag_processor=rag_processor or "no_rag",
                 vision=vision,
-                image_generation=image_generation,
             )
         elif interactive or is_tty:
             # Interactive wizard
@@ -392,7 +385,6 @@ def update_assistant(
     rubric_id: Optional[str] = typer.Option(None, "--rubric-id", help="Accessible rubric ID."),
     rubric_format: Optional[str] = typer.Option(None, "--rubric-format", help="Rubric rendering format."),
     vision: Optional[bool] = typer.Option(None, "--vision/--no-vision", help="Enable/disable vision."),
-    image_generation: Optional[bool] = typer.Option(None, "--image-generation/--no-image-generation", help="Enable/disable image generation."),
     rag_top_k: Optional[int] = typer.Option(None, "--rag-top-k", help="Number of RAG chunks."),
     rag_collections: Optional[str] = typer.Option(
         None, "--rag-collections", help="Comma-separated knowledge base IDs (see 'lamb kb list'); an exact, unambiguous name is resolved to its ID."
@@ -425,7 +417,7 @@ def update_assistant(
     if rag_collections is not None:
         body["RAG_collections"] = rag_collections
 
-    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, vision, image_generation, file_path, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
+    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, vision, file_path, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
 
     with get_client() as client:
         if file_path:
@@ -443,9 +435,9 @@ def update_assistant(
                     "model_role": model_role, "connector": connector, "llm": llm,
                     "prompt_processor": prompt_processor, "rag_processor": rag_processor,
                 }.items() if value is not None}
-                if vision is not None or image_generation is not None:
+                if vision is not None:
                     changes["capabilities"] = {key:value for key, value in {
-                        "vision": vision, "image_generation": image_generation,
+                        "vision": vision,
                     }.items() if value is not None}
             body["metadata"] = json.dumps(_merge_configuration(current_md, changes))
 

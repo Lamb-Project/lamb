@@ -4,7 +4,7 @@ import { extractModelsFromConnectorData } from './assistantFormUtils.svelte.js';
 
 /** @param {string} connector */
 function special(connector) {
-	return connector === 'bypass' || connector === 'banana_img';
+	return connector === 'bypass';
 }
 
 /** @param {any} capabilities */
@@ -36,6 +36,10 @@ export function roleChoice(role, state) {
 
 /** @param {any} metadata @param {any} state @param {boolean} [importing] */
 export function savedChoice(metadata, state, importing = false) {
+	// An old image assistant needs an explicit replacement, even on import.
+	if (metadata.connector === 'banana_img') {
+		return { modelRole: 'named', modelNotice: '', selectedConnector: metadata.connector, selectedLlm: metadata.llm || '' };
+	}
 	if (metadata.model_role === 'default' || metadata.model_role === 'fast') {
 		return roleChoice(metadata.model_role, state);
 	}

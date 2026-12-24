@@ -38,7 +38,7 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # Preserve their first lines, including punctuation, when editing documentation.
 # tests/test_migration_runner.py checks the recorded names and the numbering.
 # Migration 57 belongs to the one-use LLM Access launch (#733).
-LATEST_VERSION = 58
+LATEST_VERSION = 59
 
 # Numbers another line has applied to real databases; this line must never define them.
 RESERVED_ON_OTHER_LINES = {
@@ -1520,6 +1520,45 @@ class MigrationRunner:
     def _migration_58(self, cursor):
         """Give each organization, instructor, activity and Team member an LMS origin.
 
-        Existing organizations wait: the global administrator confirms LAMB's guess or corrects it."""
+        The first LTI entry into an organization sets its LMS."""
         from lamb.lms_schema import migrate
         migrate(cursor, self.db.table_prefix)
+
+    def _migration_59(self, cursor):
+        """Remove retired image provider credentials and Creator grants (#737)."""
+        import json
+        for table, field in (("organizations", "config"), ("Creator_users", "user_config")):
+            if not self._column_exists(cursor, table, field):
+                continue
+            name = self.db.table_prefix + table
+            rows = cursor.execute(f"SELECT id, {field} FROM {name} WHERE {field} IS NOT NULL")
+            for uid, raw in rows.fetchall():
+                if not raw:
+                    continue
+                try:
+                    config = json.loads(raw)
+                except (ValueError, TypeError):
+                    # An invalid record cannot safely be rewritten or silently certified clean.
+                    if "google" in str(raw) or "image_generation_access" in str(raw):
+                        raise ValueError(f"Repair invalid {table} configuration for row {uid}") from None
+                    continue
+                if not isinstance(config, dict):
+                    continue
+                if table == "Creator_users":
+                    if "image_generation_access" not in config:
+                        continue
+                    del config["image_generation_access"]
+                else:
+                    setups = config.get("setups")
+                    if not isinstance(setups, dict):
+                        continue
+                    changed = False
+                    for setup in setups.values():
+                        providers = setup.get("providers") if isinstance(setup, dict) else None
+                        if isinstance(providers, dict) and "google" in providers:
+                            del providers["google"]
+                            changed = True
+                    if not changed:
+                        continue
+                cursor.execute(f"UPDATE {name} SET {field}=? WHERE id=?",
+                               (json.dumps(config, ensure_ascii=False), uid))

@@ -108,7 +108,7 @@ def test_export_returns_only_portable_settings(monkeypatch):
                     "library": {"allowed_import_plugins": ["pdf"]},
                     "small_fast_model": {"provider": "openai", "model": "gpt-4o-mini"},
                 },
-                "secondary": {"providers": {"google": {}}},
+                "secondary": {"providers": {}},
             },
             "features": {"sharing_enabled": False},
             "kb_server": {"collection_defaults": {"chunk_size": 1024}},

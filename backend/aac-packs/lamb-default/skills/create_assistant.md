@@ -63,7 +63,7 @@ the raw prompt assembly which is expected and not useful to show the user. Just 
 
 Run `lamb assistant config` to check `capabilities.model_roles` and the installed command reference. Use `--model-role default` for the organization's general model and `--model-role fast` when the teacher wants Fast. The school can change either model at any time. A Fast choice with `uses_default` currently uses Default and returns to Fast when available. Explain a missing target. Keep the saved role in the command. Do not copy the provider and model that happen to serve it today.
 
-For an explicit named choice, check `capabilities.enabled_text_models` and `capabilities.connectors`. Supply `--connector PROVIDER --llm MODEL` together and omit `--model-role`. Report a failed discovery as unverified. A model disabled later uses the organization default for completions. Never select an image generator or diagnostic connector as a text fallback. The assistant's choice leaves the LEGATUS and translation models alone.
+For an explicit named choice, check `capabilities.enabled_text_models` and `capabilities.connectors`. Supply `--connector PROVIDER --llm MODEL` together and omit `--model-role`. Report a failed discovery as unverified. If a text model is later disabled, LAMB uses the organization default. A retired image assistant requires the teacher to choose a text model. Never use a diagnostic connector as a fallback. The assistant's choice leaves the LEGATUS and translation models alone.
 
 On a server without role support, use the installed command reference and verified reconciled `defaults.connector` and `defaults.llm`. The saved `form_defaults` can be stale. Listing models is read-only. Creating the assistant requires the application's approval card.
 

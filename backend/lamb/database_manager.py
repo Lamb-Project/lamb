@@ -663,7 +663,7 @@ class LambDatabaseManager:
 
         from .startup_configuration import StartupConfiguration
         policy = policy or StartupConfiguration()
-        config_data = policy.organization_config(config_data, self._load_assistant_defaults_from_file(), self._provider_startup_defaults())
+        config_data = policy.organization_config(config_data, self._load_assistant_defaults_from_file())
 
         return self.create_organization(
             slug="lamb",
@@ -712,18 +712,13 @@ class LambDatabaseManager:
                 "rag_processor": "No RAG"
             }
 
-    @staticmethod
-    def _provider_startup_defaults():
-        return {"google": {"models": [m.strip() for m in config.GEMINI_MODELS.split(",") if m.strip()],
-                           "default_model": config.GEMINI_DEFAULT_MODEL}}
-
     def sync_system_org_with_env(self, org_id: int, policy=None):
         from .startup_configuration import StartupConfiguration
         org = self.get_organization_by_id(org_id)
         if not org or not org.get('is_system'):
             return
         policy = policy or StartupConfiguration()
-        updated = policy.organization_config(org['config'], self._load_assistant_defaults_from_file(), self._provider_startup_defaults())
+        updated = policy.organization_config(org['config'], self._load_assistant_defaults_from_file())
         if updated != org['config'] and not self.update_organization_config(org_id, updated):
             raise RuntimeError("Could not save startup organization configuration")
 
@@ -1572,8 +1567,7 @@ class LambDatabaseManager:
                     return False
                 current = json_lib.loads(row[0]) if row[0] else {}
                 updated = dict(user_config)
-                for key in ('moodle_connection', 'moodle_connection_generation', 'aac_approval_preferences',
-                            'image_generation_access'):
+                for key in ('moodle_connection', 'moodle_connection_generation', 'aac_approval_preferences',):
                     updated.pop(key, None)
                     if key in current:
                         updated[key] = current[key]
@@ -2781,8 +2775,8 @@ class LambDatabaseManager:
         This mapping is handled by the Assistant model's property. DO NOT change the SQL column name.
         Deprecated fields (pre/post_retrieval_endpoint, RAG_endpoint) are stored as empty strings.
         """
-        from lamb.completions.image_access import validate_assignment
-        validate_assignment(self, assistant.api_callback, assistant.owner, assistant.organization_id)
+        from lamb.assistant_model_config import check_connector
+        check_connector(assistant.api_callback)
         connection = self.get_connection()
         if connection:
             try:
@@ -4190,8 +4184,8 @@ class LambDatabaseManager:
         IMPORTANT: The database column 'api_callback' stores what is semantically 'metadata'.
         Deprecated fields are always set to empty strings regardless of input.
         """
-        from lamb.completions.image_access import validate_assignment
-        validate_assignment(self, assistant.api_callback, assistant.owner, assistant.organization_id)
+        from lamb.assistant_model_config import check_connector
+        check_connector(assistant.api_callback)
         connection = self.get_connection()
         if connection:
             try:

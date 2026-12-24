@@ -1011,9 +1011,8 @@ def _switch(kwargs):
 
 def _capabilities(metadata, kwargs):
     values = dict(metadata.get('capabilities') or {})
-    for name in ('vision', 'image_generation'):
-        if name in kwargs or 'no_' + name in kwargs:
-            values[name] = name in kwargs and kwargs[name] not in (False, 'false')
+    if 'vision' in kwargs or 'no_vision' in kwargs:
+        values['vision'] = 'vision' in kwargs and kwargs['vision'] not in (False, 'false')
     if values:
         metadata['capabilities'] = values
 

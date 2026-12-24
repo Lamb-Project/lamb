@@ -101,8 +101,8 @@ COMMAND_CONTRACTS = {
     "notepad.get": (1, 1, "page"),
     "notepad.create": (1, 1, "pages"),
     "notepad.add-page": (1, 1, "revision title text"),
-    "assistant.create": (1, 1, "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters notepad"),
-    "assistant.update": (1, 1, "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters notepad"),
+    "assistant.create": (1, 1, "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"),
+    "assistant.update": (1, 1, "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"),
     "assistant.publish": (1, 1, ""), "assistant.unpublish": (1, 1, ""),
     "assistant.delete": (1, 1, ""), "assistant.list-published": (0, 0, ""),
     "assistant.chat": (1, 1, "message m bypass b chat_id persist"),
@@ -176,7 +176,7 @@ def validate_command(key, args, kwargs):
         validate_model_role(kwargs)
     if not minimum <= len(args) <= maximum:
         raise ValueError(f"{key} expects {minimum}..{maximum} positional arguments" + _quote_hint(key, args, maximum))
-    for positive, negative in [('enable', 'disable'), ('vision', 'no_vision'), ('image_generation', 'no_image_generation'), ('random_filter', 'no_random_filter')]:
+    for positive, negative in [('enable', 'disable'), ('vision', 'no_vision'), ('random_filter', 'no_random_filter')]:
         if positive in kwargs and negative in kwargs:
             raise ValueError(f'Use only one of --{positive} or --{negative.replace("_", "-")}')
     if 'prompt_filters' in kwargs and ({'random_filter', 'no_random_filter'} & kwargs.keys()):
@@ -666,7 +666,7 @@ class CommandContext:
 
 
 BOOLEAN_OPTIONS = {'random_filter', 'no_random_filter', 'debug', 'bypass', 'b', 'persist', 'enable', 'disable', 'vision', 'no_vision',
-                   'image_generation', 'no_image_generation', 'shared', 'help', 'h'}
+                   'shared', 'help', 'h'}
 
 
 def _parse_args(tokens: list[str]) -> tuple[list[str], dict[str, Any]]:
