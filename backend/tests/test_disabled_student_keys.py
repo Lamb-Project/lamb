@@ -9,12 +9,12 @@ def test_archived_class_closes_existing_report_and_student_list(env):
     env.store.db.get_lti_activity_by_resource_link = lambda rid: {**LTI_ACTIVITY, 'status': 'archived'}
     for route in ('/students', '/usage.csv'):
         assert env.client.post(PREFIX + route, data={'token': teacher}).status_code == 404
-    assert env.client.get(PREFIX + '/manage', params={'token': teacher}).status_code == 404
+    assert env.client.post(PREFIX + '/manage', data={'token': teacher}).status_code == 404
 
 
 def test_archived_class_closes_existing_learner_page_and_key_issuance(env):
     _, _, student = _course(env)
     env.store.db.get_lti_activity_by_resource_link = lambda rid: {**LTI_ACTIVITY, 'status': 'archived'}
-    assert env.client.get(PREFIX + '/student', params={'token': student}).status_code == 404
+    assert env.client.post(PREFIX + '/student', data={'token': student}).status_code == 404
     assert env.client.post(PREFIX + '/issue',
                            data={'token': student, 'accept': lti.NOTICE_VERSION}).status_code == 404

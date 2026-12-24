@@ -30,6 +30,7 @@ def env(tmp_path, monkeypatch):
         c.execute('CREATE TABLE T_organizations (id INTEGER PRIMARY KEY)')
         c.execute('INSERT INTO T_organizations VALUES (1)')
         MigrationRunner(db)._migration_33(c.cursor())
+        MigrationRunner(db)._migration_57(c.cursor())
     db.get_lti_activity_by_resource_link = lambda rid: LTI_ACTIVITY if rid == 'rl-9' else None
     db.get_organization_by_id = lambda oid: {'name': 'Test organization'}
     from lamb import activity_access
@@ -47,6 +48,19 @@ def env(tmp_path, monkeypatch):
     app = FastAPI()
     app.include_router(lti.router, prefix=PREFIX)
     return SimpleNamespace(client=TestClient(app), store=store, proxy=proxy, module=mod, settings=settings)
+
+
+def management_return(client, action, data):
+    """Simulate the browser's form and one-use exchange after a management edit."""
+    response = client.post(PREFIX + action, data=data, follow_redirects=False)
+    if response.status_code != 303:
+        return response
+    location = response.headers["location"]
+    assert location.startswith(PREFIX + "/manage#launch=") and "?" not in location
+    code = location.split("#launch=")[1]
+    result = client.post(PREFIX + "/start", data={"kind": "manage", "ticket": code})
+    assert result.status_code == 200 and result.json()["token"]
+    return client.post(PREFIX + "/manage", data=result.json())
 
 
 def configure(env, **fields):
@@ -76,7 +90,7 @@ def test_setup_creates_the_activity_open_all_the_time_in_the_org_zone(env):
     assert a['schedule'] == {'timezone': 'Europe/Madrid', 'mode': 'always', 'weekly': []}
     assert env.proxy.names() == ['create_team']
     url = env.module.configured_redirect('https://lamb.x', LTI_ACTIVITY, 'teacher-1', 't@x.edu')
-    assert url.startswith('https://lamb.x/lamb/v1/modules/llm_access/manage?token=')
+    assert url.startswith('https://lamb.x/lamb/v1/modules/llm_access/manage#launch=')
 
 
 @pytest.mark.parametrize('fields,status', [({'slot_tokens': '2000'}, 400), ({'pool_tokens': 'lots', 'slot_tokens': '1'}, 400)])
@@ -88,19 +102,19 @@ def test_setup_errors_reach_the_setup_app_as_400(env, fields, status):
 
 def test_launches_go_to_the_module_pages(env):
     configure(env, pool_tokens='50000', slot_tokens='2000')
-    assert env.module.on_instructor_launch(ctx(True)).headers['location'].startswith(PREFIX + '/manage?token=')
-    assert env.module.on_student_launch(ctx(False)).headers['location'].startswith(PREFIX + '/student?token=')
-    assert env.module.launch_user(LTI_ACTIVITY, 'u', 'Ana', 'stu-1').startswith(PREFIX + '/student?token=')
+    assert env.module.on_instructor_launch(ctx(True)).headers['location'].startswith(PREFIX + '/manage#launch=')
+    assert env.module.on_student_launch(ctx(False)).headers['location'].startswith(PREFIX + '/student#launch=')
+    assert env.module.launch_user(LTI_ACTIVITY, 'u', 'Ana', 'stu-1').startswith(PREFIX + '/student#launch=')
 
 
 def test_student_takes_a_key_once_after_the_notice(env):
     a = configure(env, pool_tokens='50000', slot_tokens='2000')
     t = lti.make_token({'type': 'student', 'activity_id': a['id'], 'lms_user_id': 'stu-1', 'lms_email': 's@x.edu', 'name': 'Ana'})
-    assert 'Get my key' in env.client.get(PREFIX + '/student', params={'token': t}).text
+    assert 'Get my key' in env.client.post(PREFIX + '/student', data={'token': t}).text
     assert 'accept the notice' in env.client.post(PREFIX + '/issue', data={'token': t}).text
     r = env.client.post(PREFIX + '/issue', data={'token': t, 'accept': lti.NOTICE_VERSION})
     assert 'sk-secret-1' in r.text and 'ANTHROPIC_BASE_URL=https://llm.x' in r.text
-    again = env.client.get(PREFIX + '/student', params={'token': t}).text
+    again = env.client.post(PREFIX + '/student', data={'token': t}).text
     assert 'sk-secret-1' not in again and 'Replace my key' in again
     assert env.module.get_dashboard_stats(LTI_ACTIVITY)['students_with_keys'] == 1
 
@@ -112,7 +126,7 @@ def test_instructor_pages_need_the_manage_token_and_change_every_key(env):
     key = env.store.get_current_key(a['id'], 'stu-1')
     assert env.client.post(PREFIX + '/student-action', data={'token': st, 'key_id': key['id'], 'action': 'revoke'}).status_code == 403
     mt = lti.make_token({'type': 'manage', 'activity_id': a['id'], 'lms_user_id': 'teacher-1'})
-    assert 'Change limits and timetable' in env.client.get(PREFIX + '/manage', params={'token': mt}).text
+    assert 'Change limits and timetable' in env.client.post(PREFIX + '/manage', data={'token': mt}).text
     env.client.post(PREFIX + '/student-action', data={'token': mt, 'key_id': key['id'], 'action': 'block'})
     assert env.store.get_key(key['id'])['status'] == 'blocked'
     assert ('block_key', (key['proxy_token'],), {}) in env.proxy.calls      # at once, not at the worker's next cycle
@@ -142,15 +156,15 @@ def test_student_and_teacher_pages_keep_activity_usage_and_respect_blocks(env):
     env.proxy.spend_by_key[key['proxy_token']] = 0.0015
     response = env.client.post(PREFIX + '/issue', data={**issue, 'rotate': '1', 'current_key': key['id']})
     assert 'sk-secret-2' in response.text
-    assert '1,500 of 5,000' in env.client.get(PREFIX + '/student', params={'token': st}).text
-    teacher = env.client.get(PREFIX + '/manage', params={'token': mt}).text
+    assert '1,500 of 5,000' in env.client.post(PREFIX + '/student', data={'token': st}).text
+    teacher = env.client.post(PREFIX + '/manage', data={'token': mt}).text
     assert '1,500' in teacher and 'Failed' in teacher and 'Refused' not in teacher
     assert 'LMS did not supply a teacher email' in teacher
     old = {'token': mt, 'key_id': key['id'], 'action': 'unblock'}
     assert env.client.post(PREFIX + '/student-action', data=old).status_code == 404
     current = env.store.get_current_key(a['id'], 'stu-1')
     env.client.post(PREFIX + '/student-action', data={'token': mt, 'key_id': current['id'], 'action': 'block'})
-    blocked = env.client.get(PREFIX + '/student', params={'token': st}).text
+    blocked = env.client.post(PREFIX + '/student', data={'token': st}).text
     assert 'instructor has blocked' in blocked and 'Replace my key' not in blocked
     for rotate in ('0', '1'):
         response = env.client.post(PREFIX + '/issue', data={**issue, 'rotate': rotate})

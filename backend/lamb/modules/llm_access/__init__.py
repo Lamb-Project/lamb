@@ -105,7 +105,7 @@ class LlmAccessModule(ActivityModule):
     def configured_redirect(self, public_base, activity, lms_user_id, lms_email, lms_instance="") -> Optional[str]:
         td = wiring.store().get_activity_by_resource_link(activity['resource_link_id'])
         t = pages.make_token({'type': 'manage', 'activity_id': td['id'], 'lms_user_id': lms_user_id, 'lms_email': lms_email, 'lms_instance': lms_instance})
-        return f'{public_base}{pages.PREFIX}/manage?token={t}'
+        return pages.page_url(public_base, 'manage', t)
 
     # ── launches ───────────────────────────────────────────────────────
     def _td_activity(self, resource_link_id):
@@ -129,7 +129,7 @@ class LlmAccessModule(ActivityModule):
             return None
         kind = 'manage' if is_instructor else 'student'
         t = pages.make_token({'type': kind, 'activity_id': td['id'], 'lms_user_id': lms_user_id, 'name': display_name})
-        return f'{pages.PREFIX}/{kind}?token={t}'
+        return pages.page_url('', kind, t)
 
     # ── dashboard (the shared dashboard asks every module for these) ───
     def get_dashboard_stats(self, activity: Dict[str, Any]) -> Dict[str, Any]:

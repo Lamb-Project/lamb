@@ -41,7 +41,7 @@ def test_one_launch_one_participant_no_url_credentials(place):
     db, aid = place["db"], place["activity"]["id"]
     ticket = _launch(place)
     with closing(db.get_connection()) as conn:
-        rows = conn.execute(f"SELECT digest FROM {db.table_prefix}chat_launches WHERE activity_id=?", (aid,)).fetchall()
+        rows = conn.execute(f"SELECT digest FROM {db.table_prefix}launch_tickets WHERE activity_id=?", (aid,)).fetchall()
     assert rows == [(hashlib.sha256(ticket.encode()).hexdigest(),)]
     assert _start(place, ticket, aid=aid + 1).status_code == 403
     assert _start(place, ticket, headers={"sec-fetch-site": "cross-site"}).status_code == 403
@@ -61,13 +61,13 @@ def test_timed_out_launch_or_changed_role_never_issues_a_session(place):
     db, p = place["db"], place["db"].table_prefix
     ticket = _launch(place, "expired")
     with closing(db.get_connection()) as conn, conn:
-        conn.execute(f"UPDATE {p}chat_launches SET expires_at=0 WHERE activity_id=?", (place["activity"]["id"],))
+        conn.execute(f"UPDATE {p}launch_tickets SET expires_at=0 WHERE activity_id=?", (place["activity"]["id"],))
     assert _start(place, ticket).status_code == 403
     ticket = _launch(place, "changed", teacher=True)
     student.enrollment(place["activity"], "changed", "Now student", "Student", False)
     assert _start(place, ticket).status_code == 403
     with closing(db.get_connection()) as conn:
-        assert not conn.execute(f"SELECT 1 FROM {p}chat_launches WHERE expires_at=0").fetchone()
+        assert not conn.execute(f"SELECT 1 FROM {p}launch_tickets WHERE expires_at=0").fetchone()
 
 
 def test_dashboard_return_data_stays_with_the_teacher(place):
