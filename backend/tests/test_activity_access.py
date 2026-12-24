@@ -381,7 +381,14 @@ def test_grading_offers_only_the_instructors_own_accounts_and_keeps_return_clock
     back = lti_onboarding.read_return(query['activity'][0])
     assert back['lti_resource_link_id'] == 'resource-2'
     assert back['lti_launched_at'] == auth.decode_token(token)['lti_launched_at']
-    assert env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + token}, json={'description': 'x'}).status_code == 403
+    assert env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + token}, json={'description': 'x'}).status_code == 200
+    access.record_launch(env.db, access.activity_by_id(env.db, 2),
+                         {'lti_lms_user_id': 'teacher-2', 'lti_lms_instance': INSTANCE}, instructor=False)
+    assert env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + token}, json={'description': 'y'}).status_code == 403
+    assert env.client.post('/lti/grading/creator', data=form, follow_redirects=False).status_code == 403
+    grant(env, activity=2)
+    token = grading_launch()
+    form['token'] = token
     with env.db.get_connection() as c:
         c.execute('UPDATE T_Creator_users SET enabled=0 WHERE id=?', (env.users[2],))
     assert env.client.post('/lti/grading/creator', data=form, follow_redirects=False).status_code == 403
