@@ -83,6 +83,7 @@
 			"shared": "shared",
 			"author": "Author",
 			"noMatch": "No assistants match the current filters. Adjust the filters above.",
+			"replaceUnavailable": "This activity uses assistants that you cannot select. If you save, your selection replaces them.",
 			"options": "Options",
 			"groupRange": "Between 2 and 20 students",
 			"unsaved": "Not saved",

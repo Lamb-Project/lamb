@@ -83,6 +83,7 @@
 			"shared": "compartido",
 			"author": "Autoría",
 			"noMatch": "Ningún asistente cumple los filtros actuales. Ajusta los filtros de arriba.",
+			"replaceUnavailable": "Esta actividad usa asistentes que no puedes seleccionar. Si guardas, tu selección los sustituirá.",
 			"options": "Opciones",
 			"groupRange": "Entre 2 y 20 estudiantes",
 			"unsaved": "No se ha guardado",

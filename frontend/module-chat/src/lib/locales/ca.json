@@ -83,6 +83,7 @@
 			"shared": "compartit",
 			"author": "Autoria",
 			"noMatch": "Cap assistent no compleix els filtres actuals. Ajusta els filtres de dalt.",
+			"replaceUnavailable": "Aquesta activitat fa servir assistents que no pots seleccionar. Si deses, la teva selecció els substituirà.",
 			"options": "Opcions",
 			"groupRange": "Entre 2 i 20 estudiants",
 			"unsaved": "No s’ha desat",

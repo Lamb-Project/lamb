@@ -123,6 +123,11 @@
         filterAndSortAssistants(availableAssistants, selectedActivity, showSharedAssistants, includeRubricAssistants)
     );
 
+    let replacesUnavailable = $derived(
+        (setupData?.existing_activity?.assistant_ids ?? []).some(
+            /** @param {number} id */ id => !availableAssistants.some(a => a.id === id))
+    );
+
     let emptyDueToFilters = $derived(
         baseAssistantsForActivity.length > 0 && assistantsForCurrentActivity.length === 0
     );
@@ -146,7 +151,11 @@
                 ...initialOptions(selectedActivity, saved.setup_config ?? {}, setupData?.timezone),
                 identify_chat_originator: saved.identify_chat_originator
             } : {});
-            selectedAssistants = previous?.assistants ?? [...(saved?.assistant_ids ?? [])];
+            // A covering instructor can only choose their own assistants. Leave out the ones they
+            // cannot select, which would block Save, and tell them (see `replacesUnavailable`).
+            const selectable = new Set((setupData?.orgs_with_assistants?.[selectedOrg] ?? []).map(/** @param {Assistant} a */ a => a.id));
+            selectedAssistants = previous?.assistants
+                ?? (saved?.assistant_ids ?? []).filter(/** @param {number} id */ id => selectable.has(id));
             saveError = null;
             lastScope = scope;
         });
@@ -358,6 +367,10 @@
                     <div class="mb-6">
                         <h2 class="text-lg font-semibold text-gray-800 mb-1">{step('assistants', "Select Assistants")}</h2>
                         <p class="text-sm text-gray-600 mb-3">{step('intro', "Choose which AI assistants will be available in this activity.")}</p>
+
+                        {#if replacesUnavailable}
+                            <p class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3">{step('replaceUnavailable', "This activity uses assistants that you cannot select. If you save, your selection replaces them.")}</p>
+                        {/if}
 
                         <!-- Filters -->
                         <div class="flex flex-wrap items-center gap-x-5 gap-y-1 mb-3">

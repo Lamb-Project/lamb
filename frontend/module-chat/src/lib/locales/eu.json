@@ -83,6 +83,7 @@
 			"shared": "partekatua",
 			"author": "Egilea",
 			"noMatch": "Ez dago iragazki horiekin bat datorren laguntzailerik. Aldatu goiko iragazkiak.",
+			"replaceUnavailable": "Jarduera honek hautatu ezin dituzun laguntzaileak erabiltzen ditu. Gordetzen baduzu, zure hautapenak ordezkatuko ditu.",
 			"options": "Aukerak",
 			"groupRange": "2 eta 20 ikasle bitartean",
 			"unsaved": "Ez da gorde",

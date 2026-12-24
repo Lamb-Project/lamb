@@ -92,11 +92,11 @@ it('keeps unsaved forms by organization and activity, including fields with the 
   await fireEvent.click(screen.getByText('LLM access'));
   expect(screen.getByLabelText(/Activity name shown to students/)).toHaveValue('');
   await fireEvent.input(screen.getByLabelText(/Activity name shown to students/), { target: { value: 'Lab' } });
-  await fireEvent.input(screen.getByLabelText(/Tokens/), { target: { value: '300' } });
+  await fireEvent.input(screen.getByLabelText(/Whole activity/), { target: { value: '300' } });
 
   await fireEvent.click(screen.getByText('School B'));
   expect(screen.getByLabelText(/Activity name shown to students/)).toHaveValue('');
-  expect(screen.getByLabelText(/Tokens/)).toHaveValue(null);
+  expect(screen.getByLabelText(/Whole activity/)).toHaveValue(null);
   await fireEvent.click(screen.getByRole('radio', { name: /Supervised Assessment/ }));
   expect(screen.getByLabelText(/Activity title/)).toHaveValue('');
   expect(screen.getByRole('checkbox', { name: /School B evaluator/ })).not.toBeChecked();
@@ -118,7 +118,7 @@ it('keeps unsaved forms by organization and activity, including fields with the 
   await fireEvent.click(screen.getByText('LLM access'));
   expect(screen.queryByText(/Keep editing/)).toBeNull();
   expect(screen.getByLabelText(/Activity name shown to students/)).toHaveValue('Lab');
-  expect(screen.getByLabelText(/Tokens/)).toHaveValue(300);
+  expect(screen.getByLabelText(/Whole activity/)).toHaveValue(300);
   await fireEvent.click(save());
   await screen.findByText(/Keep editing/);
   expect(JSON.parse(api.mock.calls[2][1].body)).toEqual({
@@ -144,6 +144,20 @@ it('reconfigures only declared fields, retaining the selected evaluator and fixe
     token: 'synthetic-launch', organization_id: '3', assistant_ids: [27], activity_type: 'file_evaluation',
     title: 'Revised', submission_type: 'individual', evaluator_id: '27', chat_visibility_enabled: false
   });
+});
+
+it('lets a covering instructor replace assistants they cannot select, and tells them', async () => {
+  const api = await setup({
+    ...both, modules: [{ name: 'chat', display_name: 'Chat', requires_assistants: true }], org_modules: { 3: ['chat'] },
+    orgs_with_assistants: { 3: [{ id: 5, name: 'Joan tutor' }] }, modules_fields: { chat: [] },
+    existing_activity: { organization_id: 3, activity_type: 'chat', assistant_ids: [4], setup_config: {}, chat_visibility_enabled: true }
+  });
+  expect(await screen.findByText(/uses assistants that you cannot select/)).toBeInTheDocument();
+  expect(save()).toBeDisabled();
+  await fireEvent.click(screen.getByRole('checkbox', { name: /Joan tutor/ }));
+  await fireEvent.click(save());
+  await screen.findByText(/Keep editing/);
+  expect(JSON.parse(api.mock.calls[1][1].body).assistant_ids).toEqual([5]);
 });
 
 it('drops an evaluator that was removed and keeps an explicit false checkbox', () => {
