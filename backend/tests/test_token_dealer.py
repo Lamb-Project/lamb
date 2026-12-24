@@ -272,6 +272,28 @@ def test_teacher_usage_covers_two_activities_and_a_duplicate_receipt(svc):
         service.configure_activity(1, 'rl-2', 't@x.edu', ['other'], WEEKLY, slot_tokens=10)
 
 
+def test_class_balance_follows_the_setup_identity_across_addresses(svc):
+    service, _ = svc
+    store = service.store
+    ids = []
+    for link, owner in (("rl-one", "first@example.org"), ("rl-two", "second@example.org"),
+                        ("rl-other", "first@example.org")):
+        aid, _ = service.configure_activity(1, link, owner, ["m"], WEEKLY)
+        service.issue_key(aid, "u1", now=MONDAY_1600_MADRID)
+        ids.append(aid)
+    service.ledger.record([log("first", "hash-1", p=20000, c=0)], store.key_index())
+    with store._conn() as c:
+        c.execute("CREATE TABLE T_lti_activities(id, resource_link_id, organization_id, activity_type)")
+        c.execute("CREATE TABLE T_lms_activities(activity_id, organization_id, owner_id, configured_by)")
+        c.execute("CREATE TABLE T_lti_creators(creator_user_id, organization_id, identity_id)")
+        for n, link in enumerate(("rl-one", "rl-two", "rl-other")):
+            c.execute("INSERT INTO T_lti_activities VALUES (?,?,1,'llm_access')", (n, link))
+            c.execute("INSERT INTO T_lms_activities VALUES (?,1,NULL,?)", (n, 91 if n < 2 else 92))
+    store.require_lti = True
+    assert service.teacher_stop(1, "second@example.org", MONDAY_1600_MADRID, ids[1])
+    assert not service.teacher_stop(1, "first@example.org", MONDAY_1600_MADRID, ids[2])
+
+
 def test_worker_reconciles_per_key_and_only_on_change(svc, tmp_path):
     service, proxy = svc
     aid, _ = service.configure_activity(1, 'rl-1', 't@x.edu', ['m'], WEEKLY, slot_tokens=4000)

@@ -39,13 +39,16 @@ def user_ref(organization_id, lms_user_id):
 def teacher_usage(store, ledger, organization_id, settings, now):
     from .interval import window
     _, start, end = window({'slot_minutes': settings.slot_minutes}, now)
-    return ledger.teacher_totals(organization_id, store.teacher_accounts(organization_id), start, end)
+    owners, accounts = store.teacher_accounts(organization_id)
+    return owners, ledger.teacher_totals(organization_id, accounts, start, end)
 
 
-def teacher_stop(settings, email, totals):
+def teacher_stop(settings, email, usage, activity=None):
     if not settings.enabled:
         return 'LLM access is disabled for this organization.'
-    total, interval = totals.get(email.lower(), (0, 0))
+    owners, totals = usage
+    account = owners.get(activity) or email.lower()
+    total, interval = totals.get(account, (0, 0))
     allowance = settings.allowance_for(email)
     if allowance is not None and total >= allowance:
         return 'The instructor has reached the organization’s total limit.'
@@ -266,9 +269,9 @@ class TokenDealerService:
         return self._ledger
 
     # ── allocation ─────────────────────────────────────────────────────
-    def teacher_stop(self, org, owner, now):
+    def teacher_stop(self, org, owner, now, activity=None):
         settings = self.settings_for(org)
-        return teacher_stop(settings, owner, teacher_usage(self.store, self.ledger, org, settings, now))
+        return teacher_stop(settings, owner, teacher_usage(self.store, self.ledger, org, settings, now), activity)
 
     def can_create_activity(self, organization_id, owner_email):
         return not self.teacher_stop(organization_id, owner_email, datetime.now(timezone.utc))
@@ -302,7 +305,7 @@ class TokenDealerService:
         if existing:
             # A covering instructor controls the activity, but never acquires the bill.
             owner_email, owner_name = existing['owner_email'], existing['owner_name']
-        elif reason := self.teacher_stop(organization_id, owner_email, datetime.now(timezone.utc)):
+        elif reason := self.teacher_stop(organization_id, owner_email, datetime.now(timezone.utc), resource_link_id):
             raise AllocationError(reason)
         client = self.client_for(organization_id)
         fields = dict(models=models, schedule=saved_schedule, pool_tokens=pool_tokens, slot_tokens=slot_tokens,
@@ -371,7 +374,7 @@ class TokenDealerService:
         if a.get('invalid_controls'):
             a['status'] = 'unavailable'
         if a['status'] == 'active':
-            a['usage_stop'] = self.teacher_stop(a['organization_id'], a['owner_email'], now)
+            a['usage_stop'] = self.teacher_stop(a['organization_id'], a['owner_email'], now, a['id'])
             if a['total_tokens']:
                 prior = prior_spend(self.store, self.ledger, activity_id)
             if a['slot_tokens'] and not a.get('slot_minutes'):
@@ -424,7 +427,7 @@ class TokenDealerService:
         ref = user_ref(a['organization_id'], lms_user_id)
         expires_at = sched.expiry(a)
         now = now or datetime.now(timezone.utc)
-        if reason := self.teacher_stop(a['organization_id'], a['owner_email'], now):
+        if reason := self.teacher_stop(a['organization_id'], a['owner_email'], now, a['id']):
             raise AllocationError(reason)
         is_open = sched.is_open(a['schedule'], a['override'], now)
         client = self.client_for(a['organization_id'])

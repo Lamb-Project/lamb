@@ -106,7 +106,7 @@ class Worker:
         @cache
         def controls(aid, org, owner, models):
             settings = settings_for(org)
-            stop = teacher_stop(settings, owner, balances(org))
+            stop = teacher_stop(settings, owner, balances(org), aid)
             if not settings.enabled:
                 return stop
             valid = available(org)

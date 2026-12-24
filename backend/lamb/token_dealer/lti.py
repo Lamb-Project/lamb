@@ -419,7 +419,9 @@ def _student_context(request, token, data, issued=None, error=None):
                 usage[scope + '_left'] = max(0, limit - usage[scope])
         if a['pool_tokens']:
             usage['pool_left'] = max(0, a['pool_tokens'] - sum(row.get('tokens', 0) for row in totals.values()))
-    stop = svc.teacher_stop(a['organization_id'], a['owner_email'], datetime.now(timezone.utc))
+        if 'slot_left' in usage:
+            usage['slot_left'] = min(usage[k] for k in ('slot_left', 'total_left', 'pool_left') if k in usage)
+    stop = svc.teacher_stop(a['organization_id'], a['owner_email'], datetime.now(timezone.utc), a['id'])
     endpoint = public_endpoint(s.public_url)
     return _page('llm_access_student.html', {
         'stop': stop,

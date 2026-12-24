@@ -243,12 +243,32 @@ class TokenDealerStore:
 
     # ── keys ───────────────────────────────────────────────────────────
     def teacher_accounts(self, organization_id):
-        """Keep charges on withdrawn activities and retired keys in the teacher's balance."""
-        with closing(self._conn()) as c:
-            return {(aid, kid): (owner.lower(), retired) for aid, kid, owner, retired in c.execute(
-                f"SELECT a.id,k.id,a.owner_email,k.revoked_at FROM {self.tp}token_dealer_activities a "
-                f"JOIN {self.tp}token_dealer_keys k ON k.activity_id=a.id AND k.organization_id=a.organization_id "
-                "WHERE a.organization_id=?", (organization_id,))}
+        """One allowance per configuring LMS instructor in this organization.
+
+        Personal ownership identifies older links without a recorded setup actor.
+        Keep unlinked legacy and standalone accounts on their stored billing address.
+        """
+        p = self.tp
+        with closing(self._conn()) as c, c:
+            c.execute("BEGIN")
+            owners = {}
+            if self.require_lti:
+                owners = dict(c.execute(f"""SELECT a.resource_link_id, COALESCE(x.configured_by, u.identity_id)
+                    FROM {p}lti_activities a
+                    JOIN {p}lms_activities x ON x.activity_id=a.id AND x.organization_id=a.organization_id
+                    LEFT JOIN {p}lti_creators u ON u.creator_user_id=x.owner_id AND u.organization_id=x.organization_id
+                    WHERE a.organization_id=? AND a.activity_type='llm_access'""", (organization_id,)))
+            accounts = {}
+            for aid, link, email, kid, retired in c.execute(f"""
+                    SELECT a.id, a.resource_link_id, a.owner_email, k.id, k.revoked_at
+                    FROM {p}token_dealer_activities a LEFT JOIN {p}token_dealer_keys k
+                    ON k.activity_id=a.id AND k.organization_id=a.organization_id
+                    WHERE a.organization_id=?""", (organization_id,)):
+                owner = owners.get(link) or email.lower()
+                owners[aid] = owner
+                if kid is not None:
+                    accounts[aid, kid] = owner, retired
+            return owners, accounts
 
     def report_catalog(self, organization_id):
         """One read transaction for activity ownership, course identity and optional rates.

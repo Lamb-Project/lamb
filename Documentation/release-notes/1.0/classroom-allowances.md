@@ -1,8 +1,8 @@
 ### LLM Access classroom limits (#765)
 
-The activity’s instructors can cover a class through the LMS. The original instructor’s balance applies across their activities in that organization.
+The activity’s instructors can cover a class through the LMS. The configuring instructor’s LMS identity carries the balance across activities in the organization, including after an email change. Older personal activities use the linked owner. Unlinked legacy records still use their stored billing address. Individual limits configured by address still use that address.
 
-The choice of pool, individual or combined policy is retired. Students have an interval limit and a total limit. Migration 62 supplies missing limits of 100,000 tokens per interval and 5,000,000 per activity. A class ceiling of zero means unlimited. Student keys keep their usage when replaced. Students see their remaining interval allowance.
+The choice of pool, individual or combined policy is retired. Students have an interval limit and a total limit. Migration 62 supplies missing limits of 100,000 tokens per interval and 5,000,000 per activity. A class ceiling of zero means unlimited. Student keys keep their usage when replaced. Students see their remaining interval allowance, capped by any lower student or class balance.
 
 Teacher limits default to 10,000,000 per organization interval and 500,000,000 in total. Individual total overrides remain. A zero teacher limit stops use. The worker applies shared limits after processing gateway usage. Calls may finish before the gateway reports them.
 
