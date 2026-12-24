@@ -126,6 +126,7 @@
 			"reviewSelected": "Revisa les notes seleccionades ({count})",
 			"reviewTitle": "Revisa les notes proposades",
 			"reviewHint": "Només s’hi inclouen les propostes seleccionades en aquesta pàgina. Es conservaran les notes del professorat i s’ometran les propostes que hagin canviat. L’enviament a l’LMS és un pas a part.",
+			"confirmFailure": "He revisat el suspens de {name} (menys de 5/10).",
 			"reviewConfirm": "Confirma les notes ({count})",
 			"reviewResult": "Notes confirmades {accepted}. Omeses {skipped}.",
 			"syncMoodle": "Enviar Notes a Moodle",

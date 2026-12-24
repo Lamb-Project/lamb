@@ -126,6 +126,7 @@
 			"reviewSelected": "Berrikusi hautatutako notak ({count})",
 			"reviewTitle": "Berrikusi proposatutako notak",
 			"reviewHint": "Orrialde honetan hautatutako proposamenak soilik sartuko dira. Irakasleen notak gordeko dira eta aldatu diren proposamenak baztertuko dira. Notak LMSra bidaltzea beste urrats bat da.",
+			"confirmFailure": "{name} ikaslearen gutxiegi kalifikazioa berrikusi dut (5/10 baino gutxiago).",
 			"reviewConfirm": "Berretsi notak ({count})",
 			"reviewResult": "Berretsitako notak {accepted}. Baztertutakoak {skipped}.",
 			"syncMoodle": "Notak Moodle-ra Bidali",
