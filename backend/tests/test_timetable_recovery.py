@@ -309,8 +309,7 @@ def test_teacher_can_repair_class_without_an_implicit_opening(env, field, value)
         'models': 'course-model'}, follow_redirects=False)
     assert result.status_code in (303, 400, 422)
     assert env.store.get_activity(aid)['invalid_controls'] and not env.proxy.calls
-    # Count the commitment throughout the repair. Keep the existing key and its record.
-    assert svc.allocated(1, 't@x.edu') == 50000
+    assert env.store.get_activity(aid)['pool_tokens'] == 50000
     assert svc.apply_now(aid, now=during)['closed'] == 1
     assert env.proxy.names() == ['block_key']
     result = env.client.post(lti.PREFIX + '/configure', data={

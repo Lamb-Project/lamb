@@ -44,7 +44,7 @@ def test_partial_delivery_resumes_on_restart_without_rewriting_successful_keys(s
     assert ('unblock_key', ('hash-3',), {}) not in proxy.calls
     worker_for(service).reconcile()
     assert [key for key, _ in calls] == ['hash-1', 'hash-2', 'hash-3', 'hash-2']
-    assert all(body == {'models': ['m'], 'max_budget': 0.002, 'budget_limits': []} for _, body in calls)
+    assert all(body == {'models': ['m'], 'max_budget': 0.002, 'budget_limits': [{'budget_duration': '10m', 'max_budget': 0.1}]} for _, body in calls)
 
 
 def test_policy_queue_and_activity_edit_roll_back_together(svc):
@@ -70,7 +70,7 @@ def test_changes_saved_before_interruption_are_replayed_and_revoked_keys_are_ign
     assert set(service.store.pending_policies(aid)) == {1}
     proxy.calls.clear()
     worker_for(service).reconcile()
-    assert proxy.calls == [('update_key', ('hash-1',), {'models': ['m'], 'max_budget': 0.002, 'budget_limits': []})]
+    assert proxy.calls == [('update_key', ('hash-1',), {'models': ['m'], 'max_budget': 0.002, 'budget_limits': [{'budget_duration': '10m', 'max_budget': 0.1}]})]
     assert not service.store.pending_policies(aid)
 
 

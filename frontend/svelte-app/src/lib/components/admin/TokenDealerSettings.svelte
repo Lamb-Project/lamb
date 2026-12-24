@@ -2,12 +2,12 @@
     import { _, locale } from '$lib/i18n';
     import type { Usage } from './usageCsv.js';
     type Policy = {
-        enabled: boolean; policy: string; teacher_allowance_tokens: number | null;
+        enabled: boolean; teacher_interval_tokens:number; default_model:string; teacher_allowance_tokens: number | null;
         notice_retention: string; notice_contact: string;
         teacher_allowances: Record<string,number>; models: string[]; slot_minutes:number; margin_minutes:number; timezone:string;
     };
     type Settings = Policy & {
-        can_edit_infrastructure:boolean; public_url:string; public_url_from_environment:boolean;
+        can_edit_infrastructure:boolean; can_edit_timezone:boolean; public_url:string; public_url_from_environment:boolean;
         proxy_url?:string; proxy_configured:boolean; proxy_admin_key_set?:boolean;
         infrastructure_from_environment?:Record<string,boolean>;
     };
@@ -18,26 +18,19 @@
     import { getTokenDealerSettings, saveTokenDealerSettings, getTokenDealerUsage } from '$lib/services/tokenDealerService';
     let {org = null}: {org?:string|null} = $props();
     let status = $state<View|null>(null), usage = $state<Usage|null>(null);
-    let form = $state<Form>({enabled:false, policy:'per_student', teacher_allowance_tokens:undefined, notice_retention:'', notice_contact:'', models:[], slot_minutes:10, margin_minutes:15, timezone:'UTC'});
+    let form = $state<Form>({enabled:false, teacher_interval_tokens:10000000, default_model:'', teacher_allowance_tokens:undefined, notice_retention:'', notice_contact:'', models:[], slot_minutes:10, margin_minutes:15, timezone:'Europe/Madrid'});
     let exceptions = $state<{email:string, tokens:number}[]>([]);
     let infra = $state({proxy_url:'', public_url:'', proxy_admin_key:''});
     let busy = $state(false);
     let error = $state<{ action: 'load' | 'save'; message?: string } | null>(null);
     let notice = $state<{ count: number; pinned: boolean } | null>(null);
-    const POLICIES = $derived([
-        {value: 'pool', label: $_('modelAccess.access.pool'), help: $_('modelAccess.access.poolHelp')},
-        {value: 'per_student', label: $_('modelAccess.access.personal'), help: $_('modelAccess.access.personalHelp')},
-        {value: 'both', label: $_('modelAccess.access.both'), help: $_('modelAccess.access.bothHelp')}
-    ]);
-    // Existing activities keep their own models, slot window and time zone; the policy is checked
-    // on their next save (Marc, 2026-10-16: fine, but the org admin is told).
     let existingActivities = $derived((usage?.teachers || []).reduce((n, t) => n + t.activities.length, 0));
     const formatter = $derived(new Intl.NumberFormat($locale || 'en'));
     const fmt = (n: number | null) => n == null ? $_('modelAccess.access.unlimited') : formatter.format(n);
     function fill(s:View) {
         status = s;
         const v = s.settings;
-        form = {enabled:v.enabled, policy:v.policy, teacher_allowance_tokens:v.teacher_allowance_tokens ?? undefined,
+        form = {enabled:v.enabled, teacher_interval_tokens:v.teacher_interval_tokens, default_model:v.default_model || '', teacher_allowance_tokens:v.teacher_allowance_tokens ?? undefined,
                 notice_retention:v.notice_retention || '', notice_contact:v.notice_contact || '',
                 models:[...v.models], slot_minutes:v.slot_minutes, margin_minutes:v.margin_minutes ?? 15, timezone:v.timezone};
         exceptions = Object.entries(v.teacher_allowances).map(([email, tokens]) => ({email, tokens}));
@@ -67,12 +60,14 @@
     let modelChoices = $derived([...new Set([...(status?.proxy_models || []), ...form.models])].sort());
     function toggleModel(m:string) {
         form.models = form.models.includes(m) ? form.models.filter(x => x !== m) : [...form.models, m];
+        if (!form.models.includes(form.default_model)) form.default_model = form.models[0] || '';
     }
     async function save(event:SubmitEvent) {
         event.preventDefault();
         if (!status || busy) return;
         busy = true; error = null; notice = null;
-        const body = {...form, teacher_allowance_tokens: form.teacher_allowance_tokens ?? null,
+        const {timezone, ...changes} = form;
+        const body = {...changes, ...(status.settings.can_edit_timezone ? {timezone} : {}), teacher_allowance_tokens: form.teacher_allowance_tokens ?? null,
             slot_minutes:Number(form.slot_minutes),
             margin_minutes:Number(form.margin_minutes),
             teacher_allowances:Object.fromEntries(exceptions.filter(x => x.email.trim()).map(x => [x.email.trim(), Number(x.tokens)]))};
@@ -145,20 +140,16 @@
             </label>
             <h3>{$_('modelAccess.access.policy')}</h3>
             <label class="check"><input type="checkbox" name="enabled" bind:checked={form.enabled} disabled={busy} /> {$_('modelAccess.access.enable')}</label>
-            <fieldset><legend>{$_('modelAccess.access.limits')}</legend>
-                {#each POLICIES as p}
-                    <label class="check option"><input type="radio" name="policy" value={p.value} bind:group={form.policy} disabled={busy} />
-                        <span><strong>{p.label}</strong><br /><span class="help">{p.help}</span></span></label>
-                {/each}
-            </fieldset>
+            <label>{$_('modelAccess.access.teacherInterval')}
+                <input name="teacher_interval_tokens" type="number" min="0" step="1" required bind:value={form.teacher_interval_tokens} disabled={busy} /></label>
             <label>{$_('modelAccess.access.limit')}
-                <input name="teacher_allowance_tokens" type="number" min="0" step="1000" bind:value={form.teacher_allowance_tokens} placeholder={$_('modelAccess.access.emptyLimit')} disabled={busy} />
+                <input name="teacher_allowance_tokens" type="number" min="0" step="1" required bind:value={form.teacher_allowance_tokens} disabled={busy} />
                 <span class="help">{$_('modelAccess.access.limitHelp')}</span></label>
             <div class="exceptions"><span class="label">{$_('modelAccess.access.exceptions')}</span>
                 <p class="help">{$_('modelAccess.access.exceptionHelp')}</p>
                 {#each exceptions as row, i}
                     <div class="row"><input aria-label={$_('modelAccess.access.email')} type="email" bind:value={row.email} placeholder="teacher@example.edu" disabled={busy} />
-                        <input aria-label={$_('modelAccess.access.tokens')} type="number" min="0" step="1000" bind:value={row.tokens} disabled={busy} />
+                        <input aria-label={$_('modelAccess.access.tokens')} type="number" min="0" step="1" required bind:value={row.tokens} disabled={busy} />
                         <button type="button" class="secondary" onclick={() => exceptions = exceptions.filter((_, j) => j !== i)}>{$_('modelAccess.access.remove')}</button></div>
                 {/each}
                 <button type="button" class="secondary" onclick={() => exceptions = [...exceptions, {email:'', tokens:0}]} disabled={busy}>{$_('modelAccess.access.add')}</button>
@@ -168,11 +159,18 @@
                     <label class="check"><input type="checkbox" checked={form.models.includes(m)} onchange={() => toggleModel(m)} disabled={busy} /> {m}</label>
                 {:else}<p class="help">{$_('modelAccess.access.emptyModels')}</p>{/each}
             </fieldset>
+            {#if form.models.length}
+                <label>{$_('modelAccess.access.defaultGatewayModel')}
+                    <select name="default_model" bind:value={form.default_model} disabled={busy}>
+                        {#each form.models as m}<option value={m}>{m}</option>{/each}
+                    </select>
+                </label>
+            {/if}
             <div class="two">
                 <label>{$_('modelAccess.access.slot')}<select name="slot_minutes" bind:value={form.slot_minutes} disabled={busy}>
                     {#each [5, 10, 15, 20, 30, 60] as m}<option value={m}>{$_('modelAccess.access.minutes', { values: { count: m } })}</option>{/each}</select>
                     <span class="help">{$_('modelAccess.access.refill')}</span></label>
-                <label>{$_('modelAccess.access.timezone')}<input name="timezone" bind:value={form.timezone} placeholder="Europe/Madrid" disabled={busy} /></label>
+                <label>{$_('modelAccess.access.timezone')}<input name="timezone" bind:value={form.timezone} placeholder="Europe/Madrid" disabled={busy || !status.settings.can_edit_timezone} /></label>
             </div>
             <label>{$_('modelAccess.access.margin')}
                 <input type="number" name="margin_minutes" min="0" max="1440" step="1" required bind:value={form.margin_minutes} disabled={busy} />
@@ -193,9 +191,9 @@
                 {#if usage.courses?.length}<UsageReport {usage} />{/if}
                 <h3>{$_('modelAccess.access.byTeacher')}</h3>
                 {#if usage.teachers.length === 0}<p class="help">{$_('modelAccess.access.empty')}</p>{:else}
-                <div class="scroll"><table><thead><tr><th>{$_('modelAccess.access.teacher')}</th><th>{$_('modelAccess.access.allowance')}</th><th>{$_('modelAccess.access.allocated')}</th><th>{$_('modelAccess.access.used')}</th><th>{$_('modelAccess.access.activities')}</th></tr></thead>
+                <div class="scroll"><table><thead><tr><th>{$_('modelAccess.access.teacher')}</th><th>{$_('modelAccess.access.allowance')}</th><th>{$_('modelAccess.access.intervalUsed')}</th><th>{$_('modelAccess.access.used')}</th><th>{$_('modelAccess.access.activities')}</th></tr></thead>
                     <tbody>{#each usage.teachers as t}
-                        <tr><td>{t.name}<br /><span class="help">{t.email}</span></td><td>{fmt(t.allowance)}</td><td>{fmt(t.allocated)}</td><td>{fmt(t.used)}</td>
+                        <tr><td>{t.name}<br /><span class="help">{t.email}</span></td><td>{fmt(t.allowance)}</td><td>{fmt(t.interval_used)}</td><td>{fmt(t.used)}</td>
                             <td>
                         {#each t.activities as a}
                             <div>

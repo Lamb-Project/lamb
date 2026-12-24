@@ -45,11 +45,15 @@
         <div><dt class="hint">Your key</dt><dd><code>{{ key.key_prefix }}…</code> · {{ key.status }}</dd></div>
         <div><dt class="hint">Last successful use of this key</dt><dd>{{ usage.last_use }}</dd></div>
         {% endif %}
-        <div><dt class="hint">Used in this {{ slot_minutes }}-minute slot</dt><dd>{{ '{:,}'.format(usage.slot) }}{% if a.slot_tokens %} of {{ '{:,}'.format(a.slot_tokens) }}{% endif %} tokens</dd></div>
-        <div><dt class="hint">Used in total</dt><dd>{{ '{:,}'.format(usage.total) }}{% if a.total_tokens %} of {{ '{:,}'.format(a.total_tokens) }}{% endif %} tokens</dd></div>
-        {% if usage.slot_left is defined %}<div><dt>Left this slot</dt><dd>{{ '{:,}'.format(usage.slot_left) }} tokens</dd></div>{% endif %}
-        {% if usage.total_left is defined %}<div><dt>Left for this activity</dt><dd>{{ '{:,}'.format(usage.total_left) }} tokens</dd></div>{% endif %}
-        {% if usage.pool_left is defined %}<div><dt>Left in the shared class pool</dt><dd>{{ '{:,}'.format(usage.pool_left) }} tokens</dd></div>{% endif %}
+        {% if stop %}
+        <div><dt>Access paused</dt><dd>{{ stop }}</dd></div>
+        {% elif usage.total_left == 0 %}
+        <div><dt>Student total reached</dt><dd>No tokens left for this activity.</dd></div>
+        {% elif usage.pool_left == 0 %}
+        <div><dt>Class limit reached</dt><dd>No tokens left for this class.</dd></div>
+        {% elif usage.slot_left is defined %}
+        <div><dt>Left in this {{ slot_minutes }}-minute slot</dt><dd>{{ '{:,}'.format(usage.slot_left) }} tokens</dd></div>
+        {% endif %}
     </dl>
     <p class="hint">These figures are estimates. New requests usually appear within {{ usage_delay }} seconds.
         Each limit applies separately. The gateway checks your allowance when you send a request.</p>

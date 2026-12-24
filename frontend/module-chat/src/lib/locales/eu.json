@@ -109,9 +109,9 @@
 			"llm_access_name": "Hizkuntza-ereduetarako sarbidea",
 			"llm_access_about": "Ikasle bakoitzak gako pertsonal bat jasoko du ikastaroko eredu bat bere programazio-tresnetan erabiltzeko. Zuk ezarriko dituzu ordutegia eta token mugak.",
 			"llm_access_title": "Ikasleek ikusiko duten jardueraren izena",
-			"llm_access_pool_tokens": "Jarduerako ikasle guztiek partekatutako tokenak",
-			"llm_access_slot_tokens": "Ikasle bakoitzaren tokenak denbora-tarte bakoitzean (10 minutu, erakundeak aldatu ez badu)",
-			"llm_access_total_tokens": "Ikasle bakoitzaren tokenak guztira"
+			"llm_access_pool_tokens": "Jarduera osoa (0 mugarik gabe)",
+			"llm_access_slot_tokens": "Tokenak ikasle eta tarte bakoitzeko (100.000 lehenetsita)",
+			"llm_access_total_tokens": "Guztira ikasle bakoitzeko (5.000.000 lehenetsita)"
 		},
 		"deadlineInfo": {
 			"zone": "Zure ordu-eremua",

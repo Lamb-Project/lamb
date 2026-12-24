@@ -216,11 +216,11 @@ async def configure(request: Request):
     a = svc.store.get_activity(data['activity_id'])
     management_context(data, a)
     mode = form.get('mode', 'always')
-    schedule = {'timezone': form.get('timezone') or 'UTC', 'mode': mode,
+    schedule = {'mode': mode,
                 'from': form.get('from') or None, 'until': form.get('until') or None}
     try:
-        if a.get('invalid_controls') and (not form.get('mode') or not form.get('timezone')):
-            raise sched.ScheduleError('Choose the hours and time zone before saving the activity.')
+        if a.get('invalid_controls') and not form.get('mode'):
+            raise sched.ScheduleError('Choose the hours before saving the activity.')
         if mode == 'weekly':
             schedule['weekly'] = _weekly_windows(form, a)
         await run_in_threadpool(svc.configure_activity, a['organization_id'], a['resource_link_id'], a['owner_email'], form.getlist('models'), schedule,
@@ -312,7 +312,7 @@ def _manage(request, token, details=False):
         'in_slot': sum(v.get('tokens', 0) for v in this_slot.values()),
         'recent_days': wiring.ledger().days(a['organization_id'], a['id'], limit=14),
         'pending_usage': max(0, used - logged),
-        'request': request, 'token': token, 'a': a, 'state': _state(a, slot_minutes=minutes), 'policy': s.policy,
+        'request': request, 'token': token, 'a': a, 'state': _state(a, slot_minutes=minutes), 'system_zone': s.timezone,
         'warnings': svc.warnings(a['id']), 'endpoint': public_endpoint(s.public_url), 'days': list(enumerate(DAYS)),
         'used': used, 'models': s.models, 'slot_minutes': minutes, 'next_minutes': s.slot_minutes,
         'margin_minutes': s.margin_minutes,
@@ -418,8 +418,10 @@ def _student_context(request, token, data, issued=None, error=None):
                 usage[scope + '_left'] = max(0, limit - usage[scope])
         if a['pool_tokens']:
             usage['pool_left'] = max(0, a['pool_tokens'] - sum(row.get('tokens', 0) for row in totals.values()))
+    stop = svc.teacher_stop(a['organization_id'], a['owner_email'], datetime.now(timezone.utc))
     endpoint = public_endpoint(s.public_url)
     return _page('llm_access_student.html', {
+        'stop': stop,
         'request': request, 'token': token, 'a': a, 'state': _state(a, slot_minutes=minutes), 'key': key, 'secret': secret, 'usage': usage,
         'revoking': is_revoking(key),
         'access_revoked': needs_restoration(latest),

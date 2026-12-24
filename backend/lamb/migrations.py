@@ -37,7 +37,8 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # Existing _migration_N docstrings supply names stored in schema_version.
 # Preserve their first lines, including punctuation, when editing documentation.
 # tests/test_migration_runner.py checks the recorded names and the numbering.
-LATEST_VERSION = 60
+# Migration 61 is reserved for the image cleanup in #772.
+LATEST_VERSION = 62
 
 # Numbers another line has applied to real databases; this line must never define them.
 RESERVED_ON_OTHER_LINES = {
@@ -1578,3 +1579,18 @@ class MigrationRunner:
         cursor.execute(f"""CREATE TABLE IF NOT EXISTS {p}rubric_drafts (
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, rubric TEXT, explanation TEXT,
             expires_at INTEGER NOT NULL)""")
+
+    def _migration_62(self, cursor):
+        """Supply missing student interval and total safety limits (#765)."""
+        if not self._column_exists(cursor, 'token_dealer_activities', 'slot_tokens'):
+            return
+        p = self.db.table_prefix
+        # The worker must also apply the missing limits to keys already at the gateway.
+        cursor.execute(f"""INSERT INTO {p}token_dealer_sync_state (object, desired)
+            SELECT 'policy:' || k.id, 'limits-62' FROM {p}token_dealer_keys k
+            JOIN {p}token_dealer_activities a ON a.id=k.activity_id
+            WHERE k.status IN ('active','blocked') AND (a.slot_tokens IS NULL OR a.total_tokens IS NULL)
+            ON CONFLICT(object) DO UPDATE SET desired=excluded.desired""")
+        cursor.execute(f"""UPDATE {p}token_dealer_activities SET
+            slot_tokens=COALESCE(slot_tokens,100000), total_tokens=COALESCE(total_tokens,5000000)
+            WHERE slot_tokens IS NULL OR total_tokens IS NULL""")

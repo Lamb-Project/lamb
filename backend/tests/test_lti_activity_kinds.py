@@ -72,30 +72,18 @@ def test_llm_access_needs_the_organization_setup(dealer):
     assert llm.unavailable_reason(3, [], 't@x.edu') is None                      # no allowance limit
 
 
-def test_llm_access_follows_what_is_left_of_the_teachers_allowance(dealer):
+def test_only_spending_changes_what_is_left_of_the_teachers_allowance(dealer):
     llm = get_module('llm_access')
-    dealer.settings[3] = Settings(**ON, policy='pool', teacher_allowance_tokens=10000)
-    assert llm.unavailable_reason(3, [], 't@x.edu') is None
+    dealer.settings[3] = Settings(**ON, teacher_allowance_tokens=10000)
     dealer.service.configure_activity(3, 'rl-1', 't@x.edu', ['m'], WEEKLY, pool_tokens=10000)
-    assert llm.unavailable_reason(3, [], 't@x.edu') == 'no_allowance'            # all of it committed
-    assert llm.unavailable_reason(3, [], 'colleague@x.edu') is None              # each teacher has their own
-    assert llm.unavailable_reason(3, [], 'T@X.edu ') == 'no_allowance'           # as the LMS happens to write it
-
-
-def test_an_allowance_of_zero_closes_llm_access_only_where_a_pool_is_required(dealer):
-    llm = get_module('llm_access')
-    for policy in ('pool', 'both'):
-        dealer.settings[3] = Settings(**ON, policy=policy, teacher_allowance_tokens=0)
-        assert llm.unavailable_reason(3, [], 't@x.edu') == 'no_allowance'
-    # Per-student limits per time slot commit nothing, so a key can still be handed out.
-    dealer.settings[3] = Settings(**ON, policy='per_student', teacher_allowance_tokens=0)
     assert llm.unavailable_reason(3, [], 't@x.edu') is None
-    dealer.service.configure_activity(3, 'rl-2', 't@x.edu', ['m'], WEEKLY, slot_tokens=500)
+    dealer.settings[3] = Settings(**ON, teacher_allowance_tokens=0)
+    assert llm.unavailable_reason(3, [], 't@x.edu') == 'no_allowance'
 
 
 def test_an_exception_for_one_teacher_decides_for_that_teacher(dealer):
     llm = get_module('llm_access')
-    dealer.settings[3] = Settings(**ON, policy='pool', teacher_allowance_tokens=0, teacher_allowances={'t@x.edu': 5000})
+    dealer.settings[3] = Settings(**ON, teacher_allowance_tokens=0, teacher_allowances={'t@x.edu': 5000})
     assert llm.unavailable_reason(3, [], 't@x.edu') is None
     assert llm.unavailable_reason(3, [], 'other@x.edu') == 'no_allowance'
 
@@ -175,15 +163,15 @@ def test_a_rubric_assistant_opens_file_evaluation(page):
 
 
 def test_the_allowance_is_read_for_the_email_the_lms_sends(page):
-    page.dealer.settings[3] = Settings(**ON, policy='pool', teacher_allowance_tokens=0, teacher_allowances={'t@x.edu': 5000})
+    page.dealer.settings[3] = Settings(**ON, teacher_allowance_tokens=0, teacher_allowances={'t@x.edu': 5000})
     assert kinds(page.info())['3'] == {'llm_access'}             # JWT says T@x.edu, the exception says t@x.edu
-    page.dealer.settings[3] = Settings(**ON, policy='pool', teacher_allowance_tokens=0)
+    page.dealer.settings[3] = Settings(**ON, teacher_allowance_tokens=0)
     assert kinds(page.info())['3'] == set()
 
 
 def test_saving_a_kind_that_is_not_offered_is_refused(page):
     page.published[3] = [PLAIN]
-    page.dealer.settings[4] = Settings(**ON, policy='pool', teacher_allowance_tokens=0)
+    page.dealer.settings[4] = Settings(**ON, teacher_allowance_tokens=0)
     # File evaluation in an organization where the teacher has no assistant with a rubric.
     r = page.save(organization_id=3, activity_type='file_evaluation', assistant_ids=[11], title='Essay', deadline='2026-12-01')
     assert r.status_code == 400 and 'not available to you' in r.json()['detail']
@@ -200,7 +188,7 @@ def test_saving_an_offered_kind_still_works(page):
 
 
 def test_an_existing_activity_can_still_be_saved_when_its_kind_is_no_longer_offered(page, monkeypatch):
-    page.dealer.settings[4] = Settings(**ON, policy='pool', teacher_allowance_tokens=0)
+    page.dealer.settings[4] = Settings(**ON, teacher_allowance_tokens=0)
     page.created['rl-new'] = {'id': 9, 'resource_link_id': 'rl-new', 'status': 'active', 'activity_type': 'llm_access', 'organization_id': 4, 'owner_email': USERS[6]['user_email']}
     monkeypatch.setattr(lti_router.manager, 'reconfigure_activity', lambda activity, ids: ([], []))
     monkeypatch.setattr(get_module('llm_access'), 'on_activity_reconfigured', lambda *a: None)

@@ -104,7 +104,7 @@ def test_each_school_sees_only_its_current_slot_and_remaining_balance(env, monke
                         ('previous', start - 1, 347), ('current', start, 111)
                     ]], env.store.key_index())
     result = env.client.post(PREFIX + '/student', data={'token': student}).text
-    assert '111 of 2,000' in result and '458 of 5,000' in result
-    assert '1,889 tokens' in result and '4,542 tokens' in result and '49,542 tokens' in result
+    assert '111 of 2,000' not in result and '458 of 5,000' not in result
+    assert '1,889 tokens' in result and '4,542 tokens' not in result and '49,542 tokens' not in result
     teacher = env.client.post(PREFIX + '/manage', data={'token': manager}).text
     assert '>111</td>' in teacher and '>458</td>' in teacher

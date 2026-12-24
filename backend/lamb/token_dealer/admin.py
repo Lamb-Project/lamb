@@ -1,16 +1,14 @@
 """Organization settings and usage overview of token-dealer, for the org-admin screen.
 
-Two layers: the organization admin owns the policy (on/off, pool and/or
-per-student allowances, the default teacher allowance and its exceptions, models, slot length,
-timetable zone); the system admin owns the implementation (which proxy, its admin key, the public
-URL students paste into their tools). Organization admins never see the proxy admin key.
+The system administrator sets infrastructure and time zone. The organization
+sets limits, gateway model names, class margins and notices.
 """
 import os
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .settings import POLICIES, SettingsError, from_org_config
+from .settings import SettingsError, from_org_config
 
-POLICY_FIELDS = ('enabled', 'policy', 'teacher_allowance_tokens', 'teacher_allowances', 'models',
+POLICY_FIELDS = ('enabled', 'teacher_interval_tokens', 'default_model', 'teacher_allowance_tokens', 'teacher_allowances', 'models',
                  'slot_minutes', 'margin_minutes', 'timezone', 'notice_retention', 'notice_contact')
 INFRA_FIELDS = ('proxy_url', 'public_url', 'proxy_admin_key')
 
@@ -22,7 +20,8 @@ def settings_view(config, is_system_admin, env=os.environ):
     s = from_org_config(config, env)
     view = {
         'enabled': s.enabled,
-        'policy': s.policy,
+        'teacher_interval_tokens': s.teacher_interval_tokens,
+        'default_model': s.default_model,
         'teacher_allowance_tokens': s.teacher_allowance_tokens,
         'teacher_allowances': dict(s.teacher_allowances),
         'models': list(s.models),
@@ -54,6 +53,8 @@ def _tokens(name, v, allow_none=True):
             return None
         raise SettingsError(f'{name} is required')
     try:
+        if isinstance(v, (bool, float)):
+            raise ValueError
         n = int(v)
     except (TypeError, ValueError):
         raise SettingsError(f'{name} must be a whole number of tokens') from None
@@ -77,10 +78,9 @@ def apply_update(config, body, is_system_admin, env=os.environ):
     new = dict(current)
     if 'enabled' in body:
         new['enabled'] = bool(body['enabled'])
-    if 'policy' in body:
-        if body['policy'] not in POLICIES:
-            raise SettingsError(f'policy must be one of {", ".join(POLICIES)}')
-        new['policy'] = body['policy']
+    new.pop('policy', None)
+    if 'teacher_interval_tokens' in body:
+        new['teacher_interval_tokens'] = _tokens('the teacher interval limit', body['teacher_interval_tokens'], False)
     if 'teacher_allowance_tokens' in body:
         new['teacher_allowance_tokens'] = _tokens('the default teacher allowance', body['teacher_allowance_tokens'])
     if 'teacher_allowances' in body:
@@ -105,16 +105,25 @@ def apply_update(config, body, is_system_admin, env=os.environ):
         if not isinstance(models, list) or not all(isinstance(m, str) and m.strip() for m in models):
             raise SettingsError('models must be a list of model names')
         new['models'] = list(dict.fromkeys(m.strip() for m in models))
+    if 'default_model' in body:
+        selected = body['default_model']
+        if selected and selected not in new.get('models', []):
+            raise SettingsError('Choose an enabled gateway model as the default')
+        new['default_model'] = selected or ''
+    elif 'models' in body and new.get('default_model') not in new['models']:
+        new.pop('default_model', None)
     if 'slot_minutes' in body:
         new['slot_minutes'] = _tokens('the slot length', body['slot_minutes'], allow_none=False)
     if 'margin_minutes' in body:
         new['margin_minutes'] = body['margin_minutes']
     if 'timezone' in body:
+        if not is_system_admin:
+            raise PermissionError('Only the system administrator sets the time zone')
         try:
             ZoneInfo(str(body['timezone']))
         except (ZoneInfoNotFoundError, ValueError):
             raise SettingsError(f'unknown time zone "{body["timezone"]}"') from None
-        new['timezone'] = str(body['timezone'])
+    new.pop('timezone', None)
     for k in INFRA_FIELDS:
         if k in body:
             v = (body[k] or '').strip()
@@ -125,6 +134,8 @@ def apply_update(config, body, is_system_admin, env=os.environ):
             else:
                 new.pop(k, None)  # fall back to the deployment's environment
     out = dict(config or {})
+    if 'timezone' in body:
+        out['system_timezone'] = body['timezone']
     out['token_dealer'] = new
     s = from_org_config(out, env)   # same validation the runtime applies
     if s.enabled:

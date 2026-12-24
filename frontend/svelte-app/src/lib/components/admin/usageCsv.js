@@ -5,7 +5,7 @@
  * @typedef {Group & {id:number, name:string, status:string}} Activity
  * @typedef {Group & {ref:number, name:string, grouped:boolean, activities:Activity[]}} Course
  * @typedef {{name:string, course:string, students:number, used:number, refused:number, override:string}} Allocation
- * @typedef {{name:string, email:string, allowance:number|null, allocated:number, used:number, activities:Allocation[]}} Teacher
+ * @typedef {{name:string, email:string, allowance:number|null, interval_used:number, used:number, activities:Allocation[]}} Teacher
  * @typedef {Group & {courses:Course[], teachers:Teacher[]}} Usage
  */
 

@@ -17,7 +17,7 @@ from lamb.modules.base import LTIContext
 from tests.test_token_dealer import Db, FakeProxy
 
 SETTINGS = Settings(enabled=True, proxy_url='http://proxy', proxy_admin_key='k', public_url='https://llm.x/v1',
-                    policy='both', teacher_allowance_tokens=100000, models=['course-model'], timezone='Europe/Madrid')
+                    teacher_allowance_tokens=100000, models=['course-model'], timezone='Europe/Madrid')
 LTI_ACTIVITY = {'id': 7, 'resource_link_id': 'rl-9', 'organization_id': 1, 'owner_email': 't@x.edu', 'owner_name': 'Teacher',
                 'context_id': 'c1', 'context_title': 'Databases', 'activity_type': 'llm_access', 'status': 'active'}
 PREFIX = '/lamb/v1/modules/llm_access'
@@ -93,7 +93,7 @@ def test_setup_creates_the_activity_open_all_the_time_in_the_org_zone(env):
     assert url.startswith('https://lamb.x/lamb/v1/modules/llm_access/manage#launch=')
 
 
-@pytest.mark.parametrize('fields,status', [({'slot_tokens': '2000'}, 400), ({'pool_tokens': 'lots', 'slot_tokens': '1'}, 400)])
+@pytest.mark.parametrize('fields,status', [({'slot_tokens': '0'}, 400), ({'pool_tokens': 'lots', 'slot_tokens': '1'}, 400)])
 def test_setup_errors_reach_the_setup_app_as_400(env, fields, status):
     with pytest.raises(HTTPException) as e:
         configure(env, **fields)
@@ -156,7 +156,7 @@ def test_student_and_teacher_pages_keep_activity_usage_and_respect_blocks(env):
     env.proxy.spend_by_key[key['proxy_token']] = 0.0015
     response = env.client.post(PREFIX + '/issue', data={**issue, 'rotate': '1', 'current_key': key['id']})
     assert 'sk-secret-2' in response.text
-    assert '1,500 of 5,000' in env.client.post(PREFIX + '/student', data={'token': st}).text
+    assert 'Left in this' in env.client.post(PREFIX + '/student', data={'token': st}).text
     teacher = env.client.post(PREFIX + '/manage', data={'token': mt}).text
     assert '1,500' in teacher and 'Failed' in teacher and 'Refused' not in teacher
     assert 'LMS did not supply a teacher email' in teacher

@@ -69,9 +69,9 @@ class LlmAccessModule(ActivityModule):
     def get_setup_fields(self) -> List[SetupField]:
         return [
             SetupField(name="title", label="Activity name (shown to students)", field_type="text"),
-            SetupField(name="pool_tokens", label="Activity pool: tokens shared by all students", field_type="number"),
-            SetupField(name="slot_tokens", label="Per student: tokens per time slot (10 minutes unless your organization chose otherwise)", field_type="number"),
-            SetupField(name="total_tokens", label="Per student: tokens in total", field_type="number"),
+            SetupField(name="pool_tokens", label="Whole activity limit (0 for unlimited)", field_type="number"),
+            SetupField(name="slot_tokens", label="Per student per interval (default 100,000)", field_type="number"),
+            SetupField(name="total_tokens", label="Per student in total (default 5,000,000)", field_type="number"),
         ]
 
     def on_activity_configured(self, activity_id: int, setup_data: Dict[str, Any]) -> None:
@@ -82,15 +82,22 @@ class LlmAccessModule(ActivityModule):
         existing = wiring.store().get_activity_by_resource_link(activity['resource_link_id'])
         schedule = existing['schedule'] if existing else {'mode': 'always', 'timezone': settings.timezone}
         models = existing['models'] if existing else list(settings.models)
+        if settings.default_model:
+            models = list(dict.fromkeys(m if m in settings.models else settings.default_model for m in models))
         # The allowance follows the teacher's email as the LMS sends it: accounts created through
         # LTI Creator carry a synthetic address the org admin cannot know.
         owner = ((setup_data.get('lms_email') or '').strip().lower() or setup_data.get('configured_by_email')
                  or activity['owner_email'])
+        def limit(name):
+            if existing and name not in setup_data:
+                return existing[name]
+            return _tokens(setup_data.get(name))
+
         try:
             wiring.service().configure_activity(
                 org_id, activity['resource_link_id'], owner,
-                models, schedule, pool_tokens=_tokens(setup_data.get('pool_tokens')),
-                slot_tokens=_tokens(setup_data.get('slot_tokens')), total_tokens=_tokens(setup_data.get('total_tokens')),
+                models, schedule, pool_tokens=limit('pool_tokens'),
+                slot_tokens=limit('slot_tokens'), total_tokens=limit('total_tokens'),
                 owner_name=activity.get('owner_name'), context_id=activity.get('context_id'),
                 context_title=activity.get('context_title'), activity_name=setup_data.get('activity_name'))
         except (SettingsError, AllocationError, ValueError) as e:
