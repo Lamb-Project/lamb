@@ -134,6 +134,16 @@ class LambClient:
 
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         try:
+            if method == "POST" and kwargs.get("headers", {}).get("Idempotency-Key"):
+                try:
+                    first = self._http.request(method, path, **kwargs)
+                except httpx.TransportError:
+                    pass
+                else:
+                    if first.status_code < 500:
+                        return self._handle_response(first)
+                for file in kwargs.get("files", {}).values():
+                    file.seek(0)
             resp = self._http.request(method, path, **kwargs)
         except httpx.ConnectError as exc:
             raise NetworkError(f"Cannot connect to server: {exc}") from exc

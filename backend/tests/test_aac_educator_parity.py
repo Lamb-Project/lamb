@@ -21,6 +21,11 @@ class EducatorParity(unittest.IsolatedAsyncioTestCase):
                 shell,http=self.shell()
                 result=await shell.execute('lamb '+command)
                 self.assertTrue(result.success,result.error)
+                if command.startswith(('rubric generate ', 'rubric duplicate ')):
+                    import uuid
+                    headers = http.post.await_args.kwargs['headers']
+                    assert uuid.UUID(headers['Idempotency-Key']).version == 4
+                    kwargs = {**kwargs, 'headers': headers}
                 getattr(http,method).assert_awaited_once_with(path,**kwargs)
                 for code in [403,404,503]:
                     shell,http=self.shell();getattr(http,method).side_effect=ValueError(f'API error ({code}): denied')

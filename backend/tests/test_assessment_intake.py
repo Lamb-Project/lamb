@@ -120,6 +120,40 @@ def test_site_and_school_file_allowances_apply_even_with_chat_attachments_off(ac
         activity.submit(data=b"123456789")
 
 
+@pytest.mark.parametrize("replacement", [False, True])
+def test_deadline_and_receipt_use_server_start_before_reading_pdf(activity, clock, monkeypatch, replacement):
+    if replacement:
+        activity.submit()
+    start = clock[0]
+    settings(activity, deadline=start + 5)
+    app = FastAPI()
+    app.include_router(router.router)
+    monkeypatch.setattr(router, "_service", activity.svc)
+    monkeypatch.setattr(router, "_decode_jwt", lambda request: {})
+    monkeypatch.setattr(router, "_assert_activity", lambda payload, aid: None)
+    monkeypatch.setattr(router, "_require_learner", lambda payload: "owner")
+    read_pdf = router._read_pdf
+
+    async def slow_pdf(*args):
+        clock[0] += 15
+        return await read_pdf(*args)
+
+    monkeypatch.setattr(router, "_read_pdf", slow_pdf)
+    with TestClient(app) as client:
+        def upload():
+            # The only time that counts comes from the server.
+            return client.post("/activities/1/submissions?started_at=1",
+                               files={"file": ("draft.pdf", b"%PDF-1.6 slow")})
+        response = upload()
+        assert response.status_code == 200, response.text
+        latest = activity.svc.get_student_submission(1, "owner")["file_submission"]
+        assert latest["uploaded_at"] == start
+        assert clock[0] == start + 15
+        assert upload().status_code == 409
+        assert clock[0] == start + 15
+        assert activity.svc.get_student_submission(1, "owner")["file_submission"]["id"] == latest["id"]
+
+
 def test_browser_upload_limits_and_deadline_have_distinct_feedback(activity, clock, monkeypatch):
     app = FastAPI()
     app.include_router(router.router)

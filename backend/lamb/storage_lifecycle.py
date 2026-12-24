@@ -269,8 +269,15 @@ def sweep_batch(iterator, root, limit=16):
     return False
 
 
-async def cleanup_loop(root):
+async def cleanup_loop(root, db=None):
     while True:
+        if db is not None:
+            import sqlite3
+            from lamb.creation_request import expire_creations
+            try:
+                await asyncio.to_thread(expire_creations, db)
+            except sqlite3.Error:
+                logger.warning('Could not expire creation numbers during this sweep')
         iterator = owners(root)
         try:
             while True:

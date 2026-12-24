@@ -126,6 +126,7 @@
 			"reviewSelected": "Review selected grades ({count})",
 			"reviewTitle": "Review proposed grades",
 			"reviewHint": "Only the selected proposals on this page are included. A teacher’s grade or a changed proposal will be skipped. Sending grades to the LMS is a separate step.",
+			"confirmFailure": "I reviewed the failing grade for {name} (below 5/10).",
 			"reviewConfirm": "Confirm grades ({count})",
 			"reviewResult": "Confirmed {accepted}. Skipped {skipped}.",
 			"syncMoodle": "Sync Grades to Moodle",

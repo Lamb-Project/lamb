@@ -54,12 +54,15 @@ it('keeps unsaved limits, notice and policy while changing language and saves on
     expect(screen.getByRole('radio', { name: /Fondo común por actividad/ })).toBeChecked();
     expect(screen.getByLabelText('Correo electrónico del docente')).toHaveValue('a@example.invalid');
     expect(container.querySelector('[name="proxy_admin_key"]')).toBeNull();
+    const margin = screen.getByRole('spinbutton', {name: /Minutos de acceso del alumnado/});
+    expect(margin).toHaveValue(15);
+    await fireEvent.input(margin, { target: { value: '0' } });
     expect(saveTokenDealerSettings).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar la configuración de acceso a los modelos de lenguaje' }));
     expect(saveTokenDealerSettings).toHaveBeenCalledTimes(1);
     expect(saveTokenDealerSettings).toHaveBeenCalledWith({
         enabled:true, policy:'pool', teacher_allowance_tokens:8000, teacher_allowances:{'a@example.invalid':2000},
-        models:['model'], slot_minutes:10, timezone:'UTC', notice_retention:'For the semester.', notice_contact:'',
+        models:['model'], slot_minutes:10, margin_minutes:0, timezone:'UTC', notice_retention:'For the semester.', notice_contact:'',
     }, null);
     expect(await screen.findByRole('status')).toHaveTextContent(/Se ha guardado/);
     await locale.set('ca');

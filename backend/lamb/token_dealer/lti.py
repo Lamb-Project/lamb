@@ -70,16 +70,14 @@ def _linked_activity(db, activity):
     return unified
 
 
-def management_context(data, activity, *, owner_required=False):
+def management_context(data, activity):
+    """The verified instructor launch grants control of this activity alone."""
     from lamb import activity_access
     db = wiring.store().db
     unified = _linked_activity(db, activity)
-    payload = {**data, 'lti_lms_user_id': data.get('lti_lms_user_id') or data.get('lms_user_id', ''),
-               'lti_lms_instance': data.get('lti_lms_instance') or data.get('lms_instance', '')}
-    if owner_required:
-        activity_access.require_owner(db, unified, payload)
-    return {**activity_access.context(db, unified),
-            'is_owner': bool(activity_access.owner_for_payload(db, unified, payload))}
+    if data.get("type") != "manage" or data.get("activity_id") != activity["id"]:
+        raise HTTPException(403, "Open the activity as an instructor")
+    return activity_access.context(db, unified)
 
 
 def expired():
@@ -216,7 +214,7 @@ async def configure(request: Request):
         return expired()
     svc = wiring.service()
     a = svc.store.get_activity(data['activity_id'])
-    management_context(data, a, owner_required=True)
+    management_context(data, a)
     mode = form.get('mode', 'always')
     schedule = {'timezone': form.get('timezone') or 'UTC', 'mode': mode,
                 'from': form.get('from') or None, 'until': form.get('until') or None}
@@ -226,6 +224,7 @@ async def configure(request: Request):
         if mode == 'weekly':
             schedule['weekly'] = _weekly_windows(form, a)
         await run_in_threadpool(svc.configure_activity, a['organization_id'], a['resource_link_id'], a['owner_email'], form.getlist('models'), schedule,
+                               requested_interval=_int(form, 'use_interval'),
                                pool_tokens=_int(form, 'pool_tokens'), slot_tokens=_int(form, 'slot_tokens'),
                                total_tokens=_int(form, 'total_tokens'), owner_name=a['owner_name'],
                                context_id=a['context_id'], context_title=a['context_title'], activity_name=a['activity_name'])
@@ -316,6 +315,7 @@ def _manage(request, token, details=False):
         'request': request, 'token': token, 'a': a, 'state': _state(a, slot_minutes=minutes), 'policy': s.policy,
         'warnings': svc.warnings(a['id']), 'endpoint': public_endpoint(s.public_url), 'days': list(enumerate(DAYS)),
         'used': used, 'models': s.models, 'slot_minutes': minutes, 'next_minutes': s.slot_minutes,
+        'margin_minutes': s.margin_minutes,
         'usage_delay': timing.usage_delay_seconds(),
         'error': data.get('settings_error')})
 
@@ -351,7 +351,7 @@ async def override(request: Request):
     data = read_token(form.get('token', ''), 'manage')
     if not data:
         return expired()
-    management_context(data, wiring.store().get_activity(data['activity_id']), owner_required=True)
+    management_context(data, wiring.store().get_activity(data['activity_id']))
     # Blocking proxy calls, one per key that changes: off the event loop.
     await run_in_threadpool(wiring.service().set_override, data['activity_id'], form.get('override', 'auto'))
     return await run_in_threadpool(_redirect, '', 'manage', form.get('token'))

@@ -21,7 +21,7 @@ class RubricDatabaseManager:
         """Initialize with reference to main database manager"""
         self.db_manager = LambDatabaseManager()
 
-    def create_rubric(self, rubric_data: dict, owner_email: str, organization_id: int, is_public: bool = False) -> dict:
+    def create_rubric(self, rubric_data: dict, owner_email: str, organization_id: int, is_public: bool = False, *, creation=None) -> dict:
         """
         Create a new rubric
 
@@ -41,6 +41,22 @@ class RubricDatabaseManager:
         try:
             with connection:
                 cursor = connection.cursor()
+
+                if creation:
+                    previous = creation.begin(cursor, self.db_manager.table_prefix)
+                    if previous:
+                        cursor.execute(f"""SELECT * FROM {self.db_manager.table_prefix}rubrics
+                            WHERE rubric_id=? AND organization_id=? AND owner_email=?""",
+                            (previous, organization_id, owner_email))
+                        row = cursor.fetchone()
+                        if row is None:
+                            from fastapi import HTTPException
+                            raise HTTPException(410, "The saved rubric was deleted")
+                        saved = dict(zip((col[0] for col in cursor.description), row))
+                        saved['rubric_data'] = json.loads(saved['rubric_data'])
+                        for field in ('is_public', 'is_showcase'):
+                            saved[field] = bool(saved[field])
+                        return saved
 
                 # Generate unique rubric_id
                 rubric_id = str(uuid.uuid4())
@@ -78,6 +94,8 @@ class RubricDatabaseManager:
                     'updated_at': updated_at
                 }
 
+                if creation:
+                    creation.record(cursor, self.db_manager.table_prefix, rubric_id)
                 return rubric_record
 
         except sqlite3.Error as e:
@@ -484,7 +502,7 @@ class RubricDatabaseManager:
     def count_rubrics(self, owner_email: str, filters: dict = None) -> int:
         return self.rubric_page(owner_email=owner_email, limit=1, filters=filters)[1]
 
-    def duplicate_rubric(self, rubric_id: str, new_owner_email: str) -> dict:
+    def duplicate_rubric(self, rubric_id: str, new_owner_email: str, *, creation=None) -> dict:
         """
         Duplicate a rubric as a template
 
@@ -514,7 +532,7 @@ class RubricDatabaseManager:
             rubric_data=new_rubric_data,
             owner_email=new_owner_email,
             organization_id=new_owner_org['id'],
-            is_public=False
+            is_public=False, **({'creation': creation} if creation else {})
         )
 
     def _get_rubric_by_id_unchecked(self, rubric_id: str) -> Optional[dict]:

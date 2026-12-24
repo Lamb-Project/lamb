@@ -126,6 +126,7 @@
 			"reviewSelected": "Revisar las notas seleccionadas ({count})",
 			"reviewTitle": "Revisar las notas propuestas",
 			"reviewHint": "Solo se incluyen las propuestas seleccionadas en esta página. Se conservarán las notas del profesorado y se omitirán las propuestas que hayan cambiado. El envío al LMS es un paso aparte.",
+			"confirmFailure": "He revisado el suspenso de {name} (menos de 5/10).",
 			"reviewConfirm": "Confirmar las notas ({count})",
 			"reviewResult": "Notas confirmadas {accepted}. Omitidas {skipped}.",
 			"syncMoodle": "Enviar Notas a Moodle",

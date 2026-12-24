@@ -17,4 +17,9 @@ def test_cli_requests_match_liteshell_contract(command,method,path,kwargs):
     with patch.object(module,'get_client',return_value=client):
         result=CliRunner().invoke(app,tokens)
     assert result.exit_code==0,str(result.exception)+' '+result.output
+    if command.startswith(('rubric generate ', 'rubric duplicate ')):
+        import uuid
+        headers = client.post.call_args.kwargs['headers']
+        assert uuid.UUID(headers['Idempotency-Key']).version == 4
+        kwargs = {**kwargs, 'headers': headers}
     getattr(client,method).assert_called_once_with(path,**kwargs)

@@ -8,7 +8,7 @@ import pytest
 from lamb.token_dealer.proxy_client import ProxyUnavailable
 from lamb.token_dealer.store import TokenDealerStore
 from lamb.token_dealer.worker import Worker
-from tests.test_token_dealer import MONDAY_1600_MADRID as during, MONDAY_1700_MADRID as after
+from tests.test_token_dealer import MONDAY_1600_MADRID as during, MONDAY_1715_MADRID as after
 from tests.test_token_dealer import FakeProxy, WEEKLY, store, svc  # noqa: F401
 
 

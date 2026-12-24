@@ -150,7 +150,7 @@ def duplicate_rubric(
     """Duplicate a rubric."""
     fmt = output or get_output_format()
     with get_client() as client:
-        data = client.post(f"/creator/rubrics/{rubric_id}/duplicate")
+        data = client.post(f"/creator/rubrics/{rubric_id}/duplicate", headers={"Idempotency-Key": str(uuid.uuid4())})
     new_id = data.get("rubric_id", "") if isinstance(data, dict) else ""
     print_success(f"Rubric duplicated: {new_id}")
     if isinstance(data, dict):
@@ -195,7 +195,7 @@ def import_rubric(
         raise typer.Exit(1)
     fmt = output or get_output_format()
     with get_client() as client:
-        data = client.upload_file("/creator/rubrics/import", str(file))
+        data = client.upload_file("/creator/rubrics/import", str(file), headers={"Idempotency-Key": str(uuid.uuid4())})
     # API returns {"success": true, "rubric": {...}} — unwrap
     rubric = data.get("rubric", data) if isinstance(data, dict) else data
     new_id = rubric.get("rubric_id", "") if isinstance(rubric, dict) else ""
@@ -240,7 +240,7 @@ def generate_rubric(
     if model:
         body["model"] = model
     with get_client() as client:
-        data = client.post("/creator/rubrics/ai-generate", json=body)
+        data = client.post("/creator/rubrics/ai-generate", json=body, headers={"Idempotency-Key": str(uuid.uuid4())})
     if not isinstance(data, dict):
         print_error("Unexpected response from server.")
         raise typer.Exit(2)
@@ -338,7 +338,7 @@ def create_rubric(
     except (ValueError,TypeError) as e:
         print_error(str(e));raise typer.Exit(1)
     with get_client() as client:
-        data=client.post('/creator/rubrics',data=form)
+        data=client.post('/creator/rubrics', data=form, headers={'Idempotency-Key': str(uuid.uuid4())})
     format_output(data.get('rubric',data),RUBRIC_LIST_COLUMNS,output or get_output_format())
 
 

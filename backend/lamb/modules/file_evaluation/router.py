@@ -274,19 +274,22 @@ async def _read_pdf(request, limit):
 
 @router.post("/activities/{activity_id}/submissions", openapi_extra=UPLOAD_SCHEMA)
 async def upload_submission(activity_id: int, request: Request):
+    # The server sees the request before reading the multipart body.
+    started_at = policy.now()
     payload = _decode_jwt(request)
     _assert_activity(payload, activity_id)
     student_id = _require_learner(payload)
     display_name = (payload.get("lti_display_name") or "").strip() or None
 
     try:
-        limit = _service.submission_limit(activity_id)
+        limit = _service.submission_limit(activity_id, started_at=started_at)
         filename, content, content_type, student_note = await _read_pdf(request, limit)
         result = _service.create_submission(
             activity_id=activity_id,
             student_id=student_id,
             file_name=filename,
             file_bytes=content,
+            started_at=started_at,
             file_type=content_type,
             student_note=student_note,
             student_name=display_name,

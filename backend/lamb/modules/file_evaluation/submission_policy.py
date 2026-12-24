@@ -41,14 +41,18 @@ def validate_deadline(value):
         raise ValueError("Enter a valid date and time.") from None
 
 
-def state(cfg):
+def now():
+    return time.time()
+
+
+def state(cfg, *, at=None):
     value = cfg.get("deadline")
     try:
         instant = deadline_seconds(value)
     except (ValueError, OverflowError, OSError):
         instant = None
     return {"deadline_needs_review": instant is None and value not in (None, ""),
-            "submissions_closed": instant is not None and time.time() >= instant}
+            "submissions_closed": instant is not None and (now() if at is None else at) >= instant}
 
 
 def limit_bytes(conn, prefix, activity_id):
@@ -60,13 +64,13 @@ def limit_bytes(conn, prefix, activity_id):
     return policy["limit_bytes"]
 
 
-def require_open(cfg):
-    if state(cfg)["submissions_closed"]:
+def require_open(cfg, *, at=None):
+    if state(cfg, at=at)["submissions_closed"]:
         raise SubmissionClosed()
 
 
-def check(conn, prefix, activity, cfg, size):
-    require_open(cfg)
+def check(conn, prefix, activity, cfg, size, *, started_at=None):
+    require_open(cfg, at=started_at)
     limit = limit_bytes(conn, prefix, activity)
     if not limit:
         raise ValueError("Activity not found")

@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .settings import POLICIES, SettingsError, from_org_config
 
 POLICY_FIELDS = ('enabled', 'policy', 'teacher_allowance_tokens', 'teacher_allowances', 'models',
-                 'slot_minutes', 'timezone', 'notice_retention', 'notice_contact')
+                 'slot_minutes', 'margin_minutes', 'timezone', 'notice_retention', 'notice_contact')
 INFRA_FIELDS = ('proxy_url', 'public_url', 'proxy_admin_key')
 
 
@@ -27,6 +27,7 @@ def settings_view(config, is_system_admin, env=os.environ):
         'teacher_allowances': dict(s.teacher_allowances),
         'models': list(s.models),
         'slot_minutes': s.slot_minutes,
+        'margin_minutes': s.margin_minutes,
         'timezone': s.timezone,
         'notice_retention': s.notice_retention,
         'notice_contact': s.notice_contact,
@@ -106,6 +107,8 @@ def apply_update(config, body, is_system_admin, env=os.environ):
         new['models'] = list(dict.fromkeys(m.strip() for m in models))
     if 'slot_minutes' in body:
         new['slot_minutes'] = _tokens('the slot length', body['slot_minutes'], allow_none=False)
+    if 'margin_minutes' in body:
+        new['margin_minutes'] = body['margin_minutes']
     if 'timezone' in body:
         try:
             ZoneInfo(str(body['timezone']))

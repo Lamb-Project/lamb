@@ -41,6 +41,7 @@ class Settings:
     teacher_allowances: dict = field(default_factory=dict)
     models: list = field(default_factory=list)
     slot_minutes: int = 10
+    margin_minutes: int = 15
     timezone: str = 'UTC'
 
     notice_retention: str = ''
@@ -48,7 +49,7 @@ class Settings:
 
     @property
     def notice_version(self):
-        """A school edit invalidates a checkmark from an earlier copy of the page."""
+        """Record the wording shown on the page the student actually acknowledged."""
         if not (self.notice_retention or self.notice_contact):
             return NOTICE_VERSION
         import hashlib
@@ -68,6 +69,9 @@ def from_org_config(config, env=os.environ):
     policy = raw.get('policy', 'per_student')
     if policy not in POLICIES:
         raise SettingsError(f'policy must be one of {POLICIES}')
+    margin = raw.get('margin_minutes', 15)
+    if type(margin) is not int or not 0 <= margin <= 1440:
+        raise SettingsError('Access margin must be a whole number from 0 to 1440 minutes')
     slot = int(raw.get('slot_minutes', 10))
     if slot <= 0 or 60 % slot:
         raise SettingsError('slot_minutes must divide 60')
@@ -84,6 +88,7 @@ def from_org_config(config, env=os.environ):
         teacher_allowances=allowances,
         models=list(raw.get('models') or []),
         slot_minutes=slot,
+        margin_minutes=margin,
         timezone=raw.get('timezone') or 'UTC',
         notice_retention=raw.get('notice_retention') or '',
         notice_contact=raw.get('notice_contact') or '',

@@ -261,7 +261,7 @@ def test_an_lti13_launch_records_the_installation_as_the_lms_names_itself(env):
     assert access.same_scope(json.dumps(['1.3', reg, 'deployment-1']), json.dumps(['1.1', 'moodle.new.example']), env.db)
 
 
-def test_llm_access_instructor_can_manage_students_but_only_owner_changes_timetable(env, monkeypatch, tmp_path):
+def test_llm_access_instructors_share_timetable_control_without_taking_ownership(env, monkeypatch, tmp_path):
     from lamb.migrations import MigrationRunner
     from lamb.token_dealer import wiring
     from lamb.token_dealer.service import TokenDealerService
@@ -299,10 +299,16 @@ def test_llm_access_instructor_can_manage_students_but_only_owner_changes_timeta
     instructor = launch(2)
     page = env.client.post('/td/manage', data={'token': instructor})
     assert page.status_code == 200, page.text
-    assert 'Change limits and timetable' not in page.text
+    assert 'Change limits and timetable' in page.text
     assert 'moodle.school.example' in page.text and 'Databases' in page.text
-    assert env.client.post('/td/configure', data={'token': instructor, 'models': 'course-model'}).status_code == 403
-    assert env.client.post('/td/override', data={'token': instructor, 'override': 'closed'}).status_code == 403
+    reply = env.client.post('/td/configure', data={'token': instructor, 'models': 'course-model',
+                            'slot_tokens': '2000'}, follow_redirects=False)
+    assert reply.status_code == 303
+    assert env.client.post('/td/override', data={'token': instructor, 'override': 'closed'},
+                           follow_redirects=False).status_code == 303
+    changed = store.get_activity(td['id'])
+    assert changed['slot_tokens'] == 2000 and changed['override'] == 'closed'
+    assert changed['owner_email'] == td['owner_email']
     owner = launch(1)
     assert 'Change limits and timetable' in env.client.post('/td/manage', data={'token': owner}).text
     assert env.client.post('/td/override', data={'token': owner, 'override': 'closed'}, follow_redirects=False).status_code == 303
