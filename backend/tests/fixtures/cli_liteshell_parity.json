@@ -3544,19 +3544,6 @@
           "is_flag": false
         },
         {
-          "name": "admin_user_id",
-          "kind": "TyperOption",
-          "opts": [
-            "--admin-user-id"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
           "name": "signup_enabled",
           "kind": "TyperOption",
           "opts": [

@@ -1,6 +1,6 @@
 """Org without admin + role promotion — maps to org_no_admin_and_role_promotion.spec.js.
 
-Tests: create org without admin, create org with admin, promote/demote
+Tests: create org without admin, create a member in the organization, promote/demote
 via org set-role, cleanup.
 """
 
@@ -35,37 +35,31 @@ class TestOrgNoAdminPromotion:
         slugs = [o.get("slug", "") for o in orgs]
         assert self.no_admin_org_slug in slugs
 
+    def test_create_promotion_org(self, cli: LambCLI, timestamp: str):
+        slug = f"promo-org-{timestamp}"
+        cli.run_json("org", "create", f"Promo Org {timestamp}", "-s", slug).assert_success()
+        TestOrgNoAdminPromotion.promo_org_slug = slug
+
     def test_create_user_for_promotion(self, cli: LambCLI, timestamp: str):
         """Create a user to test promotion."""
         email = f"promo_user_{timestamp}@test.com"
         name = f"Promo User {timestamp}"
         result = cli.run_json(
-            "user", "create", email, name, "TestPromo_249!",
+            "user", "create", email, name, "TestPromo_249!", "--org", self.promo_org_slug,
         )
         result.assert_success()
         TestOrgNoAdminPromotion.user_id = str(result.json.get("id", ""))
 
-    def test_create_org_with_admin(self, cli: LambCLI, timestamp: str):
-        """Create org with the test user as admin."""
-        slug = f"promo-org-{timestamp}"
-        name = f"Promo Org {timestamp}"
-        args = ["org", "create", name, "-s", slug]
-        if self.user_id:
-            args += ["--admin-user-id", self.user_id]
-        result = cli.run_json(*args)
+    def test_promote_user_to_admin(self, cli: LambCLI):
+        """Promote user to admin."""
+        assert self.promo_org_slug and self.user_id
+        result = cli.run("org", "set-role", self.promo_org_slug, self.user_id, "admin")
         result.assert_success()
-        TestOrgNoAdminPromotion.promo_org_slug = slug
 
     def test_demote_user_to_member(self, cli: LambCLI):
         """Demote user from admin to member."""
         assert self.promo_org_slug and self.user_id
         result = cli.run("org", "set-role", self.promo_org_slug, self.user_id, "member")
-        result.assert_success()
-
-    def test_promote_user_to_admin(self, cli: LambCLI):
-        """Promote user back to admin."""
-        assert self.promo_org_slug and self.user_id
-        result = cli.run("org", "set-role", self.promo_org_slug, self.user_id, "admin")
         result.assert_success()
 
     def test_invalid_role_rejected(self, cli: LambCLI):

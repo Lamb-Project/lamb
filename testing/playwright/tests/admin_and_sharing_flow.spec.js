@@ -8,13 +8,13 @@ const { test, expect } = require("@playwright/test");
  * Tests cover:
  * Part 1 - Admin Flow (basic CRUD):
  *   a) Create a user as system admin
- *   b) Create an organization with that user as admin
+ *   b) Create a separate organization
  *   c) Disable the user
  *   d) Delete the organization
  * 
  * Part 2 - Assistant Sharing Flow:
- *   a) Create first user (future org admin)
- *   b) Create organization with that user as admin
+ *   a) Create the sharing organization
+ *   b) Create the first member
  *   c) Create second user in the organization
  *   d) Login as first user, create assistant
  *   e) Share assistant with second user
@@ -89,7 +89,7 @@ test.describe.serial("Admin & Assistant Sharing Flow", () => {
     console.log(`User "${adminTestUserName}" (${adminTestUserEmail}) successfully created.`);
   });
 
-  test("2. Admin: Create organization with user as admin", async ({ page }) => {
+  test("2. Admin: Create organization", async ({ page }) => {
     await page.goto("admin?view=organizations");
     await page.waitForLoadState("networkidle");
 
@@ -106,50 +106,7 @@ test.describe.serial("Admin & Assistant Sharing Flow", () => {
     await page.locator('input#org_slug').fill(adminTestOrgSlug);
     await page.locator('input#org_name').fill(adminTestOrgName);
 
-    // Wait for admin dropdown to load
-    const adminSelect = page.getByRole("combobox", { name: /organization admin/i });
-    await expect(adminSelect).toBeVisible({ timeout: 10_000 });
-    
-    // Wait for options to load
-    await page.waitForFunction(
-      () => {
-        const selects = document.querySelectorAll('select');
-        for (const select of selects) {
-          if (select.options && select.options.length > 1) {
-            return true;
-          }
-        }
-        return false;
-      },
-      { timeout: 15_000 }
-    ).catch(() => page.waitForTimeout(3000));
-
-    // Find and select the option containing our user
-    const options = await adminSelect.locator("option").all();
-    let foundOption = false;
-    for (const option of options) {
-      const text = await option.textContent();
-      if (text && text.includes(adminTestUserEmail)) {
-        const value = await option.getAttribute("value");
-        if (value) {
-          await adminSelect.selectOption(value);
-          foundOption = true;
-          break;
-        }
-      }
-    }
-
-    if (!foundOption) {
-      const availableOptions = [];
-      for (const option of options) {
-        availableOptions.push(await option.textContent());
-      }
-      throw new Error(`Could not find option for user: ${adminTestUserEmail}. Available: ${availableOptions.join(', ')}`);
-    }
-
-    // Small delay to ensure form is ready
-    await page.waitForTimeout(500);
-
+    await expect(page.locator('select#admin_user')).toHaveCount(0);
     // Submit - find button inside the dialog overlay
     const submitButton = page.locator('.fixed.inset-0').getByRole("button", { name: /^create organization$/i });
     await expect(submitButton).toBeVisible({ timeout: 5_000 });
@@ -250,7 +207,37 @@ test.describe.serial("Admin & Assistant Sharing Flow", () => {
   const sharingOrgName = `Sharing Org ${timestamp2}`;
   const assistantName = `Shared Assistant ${timestamp2}`;
 
-  test("5. Sharing: Create first user (future org admin)", async ({ page }) => {
+  test("5. Sharing: Create organization", async ({ page }) => {
+    await page.goto("admin?view=organizations");
+    await page.waitForLoadState("networkidle");
+
+    // Click "Create Organization" button
+    const createButton = page.getByRole("button", { name: /create organization/i }).first();
+    await expect(createButton).toBeVisible({ timeout: 10_000 });
+    await createButton.click();
+
+    // Wait for the create org form to appear
+    await expect(page.locator('input#org_slug')).toBeVisible({ timeout: 5_000 });
+    await page.waitForTimeout(500);
+
+    // Fill in organization details using standard fill() - form now reads from DOM via FormData
+    await page.locator('input#org_slug').fill(sharingOrgSlug);
+    await page.locator('input#org_name').fill(sharingOrgName);
+
+    // Submit - find button inside the dialog overlay
+    const submitButton = page.locator('.fixed.inset-0').getByRole("button", { name: /^create organization$/i });
+    await expect(submitButton).toBeVisible({ timeout: 5_000 });
+    await submitButton.click({ force: true });
+
+    // Wait for success message
+    await expect(page.getByText(/organization created successfully/i)).toBeVisible({ timeout: 15_000 });
+
+    // Verify org appears
+    await expect(page.getByText(sharingOrgSlug)).toBeVisible({ timeout: 10_000 });
+    console.log(`Organization "${sharingOrgName}" (${sharingOrgSlug}) successfully created.`);
+  });
+
+  test("6. Sharing: Create first user in the organization", async ({ page }) => {
     await page.goto("admin?view=users");
     await page.waitForLoadState("networkidle");
 
@@ -275,6 +262,9 @@ test.describe.serial("Admin & Assistant Sharing Flow", () => {
     // Wait for form to be fully ready
     await page.waitForTimeout(500);
 
+    const organization = orgSelect.locator('option').filter({ hasText: sharingOrgName });
+    await expect(organization).toHaveCount(1);
+    await orgSelect.selectOption(await organization.getAttribute('value'));
     // Fill in user details - use name attribute selectors within modal
     await modal.locator('input[name="email"]').fill(sharingUser1Email);
     await modal.locator('input[name="name"]').fill(sharingUser1Name);
@@ -299,77 +289,6 @@ test.describe.serial("Admin & Assistant Sharing Flow", () => {
     }
     await expect(page.getByText(sharingUser1Email)).toBeVisible({ timeout: 10_000 });
     console.log(`User "${sharingUser1Name}" (${sharingUser1Email}) successfully created.`);
-  });
-
-  test("6. Sharing: Create organization with first user as admin", async ({ page }) => {
-    await page.goto("admin?view=organizations");
-    await page.waitForLoadState("networkidle");
-
-    // Click "Create Organization" button
-    const createButton = page.getByRole("button", { name: /create organization/i }).first();
-    await expect(createButton).toBeVisible({ timeout: 10_000 });
-    await createButton.click();
-
-    // Wait for the create org form to appear
-    await expect(page.locator('input#org_slug')).toBeVisible({ timeout: 5_000 });
-    await page.waitForTimeout(500);
-
-    // Fill in organization details using standard fill() - form now reads from DOM via FormData
-    await page.locator('input#org_slug').fill(sharingOrgSlug);
-    await page.locator('input#org_name').fill(sharingOrgName);
-
-    // Wait for admin dropdown to load
-    const adminSelect = page.getByRole("combobox", { name: /organization admin/i });
-    await expect(adminSelect).toBeVisible({ timeout: 10_000 });
-    
-    await page.waitForFunction(
-      () => {
-        const selects = document.querySelectorAll('select');
-        for (const select of selects) {
-          if (select.options && select.options.length > 1) return true;
-        }
-        return false;
-      },
-      { timeout: 15_000 }
-    ).catch(() => page.waitForTimeout(3000));
-
-    // Find and select user
-    const options = await adminSelect.locator("option").all();
-    let foundOption = false;
-    for (const option of options) {
-      const text = await option.textContent();
-      if (text && text.includes(sharingUser1Email)) {
-        const value = await option.getAttribute("value");
-        if (value) {
-          await adminSelect.selectOption(value);
-          foundOption = true;
-          break;
-        }
-      }
-    }
-
-    if (!foundOption) {
-      const availableOptions = [];
-      for (const option of options) {
-        availableOptions.push(await option.textContent());
-      }
-      throw new Error(`Could not find option for user: ${sharingUser1Email}. Available: ${availableOptions.join(', ')}`);
-    }
-
-    // Small delay to ensure form is ready
-    await page.waitForTimeout(500);
-
-    // Submit - find button inside the dialog overlay
-    const submitButton = page.locator('.fixed.inset-0').getByRole("button", { name: /^create organization$/i });
-    await expect(submitButton).toBeVisible({ timeout: 5_000 });
-    await submitButton.click({ force: true });
-
-    // Wait for success message
-    await expect(page.getByText(/organization created successfully/i)).toBeVisible({ timeout: 15_000 });
-
-    // Verify org appears
-    await expect(page.getByText(sharingOrgSlug)).toBeVisible({ timeout: 10_000 });
-    console.log(`Organization "${sharingOrgName}" (${sharingOrgSlug}) successfully created.`);
   });
 
   test("7. Sharing: Create second user in the organization", async ({ page }) => {
@@ -405,25 +324,9 @@ test.describe.serial("Admin & Assistant Sharing Flow", () => {
     // Select User Type: Creator
     await modal.locator('select[name="user_type"]').selectOption('creator');
 
-    // Find and select the organization we created
-    const options = await orgSelect.locator("option").all();
-    let foundOption = false;
-    for (const option of options) {
-      const text = await option.textContent();
-      if (text && text.includes(sharingOrgName)) {
-        const value = await option.getAttribute("value");
-        if (value) {
-          await orgSelect.selectOption(value);
-          foundOption = true;
-          break;
-        }
-      }
-    }
-
-    if (!foundOption) {
-      throw new Error(`Could not find organization option: ${sharingOrgName}`);
-    }
-
+    const organization = orgSelect.locator('option').filter({ hasText: sharingOrgName });
+    await expect(organization).toHaveCount(1);
+    await orgSelect.selectOption(await organization.getAttribute('value'));
     // Submit - find button inside the modal
     const submitButton = modal.getByRole("button", { name: /^create user$/i });
     await expect(submitButton).toBeVisible({ timeout: 5_000 });

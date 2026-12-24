@@ -129,17 +129,12 @@ class TestOrgCreate:
         assert body["name"] == "New Org"
         assert body["slug"] == "new-org"
 
-    def test_create_with_admin_user_id(self, httpx_mock, mock_token):
-        httpx_mock.add_response(
-            json={"id": "org-new", "slug": "admin-org", "name": "Admin Org", "status": "active", "is_system": False}
-        )
+    def test_create_rejects_retired_transfer_option(self, httpx_mock, mock_token):
         result = runner.invoke(
-            app, ["org", "create", "Admin Org", "--slug", "admin-org", "--admin-user-id", "user-123"]
+            app, ["org", "create", "New Org", "--slug", "new-org", "--admin-user-id", "123"]
         )
-        assert result.exit_code == 0
-        req = httpx_mock.get_request()
-        body = json.loads(req.content)
-        assert body["admin_user_id"] == "user-123"
+        assert result.exit_code == 2
+        assert not httpx_mock.get_requests()
 
     def test_create_with_signup(self, httpx_mock, mock_token):
         httpx_mock.add_response(
