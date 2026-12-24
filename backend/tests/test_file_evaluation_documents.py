@@ -97,3 +97,24 @@ def test_upload_passes_a_real_pdf_on_to_storage(filename):
             client.post("/activities/7/submissions", files={"file": (filename, PDF_BYTES, "application/pdf")})
     service.create_submission.assert_called_once()
     assert service.create_submission.call_args.kwargs["file_bytes"] == PDF_BYTES
+
+
+@pytest.mark.parametrize("filename", ["essay.pdf", "l’assaig – final.pdf", "作文.pdf", 'a"b\\c.pdf'])
+def test_the_teacher_downloads_a_file_with_any_name(filename, tmp_path):
+    from urllib.parse import unquote
+    from lamb.modules.file_evaluation import router as routes
+
+    app = FastAPI()
+    app.include_router(routes.router)
+    saved = tmp_path / "saved.pdf"
+    saved.write_bytes(PDF_BYTES)
+    row = {"activity_id": 7, "file_path": str(saved), "file_name": filename}
+    service = Mock()
+    service.db.get_connection.return_value.execute.return_value.fetchone.return_value = row
+    with (patch.object(routes, "_decode_jwt", return_value={}), patch.object(routes, "_service", service),
+          patch.object(routes, "_require_instructor"), patch.object(routes, "_assert_activity"),
+          patch.object(routes.FileStorageService, "resolve_path", return_value=str(saved))):
+        with TestClient(app) as client:
+            response = client.get("/submissions/abc/download")
+    assert response.status_code == 200 and response.content == PDF_BYTES
+    assert unquote(response.headers["content-disposition"].split("filename*=UTF-8''")[1]) == filename
