@@ -22,14 +22,20 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 
 ## Contents
 
-- [Accounts, files and sharing](#accounts-files-and-sharing) (30)
 - [Administration keys and service history](#administration-keys-and-service-history) (5)
 - [Analytics and reports](#analytics-and-reports) (9)
 - [Assistant test cases](#assistant-test-cases) (10)
 - [Assistants](#assistants) (15)
 - [Creator API keys](#creator-api-keys) (4)
+- [Creator account activation](#creator-account-activation) (4)
+- [Creator accounts and roles](#creator-accounts-and-roles) (7)
+- [Creator directory](#creator-directory) (2)
+- [Creator file routes](#creator-file-routes) (3)
+- [Creator profile and assistant sharing](#creator-profile-and-assistant-sharing) (8)
+- [Creator sign in and organization choice](#creator-sign-in-and-organization-choice) (4)
 - [Creator test chat](#creator-test-chat) (4)
 - [Delegated support](#delegated-support) (5)
+- [Ingestion refresh rate](#ingestion-refresh-rate) (1)
 - [Institutional LTI and Creator settings](#institutional-lti-and-creator-settings) (7)
 - [Knowledge base configuration](#knowledge-base-configuration) (5)
 - [Knowledge bases](#knowledge-bases) (22)
@@ -57,49 +63,11 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Prompt templates](#prompt-templates) (9)
 - [Rubrics](#rubrics) (15)
 - [Saved chats](#saved-chats) (5)
+- [School news](#school-news) (1)
 - [Teams](#teams) (16)
 - [Transcription](#transcription) (2)
 - [Usage totals and quotas](#usage-totals-and-quotas) (5)
 - [Body models](#body-models)
-
-## Accounts, files and sharing
-
-[`lib/services/adminService.js`](../frontend/svelte-app/src/lib/services/adminService.js) is a starting point for the client flow. The sign-in and signup forms collect account data. Admin pages restrict roles and status choices and post arrays of user IDs. The sharing panel selects recipients.
-
-Resolve the current account and organization on the server. Require the documented administrator role for account changes. Check IDs before bulk actions, exclude self when disabling and preserve sharing policy.
-
-| Operation under `/creator/` | Request | Handler and direct checks |
-| --- | --- | --- |
-| `DELETE admin/users/{user_id}` | `path user_id string` | [`delete_user_admin`](../backend/creator_interface/main.py#L1764) |
-| `DELETE files/delete/{path}` | `path path string` | [`delete_file`](../backend/creator_interface/main.py#L1436) |
-| `GET admin/users/list` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`role? admin / user or null`<br>`user_type? 'creator' or null`<br>`enabled? boolean or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`auth_provider? non_lti / lti_creator or null`<br>`sort_by? name / email / created_at / organization / id = "id"`<br>`sort_order? asc / desc = "asc"` | [`paged_admin_users`](../backend/creator_interface/main.py#L613)<br>`require_system_admin` |
-| `GET admin/users/{user_id}/dependencies` | `path user_id string` | [`check_user_dependencies_admin`](../backend/creator_interface/main.py#L1855)<br>`check_user_dependencies` |
-| `GET config/ingestion` | No declared inputs | [`get_ingestion_config`](../backend/creator_interface/main.py#L175) |
-| `GET files/list` | No declared inputs | [`list_user_files`](../backend/creator_interface/main.py#L1361) |
-| `GET lamb/assistant-sharing/check-permission` | No declared inputs | [`check_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2178)<br>`check_sharing_permission`, `require_share_permission` |
-| `GET lamb/assistant-sharing/organization-users` | No declared inputs | [`get_organization_users_endpoint`](../backend/creator_interface/main.py#L2252)<br>`check_sharing_permission` |
-| `GET lamb/assistant-sharing/shared-with-me` | No declared inputs | [`get_shared_assistants`](../backend/creator_interface/main.py#L2107) |
-| `GET lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer` | [`get_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2315) |
-| `GET me` | No declared inputs | [`get_current_profile`](../backend/creator_interface/main.py#L546) |
-| `GET news/{lang}` | `path lang string` | [`get_news`](../backend/creator_interface/main.py#L2012) |
-| `GET user/current` | No declared inputs | [`get_current_user`](../backend/creator_interface/main.py#L1925) |
-| `GET user/profile` | No declared inputs | [`get_own_profile`](../backend/creator_interface/main.py#L1970) |
-| `GET users` | No declared inputs | [`list_users`](../backend/creator_interface/main.py#L642) |
-| `POST admin/users/create` | Form `email string`, `name string`, `password string`, `role? string = "user"`, `organization_id? integer`, `user_type? 'creator' = "creator"` | [`create_user_admin`](../backend/creator_interface/main.py#L875) |
-| `POST admin/users/disable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs, then remove the actor.<br>The operation refuses a selection that contains only the administrator. | [`disable_users_bulk`](../backend/creator_interface/main.py#L1189)<br>`bulk_user_ids` |
-| `POST admin/users/enable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs. | [`enable_users_bulk`](../backend/creator_interface/main.py#L1283)<br>`bulk_user_ids` |
-| `POST admin/users/update-password` | Form `email string`, `new_password string` | [`update_user_password_admin`](../backend/creator_interface/main.py#L958) |
-| `POST files/upload` | Multipart `file string binary` | [`upload_file`](../backend/creator_interface/main.py#L1399) |
-| `POST login` | Form `email string`, `password string` | [`login`](../backend/creator_interface/main.py#L473)<br>`verify_user` |
-| `POST lti/switch-organization` | JSON creator_user_id. Select a positive ID from the same signed LMS identity. | [`switch_lti_organization`](../backend/creator_interface/main.py#L590)<br>`positive_id`, `read_object` |
-| `POST signup` | Form `email string`, `name string`, `password string`, `secret_key string` | [`signup`](../backend/creator_interface/main.py#L764) |
-| `PUT admin/users/update-role-by-email` | JSON `EmailRoleUpdate` | [`update_user_role_by_email`](../backend/creator_interface/main.py#L1486) |
-| `PUT admin/users/{user_id}/disable` | `path user_id integer`<br>No body | [`disable_user`](../backend/creator_interface/main.py#L1034) |
-| `PUT admin/users/{user_id}/enable` | `path user_id integer`<br>No body | [`enable_user`](../backend/creator_interface/main.py#L1117) |
-| `PUT admin/users/{user_id}/status` | `path user_id string`<br>JSON enabled must be boolean. | [`update_user_status_admin`](../backend/creator_interface/main.py#L1659)<br>`read_object` |
-| `PUT admin/users/{user_id}/update-role` | `path user_id string`<br>JSON role must be admin or user. | [`update_user_role_admin`](../backend/creator_interface/main.py#L1566)<br>`positive_id`, `read_object` |
-| `PUT lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer`<br>JSON `UpdateSharesRequest` | [`update_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2391)<br>`check_sharing_permission` |
-| `PUT lamb/assistant-sharing/user-permission/{user_id}` | `path user_id integer`<br>`can_share boolean`<br>No body | [`update_user_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2504) |
 
 ## Administration keys and service history
 
@@ -189,6 +157,88 @@ Use the authenticated Creator and recheck the selected assistants. Keep issue, l
 | `GET api-keys` | No declared inputs | [`list_keys`](../backend/creator_interface/api_keys_router.py#L112)<br>`_require_api_access` |
 | `POST api-keys` | JSON `CreateKeyBody` | [`create_key`](../backend/creator_interface/api_keys_router.py#L79)<br>`_require_api_access` |
 
+## Creator account activation
+
+[`lib/services/adminService.js`](../frontend/svelte-app/src/lib/services/adminService.js) is a starting point for the client flow. The administrator can select a single account or submit multiple user IDs.
+
+Require administrator access, check the selected IDs before a bulk action and exclude the acting administrator from suspension.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `POST admin/users/disable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs, then remove the actor.<br>The operation refuses a selection that contains only the administrator. | [`disable_users_bulk`](../backend/creator_interface/accounts/access.py#L168)<br>`bulk_user_ids` |
+| `POST admin/users/enable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs. | [`enable_users_bulk`](../backend/creator_interface/accounts/access.py#L262)<br>`bulk_user_ids` |
+| `PUT admin/users/{user_id}/disable` | `path user_id integer`<br>No body | [`disable_user`](../backend/creator_interface/accounts/access.py#L13) |
+| `PUT admin/users/{user_id}/enable` | `path user_id integer`<br>No body | [`enable_user`](../backend/creator_interface/accounts/access.py#L96) |
+
+## Creator accounts and roles
+
+[`lib/services/adminService.js`](../frontend/svelte-app/src/lib/services/adminService.js) is a starting point for the client flow. The administrator chooses a user and submits the account, role, password or removal form.
+
+Check the administrator role before processing changes. Validate user IDs and role values, preserve the primary administrator and check current resource ownership before removal.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `DELETE admin/users/{user_id}` | `path user_id string` | [`delete_user_admin`](../backend/creator_interface/accounts/users_admin.py#L463) |
+| `GET admin/users/{user_id}/dependencies` | `path user_id string` | [`check_user_dependencies_admin`](../backend/creator_interface/accounts/users_admin.py#L554)<br>`check_user_dependencies` |
+| `POST admin/users/create` | Form `email string`, `name string`, `password string`, `role? string = "user"`, `organization_id? integer`, `user_type? 'creator' = "creator"` | [`create_user_admin`](../backend/creator_interface/accounts/users_admin.py#L25) |
+| `POST admin/users/update-password` | Form `email string`, `new_password string` | [`update_user_password_admin`](../backend/creator_interface/accounts/users_admin.py#L108) |
+| `PUT admin/users/update-role-by-email` | JSON `EmailRoleUpdate` | [`update_user_role_by_email`](../backend/creator_interface/accounts/users_admin.py#L184) |
+| `PUT admin/users/{user_id}/status` | `path user_id string`<br>JSON enabled must be boolean. | [`update_user_status_admin`](../backend/creator_interface/accounts/users_admin.py#L358)<br>`read_object` |
+| `PUT admin/users/{user_id}/update-role` | `path user_id string`<br>JSON role must be admin or user. | [`update_user_role_admin`](../backend/creator_interface/accounts/users_admin.py#L264)<br>`positive_id`, `read_object` |
+
+## Creator directory
+
+[`lib/services/adminService.js`](../frontend/svelte-app/src/lib/services/adminService.js) is a starting point for the client flow. Administrators can request a user page or the older full list.
+
+Use the current administrator role and publish only the public account settings.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET admin/users/list` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`role? admin / user or null`<br>`user_type? 'creator' or null`<br>`enabled? boolean or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`auth_provider? non_lti / lti_creator or null`<br>`sort_by? name / email / created_at / organization / id = "id"`<br>`sort_order? asc / desc = "asc"` | [`paged_admin_users`](../backend/creator_interface/accounts/directory.py#L16)<br>`require_system_admin` |
+| `GET users` | No declared inputs | [`list_users`](../backend/creator_interface/accounts/directory.py#L45) |
+
+## Creator file routes
+
+[`lib/components/assistants/components/SingleFileSelector.svelte`](../frontend/svelte-app/src/lib/components/assistants/components/SingleFileSelector.svelte) is a starting point for the client flow. The older assistant file selector lists documents, sends an upload or requests removal.
+
+Use the current Creator identity and the personal file service to resolve files.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `DELETE files/delete/{path}` | `path path string` | [`delete_file`](../backend/creator_interface/accounts/files.py#L87) |
+| `GET files/list` | No declared inputs | [`list_user_files`](../backend/creator_interface/accounts/files.py#L12) |
+| `POST files/upload` | Multipart `file string binary` | [`upload_file`](../backend/creator_interface/accounts/files.py#L50) |
+
+## Creator profile and assistant sharing
+
+[`lib/services/assistantSharing.js`](../frontend/svelte-app/src/lib/services/assistantSharing.js) is a starting point for the client flow. The sharing panel shows the available recipients and sends the selected account IDs.
+
+Resolve the current teacher and organization. Apply the sharing policy and Team ownership rules before changing an assistant’s recipients.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET lamb/assistant-sharing/check-permission` | No declared inputs | [`check_sharing_permission_endpoint`](../backend/creator_interface/accounts/profile_sharing.py#L180)<br>`check_sharing_permission`, `require_share_permission` |
+| `GET lamb/assistant-sharing/organization-users` | No declared inputs | [`get_organization_users_endpoint`](../backend/creator_interface/accounts/profile_sharing.py#L254)<br>`check_sharing_permission` |
+| `GET lamb/assistant-sharing/shared-with-me` | No declared inputs | [`get_shared_assistants`](../backend/creator_interface/accounts/profile_sharing.py#L109) |
+| `GET lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer` | [`get_assistant_shares_endpoint`](../backend/creator_interface/accounts/profile_sharing.py#L317) |
+| `GET user/current` | No declared inputs | [`get_current_user`](../backend/creator_interface/accounts/profile_sharing.py#L22) |
+| `GET user/profile` | No declared inputs | [`get_own_profile`](../backend/creator_interface/accounts/profile_sharing.py#L67) |
+| `PUT lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer`<br>JSON `UpdateSharesRequest` | [`update_assistant_shares_endpoint`](../backend/creator_interface/accounts/profile_sharing.py#L393)<br>`check_sharing_permission` |
+| `PUT lamb/assistant-sharing/user-permission/{user_id}` | `path user_id integer`<br>`can_share boolean`<br>No body | [`update_user_sharing_permission_endpoint`](../backend/creator_interface/accounts/profile_sharing.py#L506) |
+
+## Creator sign in and organization choice
+
+[`lib/services/authService.js`](../frontend/svelte-app/src/lib/services/authService.js) is a starting point for the client flow. The user signs in or selects a linked school. The registration form submits an organization code.
+
+Resolve the account from the verified sign-in. Check the target against the LTI launch before switching organizations. Look up the registration code in the saved school configuration.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET me` | No declared inputs | [`get_current_profile`](../backend/creator_interface/accounts/auth.py#L89) |
+| `POST login` | Form `email string`, `password string` | [`login`](../backend/creator_interface/accounts/auth.py#L16)<br>`verify_user` |
+| `POST lti/switch-organization` | JSON creator_user_id. Select a positive ID from the same signed LMS identity. | [`switch_lti_organization`](../backend/creator_interface/accounts/auth.py#L134)<br>`positive_id`, `read_object` |
+| `POST signup` | Form `email string`, `name string`, `password string`, `secret_key string` | [`signup`](../backend/creator_interface/accounts/auth.py#L149) |
+
 ## Creator test chat
 
 [`lib/components/ChatInterface.svelte`](../frontend/svelte-app/src/lib/components/ChatInterface.svelte) is a starting point for the client flow. Creator builds the message list, chooses streaming and sends a saved chat identifier only when continuing a chat.
@@ -215,6 +265,16 @@ Derive acting and represented accounts from the session. Preserve delegated rest
 | `POST admin/users/{user_id}/takeover` | `path user_id integer`<br>No body | [`start_takeover`](../backend/creator_interface/takeover_router.py#L24) |
 | `POST takeover/end` | No body | [`end_takeover`](../backend/creator_interface/takeover_router.py#L44) |
 | `POST user/takeover-notices/ack` | JSON `AckBody` | [`acknowledge_notices`](../backend/creator_interface/takeover_router.py#L60) |
+
+## Ingestion refresh rate
+
+[`lib/services/knowledgeBaseService.js`](../frontend/svelte-app/src/lib/services/knowledgeBaseService.js) is a starting point for the client flow. The client reads how often it should refresh the import status.
+
+Read the configured interval without taking any user input.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET config/ingestion` | No declared inputs | [`get_ingestion_config`](../backend/creator_interface/main.py#L280) |
 
 ## Institutional LTI and Creator settings
 
@@ -656,6 +716,16 @@ Check the account and assistant for every history operation. Retain the associat
 | `GET chats` | `assistant_id integer`<br>`include_archived? boolean = false`<br>`page? integer >= 1 = 1`<br>`per_page? integer >= 1 <= 100 = 20` | [`list_chats`](../backend/creator_interface/chats_router.py#L167) |
 | `POST chats` | JSON `CreateChatRequest` | [`create_chat`](../backend/creator_interface/chats_router.py#L128) |
 | `PUT chats/{chat_id}` | `path chat_id string`<br>Optional JSON `UpdateChatRequest` | [`update_chat`](../backend/creator_interface/chats_router.py#L250) |
+
+## School news
+
+[`routes/+page.svelte`](../frontend/svelte-app/src/routes/+page.svelte) is a starting point for the client flow. The landing page requests an article in the selected language.
+
+Validate the language before looking up the article. Keep the last readable article for this language if the refresh fails.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET news/{lang}` | `path lang string` | [`get_news`](../backend/creator_interface/accounts/news_cache.py#L117) |
 
 ## Teams
 
