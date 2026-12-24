@@ -290,7 +290,7 @@ def test_read_back_before_one_retry(tmp_path, monkeypatch, reply, visibility):
         rows = [] if visibility == 'absent' or (visibility == 'delayed' and len(reads) == 1) else [item]
         if reply:
             return target, [{'id': 90, 'timecreated': now - 20}, *rows]
-        reader.call.return_value = {'discussions': rows}
+        reader.call.side_effect = lambda method, **kw: {'discussions': rows if kw['page'] == 0 else []}
     def send(client, kind, fields):
         attempts.append((kind, fields.copy()))
         if len(attempts) == 1:
@@ -340,6 +340,9 @@ def test_real_transport_rechecks_the_course_and_finds_the_saved_post(stores, tmp
         if writes:
             now = int(time.time())
             if command == POST and operation == 'mod_forum_get_forum_discussions':
+                assert params['sortorder'] == ['3']
+                if params['page'] != ['0']:
+                    return httpx.Response(200, json={'discussions': []})
                 return httpx.Response(200, json={'discussions': [
                     {'id': 91, 'discussion': 31, 'subject': 'Example', 'message': '<p>Approved</p>',
                      'userid': 70, 'created': now, 'forum': 20}]})
@@ -358,3 +361,16 @@ def test_real_transport_rechecks_the_course_and_finds_the_saved_post(stores, tmp
         assert result.success and result.data['verified'] and result.data['url'].endswith('#p91')
         assert len(writes) == 1
         assert sum(fn == 'core_course_get_contents' for fn, _ in reads) >= 2
+
+
+def test_old_pins_favourites_and_short_pages_cannot_hide_recent_discussions():
+    from lamb.moodle.forum_delivery import recent_discussions
+    from unittest.mock import Mock
+    reader = Mock()
+    reader.call.side_effect = [
+        {'discussions': [{'discussion': 1, 'created': 70, 'pinned': True}]},
+        {'discussions': [{'discussion': 2, 'created': 70, 'pinned': False, 'starred': True}]},
+        {'discussions': [{'discussion': 3, 'created': 110, 'pinned': False},
+                         {'discussion': 4, 'created': 65, 'pinned': False}]}]
+    assert [r['discussion'] for r in recent_discussions(reader, 19, 100)] == [3]
+    assert all(call.kwargs['sortorder'] == 3 for call in reader.call.call_args_list)

@@ -51,7 +51,7 @@ def recent_discussions(client, forum, started):
     seen = set()
     for page in range(8):
         result = client.call('mod_forum_get_forum_discussions', forumid=forum, page=page,
-                             perpage=PAGE_SIZE, sortorder=4)
+                             perpage=PAGE_SIZE, sortorder=3)
         rows = result['discussions']
         if has_warnings(result) or not isinstance(rows, list) or len(rows) > PAGE_SIZE:
             raise ValueError(UNCERTAIN)
@@ -62,10 +62,11 @@ def recent_discussions(client, forum, started):
                 raise ValueError(UNCERTAIN)
             seen.add(identity)
             if positive_id(row['created']) < started:
-                past |= row.get('pinned') in (False, 0, '0')
+                past |= (row.get('pinned') in (False, 0, '0') and
+                         row.get('starred', False) in (False, 0, '0'))
             else:
                 yield row
-        if past or len(rows) < PAGE_SIZE:
+        if past or not rows:
             return
     raise ValueError(UNCERTAIN)
 
