@@ -218,6 +218,7 @@
     "POST moodle/connection/qr-image": "Raw QR image. Reject input larger than 5 MiB. Check the passport before connecting.",
     "POST moodle/connection/qr-command": "Raw QR image, 5 MiB limit. Decode for the requested platform without connecting.",
     "POST moodle/documents/sessions": "",
+    "POST moodle/batches/{batch_id}/stop": "",
     "POST private-storage/cleanup": "",
     "POST transcription/{provider_id}": "Raw audio bytes and the provider revision header. Check content type, size and current provider.",
     "POST teams/{team_id}/session": "",
