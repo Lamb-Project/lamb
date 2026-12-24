@@ -23,14 +23,14 @@ def test_a_changed_school_default_waits_for_the_teacher_save(env):
     a = configure(env, pool_tokens='50000', slot_tokens='2000')
     assert a['slot_minutes'] == 5
     student, manager = tokens(a['id'])
-    assert 'step="300"' in env.client.get(PREFIX + '/manage', params={'token': manager}).text
+    assert 'step="300"' in env.client.post(PREFIX + '/manage', data={'token': manager}).text
     env.client.post(PREFIX + '/issue', data={'token': student, 'accept': lti.NOTICE_VERSION})
     env.settings['s'] = replace(env.settings['s'], slot_minutes=15)
     second = lti.make_token({'type': 'student', 'activity_id': a['id'], 'lms_user_id': 'stu-2'})
     env.client.post(PREFIX + '/issue', data={'token': second, 'accept': lti.NOTICE_VERSION})
     assert [args[7] for name, args, _ in env.proxy.calls if name == 'generate_key'] == ['5m', '5m']
-    assert 'this 5-minute slot' in env.client.get(PREFIX + '/student', params={'token': second}).text
-    teacher = env.client.get(PREFIX + '/manage', params={'token': manager}).text
+    assert 'this 5-minute slot' in env.client.post(PREFIX + '/student', data={'token': second}).text
+    teacher = env.client.post(PREFIX + '/manage', data={'token': manager}).text
     assert 'still uses 5-minute slots' in teacher and 'step="900"' in teacher
     response = env.client.post(PREFIX + '/configure', data={
         'token': manager, 'models': 'course-model', 'mode': 'always', 'timezone': 'Europe/Madrid',
@@ -40,7 +40,7 @@ def test_a_changed_school_default_waits_for_the_teacher_save(env):
     assert env.store.get_activity(a['id'])['slot_minutes'] == 15
     updates = [kwargs['budget_limits'] for cmd, _, kwargs in env.proxy.calls if cmd == 'update_key']
     assert updates == [[{'budget_duration': '15m', 'max_budget': 0.002}]] * 2
-    assert 'this 15-minute slot' in env.client.get(PREFIX + '/student', params={'token': student}).text
+    assert 'this 15-minute slot' in env.client.post(PREFIX + '/student', data={'token': student}).text
 
 
 def test_a_five_minute_schedule_can_open_in_the_second_half_of_a_ten_minute_block(env):
@@ -96,8 +96,8 @@ def test_each_school_sees_only_its_current_slot_and_remaining_balance(env, monke
                     'prompt_tokens': count} for rid, at, count in [
                         ('previous', start - 1, 347), ('current', start, 111)
                     ]], env.store.key_index())
-    result = env.client.get(PREFIX + '/student', params={'token': student}).text
+    result = env.client.post(PREFIX + '/student', data={'token': student}).text
     assert '111 of 2,000' in result and '458 of 5,000' in result
     assert '1,889 tokens' in result and '4,542 tokens' in result and '49,542 tokens' in result
-    teacher = env.client.get(PREFIX + '/manage', params={'token': manager}).text
+    teacher = env.client.post(PREFIX + '/manage', data={'token': manager}).text
     assert '>111</td>' in teacher and '>458</td>' in teacher

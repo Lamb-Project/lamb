@@ -2,19 +2,18 @@
 
 lamb-0.8: mounted as the llm_access module's router at /lamb/v1/modules/llm_access. Setup happens
 in the module-chat setup app like every activity type; entry is always the LTI launch, which hands
-over a short-lived signed token; these pages never trust form fields for identity.
+over a one-use ticket. Only the server chooses the identity and the activity.
 """
 import os
 import time
-from urllib.parse import urlencode
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Request, HTTPException
+from fastapi import APIRouter, Form, Request, HTTPException
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from lamb import auth as lamb_auth
+from lamb import auth as lamb_auth, launch_ticket
 from lamb.logging_config import get_logger
 
 from . import schedule as sched
@@ -36,7 +35,7 @@ PREFIX = '/lamb/v1/modules/llm_access'
 DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 
-def _page(template, context):
+def _page(template, context, *, entry=False):
     import secrets
     nonce = secrets.token_urlsafe(24)
     return templates.TemplateResponse(template, {**context, 'nonce': nonce}, headers={
@@ -44,7 +43,7 @@ def _page(template, context):
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': (
             f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
-            "form-action 'self'; base-uri 'none'"),
+            "form-action 'self'; base-uri 'none'" + ("; connect-src 'self'" if entry else "")),
     })
 
 
@@ -84,18 +83,65 @@ def management_context(data, activity, *, owner_required=False):
 
 
 def expired():
-    return HTMLResponse('<h2>Session expired.</h2><p>Open the activity from your course again.</p>', status_code=403)
+    return HTMLResponse('<h2>Session expired.</h2><p>Open the activity from your course again.</p>',
+                        status_code=403, headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'})
+
+
+def page_url(base, kind, token, *, message=None):
+    claims = read_token(token, kind)
+    if kind not in ("manage", "student") or not claims or claims.get("exp", 0) <= time.time() + 1:
+        raise HTTPException(403, "Reopen the activity from your course.")
+    claims.pop("settings_error", None)
+    if message:
+        claims["settings_error"] = message
+    code = launch_ticket.issue(wiring.store().db, f"llm_access:{kind}", claims["activity_id"], claims)
+    return f"{base}{PREFIX}/{kind}#launch={code}"
+
+
+def _redirect(base, kind, token, *, message=None):
+    return RedirectResponse(page_url(base, kind, token, message=message), status_code=303,
+                            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
 def launch_redirect(public_base, activity, roles_is_instructor, lms_user_id, email, name, lms_instance=''):
-    """Called by lti_router for a link that is an LLM-access activity."""
+    """The LMS navigation never includes the signed session or the learner's identity."""
+    claims = dict(activity_id=activity['id'], lms_user_id=lms_user_id, lms_email=email, lms_instance=lms_instance)
     if roles_is_instructor:
-        t = make_token({'type': 'manage', 'activity_id': activity['id'], 'lms_user_id': lms_user_id,
-                        'lms_email': email, 'lms_instance': lms_instance})
-        return RedirectResponse(f'{public_base}{PREFIX}/manage?token={t}', status_code=303)
-    t = make_token({'type': 'student', 'activity_id': activity['id'], 'lms_user_id': lms_user_id, 'lms_email': email, 'name': name,
-                    'lms_instance': lms_instance})
-    return RedirectResponse(f'{public_base}{PREFIX}/student?token={t}', status_code=303)
+        return _redirect(public_base, 'manage', make_token(dict(claims, type='manage')))
+    return _redirect(public_base, 'student', make_token(dict(claims, type='student', name=name)))
+
+
+@router.post('/start')
+def start(request: Request, kind: str = Form(''), ticket: str = Form('')):
+    from lamb.lti13.store import session_active
+
+    if kind not in ("manage", "student") or request.headers.get("sec-fetch-site") == "cross-site":
+        return expired()
+    store = wiring.store()
+    data = launch_ticket.redeem(store.db, f"llm_access:{kind}", ticket)
+    if not data or data.get('type') != kind or data.get('scope') != SCOPE or not session_active(data):
+        return expired()
+    _linked_activity(store.db, store.get_activity(data['activity_id']))
+    remaining = data['exp'] - time.time()
+    if remaining <= 1:
+        return expired()
+    try:
+        token = make_token(data, ttl=remaining)
+    except ValueError:
+        # A registration can be disabled while the session is being issued.
+        return expired()
+    checked = read_token(token, kind)
+    if (not checked or checked['exp'] > data['exp']
+            or checked.get('lti13_registration_revision') != data.get('lti13_registration_revision')):
+        return expired()
+    return JSONResponse({'token': token}, headers={'Cache-Control': 'private, no-store',
+                                                  'Referrer-Policy': 'no-referrer'})
+
+
+def _entry(request, kind):
+    if request.query_params:
+        return expired()
+    return _page('llm_access_entry.html', {'request': request, 'kind': kind}, entry=True)
 
 
 def _state(a, now=None, slot_minutes=10):
@@ -132,7 +178,10 @@ def _usage(store, activity_id, slot_minutes, *, keys=None):
 # ── instructor: limits and timetable (from the management page) ──
 def _int(form, name):
     v = (form.get(name) or '').strip()
-    return int(v) if v else None
+    try:
+        return int(v) if v else None
+    except ValueError:
+        raise ValueError('Enter whole numbers for the token limits.') from None
 
 
 def _weekly_windows(form, activity):
@@ -181,11 +230,11 @@ async def configure(request: Request):
                                total_tokens=_int(form, 'total_tokens'), owner_name=a['owner_name'],
                                context_id=a['context_id'], context_title=a['context_title'], activity_name=a['activity_name'])
     except (SettingsError, AllocationError, sched.ScheduleError, ValueError) as e:
-        return RedirectResponse('manage?' + urlencode({'token': token, 'error': str(e)}), status_code=303)
+        return await run_in_threadpool(_redirect, '', 'manage', token, message=str(e))
     except ProxyError as e:
         logger.error(f'proxy refused activity configuration: {e}')
         return HTMLResponse('<h2>The LLM gateway is not reachable</h2><p>Check the current limits and try again later.</p>', status_code=503)
-    return RedirectResponse(f'manage?token={token}', status_code=303)
+    return await run_in_threadpool(_redirect, '', 'manage', token)
 
 
 # ── instructor: manage ─────────────────────────────────────────────────
@@ -212,7 +261,12 @@ def _limit_flags(key, activity, slot, total):
 
 
 @router.get('/manage')
-def manage_page(request: Request, token: str = ''):
+def manage_entry(request: Request):
+    return _entry(request, 'manage')
+
+
+@router.post('/manage')
+def manage_page(request: Request, token: str = Form('')):
     return _manage(request, token)
 
 
@@ -263,7 +317,7 @@ def _manage(request, token, details=False):
         'warnings': svc.warnings(a['id']), 'endpoint': public_endpoint(s.public_url), 'days': list(enumerate(DAYS)),
         'used': used, 'models': s.models, 'slot_minutes': minutes, 'next_minutes': s.slot_minutes,
         'usage_delay': timing.usage_delay_seconds(),
-        'error': request.query_params.get('error')})
+        'error': data.get('settings_error')})
 
 
 @router.post('/usage.csv')
@@ -300,7 +354,7 @@ async def override(request: Request):
     management_context(data, wiring.store().get_activity(data['activity_id']), owner_required=True)
     # Blocking proxy calls, one per key that changes: off the event loop.
     await run_in_threadpool(wiring.service().set_override, data['activity_id'], form.get('override', 'auto'))
-    return RedirectResponse(f"manage?token={form.get('token')}", status_code=303)
+    return await run_in_threadpool(_redirect, '', 'manage', form.get('token'))
 
 
 @router.post('/student-action')
@@ -336,7 +390,7 @@ async def student_action(request: Request):
         await run_in_threadpool(svc.unblock_student, k['id'])
     elif action == 'revoke':
         await run_in_threadpool(svc.revoke_key, k['id'])
-    return RedirectResponse(f"manage?token={form.get('token')}", status_code=303)
+    return await run_in_threadpool(_redirect, '', 'manage', form.get('token'))
 
 
 # ── student ────────────────────────────────────────────────────────────
@@ -378,7 +432,12 @@ def _student_context(request, token, data, issued=None, error=None):
 
 
 @router.get('/student')
-async def student_page(request: Request, token: str = ''):
+def student_entry(request: Request):
+    return _entry(request, 'student')
+
+
+@router.post('/student')
+def student_page(request: Request, token: str = Form('')):
     data = read_token(token, 'student')
     if not data:
         return expired()

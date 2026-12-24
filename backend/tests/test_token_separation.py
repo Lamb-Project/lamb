@@ -11,6 +11,7 @@ from lamb import auth as lamb_auth
 from lamb.auth_context import _build_auth_context
 from lamb.modules.file_evaluation import router as file_eval
 from lamb.token_dealer import lti as llm_access
+from tests.test_token_dealer_lti import env, configure, PREFIX  # noqa: F401
 
 CREATOR = {'sub': '1', 'email': 'admin@example.edu', 'role': 'admin'}
 ACTIVITY_TOKENS = [
@@ -31,11 +32,16 @@ def test_creator_sessions_are_recognised_and_activity_tokens_are_not():
         assert not lamb_auth.is_creator_session({**CREATOR, **claims})
 
 
-def test_llm_access_launch_tokens_carry_no_creator_identity():
+def test_llm_access_launch_tokens_carry_no_creator_identity(env):
+    activity = configure(env, pool_tokens="50000", slot_tokens="2000")
     for instructor in (True, False):
-        location = llm_access.launch_redirect('https://lamb.example', {'id': 7}, instructor, 'lms-1',
+        location = llm_access.launch_redirect('https://lamb.example', activity, instructor, 'lms-1',
                                               'admin@example.edu', 'Ana').headers['location']
-        payload = lamb_auth.decode_token(location.split('token=')[1])
+        kind = 'manage' if instructor else 'student'
+        assert location.startswith(f'https://lamb.example{PREFIX}/{kind}#launch=')
+        launch = location.split('#launch=')[1]
+        response = env.client.post(PREFIX + '/start', data={'kind': kind, 'ticket': launch})
+        payload = lamb_auth.decode_token(response.json()['token'])
         assert 'email' not in payload
         assert payload['lms_email'] == 'admin@example.edu'
         assert not lamb_auth.is_creator_session(payload)

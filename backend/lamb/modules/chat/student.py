@@ -3,7 +3,6 @@
 from contextlib import aclosing, closing, contextmanager
 from datetime import timedelta
 import hashlib
-import json
 import secrets
 import sqlite3
 import time
@@ -13,7 +12,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, Response
 from pydantic import BaseModel, Field
-from lamb import auth
+from lamb import auth, launch_ticket
 from lamb.lti_problem import supported_locale
 from lamb.attachment_text import ReaderUnavailable
 from lamb.database_manager import LambDatabaseManager
@@ -166,16 +165,11 @@ def _entry_page(aid, uid, is_instructor, lms_instance, back, locale=""):
     """
     from lamb.modules.chat.notice import templates
 
-    ticket, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(18)
-    now = int(time.time())
-    dashboard = pack({k: back[k] for k in BACK_CLAIMS if k in back}) if back and is_instructor else None
-    with database() as (db, p):
-        db.execute(f"DELETE FROM {p}chat_launches WHERE expires_at<=?", (now,))
-        db.execute(f"""INSERT INTO {p}chat_launches
-            (digest, activity_id, participant, instructor, lms_instance, dashboard, expires_at)
-            VALUES (?,?,?,?,?,?,?)""",
-            (hashlib.sha256(ticket.encode()).hexdigest(), aid, uid, int(is_instructor), lms_instance or "",
-             dashboard, now + TICKET_SECONDS))
+    nonce = secrets.token_urlsafe(18)
+    dashboard = {k: back[k] for k in BACK_CLAIMS if k in back} if back and is_instructor else None
+    claims = {"participant": uid, "instructor": bool(is_instructor),
+              "lms_instance": lms_instance or "", "dashboard": dashboard}
+    ticket = launch_ticket.issue(LambDatabaseManager(), "chat", aid, claims, lifetime=TICKET_SECONDS)
     response = HTMLResponse(templates.get_template("chat_entry.html").render(
         route=f"{PREFIX}/{aid}", ticket=ticket, nonce=nonce, lang=locale), headers={
         "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
@@ -200,21 +194,12 @@ def start(activity: int, request: Request, ticket: str = Form("", max_length=128
     """Redeem an embedded launch atomically in this frame or in a new first-party tab."""
     if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(403, "Open the chat from your course")
-    digest = hashlib.sha256(ticket.encode()).hexdigest()
-    with database() as (db, p):
-        db.execute("BEGIN IMMEDIATE")
-        row = db.execute(f"""SELECT h.* FROM {p}chat_launches h
-            JOIN {p}lti_activity_users u ON u.id=h.participant AND u.activity_id=h.activity_id
-            WHERE h.digest=? AND h.activity_id=? AND h.expires_at>? AND h.instructor=u.is_instructor""",
-            (digest, activity, int(time.time()))).fetchone()
-        if row:
-            db.execute(f"DELETE FROM {p}chat_launches WHERE digest=?", (digest,))
-    if not row:
+    claims = launch_ticket.redeem(LambDatabaseManager(), "chat", ticket, activity_id=activity)
+    if not claims:
         return HTMLResponse("<p>Chat launch expired. Open this activity from your course again.</p>",
                             status_code=403, headers={"Cache-Control": "no-store"})
-    _require_participant(row["participant"], activity)
-    return _signed_in(activity, row["participant"], row["lms_instance"],
-                      json.loads(row["dashboard"]) if row["dashboard"] else None, lang)
+    _require_participant(claims["participant"], activity, instructor=claims["instructor"])
+    return _signed_in(activity, claims["participant"], claims["lms_instance"], claims["dashboard"], lang)
 
 
 def set_session_cookie(response, aid, uid, lms_instance="", back=None):
@@ -284,10 +269,10 @@ def session(request, activity):
     return _require_participant(data["participant"], activity)
 
 
-def _require_participant(uid, activity):
+def _require_participant(uid, activity, *, instructor=None):
     with database() as (db, p):
         row = db.execute(
-            f"""SELECT a.id FROM {p}lti_activity_users u JOIN {p}lti_activities a ON a.id=u.activity_id
+            f"""SELECT u.is_instructor FROM {p}lti_activity_users u JOIN {p}lti_activities a ON a.id=u.activity_id
             WHERE u.id=? AND a.id=? AND a.status='active' AND (a.activity_type='chat' OR
                 (a.activity_type='direct_chat' AND EXISTS (SELECT 1 FROM {p}direct_chat_activities d
                  JOIN {p}Creator_users cu ON cu.id=d.account_id WHERE d.activity_id=a.id
@@ -299,7 +284,7 @@ def _require_participant(uid, activity):
             AND (a.chat_visibility_enabled=0 OR u.consent_given_at IS NOT NULL OR u.is_instructor=1)""",
             (uid, activity),
         ).fetchone()
-        if not row:
+        if not row or (instructor is not None and row["is_instructor"] != instructor):
             raise HTTPException(403, "Activity access has expired")
     return uid
 

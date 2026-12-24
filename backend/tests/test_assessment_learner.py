@@ -311,9 +311,9 @@ def test_assessment_launch_is_short_lived_bound_to_view_and_never_uses_a_query_t
     assert a.client.post(exchange, data=dict(form, view="another-tab")).status_code == 401
     assert a.client.post("/activities/765/session", data=form).status_code == 401
     with a.lms.db.get_connection() as conn:
-        row, = conn.execute("SELECT digest, claims FROM mod_file_eval_launches").fetchall()
+        row, = conn.execute(f"SELECT digest, claims FROM {a.lms.db.table_prefix}launch_tickets").fetchall()
         assert ticket not in str(tuple(row))
-        conn.execute("UPDATE mod_file_eval_launches SET expires_at=1")
+        conn.execute(f"UPDATE {a.lms.db.table_prefix}launch_tickets SET expires_at=1")
     assert a.client.post(exchange, data=form).status_code == 401
     auth = a.instructor()
     url = f"/activities/{a.activity}/submissions"

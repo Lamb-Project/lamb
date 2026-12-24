@@ -102,7 +102,7 @@ def test_aggregate_first_near_limit_and_daily_csv(env):
                    for i in range(1, 16)] + [log('fail', 'hash1', status='failure')], env.store.key_index())
     # No other activity should appear in this LTI session even if a different id is posted.
     ledger.record([log('other', 'hash2', p=999999, c=1)], {'hash2': (200, 999, 1)})
-    page = env.client.get(PREFIX + '/manage', params={'token': teacher})
+    page = env.client.post(PREFIX + '/manage', data={'token': teacher})
     assert 'Private learner' not in page.text and 'prefix1' not in page.text
     assert '1 at or above 90%' in page.text
     assert '2026-10-15' in page.text and '2026-10-01' not in page.text
@@ -126,4 +126,4 @@ def test_unlinked_or_reassigned_course_cannot_supply_a_stale_report(env, modifie
     env.store.db.get_lti_activity_by_resource_link = lambda rid: {**LTI_ACTIVITY, **modified} if modified else None
     for route in ('/students', '/usage.csv'):
         assert env.client.post(PREFIX + route, data={'token': teacher}).status_code == 404
-    assert env.client.get(PREFIX + '/manage', params={'token': teacher}).status_code == 404
+    assert env.client.post(PREFIX + '/manage', data={'token': teacher}).status_code == 404
