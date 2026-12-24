@@ -107,7 +107,7 @@ def command_specs():
                 click.Option(['--forum-id'], type=click.IntRange(min=1),
                              help='Choose the forum in the verified course for the live discussion check.'),
                 click.Option(['--discussion-page'],type=click.IntRange(min=0,max=9999),
-                             help='Optional zero-based page in creation order, as shown by Moodle news.'),
+                             help='Optional zero-based page in activity order, as shown by Moodle news.'),
             ])
             if key=='forum.reply':
                 parser.params.append(click.Option(['--discussion-id'],type=click.IntRange(min=1),
