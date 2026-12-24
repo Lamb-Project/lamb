@@ -137,6 +137,7 @@ async def get_activity_view(activity_id: int, request: Request):
     if not activity or activity.get('activity_type') != 'file_evaluation':
         raise HTTPException(404, 'Supervised Assessment activity not found')
     activity_info.update(activity_access.context(_service.db, activity))
+    activity_info['can_manage'] = bool(is_instructor)
     activity_info['is_owner'] = bool(is_instructor and activity_access.owner_for_payload(_service.db, activity, payload))
 
     if is_instructor:
@@ -166,8 +167,8 @@ async def update_setup_config(
     activity = activity_access.activity_by_id(_service.db, activity_id)
     if not activity or activity.get('activity_type') != 'file_evaluation':
         raise HTTPException(404, 'Supervised Assessment activity not found')
-    creator = activity_access.require_owner(_service.db, activity, payload)
     if 'evaluator_id' in body:
+        creator = activity_access.selection_account(_service.db, activity, payload)
         activity_access.validate_assistants(_service.db, activity, creator, [body['evaluator_id']], evaluator=True)
 
     # Allowed fields to update

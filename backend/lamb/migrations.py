@@ -38,7 +38,7 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # Preserve their first lines, including punctuation, when editing documentation.
 # tests/test_migration_runner.py checks the recorded names and the numbering.
 # Migration 61 is reserved for the image cleanup in #772.
-LATEST_VERSION = 62
+LATEST_VERSION = 63
 
 # Numbers another line has applied to real databases; this line must never define them.
 RESERVED_ON_OTHER_LINES = {
@@ -1594,3 +1594,8 @@ class MigrationRunner:
         cursor.execute(f"""UPDATE {p}token_dealer_activities SET
             slot_tokens=COALESCE(slot_tokens,100000), total_tokens=COALESCE(total_tokens,5000000)
             WHERE slot_tokens IS NULL OR total_tokens IS NULL""")
+
+    def _migration_63(self, cursor):
+        """Remember a change of instructor role on one LMS activity."""
+        from lamb.lms_schema import instructor_status
+        instructor_status(cursor, self.db.table_prefix)

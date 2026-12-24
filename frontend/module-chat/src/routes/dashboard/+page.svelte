@@ -252,7 +252,7 @@
             <div class="bg-white rounded-xl shadow-sm border p-6 mb-6">
                 <div class="flex items-center justify-between mb-4">
                     <h2 class="text-lg font-semibold text-gray-900">{$_('courseDashboard.assistants')}</h2>
-                    {#if activityInfo.is_owner}
+                    {#if activityInfo.can_manage}
                         <!-- We link to the specific setup URL -->
                         <a href={'/m/chat/setup?' + new URLSearchParams({ token, reconfigure: 'true' })} referrerpolicy="no-referrer"
                            class="text-sm text-blue-600 hover:text-blue-800 font-medium flex items-center gap-1">

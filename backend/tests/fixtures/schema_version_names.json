@@ -55,5 +55,6 @@
   "58": "Give each organization, instructor, activity and Team member an LMS origin.",
   "59": "Remove retired image provider credentials and Creator grants (#737).",
   "60": "Remember creation numbers and short-lived rubric drafts.",
-  "62": "Supply missing student interval and total safety limits (#765)."
+  "62": "Supply missing student interval and total safety limits (#765).",
+  "63": "Remember a change of instructor role on one LMS activity."
 }

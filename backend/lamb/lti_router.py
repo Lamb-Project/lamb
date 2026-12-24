@@ -377,15 +377,12 @@ async def lti_setup_info(request: Request, token: str = ""):
     resource_link_id = data.get("lti_resource_link_id")
 
     existing = db_manager.get_lti_activity_by_resource_link(resource_link_id)
-    if existing:
-        activity_access.require_owner(db_manager, existing, data)
-    creator_users = _creator_users_for(data)
+    creator_users = ([activity_access.selection_account(db_manager, existing, data)]
+                     if existing else _creator_users_for(data))
 
     if not creator_users:
         return JSONResponse({"detail": "Could not identify your Creator account."}, status_code=403)
 
-    if existing:
-        creator_users = [c for c in creator_users if c['organization_id'] == existing['organization_id']]
     orgs_with_assistants = manager.get_published_assistants_for_instructor(creator_users)
     # Every organization where the instructor is a creator is offered, also one with nothing
     # published yet: the page names it, says what is missing and leads to LAMB Creator (#562).
@@ -524,7 +521,18 @@ async def lti_configure_activity(request: Request):
 
         # The instructor's account in that organization, identified again from the launch the
         # token stands for (never trust form data for identity).
-        creator_user = next((cu for cu in _creator_users_for(data) if cu["organization_id"] == organization_id), None)
+        resource_link_id = data.get("lti_resource_link_id")
+        existing_activity = db_manager.get_lti_activity_by_resource_link(resource_link_id)
+        if existing_activity:
+            creator_user = activity_access.selection_account(db_manager, existing_activity, data)
+            if existing_activity['organization_id'] != organization_id or existing_activity.get('activity_type', 'chat') != activity_type:
+                raise HTTPException(400, 'The activity organization and type cannot be changed')
+            if bool(existing_activity.get('chat_visibility_enabled')) != chat_visibility_enabled:
+                raise HTTPException(400, 'Chat visibility is fixed when the activity is created')
+        else:
+            if data.get("lti_type") != "setup":
+                raise HTTPException(403, 'Reopen this activity from your course')
+            creator_user = next((cu for cu in _creator_users_for(data) if cu["organization_id"] == organization_id), None)
 
         if not creator_user:
             return JSONResponse({"detail": "You don't have access to this organization"}, status_code=403)
@@ -555,7 +563,6 @@ async def lti_configure_activity(request: Request):
                         status_code=400,
                     )
 
-        resource_link_id = data.get("lti_resource_link_id")
         context_id = data.get("lti_context_id", "")
         context_title = data.get("lti_context_title", "")
 
@@ -563,12 +570,6 @@ async def lti_configure_activity(request: Request):
         # falling back to LMS course title or resource_link_id.
         instructor_title = (extras.get("title") or "").strip()
         resolved_activity_name = instructor_title or context_title or resource_link_id
-
-        # Check if activity already exists (reconfiguration case)
-        existing_activity = db_manager.get_lti_activity_by_resource_link(resource_link_id)
-
-        if existing_activity and existing_activity.get("status") != "active":
-            raise HTTPException(403, "This activity is no longer available")
 
         # The page offers only the kinds this teacher can create in this organization; the
         # server holds the same line for a new activity, whatever the page sent.
@@ -590,19 +591,12 @@ async def lti_configure_activity(request: Request):
         elif selected_team is not None:
             team_workshop.setup(db_manager, data, creator_user, selected_team)
 
-        if existing_activity:
-            activity_access.require_owner(db_manager, existing_activity, data)
-            if existing_activity['organization_id'] != organization_id or existing_activity.get('activity_type', 'chat') != activity_type:
-                raise HTTPException(400, 'The activity organization and type cannot be changed')
-            if bool(existing_activity.get('chat_visibility_enabled')) != chat_visibility_enabled:
-                raise HTTPException(400, 'Chat visibility is fixed when the activity is created')
         if activity_type == 'file_evaluation':
             evaluator_id = payload.get('evaluator_id') or assistant_ids[0]
             activity_access.validate_assistants(db_manager, {'organization_id': organization_id}, creator_user,
                                                [evaluator_id], evaluator=True)
 
         if existing_activity:
-            activity_access.record_launch(db_manager, existing_activity, data)
             # Reconfigure existing activity
             logger.info(f"Activity {resource_link_id} already exists, reconfiguring")
             added_ids, removed_ids = manager.reconfigure_activity(existing_activity, assistant_ids)
@@ -938,7 +932,7 @@ async def lti_return_to_activity(request: Request, token: str = ""):
 
 @router.post("/reconfigure")
 async def lti_reconfigure_activity(request: Request):
-    """Reconfigure an existing activity's assistant selection. Owner only."""
+    """Reconfigure an existing activity's assistant selection from the instructor's verified course launch."""
     try:
         form_data = await request.form()
         token = form_data.get("token", "")
@@ -951,7 +945,7 @@ async def lti_reconfigure_activity(request: Request):
         if not activity:
             return HTMLResponse("<h2>Error</h2><p>Activity not found.</p>", status_code=404)
 
-        creator = activity_access.require_owner(db_manager, activity, data)
+        creator = activity_access.selection_account(db_manager, activity, data)
 
         assistant_ids_str = form_data.getlist("assistant_ids")
         assistant_ids = [int(x) for x in assistant_ids_str if x]
@@ -1064,6 +1058,7 @@ async def lti_dashboard_info(request: Request, resource_link_id: str = "", token
         "chat_visibility_enabled": bool(activity.get('chat_visibility_enabled')),
         "identify_chat_originator": bool(activity.get("identify_chat_originator")),
         "is_owner": is_owner,
+        "can_manage": True,
         "team_name": team["name"] if team else None,
         "creator_access": lti_onboarding.creator_access(db_manager, manager, data),
     })

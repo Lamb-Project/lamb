@@ -217,12 +217,19 @@ def record(c, p, activity, name, subject, display, *, teaching, setup=False, tea
     who = instructor(c, p, oid, subject) if teaching else None
     bind_activity(c, p, aid, org, oid, activity["resource_link_id"], team or (owner and owner[0]), who if setup else None)
     if not teaching:
+        # A new learner launch supersedes a teaching session on this link only.
+        # Keep the verified identity, Team membership and other classes intact.
+        c.execute(f"""UPDATE {p}lms_instructors SET active=0
+            WHERE activity_id=? AND origin_id=? AND identity_id=(
+                SELECT id FROM {p}lms_identities WHERE origin_id=? AND lms_user_id=?)""",
+            (aid, oid, oid, subject))
         c.execute(f"""INSERT INTO {p}lms_students(activity_id,lms_user_id) VALUES (?,?)
                     ON CONFLICT(activity_id,lms_user_id) DO NOTHING""", (aid, subject))
         return
     now = int(time.time())
-    c.execute(f"""INSERT INTO {p}lms_instructors VALUES (?,?,?,?)
-        ON CONFLICT(activity_id,identity_id) DO UPDATE SET verified_at=excluded.verified_at""", (aid, oid, who, now))
+    c.execute(f"""INSERT INTO {p}lms_instructors(activity_id,origin_id,identity_id,verified_at)
+        VALUES (?,?,?,?) ON CONFLICT(activity_id,identity_id)
+        DO UPDATE SET verified_at=excluded.verified_at, active=1""", (aid, oid, who, now))
     if team:
         join_team(c, p, team, who, name, subject, display, now)
     elif owner and owner[1] == "lti_creator" and not setup:

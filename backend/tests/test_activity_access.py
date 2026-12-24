@@ -47,6 +47,7 @@ def env(tmp_path, monkeypatch):
         access.migrate(c.cursor(), 'T_')
         from lamb import lms_schema, lms_identity
         lms_schema.migrate(c.cursor(), 'T_')
+        lms_schema.instructor_status(c.cursor(), 'T_')
         lms_identity.assign(c, 'T_', ORG_A, INSTANCE)
         lms_identity.assign(c, 'T_', ORG_B, INSTANCE)
     for name in ('get_published_assistants_for_org_user', 'get_lti_activities_by_org', 'get_activity_assistants'):
@@ -102,6 +103,7 @@ def test_shared_assistant_user_owns_activity_but_assistant_owner_does_not(env):
     assert access.validate_assistants(env.db, activity, creator, [11]) == [11]
     assert access.relationship(env.db, activity, creator) == 'owner'
     assert access.relationship(env.db, activity, env.db.get_creator_user_by_id(env.users[0])) == 'catalogue'
+    grant(env, user=1)
     token = chat_launch(env, 1)
     info = env.client.get('/lti/dashboard/info', params={'resource_link_id': 'resource-1', 'token': token})
     assert info.status_code == 200 and info.json()['is_owner'] is True
@@ -121,26 +123,42 @@ def test_catalogue_is_org_scoped_and_contains_no_setup_or_student_data(env):
     assert env.client.post('/activities/1/open').status_code == 404
 
 
-def test_verified_instructor_can_read_but_not_change_settings(env):
+def test_verified_instructor_can_manage_without_access_to_private_assistants(env):
     grant(env)
     token = chat_launch(env, 2)
     info = env.client.get('/lti/dashboard/info', params={'token': token, 'resource_link_id': 'resource-1'})
     assert info.status_code == 200 and info.json()['is_owner'] is False
     assert info.json()['lms_origin'] == 'moodle.school.example'
-    assert env.client.get('/lti/setup/info', params={'token': token}).status_code == 403
+    assert info.json()['can_manage'] is True
+    assert env.client.get('/lti/setup/info', params={'token': token}).status_code == 200
     assert env.client.post('/lti/reconfigure', data={'token': token, 'assistant_ids': 11}).status_code == 403
     # Reading the conversations is no longer refused for a switch: the teachers of a chat activity
     # always read them (see tests/test_teacher_access.py).
     assert env.client.get('/lti/dashboard/chats', params={'token': token, 'resource_link_id': 'resource-1'}).status_code != 403
 
 
-def test_file_evaluation_instructor_keeps_view_but_only_activity_owner_can_edit(env, grading_launch):
+def test_changed_role_revokes_only_that_activity(env):
+    grant(env)
+    grant(env, activity=2)
+    token = chat_launch(env, 2)
+    claims = {'lti_lms_user_id': 'teacher-2', 'lti_lms_instance': INSTANCE}
+    access.record_launch(env.db, access.activity_by_id(env.db, 1), claims, instructor=False)
+    assert env.client.get('/lti/dashboard/info', params={'token': token, 'resource_link_id': 'resource-1'}).status_code == 403
+    assert access.current_instructor(env.db, access.activity_by_id(env.db, 2), 'teacher-2', INSTANCE)
+    grant(env)
+    token = chat_launch(env, 2)
+    assert env.client.get('/lti/dashboard/info', params={'token': token, 'resource_link_id': 'resource-1'}).status_code == 200
+
+
+def test_file_evaluation_activity_teachers_can_edit(env, grading_launch):
     grant(env, activity=2)
     token = grading_launch()
     view = env.client.get('/fe/activities/2/view', headers={'Authorization': 'Bearer ' + token})
     assert view.status_code == 200, view.text
     assert view.json()['activity_info']['is_owner'] is False
-    assert env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + token}, json={'description': 'changed'}).status_code == 403
+    assert env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + token}, json={'description': 'changed'}).status_code == 200
+    assert view.json()['activity_info']['can_manage'] is True
+    grant(env, activity=2, user=1)
     owner = grading_launch('teacher-1')
     response = env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + owner}, json={'evaluator_id': '11', 'description': 'changed'})
     assert response.status_code == 200, response.text
@@ -309,6 +327,7 @@ def test_llm_access_instructors_share_timetable_control_without_taking_ownership
     changed = store.get_activity(td['id'])
     assert changed['slot_tokens'] == 2000 and changed['override'] == 'closed'
     assert changed['owner_email'] == td['owner_email']
+    grant(env, activity=3, user=1)
     owner = launch(1)
     assert 'Change limits and timetable' in env.client.post('/td/manage', data={'token': owner}).text
     assert env.client.post('/td/override', data={'token': owner, 'override': 'closed'}, follow_redirects=False).status_code == 303
@@ -331,6 +350,8 @@ def grading_launch(env, monkeypatch):
                          username=user, display_name='Teacher', roles='Instructor', is_instructor=True,
                          context_id='course-1', context_title='Databases', lms_instance=INSTANCE,
                          launched_at=int(time.time()) - age)
+        access.record_launch(env.db, access.activity_by_id(env.db, 2),
+                            {'lti_lms_user_id': user, 'lti_lms_instance': INSTANCE})
         page = module.on_instructor_launch(ctx)
         return assessment_token(env, page.headers['location'])
 
@@ -369,6 +390,9 @@ def test_grading_offers_only_the_instructors_own_accounts_and_keeps_return_clock
 def test_first_grading_launch_can_redeem_a_creator_code_without_taking_ownership(env, grading_launch):
     from lamb import auth, lti_onboarding
     from tests.test_lti_onboarding import ticket_in
+    # An unlinked legacy owner cannot issue personal Creator accounts to colleagues.
+    with env.db.get_connection() as c:
+        c.execute("UPDATE T_lti_activities SET owner_email='legacy@example.test' WHERE id=2")
     token = grading_launch('new-teacher')
     info = env.client.get('/fe/activities/2/view', headers={'Authorization': 'Bearer ' + token}).json()['activity_info']
     assert info['creator_access'] == []
@@ -387,7 +411,7 @@ def test_first_grading_launch_can_redeem_a_creator_code_without_taking_ownership
     back = lti_onboarding.read_return(query['activity'][0])
     assert back['lti_resource_link_id'] == 'resource-2'
     assert back['lti_launched_at'] == auth.decode_token(token)['lti_launched_at']
-    assert access.activity_by_id(env.db, 2)['owner_email'] == 'Activity owner@example.test'
+    assert access.activity_by_id(env.db, 2)['owner_email'] == 'legacy@example.test'
 
 
 def test_grading_entry_requires_the_original_active_instructor_launch(env, grading_launch):

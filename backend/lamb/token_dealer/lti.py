@@ -75,7 +75,8 @@ def management_context(data, activity):
     from lamb import activity_access
     db = wiring.store().db
     unified = _linked_activity(db, activity)
-    if data.get("type") != "manage" or data.get("activity_id") != activity["id"]:
+    if (data.get("type") != "manage" or data.get("activity_id") != activity["id"]
+            or not activity_access.current_instructor(db, unified, data.get("lms_user_id"), data.get("lms_instance"))):
         raise HTTPException(403, "Open the activity as an instructor")
     return activity_access.context(db, unified)
 

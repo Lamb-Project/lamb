@@ -16,7 +16,10 @@ def instructor(ticket):
 
 def activity_team(db, ticket):
     """The Team attached to this instructor launch. Never accept a Team id from the form."""
-    if ticket.get("lti_type") not in ("dashboard", "teams.manage") or not onboarding.within_session(ticket):
+    from lamb.activity_access import teaching_session
+    if not teaching_session(ticket) and ticket.get("lti_type") != "teams.manage":
+        return None
+    if not onboarding.within_session(ticket):
         return None
     if not ticket.get("lti_lms_user_id") or not ticket.get("lti_lms_instance"):
         return None
@@ -29,7 +32,8 @@ def activity_team(db, ticket):
             FROM {p}lms_activities a JOIN {p}lti_activities l ON l.id=a.activity_id
             JOIN {p}creator_teams t ON t.id=a.owner_id AND t.organization_id=a.organization_id
             JOIN {p}team_members m ON m.team_id=t.id AND m.removed_at IS NULL
-            JOIN {p}lms_instructors i ON i.activity_id=a.activity_id AND i.identity_id=m.identity_id
+            JOIN {p}lms_instructors i ON i.activity_id=a.activity_id AND i.identity_id=m.identity_id AND i.active=1
+            JOIN {p}Creator_users u ON u.id=t.id AND u.auth_provider='team'
             WHERE l.id=? AND l.resource_link_id=? AND l.status='active' AND m.actor_key=?""",
             (ticket.get("lti_activity_id"), ticket.get("lti_resource_link_id"), actor.key)).fetchone()
     if not row or not lti_access.organization_allowed(db, row["organization_id"], actor.instance):

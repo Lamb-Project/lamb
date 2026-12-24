@@ -57,9 +57,7 @@ class ChatAnalyticsService:
             AND a.organization_id=? AND a.status='active'"""
         if whole_assistant:
             return condition + ")", (self.reviewer[0],)
-        return condition + f"""
-            AND (a.owner_email=? OR EXISTS (SELECT 1 FROM {p}activity_instructors i
-                WHERE i.activity_id=a.id AND i.creator_user_id=? AND i.verified_at>?)))""", tuple(self.reviewer)
+        return condition + f" AND {teacher_access.teaching_filter(p)})", (*self.reviewer, self.reviewer[2])
 
     def _sources(self, assistant_id, *, aggregate=False):
         """One set of authorized predicates for every projection and saved reference."""
