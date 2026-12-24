@@ -429,8 +429,6 @@ class TokenDealerService:
         if replace and (not old or (expected_key_id is not None and str(old['id']) != str(expected_key_id))):
             raise SettingsError('Your key has changed. Open this activity again.')
         settings = self.settings_for(a['organization_id'])
-        if notice_version is not None and notice_version != settings.notice_version:
-            raise SettingsError('Read and accept the notice again. The school has updated it.')
         if not settings.enabled:
             raise SettingsError('LLM access is not enabled for this organization')
         # A replacement uses the same commitment, even when the teacher has no allowance left.

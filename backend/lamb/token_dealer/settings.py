@@ -48,7 +48,7 @@ class Settings:
 
     @property
     def notice_version(self):
-        """A school edit invalidates a checkmark from an earlier copy of the page."""
+        """Record the wording shown on the page the student actually acknowledged."""
         if not (self.notice_retention or self.notice_contact):
             return NOTICE_VERSION
         import hashlib
