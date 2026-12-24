@@ -29,7 +29,6 @@ from lamb.services import OrganizationService
 from creator_interface.assistant_defaults import read_defaults, require_defaults_admin
 from schemas import BulkUserActionRequest
 
-from creator_interface.creator_move_router import router as creator_move_router
 
 # Initialize router
 from . import image_settings
@@ -37,7 +36,6 @@ from lamb.attachment_rules import site_ceiling
 from lamb.completions import image_access
 
 router = APIRouter()
-router.include_router(creator_move_router)
 security = HTTPBearer()
 
 # Initialize database manager
@@ -189,21 +187,13 @@ class OrganizationCreate(BaseModel):
     name: str = Field(..., description="Organization display name")
     config: Optional[Dict[str, Any]] = Field(None, description="Organization configuration")
 
-class OrganizationCreateEnhanced(BaseModel):
+class OrganizationCreateEnhanced(BaseModel, extra="forbid"):
     slug: str = Field(..., description="URL-friendly unique identifier")
     name: str = Field(..., description="Organization display name")
-    admin_user_id: Optional[int] = Field(None, description="ID of user from system org to become org admin (optional — org can be created without an admin)")
     signup_enabled: bool = Field(False, description="Whether signup is enabled for this organization")
     signup_key: Optional[str] = Field(None, description="Unique signup key for organization-specific signup")
     use_system_baseline: bool = Field(True, description="Whether to copy system org config as baseline")
     config: Optional[Dict[str, Any]] = Field(None, description="Custom configuration (overrides system baseline)")
-
-class SystemOrgUser(BaseModel):
-    id: int
-    email: str
-    name: str
-    role: str
-    joined_at: int
 
 class OrganizationUpdate(BaseModel):
     name: Optional[str] = Field(None, description="Organization display name")
@@ -447,70 +437,6 @@ async def list_organizations_for_users(request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get(
-    "/organizations/system/users",
-    tags=["Organization Management"],
-    summary="List System Organization Users (Admin Only)",
-    description="""List all users from the system organization ('lamb') for admin assignment to new organizations.
-    
-Example Request:
-```bash
-curl -X GET 'http://localhost:8000/creator/admin/organizations/system/users' \\
--H 'Authorization: Bearer <admin_token>'
-```
-
-Example Success Response:
-```json
-[
-  {
-    "id": 1,
-    "email": "admin@lamb.com",
-    "name": "System Admin",
-    "role": "admin",
-    "joined_at": 1678886400
-  },
-  {
-    "id": 2,
-    "email": "user@lamb.com", 
-    "name": "John Doe",
-    "role": "member",
-    "joined_at": 1678886500
-  }
-]
-```
-    """,
-    response_model=List[SystemOrgUser],
-    dependencies=[Depends(security)],
-    responses={
-        200: {"model": List[SystemOrgUser], "description": "List of system organization users"},
-        401: {"model": ErrorResponse, "description": "Authentication required"},
-        403: {"model": ErrorResponse, "description": "Admin privileges required"},
-        500: {"model": ErrorResponse, "description": "Internal server error"}
-    }
-)
-async def list_system_org_users(request: Request):
-    """List all users from the system organization for admin assignment"""
-    try:
-        await verify_admin_access(request)
-        
-        users = db_manager.get_system_org_users()
-        return [
-            SystemOrgUser(
-                id=user['id'],
-                email=user['email'],
-                name=user['name'],
-                role=user['role'],
-                joined_at=user['joined_at']
-            )
-            for user in users
-        ]
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error listing system org users: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-@router.get(
     "/organizations",
     tags=["Organization Management"],
     summary="List All Organizations (Admin Only)",
@@ -667,10 +593,8 @@ async def create_organization(
 @router.post(
     "/organizations/enhanced",
     tags=["Organization Management"],
-    summary="Create Organization with Admin Assignment (Admin Only)",
-    description="""Create a new organization with admin user assignment and signup configuration.
-    This endpoint copies the system organization configuration as baseline and assigns a user from 
-    the system organization as the new organization's admin.
+    summary="Create Organization with Signup Settings (Admin Only)",
+    description="""Create a new organization with signup configuration.
 
 Example Request:
 ```bash
@@ -680,7 +604,6 @@ curl -X POST 'http://localhost:8000/creator/admin/organizations/enhanced' \\
 -d '{
   "slug": "engineering",
   "name": "Engineering Department", 
-  "admin_user_id": 2,
   "signup_enabled": true,
   "signup_key": "eng-dept-2024",
   "use_system_baseline": true
@@ -698,8 +621,6 @@ Example Success Response:
   "config": {
     "version": "1.0",
     "metadata": {
-      "admin_user_id": 2,
-      "admin_user_email": "john@lamb.com",
       "created_by_system_admin": true
     },
     "features": {
@@ -715,8 +636,8 @@ Example Success Response:
     response_model=OrganizationResponse,
     dependencies=[Depends(security)],
     responses={
-        201: {"model": OrganizationResponse, "description": "Organization created successfully with admin assigned"},
-        400: {"model": ErrorResponse, "description": "Invalid input, signup key exists, or user not in system org"},
+        201: {"model": OrganizationResponse, "description": "Organization created successfully"},
+        400: {"model": ErrorResponse, "description": "Invalid input or duplicate signup key"},
         401: {"model": ErrorResponse, "description": "Authentication required"},
         403: {"model": ErrorResponse, "description": "Admin privileges required"},
         500: {"model": ErrorResponse, "description": "Internal server error"}
@@ -726,7 +647,7 @@ async def create_organization_enhanced(
     request: Request,
     org_data: OrganizationCreateEnhanced
 ):
-    """Create a new organization with optional admin user assignment and signup configuration"""
+    """Create a new organization with signup configuration"""
     try:
         await verify_admin_access(request)
         
@@ -744,24 +665,9 @@ async def create_organization_enhanced(
         if existing:
             raise HTTPException(status_code=400, detail=f"Organization with slug '{org_data.slug}' already exists")
         
-        # If admin_user_id is provided, validate the user
-        if org_data.admin_user_id is not None:
-            admin_user = db_manager.get_creator_user_by_id(org_data.admin_user_id)
-            if admin_user:
-                system_org = db_manager.get_organization_by_slug("lamb")
-                if system_org:
-                    current_role = db_manager.get_user_organization_role(org_data.admin_user_id, system_org['id'])
-                    if current_role == "admin":
-                        raise HTTPException(
-                            status_code=400, 
-                            detail="System administrators cannot be assigned to new organizations. They must remain in the system organization to manage it."
-                        )
-        
-        # Create organization (with or without admin assignment)
-        org_id = db_manager.create_organization_with_admin(
+        org_id = db_manager.create_organization_with_signup(
             slug=org_data.slug,
             name=org_data.name,
-            admin_user_id=org_data.admin_user_id,
             signup_enabled=org_data.signup_enabled,
             signup_key=org_data.signup_key,
             use_system_baseline=org_data.use_system_baseline,

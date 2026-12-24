@@ -17,13 +17,12 @@ When working with this code:
 
 import sqlite3
 import os
-from .lamb_classes import Assistant, LTIUser
+from .lamb_classes import Assistant
 from .organization_migration import restrictions, transfer
 import json
 import time
 from typing import Optional, List, Dict, Any, Tuple
 from dotenv import load_dotenv
-import jwt
 import config
 import threading
 from lamb.logging_config import get_logger
@@ -244,60 +243,6 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def get_database_stats(self):
-        """
-        Get database statistics for monitoring.
-        """
-        connection = self.get_connection()
-        if not connection:
-            return {}
-        
-        try:
-            cursor = connection.cursor()
-            stats = {}
-            
-            # Get database size
-            cursor.execute("PRAGMA page_count")
-            page_count = cursor.fetchone()[0]
-            cursor.execute("PRAGMA page_size")
-            page_size = cursor.fetchone()[0]
-            stats['database_size_mb'] = (page_count * page_size) / (1024 * 1024)
-            
-            # Get WAL file size
-            cursor.execute("PRAGMA journal_mode")
-            journal_mode = cursor.fetchone()[0]
-            stats['journal_mode'] = journal_mode
-            
-            if journal_mode == 'wal':
-                wal_path = self.db_path + '-wal'
-                if os.path.exists(wal_path):
-                    stats['wal_size_mb'] = os.path.getsize(wal_path) / (1024 * 1024)
-            
-            # Get table counts
-            cursor.execute(f"""
-                SELECT COUNT(*) FROM {self.table_prefix}Creator_users
-                WHERE COALESCE(auth_provider,'password')!='team'
-            """)
-            stats['user_count'] = cursor.fetchone()[0]
-            
-            cursor.execute(f"""
-                SELECT COUNT(*) FROM {self.table_prefix}assistants
-            """)
-            stats['assistant_count'] = cursor.fetchone()[0]
-            
-            cursor.execute(f"""
-                SELECT COUNT(*) FROM {self.table_prefix}organizations
-            """)
-            stats['organization_count'] = cursor.fetchone()[0]
-            
-            return stats
-            
-        except sqlite3.Error as e:
-            logger.error(f"Error getting database stats: {e}")
-            return {}
-        finally:
-            connection.close()
-        
     def create_database_and_tables(self):
         logger.debug("Starting database and tables creation")
         try:
@@ -839,17 +784,16 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def create_organization_with_admin(self, slug: str, name: str, admin_user_id: int = None,
+    def create_organization_with_signup(self, slug: str, name: str, *,
                                        signup_enabled: bool = False, signup_key: str = None,
                                        use_system_baseline: bool = True,
                                        config: Dict[str, Any] = None) -> Optional[int]:
         """
-        Create a new organization with optional admin user assignment and signup configuration
+        Create a new organization with signup configuration
 
         Args:
             slug: URL-friendly organization identifier
             name: Organization display name
-            admin_user_id: ID of user from system org to become org admin (optional — if None, org is created without an admin)
             signup_enabled: Whether signup is enabled for this organization
             signup_key: Unique signup key for organization-specific signup
             use_system_baseline: Whether to copy system org config as baseline
@@ -873,28 +817,6 @@ class LambDatabaseManager:
 
                 if not self.validate_signup_key_uniqueness(signup_key):
                     logger.error(f"Signup key '{signup_key}' already exists")
-                    return None
-
-            # Validate admin user if provided
-            admin_user = None
-            if admin_user_id is not None:
-                admin_user = self.get_creator_user_by_id(admin_user_id)
-                if not admin_user:
-                    logger.error(f"Admin user {admin_user_id} not found")
-                    return None
-
-                system_org = self.get_organization_by_slug("lamb")
-                if not system_org or admin_user['organization_id'] != system_org['id']:
-                    logger.error(
-                        f"Admin user {admin_user_id} is not in system organization")
-                    return None
-
-                # Check if user is currently an admin in the system organization
-                current_role = self.get_user_organization_role(
-                    admin_user_id, system_org['id'])
-                if current_role == "admin":
-                    logger.error(
-                        f"User {admin_user_id} is a system admin and cannot be assigned to a new organization")
                     return None
 
             with connection:
@@ -921,9 +843,6 @@ class LambDatabaseManager:
                 if 'metadata' not in config:
                     config['metadata'] = {}
                 config['metadata']['created_by_system_admin'] = True
-                if admin_user is not None:
-                    config['metadata']['admin_user_id'] = admin_user_id
-                    config['metadata']['admin_user_email'] = admin_user['user_email']
 
                 # Create organization
                 cursor.execute(f"""
@@ -935,39 +854,10 @@ class LambDatabaseManager:
                 org_id = cursor.lastrowid
                 logger.info(f"Organization '{name}' created with id: {org_id}")
 
-                # If admin user provided, move them to the new org and assign admin role
-                if admin_user_id is not None:
-                    # Move admin user to new organization
-                    cursor.execute(f"""
-                        UPDATE {self.table_prefix}Creator_users
-                        SET organization_id = ?, updated_at = ?
-                        WHERE id = ?
-                    """, (org_id, now, admin_user_id))
-
-                    if cursor.rowcount == 0:
-                        logger.error(
-                            f"Failed to move admin user to new organization")
-                        return None
-
-                    # Assign admin role to user in new organization
-                    cursor.execute(f"""
-                        INSERT OR REPLACE INTO {self.table_prefix}organization_roles
-                        (organization_id, user_id, role, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?)
-                    """, (org_id, admin_user_id, "admin", now, now))
-
-                    logger.info(
-                        f"Assigned role 'admin' to user {admin_user_id} in organization {org_id}")
-                    logger.info(
-                        f"User {admin_user['user_email']} assigned as admin of organization '{name}'")
-                else:
-                    logger.info(
-                        f"Organization '{name}' created without an admin. An admin can be assigned later.")
-
                 return org_id
 
         except sqlite3.Error as e:
-            logger.error(f"Error creating organization with admin: {e}")
+            logger.error(f"Error creating organization with signup settings: {e}")
             return None
         finally:
             connection.close()
@@ -1340,249 +1230,6 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def migrate_users(self, source_org_id: int, target_org_id: int) -> int:
-        """Migrate users from source to target organization"""
-        connection = self.get_connection()
-        if not connection:
-            return 0
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-                now = int(time.time())
-
-                cursor.execute(f"""
-                    UPDATE {self.table_prefix}Creator_users
-                    SET organization_id = ?, updated_at = ?
-                    WHERE organization_id = ?
-                """, (target_org_id, now, source_org_id))
-
-                migrated = cursor.rowcount
-                logger.info(
-                    f"Migrated {migrated} users from org {source_org_id} to {target_org_id}")
-                return migrated
-
-        except sqlite3.Error as e:
-            logger.error(f"Error migrating users: {e}")
-            raise
-        finally:
-            connection.close()
-
-    def migrate_roles(self, source_org_id: int, target_org_id: int, preserve_admin_roles: bool = False) -> int:
-        """
-        Migrate organization roles from source to target organization.
-
-        Args:
-            source_org_id: Source organization ID
-            target_org_id: Target organization ID
-            preserve_admin_roles: If True, keep admin/owner roles. If False, downgrade to 'member'
-
-        Returns:
-            Number of roles migrated
-        """
-        connection = self.get_connection()
-        if not connection:
-            return 0
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-                now = int(time.time())
-
-                # Get all roles from source org
-                cursor.execute(f"""
-                    SELECT user_id, role FROM {self.table_prefix}organization_roles
-                    WHERE organization_id = ?
-                """, (source_org_id,))
-
-                roles = cursor.fetchall()
-                migrated = 0
-
-                for user_id, role in roles:
-                    # Determine target role
-                    if preserve_admin_roles:
-                        target_role = role  # Keep same role
-                    else:
-                        # Downgrade admins/owners to members
-                        if role in ['admin', 'owner']:
-                            target_role = 'member'
-                        else:
-                            target_role = role  # Keep member as member
-
-                    # Assign role in target organization
-                    cursor.execute(f"""
-                        INSERT OR REPLACE INTO {self.table_prefix}organization_roles
-                        (organization_id, user_id, role, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?)
-                    """, (target_org_id, user_id, target_role, now, now))
-                    migrated += 1
-
-                logger.info(
-                    f"Migrated {migrated} roles from org {source_org_id} to {target_org_id} (preserve_admin={preserve_admin_roles})")
-                return migrated
-
-        except sqlite3.Error as e:
-            logger.error(f"Error migrating roles: {e}")
-            raise
-        finally:
-            connection.close()
-
-    def migrate_assistants(self, source_org_id: int, target_org_id: int, source_org_slug: str,
-                           conflict_strategy: str = "rename") -> Dict[str, Any]:
-        """
-        Migrate assistants from source to target organization with conflict resolution.
-
-        Args:
-            source_org_id: Source organization ID
-            target_org_id: Target organization ID
-            source_org_slug: Source organization slug (for renaming)
-            conflict_strategy: "rename" (prefix with org slug), "skip", or "fail"
-
-        Returns:
-            Dict with count and renamed list
-        """
-        connection = self.get_connection()
-        if not connection:
-            return {"count": 0, "renamed": []}
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-                now = int(time.time())
-
-                # Get all assistants from source org
-                cursor.execute(f"""
-                    SELECT id, name, owner FROM {self.table_prefix}assistants
-                    WHERE organization_id = ?
-                """, (source_org_id,))
-
-                assistants = cursor.fetchall()
-                migrated = 0
-                renamed = []
-
-                for assistant_id, name, owner in assistants:
-                    # Check for conflict
-                    cursor.execute(f"""
-                        SELECT COUNT(*) FROM {self.table_prefix}assistants
-                        WHERE organization_id = ? AND name = ? AND owner = ?
-                    """, (target_org_id, name, owner))
-
-                    conflict_exists = cursor.fetchone()[0] > 0
-
-                    if conflict_exists:
-                        if conflict_strategy == "skip":
-                            logger.warning(
-                                f"Skipping assistant {name} (conflict detected)")
-                            continue
-                        elif conflict_strategy == "fail":
-                            raise ValueError(
-                                f"Conflict detected for assistant '{name}' owned by '{owner}'")
-                        else:  # rename
-                            new_name = f"{source_org_slug}_{name}"
-                            cursor.execute(f"""
-                                UPDATE {self.table_prefix}assistants
-                                SET organization_id = ?, name = ?, updated_at = ?
-                                WHERE id = ?
-                            """, (target_org_id, new_name, now, assistant_id))
-                            renamed.append(
-                                {"id": assistant_id, "old_name": name, "new_name": new_name, "owner": owner})
-                    else:
-                        cursor.execute(f"""
-                            UPDATE {self.table_prefix}assistants
-                            SET organization_id = ?, updated_at = ?
-                            WHERE id = ?
-                        """, (target_org_id, now, assistant_id))
-
-                    migrated += 1
-
-                logger.info(
-                    f"Migrated {migrated} assistants from org {source_org_id} to {target_org_id} ({len(renamed)} renamed)")
-                return {"count": migrated, "renamed": renamed}
-
-        except sqlite3.Error as e:
-            logger.error(f"Error migrating assistants: {e}")
-            raise
-        finally:
-            connection.close()
-
-    def migrate_templates(self, source_org_id: int, target_org_id: int, source_org_slug: str,
-                          conflict_strategy: str = "rename") -> Dict[str, Any]:
-        """
-        Migrate prompt templates from source to target organization with conflict resolution.
-
-        Args:
-            source_org_id: Source organization ID
-            target_org_id: Target organization ID
-            source_org_slug: Source organization slug (for renaming)
-            conflict_strategy: "rename" (prefix with org slug), "skip", or "fail"
-
-        Returns:
-            Dict with count and renamed list
-        """
-        connection = self.get_connection()
-        if not connection:
-            return {"count": 0, "renamed": []}
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-                now = int(time.time())
-
-                # Get all templates from source org
-                cursor.execute(f"""
-                    SELECT id, name, owner_email FROM {self.table_prefix}prompt_templates
-                    WHERE organization_id = ?
-                """, (source_org_id,))
-
-                templates = cursor.fetchall()
-                migrated = 0
-                renamed = []
-
-                for template_id, name, owner_email in templates:
-                    # Check for conflict
-                    cursor.execute(f"""
-                        SELECT COUNT(*) FROM {self.table_prefix}prompt_templates
-                        WHERE organization_id = ? AND name = ? AND owner_email = ?
-                    """, (target_org_id, name, owner_email))
-
-                    conflict_exists = cursor.fetchone()[0] > 0
-
-                    if conflict_exists:
-                        if conflict_strategy == "skip":
-                            logger.warning(
-                                f"Skipping template {name} (conflict detected)")
-                            continue
-                        elif conflict_strategy == "fail":
-                            raise ValueError(
-                                f"Conflict detected for template '{name}' owned by '{owner_email}'")
-                        else:  # rename
-                            new_name = f"{source_org_slug}_{name}"
-                            cursor.execute(f"""
-                                UPDATE {self.table_prefix}prompt_templates
-                                SET organization_id = ?, name = ?, updated_at = ?
-                                WHERE id = ?
-                            """, (target_org_id, new_name, now, template_id))
-                            renamed.append(
-                                {"id": template_id, "old_name": name, "new_name": new_name, "owner_email": owner_email})
-                    else:
-                        cursor.execute(f"""
-                            UPDATE {self.table_prefix}prompt_templates
-                            SET organization_id = ?, updated_at = ?
-                            WHERE id = ?
-                        """, (target_org_id, now, template_id))
-
-                    migrated += 1
-
-                logger.info(
-                    f"Migrated {migrated} templates from org {source_org_id} to {target_org_id} ({len(renamed)} renamed)")
-                return {"count": migrated, "renamed": renamed}
-
-        except sqlite3.Error as e:
-            logger.error(f"Error migrating templates: {e}")
-            raise
-        finally:
-            connection.close()
-
     def migrate_kb_registry(self, source_org_id: int, target_org_id: int) -> int:
         """Migrate KB registry entries from source to target organization"""
         connection = self.get_connection()
@@ -1607,33 +1254,6 @@ class LambDatabaseManager:
 
         except sqlite3.Error as e:
             logger.error(f"Error migrating KB registry: {e}")
-            raise
-        finally:
-            connection.close()
-
-    def migrate_usage_logs(self, source_org_id: int, target_org_id: int) -> int:
-        """Migrate usage logs from source to target organization"""
-        connection = self.get_connection()
-        if not connection:
-            return 0
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-
-                cursor.execute(f"""
-                    UPDATE {self.table_prefix}usage_logs
-                    SET organization_id = ?
-                    WHERE organization_id = ?
-                """, (target_org_id, source_org_id))
-
-                migrated = cursor.rowcount
-                logger.info(
-                    f"Migrated {migrated} usage logs from org {source_org_id} to {target_org_id}")
-                return migrated
-
-        except sqlite3.Error as e:
-            logger.error(f"Error migrating usage logs: {e}")
             raise
         finally:
             connection.close()
@@ -2026,15 +1646,6 @@ class LambDatabaseManager:
             del baseline_config['features']['signup_key']
 
         return baseline_config
-
-    def get_system_org_users(self) -> List[Dict[str, Any]]:
-        """Get all users from the system organization ('lamb') for admin assignment"""
-        system_org = self.get_organization_by_slug("lamb")
-        if not system_org:
-            logger.error("System organization not found")
-            return []
-
-        return self.get_organization_users(system_org['id'])
 
     def validate_signup_key_uniqueness(self, signup_key: str, exclude_org_id: Optional[int] = None) -> bool:
         """Validate that signup key is unique across all organizations"""
@@ -2982,122 +2593,6 @@ class LambDatabaseManager:
             if connection:
                 connection.close()
 
-    def get_bulk_import_logs(
-        self,
-        organization_id: Optional[int] = None,
-        admin_user_id: Optional[int] = None,
-        limit: int = 50,
-        offset: int = 0
-    ) -> List[Dict[str, Any]]:
-        """
-        Retrieve bulk import logs
-
-        Args:
-            organization_id: Filter by organization (optional)
-            admin_user_id: Filter by admin user (optional)
-            limit: Maximum number of logs to return
-            offset: Offset for pagination
-
-        Returns:
-            List of log dicts
-        """
-        connection = self.get_connection()
-        if not connection:
-            logger.error("Failed to get database connection")
-            return []
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-
-                # Build query with optional filters
-                query = f"""
-                    SELECT 
-                        l.id,
-                        l.organization_id,
-                        l.admin_user_id,
-                        l.admin_email,
-                        l.operation_type,
-                        l.total_count,
-                        l.success_count,
-                        l.failure_count,
-                        l.details,
-                        l.created_at,
-                        o.name as organization_name,
-                        u.user_name as admin_name
-                    FROM {self.table_prefix}bulk_import_logs l
-                    LEFT JOIN {self.table_prefix}organizations o ON l.organization_id = o.id
-                    LEFT JOIN {self.table_prefix}Creator_users u ON l.admin_user_id = u.id
-                    WHERE 1=1
-                """
-                params = []
-
-                if organization_id is not None:
-                    query += " AND l.organization_id = ?"
-                    params.append(organization_id)
-
-                if admin_user_id is not None:
-                    query += " AND l.admin_user_id = ?"
-                    params.append(admin_user_id)
-
-                query += " ORDER BY l.created_at DESC LIMIT ? OFFSET ?"
-                params.extend([limit, offset])
-
-                cursor.execute(query, params)
-                rows = cursor.fetchall()
-
-                logs = []
-                for row in rows:
-                    logs.append({
-                        'id': row[0],
-                        'organization_id': row[1],
-                        'admin_user_id': row[2],
-                        'admin_email': row[3],
-                        'operation_type': row[4],
-                        'total_count': row[5],
-                        'success_count': row[6],
-                        'failure_count': row[7],
-                        'details': json.loads(row[8]) if row[8] else {},
-                        'created_at': row[9],
-                        'organization_name': row[10],
-                        'admin_name': row[11]
-                    })
-
-                return logs
-
-        except sqlite3.Error as e:
-            logger.error(f"Error retrieving bulk import logs: {e}")
-            return []
-        finally:
-            if connection:
-                connection.close()
-
-    def create_lti_user(self, lti_user: LTIUser):
-        connection = self.get_connection()
-        if connection:
-            try:
-                with connection:
-                    cursor = connection.cursor()
-                    cursor.execute(f"""
-                        INSERT INTO {self.table_prefix}lti_users 
-                        (assistant_id, assistant_name, group_id, group_name, assistant_owner,
-                         user_email, user_name, user_display_name, lti_context_id, lti_app_id)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, (lti_user.assistant_id, lti_user.assistant_name, lti_user.group_id,
-                          lti_user.group_name, lti_user.assistant_owner, lti_user.user_email,
-                          lti_user.user_name, lti_user.user_display_name,
-                          lti_user.lti_context_id, lti_user.lti_app_id))
-                    logger.info(
-                        f"LTI user {lti_user.user_email} created with id: {cursor.lastrowid}")
-                    return cursor.lastrowid
-            except sqlite3.Error as e:
-                logger.error(f"Error creating LTI user: {e}")
-                return None
-            finally:
-                connection.close()
-   #             logger.debug("Database connection closed")
-        return None
-
     def get_lti_user_by_email(self, user_email):
         connection = self.get_connection()
         if connection:
@@ -3732,49 +3227,6 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def get_full_list_of_assistants(self):
-        connection = self.get_connection()
-        if connection:
-            try:
-                with connection:
-                    cursor = connection.cursor()
-                    # Get column names
-                    cursor.execute(
-                        f"PRAGMA table_info({self.table_prefix}assistants)")
-                    columns = [column[1] for column in cursor.fetchall()]
-
-                    cursor.execute(
-                        f"SELECT * FROM {self.table_prefix}assistants")
-                    assistants_data = cursor.fetchall()
-
-                    # Convert the tuples to dictionaries with proper keys
-                    assistants_list = []
-                    for assistant_data in assistants_data:
-                        assistant_dict = dict(zip(columns, assistant_data))
-                        assistants_list.append({
-                            'id': assistant_dict['id'],
-                            'name': assistant_dict['name'],
-                            'description': assistant_dict['description'],
-                            'owner': assistant_dict['owner'],
-                            'api_callback': assistant_dict['api_callback'],
-                            'system_prompt': assistant_dict['system_prompt'],
-                            'prompt_template': assistant_dict['prompt_template'],
-                            'RAG_endpoint': assistant_dict['RAG_endpoint'],
-                            'RAG_Top_k': assistant_dict['RAG_Top_k'],
-                            'RAG_collections': assistant_dict['RAG_collections'],
-                            'pre_retrieval_endpoint': assistant_dict['pre_retrieval_endpoint'],
-                            'post_retrieval_endpoint': assistant_dict['post_retrieval_endpoint']
-                        })
-                    return assistants_list
-            except sqlite3.Error as e:
-                logger.error(f"Error getting assistants: {e}")
-                return None
-            finally:
-                if connection:
-                    connection.close()
-                    logger.debug("Database connection closed")
-        return None
-
     def get_all_assistants_with_publication(self) -> List[Dict[str, Any]]:
         """
         Get all assistants with publication data and correct published flag
@@ -4019,43 +3471,6 @@ class LambDatabaseManager:
                     connection.close()
                     logger.debug("Database connection closed")
         return False
-
-    def get_lti_users_by_assistant_id(self, assistant_id: str) -> list[LTIUser]:
-        connection = self.get_connection()
-        if connection:
-            try:
-                with connection:
-                    cursor = connection.cursor()
-                    cursor.execute(
-                        f"SELECT * FROM {self.table_prefix}lti_users WHERE assistant_id = ?", (assistant_id,))
-                    rows = cursor.fetchall()
-
-                    # Get column names
-                    cursor.execute(
-                        f"PRAGMA table_info({self.table_prefix}lti_users)")
-                    columns = [column[1] for column in cursor.fetchall()]
-
-                    users = []
-                    for row in rows:
-                        # Create a dictionary mapping column names to values
-                        user_dict = dict(zip(columns, row))
-                        users.append({
-                            'id': user_dict['id'],
-                            'assistant_id': user_dict['assistant_id'],
-                            'user_email': user_dict['user_email'],
-                            'owner': user_dict['owner'],
-                            'user_display_name': user_dict['user_display_name'],
-                            'lti_context_id': user_dict['lti_context_id'],
-                            'lti_app_id': user_dict['lti_app_id']
-                        })
-                    return users
-            except sqlite3.Error as e:
-                logger.error(
-                    f"Database error when fetching LTI users by assistant_id: {e}")
-                raise e
-            finally:
-                connection.close()
-        return []
 
     def publish_assistant(self, assistant_id: int, assistant_name: str, assistant_owner: str,
                           group_id: str, group_name: str, oauth_consumer_name: Optional[str]) -> bool:  # Allow None for oauth_consumer_name
@@ -4789,25 +4204,6 @@ class LambDatabaseManager:
                 logger.debug("Database connection closed")
         return False
 
-    def get_published_assistants_by_owner(self, owner: str) -> list:
-        """Get list of published assistants filtered by owner"""
-        connection = self.get_connection()
-        if connection:
-            try:
-                with connection:
-                    cursor = connection.cursor()
-                    query = f"SELECT * FROM {self.table_prefix}assistant_publish WHERE assistant_owner = ?"
-                    cursor.execute(query, (owner,))
-                    columns = [col[0] for col in cursor.description]
-                    return [dict(zip(columns, row)) for row in cursor.fetchall()]
-            except sqlite3.Error as e:
-                logger.error(
-                    f"Error getting published assistants for owner {owner}: {e}")
-                return []
-            finally:
-                connection.close()
-        return []
-
     def get_publication_by_assistant_id(self, assistant_id: int) -> Optional[Dict[str, Any]]:
         """
         Get the publication record for a specific assistant ID
@@ -4852,140 +4248,6 @@ class LambDatabaseManager:
             return None
         finally:
             connection.close()
-
-    def get_creator_user_by_token(self, token: str) -> Optional[Dict[str, Any]]:
-        """
-        Get creator user details by JWT token
-
-        Args:
-            token (str): JWT token to verify
-
-        Returns:
-            Optional[Dict]: User details if token is valid, None otherwise
-        """
-        try:
-            # Decode JWT token
-            payload = jwt.decode(token, os.getenv(
-                'JWT_SECRET_KEY', 'your-secret-key'), algorithms=['HS256'])
-            user_email = payload.get('email')
-
-            if not user_email:
-                return None
-
-            # Get user details from database
-            return self.get_creator_user_by_email(user_email)
-
-        except jwt.InvalidTokenError:
-            logger.error("Invalid JWT token")
-            return None
-        except Exception as e:
-            logger.error(f"Error verifying token: {e}")
-            return None
-
-    def get_collections_by_owner(self, owner: str) -> List[Dict[str, Any]]:
-        """Get all collections owned by a specific user"""
-        conn = self.get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute(f'''
-                SELECT 
-                    id,
-                    collection_name,
-                    owner,
-                    metadata,
-                    created_at,
-                    updated_at
-                FROM {self.table_prefix}collections 
-                WHERE owner = ?
-            ''', (owner,))
-
-            collections = cursor.fetchall()
-
-            return [{
-                'id': row[0],
-                'collection_name': row[1],
-                'owner': row[2],
-                'metadata': row[3],
-                'created_at': row[4],
-                'updated_at': row[5]
-            } for row in collections]
-
-        except Exception as e:
-            logger.error(f"Error getting collections by owner: {str(e)}")
-            return []
-        finally:
-            cursor.close()
-            conn.close()
-
-    def get_collection_by_id(self, collection_id: str) -> Optional[Dict[str, Any]]:
-        """Get a specific collection by its ID"""
-        conn = self.get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute(f'''
-                SELECT 
-                    id,
-                    collection_name,
-                    owner,
-                    metadata,
-                    created_at,
-                    updated_at
-                FROM {self.table_prefix}collections 
-                WHERE id = ?
-            ''', (collection_id,))
-
-            row = cursor.fetchone()
-            if not row:
-                return None
-
-            return {
-                'id': row[0],
-                'collection_name': row[1],
-                'owner': row[2],
-                'metadata': row[3],
-                'created_at': row[4],
-                'updated_at': row[5]
-            }
-
-        except Exception as e:
-            logger.error(f"Error getting collection by ID: {str(e)}")
-            return None
-        finally:
-            cursor.close()
-            conn.close()
-
-    def insert_collection(self, collection_data: Dict[str, Any]) -> bool:
-        """Insert a new collection into the database"""
-        conn = self.get_connection()
-        try:
-            cursor = conn.cursor()
-            cursor.execute(f'''
-                INSERT INTO {self.table_prefix}collections (
-                    id,
-                    collection_name,
-                    owner,
-                    metadata,
-                    created_at,
-                    updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
-            ''', (
-                collection_data['id'],
-                collection_data['collection_name'],
-                collection_data['owner'],
-                collection_data['metadata'],
-                collection_data['created_at'],
-                collection_data['updated_at']
-            ))
-            conn.commit()
-            return True
-        except Exception as e:
-            logger.error(
-                f"Error inserting collection into database: {str(e)}")
-            conn.rollback()
-            return False
-        finally:
-            cursor.close()
-            conn.close()
 
     def delete_collection(self, collection_id: str) -> bool:
         """Delete a collection from the database"""
@@ -5049,25 +4311,6 @@ class LambDatabaseManager:
             return False
         finally:
             connection.close()
-
-    def get_config_key(self, key: str) -> Any:
-        """Get a specific config key"""
-        config = self.get_config()
-        return config.get(key)
-
-    def set_config_key(self, key: str, value: Any) -> bool:
-        """Set a specific config key"""
-        config = self.get_config()
-        config[key] = value
-        return self.update_config(config)
-
-    def delete_config_key(self, key: str) -> bool:
-        """Delete a specific config key"""
-        config = self.get_config()
-        if key in config:
-            del config[key]
-            return self.update_config(config)
-        return False
 
     # ========== Prompt Templates Methods ==========
 
@@ -5928,98 +5171,6 @@ class LambDatabaseManager:
 
         except sqlite3.Error as e:
             logger.error(f"Database error updating KB registry name: {e}")
-            return False
-        finally:
-            connection.close()
-
-    def get_all_kb_registry_entries(self) -> List[Dict[str, Any]]:
-        """
-        Get all KB registry entries (for migration operations).
-
-        Returns:
-            List of all KB registry entries
-        """
-        connection = self.get_connection()
-        if not connection:
-            return []
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-
-                cursor.execute(f"""
-                    SELECT 
-                        kb_id, 
-                        kb_name, 
-                        owner_user_id, 
-                        organization_id, 
-                        is_shared, 
-                        created_at, 
-                        updated_at
-                    FROM {self.table_prefix}kb_registry
-                    ORDER BY created_at
-                """)
-
-                rows = cursor.fetchall()
-
-                if not rows:
-                    return []
-
-                entries = []
-                for row in rows:
-                    entries.append({
-                        'kb_id': row[0],
-                        'kb_name': row[1],
-                        'owner_user_id': row[2],
-                        'organization_id': row[3],
-                        'is_shared': bool(row[4]) if row[4] is not None else False,
-                        'created_at': row[5],
-                        'updated_at': row[6]
-                    })
-
-                return entries
-
-        except sqlite3.Error as e:
-            logger.error(f"Database error getting KB registry entries: {e}")
-            return []
-        finally:
-            connection.close()
-
-    def update_assistant_name(self, assistant_id: int, new_name: str) -> bool:
-        """
-        Update assistant name (for migration operations).
-
-        Args:
-            assistant_id: Assistant ID
-            new_name: New assistant name
-
-        Returns:
-            True if updated, False otherwise
-        """
-        connection = self.get_connection()
-        if not connection:
-            return False
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-                current_time = int(time.time())
-
-                cursor.execute(f"""
-                    UPDATE {self.table_prefix}assistants 
-                    SET name = ?, updated_at = ?
-                    WHERE id = ?
-                """, (new_name, current_time, assistant_id))
-
-                success = cursor.rowcount > 0
-                if success:
-                    logger.info(
-                        f"Updated assistant {assistant_id} name to '{new_name}'")
-
-                return success
-
-        except sqlite3.Error as e:
-            logger.error(f"Database error updating assistant name: {e}")
             return False
         finally:
             connection.close()
@@ -6903,10 +6054,6 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def get_published_assistant_by_id(self, assistant_id: int) -> Optional[Dict[str, Any]]:
-        """Alias for get_publication_by_assistant_id for consistency"""
-        return self.get_publication_by_assistant_id(assistant_id)
-
     # =========================================================================
     # LAMB Internal Chat Methods (lamb_chats table)
     # =========================================================================
@@ -7334,38 +6481,6 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def count_lamb_chats_for_assistant(self, assistant_id: int) -> int:
-        """
-        Get total count of chats for an assistant.
-
-        Args:
-            assistant_id: LAMB assistant ID
-
-        Returns:
-            Count of chats
-        """
-        connection = self.get_connection()
-        if not connection:
-            return 0
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-                cursor.execute(f"""
-                    SELECT COUNT(*) FROM {self.table_prefix}lamb_chats
-                    WHERE assistant_id = ?
-                """, (assistant_id,))
-
-                result = cursor.fetchone()
-                return result[0] if result else 0
-
-        except sqlite3.Error as e:
-            logger.error(
-                f"Database error counting lamb_chats for assistant {assistant_id}: {e}")
-            return 0
-        finally:
-            connection.close()
-
     def generate_chat_title(self, first_message: str, max_length: int = 35) -> str:
         """
         Generate an auto-title from the first message content.
@@ -7688,49 +6803,6 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def record_student_consent(self, activity_id: int, user_email: str) -> bool:
-        """Record that a student has accepted the chat visibility consent."""
-        connection = self.get_connection()
-        if not connection:
-            return False
-        try:
-            with connection:
-                cursor = connection.cursor()
-                cursor.execute(f"""
-                    UPDATE {self.table_prefix}lti_activity_users
-                    SET consent_given_at = ?
-                    WHERE activity_id = ? AND user_email = ?
-                """, (int(time.time()), activity_id, user_email))
-                return cursor.rowcount > 0
-        except sqlite3.Error as e:
-            logger.error(f"Error recording student consent: {e}")
-            return False
-        finally:
-            connection.close()
-
-    def get_activity_user(self, activity_id: int, user_email: str) -> Optional[Dict[str, Any]]:
-        """Get a specific LTI activity user record."""
-        connection = self.get_connection()
-        if not connection:
-            return None
-        try:
-            with connection:
-                cursor = connection.cursor()
-                cursor.execute(f"""
-                    SELECT * FROM {self.table_prefix}lti_activity_users
-                    WHERE activity_id = ? AND user_email = ?
-                """, (activity_id, user_email))
-                row = cursor.fetchone()
-                if row:
-                    columns = [col[0] for col in cursor.description]
-                    return dict(zip(columns, row))
-                return None
-        except sqlite3.Error as e:
-            logger.error(f"Error getting activity user: {e}")
-            return None
-        finally:
-            connection.close()
-
     def get_activity_students(self, activity_id: int, page: int = 1, per_page: int = 20,
                               *, include_names: bool = True) -> Dict[str, Any]:
         """Read one consistent page of learners using the chat dashboard's definition."""
@@ -7754,25 +6826,6 @@ class LambDatabaseManager:
                 )
                 columns = [column[0] for column in cursor.description]
                 return {"students": [dict(zip(columns, row)) for row in cursor], "total": total}
-        finally:
-            connection.close()
-
-    def get_all_activity_user_owi_ids(self, activity_id: int) -> List[str]:
-        """Get all OWI user IDs for an activity (for chat queries)."""
-        connection = self.get_connection()
-        if not connection:
-            return []
-        try:
-            with connection:
-                cursor = connection.cursor()
-                cursor.execute(f"""
-                    SELECT owi_user_id FROM {self.table_prefix}lti_activity_users
-                    WHERE activity_id = ? AND owi_user_id IS NOT NULL AND owi_user_id != ''
-                """, (activity_id,))
-                return [row[0] for row in cursor.fetchall()]
-        except sqlite3.Error as e:
-            logger.error(f"Error getting activity user OWI IDs: {e}")
-            return []
         finally:
             connection.close()
 
@@ -7854,7 +6907,7 @@ class LambDatabaseManager:
                         JOIN {self.table_prefix}creator_teams t ON t.id=m.team_id
                         JOIN {self.table_prefix}Creator_users person ON person.id=m.creator_user_id
                         WHERE m.team_id=u.id AND t.organization_id=a.organization_id
-                          AND m.role='owner' AND m.removed_at IS NULL
+                          AND (m.role='owner' OR m.co_owner=1) AND m.removed_at IS NULL
                           AND person.id=? AND person.user_email=? AND person.enabled=1
                           AND person.organization_id=t.organization_id))"""
                     params.extend([creator_user_id, creator_user_email])
@@ -7929,120 +6982,6 @@ class LambDatabaseManager:
         if not rubric_id or not str(rubric_id).strip():
             return False
         return meta.get("rag_processor") == "rubric_rag"
-
-    # ------------------------------------------------------------------ #
-    #  API keys — per-creator keys for the OpenAI-compatible facade       #
-    # ------------------------------------------------------------------ #
-
-    def create_api_key(self, key_hash: str, key_prefix: str,
-                       creator_user_id: int, organization_id: int,
-                       label: Optional[str] = None,
-                       expires_at: Optional[int] = None) -> Optional[int]:
-        """Store a new API key (hash only). Returns the new row id, or None."""
-        connection = self.get_connection()
-        if not connection:
-            return None
-        try:
-            with connection:
-                cursor = connection.cursor()
-                now = int(time.time())
-                cursor.execute(f"""
-                    INSERT INTO {self.table_prefix}api_keys
-                        (key_hash, key_prefix, creator_user_id, organization_id,
-                         label, status, created_at, expires_at)
-                    VALUES (?, ?, ?, ?, ?, 'active', ?, ?)
-                """, (key_hash, key_prefix, creator_user_id, organization_id,
-                      label, now, expires_at))
-                return cursor.lastrowid
-        except sqlite3.Error as e:
-            logger.error(f"Error creating api key: {e}")
-            return None
-        finally:
-            connection.close()
-
-    def get_api_key_by_hash(self, key_hash: str) -> Optional[Dict[str, Any]]:
-        """Look up an API key by its hash. Returns the full row (incl. status
-        and expiry) or None; callers must check status/expiry themselves."""
-        connection = self.get_connection()
-        if not connection:
-            return None
-        try:
-            with connection:
-                cursor = connection.cursor()
-                cursor.execute(f"""
-                    SELECT id, key_hash, key_prefix, creator_user_id, organization_id,
-                           label, status, created_at, last_used_at, expires_at
-                    FROM {self.table_prefix}api_keys
-                    WHERE key_hash = ?
-                """, (key_hash,))
-                row = cursor.fetchone()
-                if not row:
-                    return None
-                cols = [c[0] for c in cursor.description]
-                return dict(zip(cols, row))
-        except sqlite3.Error as e:
-            logger.error(f"Error looking up api key: {e}")
-            return None
-        finally:
-            connection.close()
-
-    def list_api_keys_for_user(self, creator_user_id: int) -> List[Dict[str, Any]]:
-        """List a user's API keys — metadata only, never the hash."""
-        connection = self.get_connection()
-        if not connection:
-            return []
-        try:
-            with connection:
-                cursor = connection.cursor()
-                cursor.execute(f"""
-                    SELECT id, key_prefix, label, status, created_at, last_used_at, expires_at
-                    FROM {self.table_prefix}api_keys
-                    WHERE creator_user_id = ?
-                    ORDER BY created_at DESC
-                """, (creator_user_id,))
-                cols = [c[0] for c in cursor.description]
-                return [dict(zip(cols, row)) for row in cursor.fetchall()]
-        except sqlite3.Error as e:
-            logger.error(f"Error listing api keys: {e}")
-            return []
-        finally:
-            connection.close()
-
-    def revoke_api_key(self, key_id: int, creator_user_id: int) -> bool:
-        """Revoke a key, scoped to its owner (so a user can't revoke another's)."""
-        connection = self.get_connection()
-        if not connection:
-            return False
-        try:
-            with connection:
-                cursor = connection.cursor()
-                cursor.execute(f"""
-                    UPDATE {self.table_prefix}api_keys
-                    SET status = 'revoked'
-                    WHERE id = ? AND creator_user_id = ?
-                """, (key_id, creator_user_id))
-                return cursor.rowcount > 0
-        except sqlite3.Error as e:
-            logger.error(f"Error revoking api key: {e}")
-            return False
-        finally:
-            connection.close()
-
-    def touch_api_key(self, key_id: int) -> None:
-        """Record last-used time. Best-effort; failures are non-fatal."""
-        connection = self.get_connection()
-        if not connection:
-            return
-        try:
-            with connection:
-                cursor = connection.cursor()
-                cursor.execute(f"""
-                    UPDATE {self.table_prefix}api_keys SET last_used_at = ? WHERE id = ?
-                """, (int(time.time()), key_id))
-        except sqlite3.Error as e:
-            logger.error(f"Error touching api key: {e}")
-        finally:
-            connection.close()
 
     # ------------------------------------------------------------------ #
     #  User Profile — aggregated overview of a user's resources           #

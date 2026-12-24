@@ -215,6 +215,14 @@
                             {$_('courseDashboard.open')}
                         </a>
                         <a href="/activities" class="text-sm text-blue-700">{$_('courseDashboard.activities')}</a>
+                        {#if activityInfo.team_name}
+                            <form action="/lamb/v1/lti/dashboard/team" method="post" target="_blank" rel="noopener">
+                                <input type="hidden" name="ticket" value={token} />
+                                <button class="text-sm text-blue-700" data-open-course-team>
+                                    {$_('courseDashboard.openTeam')} · {activityInfo.team_name}
+                                </button>
+                            </form>
+                        {/if}
                         <CreatorAccess {token} accounts={activityInfo.creator_access} />
                     </div>
                 </div>

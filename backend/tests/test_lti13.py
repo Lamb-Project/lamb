@@ -46,6 +46,15 @@ def env(tmp_path, monkeypatch):
         from lamb.lti_onboarding import migrate as migrate_onboarding
         migrate_activity_access(c.cursor(), 'T_')
         migrate_onboarding(c.cursor(), 'T_')
+        from lamb import lms_schema
+        c.execute('ALTER TABLE T_Creator_users ADD COLUMN lti_user_id TEXT')
+        c.execute("ALTER TABLE T_Creator_users ADD COLUMN role TEXT DEFAULT 'user'")
+        c.execute('ALTER TABLE T_Creator_users ADD COLUMN user_type TEXT')
+        c.execute('ALTER TABLE T_lti_activities ADD COLUMN owner_email TEXT')
+        c.execute('ALTER TABLE T_lti_activities ADD COLUMN setup_config TEXT')
+        c.execute('CREATE TABLE T_organizations (id INTEGER PRIMARY KEY, name TEXT, slug TEXT, config TEXT)')
+        c.executemany('INSERT INTO T_organizations VALUES (?,?,?,?)', [(1,'One','one','{}'), (2,'Two','two','{}')])
+        lms_schema.migrate(c.cursor(), 'T_')
     store = Store(db)
     config = dict(name='Platform', issuer='https://platform.example', client_id='client-1',
                   authorization_url='https://platform.example/authorize', token_url='https://platform.example/token',
@@ -350,6 +359,9 @@ def test_valid_launch_dispatches_every_module(api, env, monkeypatch, module_name
         conn.execute('''INSERT INTO T_lti_activities
             (id, resource_link_id, organization_id, status, activity_type) VALUES (2, ?, 1, 'active', ?)''',
             (resource, module_name))
+        # A teacher set it up from this LMS, which is what lets its students in.
+        from lamb import lms_identity
+        lms_identity.assign(conn, 'T_', 1, 'https://platform.example')
     env.db.get_lti_activity_by_resource_link = lambda rid: {
         'id': 2, 'resource_link_id': resource, 'organization_id': 1, 'status': 'active', 'activity_type': module_name,
     } if rid == resource else None

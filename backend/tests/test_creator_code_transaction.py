@@ -107,6 +107,9 @@ def test_legacy_creator_membership_and_link_are_idempotent(school):
     link = db.create_lti_identity_link(person, uid, email)
     assert link and db.create_lti_identity_link(person, uid, email) == link
     receipt = onboarding.create_code(db, org)
+    # An account from before origins were recorded takes the link once, at no cost to the code.
+    first = onboarding.redeem(db, manager, ticket(person), receipt["code"])
+    assert first.reason == "ok" and first.creator_user["id"] == uid
     assert onboarding.redeem(db, manager, ticket(person), receipt["code"]).reason == "already_member"
     assert onboarding.list_codes(db, org)[0]["use_count"] == 0
     assert read(db, "SELECT id FROM {p}lti_identity_links WHERE lms_user_id=?", person) == [(link,)]

@@ -12,7 +12,6 @@
     import * as adminService from '$lib/services/adminService'; // Import admin service for bulk operations
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
     import OrganizationMigration from '$lib/components/admin/migration/OrganizationMigration.svelte';
-    import CreatorMove from '$lib/components/admin/migration/CreatorMove.svelte';
     import NotificationModal from '$lib/components/modals/NotificationModal.svelte';
     
     // Import filtering/pagination components
@@ -1458,8 +1457,6 @@
 
     /** @type {import('$lib/components/admin/migration/migration').School | null} */
     let migrationSourceOrg = $state(null);
-    /** @type {import('$lib/components/admin/migration/creatorMove').Account | null} */
-    let movingCreator = $state(null);
 
     /**
      * Act as a creator to give support (#523). The server decides who may act as whom.
@@ -1848,13 +1845,6 @@
                                                 {localeLoaded ? $_('admin.users.actions.changePassword', { default: 'Password' }) : 'Password'}
                                             </button>
                                         {/if}
-                                        {#if user.role !== 'admin' && user.auth_provider === 'password' && user.user_type === 'creator' && user.organization?.slug}
-                                            <button class="inline-flex items-center gap-1 text-brand hover:underline"
-                                                aria-label={`${$_('creatorMove.title')} ${user.email}`}
-                                                onclick={() => movingCreator = user}>
-                                                {$_('creatorMove.title')}
-                                            </button>
-                                        {/if}
                                         <!-- Act as this creator (#523) -->
                                         {#if !(currentUserData && currentUserData.email === user.email) && user.role !== 'admin'}
                                             <button
@@ -2104,14 +2094,6 @@
     onClose={closeChangePasswordModal}
     onPasswordChange={(pwd) => { passwordChangeData.new_password = pwd; }}
 />
-
-{#if movingCreator && currentView === 'users'}
-    <CreatorMove account={movingCreator} schools={organizationsForUsers}
-        token={getAuthToken()} loading={isLoadingOrganizationsForUsers}
-        reloadSchools={fetchOrganizationsForUsers}
-        close={() => movingCreator = null}
-        refresh={async () => { await fetchUsers(); return !usersError; }} />
-{/if}
 
 <!-- Create User Modal (Shared Component) -->
 <UserForm

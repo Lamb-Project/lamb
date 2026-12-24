@@ -126,6 +126,11 @@ def withdraw_invitation(auth: Caller, team_id: int):
     teams.invite(db, teams.person(auth), team_id, revoke=True)
 
 
+@router.put("/teams/{team_id}/members/{member_id}/co-owner", status_code=204)
+def set_co_owner(auth: Caller, team_id: int, member_id: int, body: Creation):
+    teams.set_co_owner(db, teams.person(auth), team_id, member_id, body.enabled)
+
+
 @router.delete("/teams/{team_id}/members/{member_id}", status_code=204)
 def remove_member(auth: Caller, team_id: int, member_id: int):
     teams.remove(db, teams.person(auth), team_id, member_id)
