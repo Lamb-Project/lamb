@@ -70,16 +70,14 @@ def _linked_activity(db, activity):
     return unified
 
 
-def management_context(data, activity, *, owner_required=False):
+def management_context(data, activity):
+    """The verified instructor launch grants control of this activity alone."""
     from lamb import activity_access
     db = wiring.store().db
     unified = _linked_activity(db, activity)
-    payload = {**data, 'lti_lms_user_id': data.get('lti_lms_user_id') or data.get('lms_user_id', ''),
-               'lti_lms_instance': data.get('lti_lms_instance') or data.get('lms_instance', '')}
-    if owner_required:
-        activity_access.require_owner(db, unified, payload)
-    return {**activity_access.context(db, unified),
-            'is_owner': bool(activity_access.owner_for_payload(db, unified, payload))}
+    if data.get("type") != "manage" or data.get("activity_id") != activity["id"]:
+        raise HTTPException(403, "Open the activity as an instructor")
+    return activity_access.context(db, unified)
 
 
 def expired():
@@ -216,7 +214,7 @@ async def configure(request: Request):
         return expired()
     svc = wiring.service()
     a = svc.store.get_activity(data['activity_id'])
-    management_context(data, a, owner_required=True)
+    management_context(data, a)
     mode = form.get('mode', 'always')
     schedule = {'timezone': form.get('timezone') or 'UTC', 'mode': mode,
                 'from': form.get('from') or None, 'until': form.get('until') or None}
@@ -351,7 +349,7 @@ async def override(request: Request):
     data = read_token(form.get('token', ''), 'manage')
     if not data:
         return expired()
-    management_context(data, wiring.store().get_activity(data['activity_id']), owner_required=True)
+    management_context(data, wiring.store().get_activity(data['activity_id']))
     # Blocking proxy calls, one per key that changes: off the event loop.
     await run_in_threadpool(wiring.service().set_override, data['activity_id'], form.get('override', 'auto'))
     return await run_in_threadpool(_redirect, '', 'manage', form.get('token'))

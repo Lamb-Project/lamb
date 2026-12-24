@@ -170,3 +170,26 @@ def test_student_and_teacher_pages_keep_activity_usage_and_respect_blocks(env):
         response = env.client.post(PREFIX + '/issue', data={**issue, 'rotate': rotate})
         assert 'instructor has blocked' in response.text and 'sk-secret-' not in response.text
     assert env.proxy.n == 2
+
+
+def test_covering_instructor_can_open_and_close_without_changing_the_account(env):
+    activity = configure(env, pool_tokens='50000', slot_tokens='2000')
+    aid = activity['id']
+
+    def enter(role):
+        return lti.make_token({'type': role, 'activity_id': aid, 'lms_user_id': 'covering-teacher'})
+
+    def set_state(token, value):
+        return env.client.post(PREFIX + '/override', data={'token': token, 'override': value},
+                               follow_redirects=False)
+
+    teacher = enter('manage')
+    assert 'Change limits and timetable' in env.client.post(PREFIX + '/manage', data={'token': teacher}).text
+    assert set_state(teacher, 'closed').status_code == 303
+    assert set_state(enter('student'), 'open').status_code == 403
+    assert env.store.get_activity(aid)['override'] == 'closed'
+    assert set_state(teacher, 'open').status_code == 303
+    current = env.store.get_activity(aid)
+    assert current['override'] == 'open'
+    assert current['owner_email'] == activity['owner_email']
+    assert current['slot_tokens'] == 2000

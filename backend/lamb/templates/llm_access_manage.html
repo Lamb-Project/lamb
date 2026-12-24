@@ -20,7 +20,7 @@
         <span class="badge {{ 'open' if state.open else 'closed' }}">
             {{ 'Open' if state.open else 'Closed' }}{% if state.next_change %} · {{ 'closes' if state.open else 'opens' }} {{ state.next_change }} ({{ state.timezone }}){% endif %}
         </span>
-        {% if activity_context.is_owner and not a.invalid_controls %}<form method="POST" action="override">
+        {% if not a.invalid_controls %}<form method="POST" action="override">
             <input type="hidden" name="token" value="{{ token }}">
             {% for v, label in [('auto', 'Follow timetable'), ('open', 'Open now'), ('closed', 'Close now')] %}
             <button name="override" value="{{ v }}" class="{{ 'chosen' if a.override == v else '' }}" aria-pressed="{{ 'true' if a.override == v else 'false' }}">{{ label }}</button>
@@ -65,7 +65,7 @@
         </form>
         <p class="hint">Failed includes provider and model errors. Counts usually arrive within {{ usage_delay }} seconds and can take longer during an outage.</p>
     </section>
-    {% if activity_context.is_owner %}<details>
+    <details>
         <summary>Change limits and timetable</summary>
         {% if next_minutes != slot_minutes %}
         <p role="status">This activity still uses {{ slot_minutes }}-minute slots.
@@ -108,7 +108,7 @@
             <p class="hint">Changes apply when the gateway confirms them. Policy of this organization: {{ policy }}.</p>
             <button>Save</button>
         </form>
-    </details>{% endif %}
+    </details>
     {% if not details %}
     <form method="POST" action="students">
         <input type="hidden" name="token" value="{{ token }}">
