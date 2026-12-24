@@ -6931,7 +6931,7 @@ class LambDatabaseManager:
                         JOIN {self.table_prefix}creator_teams t ON t.id=m.team_id
                         JOIN {self.table_prefix}Creator_users person ON person.id=m.creator_user_id
                         WHERE m.team_id=u.id AND t.organization_id=a.organization_id
-                          AND m.role='owner' AND m.removed_at IS NULL
+                          AND (m.role='owner' OR m.co_owner=1) AND m.removed_at IS NULL
                           AND person.id=? AND person.user_email=? AND person.enabled=1
                           AND person.organization_id=t.organization_id))"""
                     params.extend([creator_user_id, creator_user_email])

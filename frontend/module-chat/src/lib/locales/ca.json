@@ -1,5 +1,6 @@
 {
 	"courseDashboard": {
+		"openTeam": "Obre l’equip",
 		"loading": "S'està carregant el tauler…",
 		"error": "Tauler no disponible",
 		"summaryError": "No s'ha pogut carregar l'activitat. Torna-ho a provar o obre-la des del curs.",
@@ -118,10 +119,11 @@
 			"legacy": "Aquesta data límit antiga no té fus horari. Deixa-la com està per conservar el valor original o tria una hora nova en el teu fus horari."
 		},
 		"supervisedAssessment": "Avaluació supervisada",
-		"teamWorkshop": "Taller de RAG en equip",
+		"teamWorkshop": "Taller d’IA generativa",
 		"teamDescription": "Creeu i proveu assistents en grup. Sense qualificacions ni terminis.",
 		"chooseTeam": "Tria un equip",
-		"teamWarning": "L’alumnat pot modificar o eliminar la feina compartida. Els canvis afecten immediatament els assistents publicats. Per separar els experiments, crea un equip nou a Creator.",
+		"teamWarning": "Els docents que obrin aquesta activitat s’incorporaran a l’equip. Els estudiants només podran accedir a aquesta activitat.",
+		"personal": "El meu compte personal",
 		"yourOrganization": "La teva organització",
 		"chooseOrganization": "Tria una organització",
 		"chooseIntro": "Tens comptes en diverses organitzacions. Tria’n una per a aquesta activitat.",

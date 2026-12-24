@@ -100,9 +100,22 @@ class FakeDb:
         return self._one(f'SELECT COUNT(*) AS n FROM T_{table}')['n']
 
 
+def identity_tables(c):
+    """The tables of LMS origins, with organizations created after the upgrade: none waits for an answer."""
+    from lamb import lms_schema
+    lms_schema.migrate(c.cursor(), 'T_')
+
+
 @pytest.fixture
 def db(tmp_path):
-    return FakeDb(tmp_path / 'lamb.db')
+    from lamb import activity_access
+    db = FakeDb(tmp_path / 'lamb.db')
+    with db.get_connection() as c:
+        c.execute("""CREATE TABLE T_lti_activities (id INTEGER PRIMARY KEY, resource_link_id TEXT UNIQUE,
+                   organization_id INTEGER, owner_email TEXT, activity_type TEXT, setup_config TEXT)""")
+        activity_access.migrate(c.cursor(), 'T_')
+        identity_tables(c)
+    return db
 
 
 @pytest.fixture
@@ -583,21 +596,23 @@ def password_account(db, organization, email, role='user'):
                          (organization, email, 'With Password', 'creator', None, 'password', role)).lastrowid
 
 
-def test_accounts_with_a_password_take_no_part_and_lti_creators_of_the_older_tool_do(db, manager):
+def test_an_older_lti_creator_is_found_by_the_first_entry_and_no_password_account_is(db, manager):
     # An administrator of the system organization and a creator of Alpha, both with the address the LMS sends.
     password_account(db, SYSTEM, 'teacher@school.example', role='admin')
     linked = password_account(db, ORG_A, 'linked@alpha.example')
     with db.get_connection() as c:
         # A link made earlier by signing in during a launch: it grants nothing any more.
         c.execute('INSERT INTO T_lti_identity_links (lms_user_id, lms_email, creator_user_id) VALUES (?,?,?)', ('teacher-1', 'teacher@school.example', linked))
-        # An LTI creator made by the organization's own LTI Creator tool, recognised by the LMS user id as that tool does.
+        # An older LTI Creator, from before organizations had an LMS.
         older = c.execute("INSERT INTO T_Creator_users (organization_id,user_email,user_name,user_type,lti_user_id,auth_provider,enabled,role) VALUES (?,?,?,?,?,?,1,'user')",
                           (ORG_B, 'lti_creator_beta_teacher-1@lamb-lti.local', 'Ana of the older tool', 'creator', 'teacher-1', 'lti_creator')).lastrowid
+    from lamb import lms_identity
+    lms_identity.enter(db, INSTANCE, 'teacher-1')
     identified = manager.identify_instructor(lms_user_id='teacher-1', lms_instance=INSTANCE)
-    assert [(a['id'], a['organization_id']) for a in identified] == [(older, ORG_B)]   # neither password account, so no system organization
+    assert [(a['id'], a['organization_id']) for a in identified] == [(older, ORG_B)]
     offered = onboarding.creator_access(db, manager, launch_claims())
     assert [(a['creator_user_id'], a['organization_name']) for a in offered] == [(older, 'Beta College')]   # he is in
-    assert onboarding.creator_access(db, manager, launch_claims(instance='elsewhere', email='x@y.example'))[0]['creator_user_id'] == older
+    assert onboarding.creator_access(db, manager, launch_claims(instance='elsewhere', email='x@y.example')) == []
     for row in sqlite3.connect(db.db_path).execute('SELECT id FROM T_Creator_users WHERE auth_provider != ?', ('lti_creator',)).fetchall():
         assert onboarding.creator_session(db, manager, launch_claims(), row[0]) is None
     # The email alone identifies nobody at all.
@@ -673,20 +688,21 @@ def test_the_same_user_id_from_another_lms_is_another_person(db, manager):
     assert onboarding.creator_session(db, manager, launch_claims(instance=elsewhere), ana['id']) is None
     # The organization's code does not hand Ana's account over to that other person either.
     refused = onboarding.redeem(db, manager, ticket(instance=elsewhere), code)
-    assert refused.reason == 'other_lms' and not refused.ok
+    assert refused.reason == 'not_allowed' and not refused.ok
     assert db.count('Creator_users') == 1 and db.count('lti_identity_links') == 1 and db.count('lti_creator_code_redemptions') == 1
     assert onboarding.list_codes(db, ORG_A)[0]['use_count'] == 1
     assert onboarding.MESSAGES['other_lms'].startswith('An account for this LMS user already exists')
     assert manager.identify_instructor(lms_user_id='teacher-1', lms_instance=elsewhere) == []
 
 
-def test_an_account_of_the_lti_creator_tool_is_bound_to_an_instance_once_a_code_links_it(db, manager):
+def test_an_account_of_the_lti_creator_tool_keeps_its_account_when_a_code_links_it(db, manager):
     with db.get_connection() as c:
         older = c.execute("INSERT INTO T_Creator_users (organization_id,user_email,user_name,user_type,lti_user_id,auth_provider,enabled,role) VALUES (?,?,?,?,?,?,1,'user')",
                           (ORG_A, 'lti_creator_alpha_teacher-1@lamb-lti.local', 'Ana of the older tool', 'creator', 'teacher-1', 'lti_creator')).lastrowid
-    # As that tool recognises it: by the user id, from any instance. A code of its own organization is not needed.
-    assert [a['id'] for a in manager.identify_instructor(lms_user_id='teacher-1', lms_instance='anywhere')] == [older]
-    assert onboarding.redeem(db, manager, ticket(), onboarding.create_code(db, ORG_A)['code']).reason == 'already_member'
+    linked = onboarding.redeem(db, manager, ticket(), onboarding.create_code(db, ORG_A)['code'])
+    assert linked.ok and linked.creator_user['id'] == older
+    assert manager.identify_instructor(lms_user_id='teacher-1', lms_instance='anywhere') == []
+    assert [a['id'] for a in manager.identify_instructor(lms_user_id='teacher-1', lms_instance=INSTANCE)] == [older]
 
 
 def test_a_launch_whose_email_is_that_of_a_password_account_reaches_the_code_page(client, db):

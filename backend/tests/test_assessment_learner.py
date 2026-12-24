@@ -19,7 +19,6 @@ def assessment(lms, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "LAMB_DB_PATH", str(tmp_path))
     db = lms.db
     with db.get_connection() as conn:
-        conn.execute("ALTER TABLE T_lti_activities ADD COLUMN setup_config TEXT")
         for sql in migrations.MIGRATION_SQL:
             conn.execute(sql.format(table_prefix="T_"))
     activity = lms.activity("57", json.dumps(["1.1", SCHOOL]))
@@ -182,7 +181,9 @@ def test_activity_and_site_must_match_before_a_target_or_history_changes(assessm
     new = a.launch("1.1", "42", "ada", "second-course", resource="58")
     assert key(first) != key(new)
     assert a.service.get_student_submission(other_activity, key(new)) is None
-    assert a.lms.on11("57", user="42", login="ada", guid=OTHER, sourcedid="other-school").status_code == 403
+    # Another school's activity 57 is a different one, still waiting to be set up.
+    elsewhere = a.lms.on11("57", user="42", login="ada", guid=OTHER, sourcedid="other-school")
+    assert elsewhere.status_code == 200 and "location" not in elsewhere.headers
     a.instructor()
     assert a.batch()["sent"] == 1 and a.sent == [("1.3", "42", 8)]
 

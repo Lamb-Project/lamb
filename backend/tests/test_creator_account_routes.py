@@ -20,8 +20,8 @@ def school(tmp_path, monkeypatch):
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("""CREATE TABLE School_Creator_users (
             id INTEGER PRIMARY KEY, user_email TEXT, user_name TEXT, user_config TEXT,
-            role TEXT, updated_at INTEGER)""")
-        connection.execute("INSERT INTO School_Creator_users VALUES (4, 'test@example.invalid', 'A', '{}', 'user', 0)")
+            role TEXT, updated_at INTEGER, auth_provider TEXT)""")
+        connection.execute("INSERT INTO School_Creator_users VALUES (4, 'test@example.invalid', 'A', '{}', 'user', 0, 'password')")
 
     db = Mock(spec=LambDatabaseManager, table_prefix="School_")
     db.get_connection.side_effect = lambda: sqlite3.connect(path)
@@ -67,6 +67,16 @@ def test_role_write_uses_the_local_database_only(school, monkeypatch):
         with closing(db.get_connection()) as connection:
             saved, updated = connection.execute("SELECT role, updated_at FROM School_Creator_users WHERE id=4").fetchone()
             assert saved == role and updated > 0
+
+
+def test_an_lti_creator_cannot_become_global_administrator(school):
+    client, db, _ = school
+    with closing(db.get_connection()) as connection, connection:
+        connection.execute("UPDATE School_Creator_users SET auth_provider='lti_creator' WHERE id=4")
+    result = client.put("/creator/admin/users/4/update-role", json={"role": "admin"})
+    assert result.status_code == 400 and "cannot be a global administrator" in result.text
+    with closing(db.get_connection()) as connection:
+        assert connection.execute("SELECT role FROM School_Creator_users WHERE id=4").fetchone() == ("user",)
 
 
 @pytest.mark.parametrize("admin, target, role, status", [

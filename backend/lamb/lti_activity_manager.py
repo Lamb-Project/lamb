@@ -134,9 +134,11 @@ class LtiActivityManager:
         registration. Returns enabled accounts, possibly in several organizations. ValueError
         when the registration of an LTI 1.3 session is no longer enabled.
         """
-        from lamb import lti_onboarding
-        accounts = self.db_manager.get_lti_creator_users_by_lms_user(lms_user_id)
-        return lti_onboarding.accounts_of_instance(self.db_manager, accounts, lms_user_id, lms_instance)
+        from lamb import lms_identity, lti_access
+        from lamb.lti13.store import installation_of
+        accounts = lms_identity.accounts(self.db_manager, installation_of(lms_instance, self.db_manager), lms_user_id)
+        return [account for account in accounts if lti_access.organization_allowed(
+            self.db_manager, account["organization_id"], lms_instance)]
 
     def link_identity(self, lms_user_id: str, creator_user_id: int,
                        lms_email: str = None) -> Optional[int]:

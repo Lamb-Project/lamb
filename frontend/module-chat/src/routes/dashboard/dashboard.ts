@@ -13,7 +13,7 @@ export const pageSize = 20;
 type Account = { creator_user_id: number; organization_id?: number; organization_name?: string; user_name?: string };
 export type Activity = {
     activity_name: string; org_name: string; lms_origin?: string; context_id?: string; context_title?: string;
-    created_at?: number; owner_name: string; creator_access?: Account[]; is_owner: boolean;
+    created_at?: number; owner_name: string; creator_access?: Account[]; team_name?: string; is_owner: boolean;
     identify_chat_originator: boolean; chat_visibility_enabled: boolean;
 };
 type Assistant = {

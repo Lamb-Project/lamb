@@ -23,37 +23,25 @@ describe('optional LMS admission settings', () => {
     it('locks the organization to the LMS the administrator came from, with nothing to type', async () => {
         apiFetch.mockResolvedValueOnce(reply({ ...open, my_instance: 'atenea.upc.edu' }));
         render(LtiAccessSettings, { org: 'faculty' });
-        expect(await screen.findByText(/Not locked/)).toBeInTheDocument();
+        expect(await screen.findByText(/No LMS yet/)).toBeInTheDocument();
         expect(apiFetch).toHaveBeenCalledWith('/admin/org-admin/settings/lti-access?org=faculty', { method: 'GET' });
         expect(screen.getByText('You opened LAMB from atenea.upc.edu.')).toBeInTheDocument();
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
         apiFetch.mockResolvedValueOnce(reply({ ...open, my_instance: 'atenea.upc.edu', locked_instances: ['atenea.upc.edu'] }));
-        await fireEvent.click(screen.getByRole('button', { name: 'Lock to atenea.upc.edu' }));
+        await fireEvent.click(screen.getByRole('button', { name: 'Assign LMS · atenea.upc.edu' }));
         await screen.findByText('LMS access settings saved.');
         expect(body()).toEqual({ locked_instances: ['atenea.upc.edu'] });
-        expect(screen.getByText(/^Locked/)).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Lock to atenea.upc.edu' })).not.toBeInTheDocument();
-        // The server refuses a change that would lock the administrator out, and the list stays.
-        apiFetch.mockResolvedValueOnce(reply({ detail: 'Keep the LMS you are connected from in the list, or you would lock yourself out.' }, 400));
-        await fireEvent.click(screen.getByRole('button', { name: 'Remove atenea.upc.edu' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('lock yourself out');
         expect(screen.getByText('atenea.upc.edu')).toBeInTheDocument();
-        expect(screen.queryByText('LMS access settings saved.')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Assign LMS · atenea.upc.edu' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     });
 
-    it('offers installations already seen, and tells an administrator with no LMS session how to get one', async () => {
+    it('says that the first LTI entry sets the LMS', async () => {
         apiFetch.mockResolvedValueOnce(reply(open));
         render(LtiAccessSettings, {});
-        expect(await screen.findByText(/open LAMB Creator from your LMS/)).toBeInTheDocument();
+        expect(await screen.findByText(/The first LTI entry will set it/)).toBeInTheDocument();
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
-        cleanup();
-        apiFetch.mockResolvedValueOnce(reply({ ...open, seen_instances: ['moodle.school.example'], whitelist_enabled: true, allowed_instances: ['moodle.school.example'] }));
-        render(LtiAccessSettings, {});
-        expect(await screen.findByText(/already used with this organization/)).toBeInTheDocument();
-        expect(screen.getByText('The system administrator only allows: moodle.school.example.')).toBeInTheDocument();
-        apiFetch.mockResolvedValueOnce(reply({ ...open, seen_instances: ['moodle.school.example'], locked_instances: ['moodle.school.example'] }));
-        await fireEvent.click(screen.getByRole('button', { name: 'Add moodle.school.example' }));
-        await waitFor(() => expect(body()).toEqual({ locked_instances: ['moodle.school.example'] }));
     });
 
     it('lets the system administrator type an identifier and edit the whitelist before saving it', async () => {
@@ -78,7 +66,7 @@ describe('optional LMS admission settings', () => {
         locale.set('ca');
         apiFetch.mockResolvedValueOnce(reply({ ...open, my_instance: 'atenea.upc.edu' }));
         render(LtiAccessSettings, {});
-        expect(await screen.findByRole('button', { name: 'Bloqueja a atenea.upc.edu' })).toBeInTheDocument();
-        expect(screen.getByRole('heading', { name: 'Bloqueja al teu LMS' })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: 'Assigna l’LMS · atenea.upc.edu' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'LMS de l’organització' })).toBeInTheDocument();
     });
 });

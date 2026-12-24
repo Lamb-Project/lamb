@@ -14,7 +14,7 @@ it('requires a deliberate choice of Team and sends no assistants or grading opti
   await locale.set('en');
   await waitLocale();
   const api = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({
-    modules: [{ name: 'teams', display_name: 'Team RAG workshop', requires_assistants: false }],
+    modules: [{ name: 'teams', display_name: 'Gen AI Workshop', requires_assistants: false }],
     org_modules: { 9: ['teams'] }, org_names: { 9: 'Campus' }, orgs_with_assistants: { 9: [] },
     org_teams: { 9: [{ id: 42, name: 'Textbooks' }, { id: 43, name: 'Maps' }] },
     modules_fields: { teams: [] }, creator_access: []
@@ -25,8 +25,8 @@ it('requires a deliberate choice of Team and sends no assistants or grading opti
   const button = container.querySelector('button[type="submit"]');
   if (!(button instanceof HTMLButtonElement)) throw new Error('Missing setup button');
   expect(button).toBeDisabled();
-  expect(screen.getByText(/edit or delete shared work/)).toBeVisible();
   await fireEvent.change(select, { target: { value: '43' } });
+  expect(screen.getByText(/Instructors who open this activity join the Team/)).toBeVisible();
   expect(button).toBeEnabled();
   await fireEvent.click(button);
   await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
