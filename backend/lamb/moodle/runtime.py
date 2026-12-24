@@ -323,8 +323,14 @@ class MoodleRuntime:
             current=self.snapshot()
             if current['generation']!=snap['generation'] or current['policy']!=snap['policy']:
                 raise PermissionError('Moodle connection changed before write; nothing posted')
+            def check(started):
+                from .forum_delivery import find_message
+                with MoodleHTTPClient(record['base_url'], token, functions=record.get('functions'),
+                                      readonly=True, timeout=15) as reader:
+                    return find_message(target_client(reader), record, key, params, self.context, started)
+
             with MoodleHTTPClient(record['base_url'],token,functions=record.get('functions'), readonly=False) as writer:
-                return deliver_forum(self, writer, record, key, params, client.checkpoint)
+                return deliver_forum(self, writer, record, key, params, client.checkpoint, check=check)
         cache=CourseCache(self.store.organization_id,self.store.owner_id,base_url=record['base_url'],
                           moodle_user_id=record['moodle_user_id'],root=self.cache_root)
         with MoodleHTTPClient(record['base_url'],token,functions=record.get('functions'), readonly=True) as client:
