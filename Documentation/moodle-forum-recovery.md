@@ -37,7 +37,7 @@ LAMB retains up to 256 recent post and discussion locations of each kind per ses
 
 ## When Moodle may already have published a message
 
-If Moodle loses the response, LAMB reads the thread or recent discussions. An exact match from the connected author in the right place since the attempt confirms publication. LAMB gives you the link. If the message is absent, LAMB waits three seconds and checks again. Only two conclusive misses allow a single resend of the approved message. LAMB verifies the course and target again before sending. A very late first delivery can still cause a duplicate.
+If Moodle loses the response, LAMB reads the thread or recent discussions. An exact match from the connected author in the right place since the attempt confirms publication. LAMB gives you the link. If the message is absent, LAMB waits three seconds and checks again. Only two conclusive misses allow a single resend of the approved message. LAMB verifies the course and target again before sending. Moodle's clock may run behind LAMB's. If an identical message is dated up to five minutes before the attempt, LAMB sends nothing and asks you to check the forum. A very late first delivery, or a clock further behind, can still cause a duplicate.
 
 If Moodle is unavailable or the evidence is unclear, LAMB stops. Ask LEGATUS to check again using the identical message and destination. A similar post needs your review. Changing the message or switching accounts could cause a duplicate.
 
