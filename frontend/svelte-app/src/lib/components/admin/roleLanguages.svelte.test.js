@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 const numbers = {
-    users:{ total:4, enabled:3, disabled:1, creators:2, end_users:2 },
+    users:{ total:4, enabled:3, disabled:1, creators:2 },
     organizations:{ total:2, active:1, inactive:1 },
     assistants:{ total:6, published:5, unpublished:1 },
     knowledge_bases:{ total:3, shared:1 },

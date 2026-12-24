@@ -86,7 +86,7 @@ The `_cli()` entry point in `main.py` catches `LambCliError` and exits with the 
 **Stored user profile fields** (from login response):
 - `token`, `email`, `name`
 - `role` — platform-level role (e.g., `admin`, `user`)
-- `user_type` — `creator` or `end_user`
+- `user_type` — `creator`
 - `organization_role` — org-scoped role (e.g., `owner`, `admin`, `member`)
 
 ### `client.py` — HTTP Client

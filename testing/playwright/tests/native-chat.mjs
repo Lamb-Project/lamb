@@ -232,6 +232,19 @@ try {
     assert.equal(await legacyPage.locator('article.mine').last().getByRole('link',{name:'notes.txt'}).count(),1);
     assert((await legacyPage.locator('article').last().innerText()).includes('Photosynthesis needs light.'));
     console.log('A text file attached in the student chat reached the assistant and stays under its message.');
+    await legacyPage.getByRole('button',{name:'New chat',exact:true}).click();
+    const formula = String.raw`$$x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$$`;
+    const mathComposer = legacyPage.getByRole('textbox',{name:'Message',exact:true});
+    await mathComposer.fill(formula);
+    await mathComposer.press('Enter');
+    await legacyPage.getByRole('button',{name:'Copy',exact:true}).waitFor();
+    await legacyPage.reload();
+    await legacyPage.getByRole('button',{name:formula.slice(0,40),exact:false}).first().click();
+    const radical = legacyPage.locator('article').first().locator('.katex-html .sqrt svg path').first();
+    await radical.waitFor({state:'attached'});
+    assert(await radical.evaluate(path => path.getAttribute('d')?.length > 20 &&
+        path.ownerSVGElement.viewBox.baseVal.width > 0 && path.getBoundingClientRect().height > 0));
+    assert.equal(await legacyPage.locator('article').first().locator('.katex-mathml math mfrac msqrt').count(),1);
     await legacy.close();
     const tlsBase = new URL(process.env.NATIVE_OIDC_BASE);
     const issuer = new URL(process.env.NATIVE_OIDC_ISSUER);
@@ -257,25 +270,10 @@ try {
     const direct=await browser.newContext();
     const login=await direct.request.post(new URL('/creator/login',base).href,{form:{email:'direct@example.invalid',password:process.env.NATIVE_FIXTURE_PASSWORD}});
     const signed=await login.json();
-    assert(signed.success && signed.data.launch_url.startsWith('/m/chat/student?activity='));
-    const directPage=await direct.newPage();
-    await directPage.goto(new URL(signed.data.launch_url,base).href);
-    const picker=directPage.getByLabel('Assistant',{exact:true});
-    await picker.waitFor(); assert.deepEqual(await picker.locator('option').allTextContents(),['Algebra tutor']);
-    const formula = String.raw`$$x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$$`;
-    const mathComposer = directPage.getByRole('textbox',{name:'Message',exact:true});
-    await mathComposer.fill(formula);
-    await mathComposer.press('Enter');
-    await directPage.getByRole('button',{name:'Copy',exact:true}).waitFor();
-    await directPage.reload();
-    await directPage.getByRole('button',{name:formula.slice(0,40),exact:false}).first().click();
-    const radical = directPage.locator('article').first().locator('.katex-html .sqrt svg path').first();
-    await radical.waitFor({state:'attached'});
-    assert(await radical.evaluate(path => path.getAttribute('d')?.length > 20 &&
-        path.ownerSVGElement.viewBox.baseVal.width > 0 && path.getBoundingClientRect().height > 0));
-    assert.equal(await directPage.locator('article').first().locator('.katex-mathml math mfrac msqrt').count(),1);
+    assert.equal(signed.success, false);
+    assert.equal(signed.data?.token, undefined);
     await direct.close();
-    console.log('Legacy single-assistant publication and direct user assignment verified.');
+    console.log('Legacy single-assistant publication works. Retired account refused.');
     const count=24;
     const started=Date.now();
     const participants=await Promise.all(Array.from({length:count},async (_,i)=>{

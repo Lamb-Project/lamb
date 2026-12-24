@@ -1,6 +1,6 @@
 # Creator input validation
 
-This checkout registers **308 operations** at **243 paths**. FastAPI declares request bodies for 99 operations. The review accounts for 44 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
+This checkout registers **306 operations** at **242 paths**. FastAPI declares request bodies for 98 operations. The review accounts for 44 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
 
 Use the operation row to find its handler. Plain field names are query parameters unless marked as path or header inputs. A question mark means the field may be omitted. An equals sign introduces the declared default. The body model table below expands JSON model names. The table excludes response models, authentication credentials and example data.
 
@@ -40,7 +40,7 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Libraries](#libraries) (19)
 - [Moodle](#moodle) (16)
 - [Notepads](#notepads) (6)
-- [Organization and site administration](#organization-and-site-administration) (66)
+- [Organization and site administration](#organization-and-site-administration) (64)
 - [Personal files](#personal-files) (2)
 - [Private storage](#private-storage) (4)
 - [Prompt templates](#prompt-templates) (9)
@@ -59,36 +59,36 @@ Resolve the current account and organization on the server. Require the document
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE admin/users/{user_id}` | `path user_id string` | [`delete_user_admin`](../backend/creator_interface/main.py#L1777) |
-| `DELETE files/delete/{path}` | `path path string` | [`delete_file`](../backend/creator_interface/main.py#L1449) |
-| `GET admin/users/list` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`role? admin / user or null`<br>`user_type? creator / end_user or null`<br>`enabled? boolean or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`auth_provider? non_lti / lti_creator or null`<br>`sort_by? name / email / created_at / organization / id = "id"`<br>`sort_order? asc / desc = "asc"` | [`paged_admin_users`](../backend/creator_interface/main.py#L622)<br>`require_system_admin` |
-| `GET admin/users/{user_id}/dependencies` | `path user_id string` | [`check_user_dependencies_admin`](../backend/creator_interface/main.py#L1868)<br>`check_user_dependencies` |
+| `DELETE admin/users/{user_id}` | `path user_id string` | [`delete_user_admin`](../backend/creator_interface/main.py#L1768) |
+| `DELETE files/delete/{path}` | `path path string` | [`delete_file`](../backend/creator_interface/main.py#L1440) |
+| `GET admin/users/list` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`role? admin / user or null`<br>`user_type? 'creator' or null`<br>`enabled? boolean or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`auth_provider? non_lti / lti_creator or null`<br>`sort_by? name / email / created_at / organization / id = "id"`<br>`sort_order? asc / desc = "asc"` | [`paged_admin_users`](../backend/creator_interface/main.py#L617)<br>`require_system_admin` |
+| `GET admin/users/{user_id}/dependencies` | `path user_id string` | [`check_user_dependencies_admin`](../backend/creator_interface/main.py#L1859)<br>`check_user_dependencies` |
 | `GET config/ingestion` | No declared inputs | [`get_ingestion_config`](../backend/creator_interface/main.py#L178) |
-| `GET files/list` | No declared inputs | [`list_user_files`](../backend/creator_interface/main.py#L1374) |
-| `GET lamb/assistant-sharing/check-permission` | No declared inputs | [`check_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2191)<br>`check_sharing_permission`, `require_share_permission` |
-| `GET lamb/assistant-sharing/organization-users` | No declared inputs | [`get_organization_users_endpoint`](../backend/creator_interface/main.py#L2265)<br>`check_sharing_permission` |
-| `GET lamb/assistant-sharing/shared-with-me` | No declared inputs | [`get_shared_assistants`](../backend/creator_interface/main.py#L2120) |
-| `GET lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer` | [`get_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2328) |
-| `GET me` | No declared inputs | [`get_current_profile`](../backend/creator_interface/main.py#L554) |
-| `GET news/{lang}` | `path lang string` | [`get_news`](../backend/creator_interface/main.py#L2025) |
-| `GET user/current` | No declared inputs | [`get_current_user`](../backend/creator_interface/main.py#L1938) |
-| `GET user/profile` | No declared inputs | [`get_own_profile`](../backend/creator_interface/main.py#L1983) |
-| `GET users` | No declared inputs | [`list_users`](../backend/creator_interface/main.py#L651) |
-| `POST admin/users/create` | Form `email string`, `name string`, `password string`, `role? string = "user"`, `organization_id? integer`, `user_type? string = "creator"` | [`create_user_admin`](../backend/creator_interface/main.py#L884) |
-| `POST admin/users/disable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs, then remove the actor.<br>The operation refuses a selection that contains only the administrator. | [`disable_users_bulk`](../backend/creator_interface/main.py#L1202)<br>`bulk_user_ids` |
-| `POST admin/users/enable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs. | [`enable_users_bulk`](../backend/creator_interface/main.py#L1296)<br>`bulk_user_ids` |
-| `POST admin/users/update-password` | Form `email string`, `new_password string` | [`update_user_password_admin`](../backend/creator_interface/main.py#L971) |
-| `POST files/upload` | Multipart `file string binary` | [`upload_file`](../backend/creator_interface/main.py#L1412) |
+| `GET files/list` | No declared inputs | [`list_user_files`](../backend/creator_interface/main.py#L1365) |
+| `GET lamb/assistant-sharing/check-permission` | No declared inputs | [`check_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2182)<br>`check_sharing_permission`, `require_share_permission` |
+| `GET lamb/assistant-sharing/organization-users` | No declared inputs | [`get_organization_users_endpoint`](../backend/creator_interface/main.py#L2256)<br>`check_sharing_permission` |
+| `GET lamb/assistant-sharing/shared-with-me` | No declared inputs | [`get_shared_assistants`](../backend/creator_interface/main.py#L2111) |
+| `GET lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer` | [`get_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2319) |
+| `GET me` | No declared inputs | [`get_current_profile`](../backend/creator_interface/main.py#L549) |
+| `GET news/{lang}` | `path lang string` | [`get_news`](../backend/creator_interface/main.py#L2016) |
+| `GET user/current` | No declared inputs | [`get_current_user`](../backend/creator_interface/main.py#L1929) |
+| `GET user/profile` | No declared inputs | [`get_own_profile`](../backend/creator_interface/main.py#L1974) |
+| `GET users` | No declared inputs | [`list_users`](../backend/creator_interface/main.py#L646) |
+| `POST admin/users/create` | Form `email string`, `name string`, `password string`, `role? string = "user"`, `organization_id? integer`, `user_type? 'creator' = "creator"` | [`create_user_admin`](../backend/creator_interface/main.py#L879) |
+| `POST admin/users/disable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs, then remove the actor.<br>The operation refuses a selection that contains only the administrator. | [`disable_users_bulk`](../backend/creator_interface/main.py#L1193)<br>`bulk_user_ids` |
+| `POST admin/users/enable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs. | [`enable_users_bulk`](../backend/creator_interface/main.py#L1287)<br>`bulk_user_ids` |
+| `POST admin/users/update-password` | Form `email string`, `new_password string` | [`update_user_password_admin`](../backend/creator_interface/main.py#L962) |
+| `POST files/upload` | Multipart `file string binary` | [`upload_file`](../backend/creator_interface/main.py#L1403) |
 | `POST login` | Form `email string`, `password string` | [`login`](../backend/creator_interface/main.py#L476)<br>`verify_user` |
-| `POST lti/switch-organization` | JSON creator_user_id. Select a positive ID from the same signed LMS identity. | [`switch_lti_organization`](../backend/creator_interface/main.py#L599)<br>`positive_id`, `read_object` |
-| `POST signup` | Form `email string`, `name string`, `password string`, `secret_key string` | [`signup`](../backend/creator_interface/main.py#L773) |
-| `PUT admin/users/update-role-by-email` | JSON `EmailRoleUpdate` | [`update_user_role_by_email`](../backend/creator_interface/main.py#L1499) |
-| `PUT admin/users/{user_id}/disable` | `path user_id integer`<br>No body | [`disable_user`](../backend/creator_interface/main.py#L1047) |
-| `PUT admin/users/{user_id}/enable` | `path user_id integer`<br>No body | [`enable_user`](../backend/creator_interface/main.py#L1130) |
-| `PUT admin/users/{user_id}/status` | `path user_id string`<br>JSON enabled must be boolean. | [`update_user_status_admin`](../backend/creator_interface/main.py#L1672)<br>`read_object` |
-| `PUT admin/users/{user_id}/update-role` | `path user_id string`<br>JSON role must be admin or user. | [`update_user_role_admin`](../backend/creator_interface/main.py#L1579)<br>`positive_id`, `read_object` |
-| `PUT lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer`<br>JSON `UpdateSharesRequest` | [`update_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2404)<br>`check_sharing_permission` |
-| `PUT lamb/assistant-sharing/user-permission/{user_id}` | `path user_id integer`<br>`can_share boolean`<br>No body | [`update_user_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2517) |
+| `POST lti/switch-organization` | JSON creator_user_id. Select a positive ID from the same signed LMS identity. | [`switch_lti_organization`](../backend/creator_interface/main.py#L594)<br>`positive_id`, `read_object` |
+| `POST signup` | Form `email string`, `name string`, `password string`, `secret_key string` | [`signup`](../backend/creator_interface/main.py#L768) |
+| `PUT admin/users/update-role-by-email` | JSON `EmailRoleUpdate` | [`update_user_role_by_email`](../backend/creator_interface/main.py#L1490) |
+| `PUT admin/users/{user_id}/disable` | `path user_id integer`<br>No body | [`disable_user`](../backend/creator_interface/main.py#L1038) |
+| `PUT admin/users/{user_id}/enable` | `path user_id integer`<br>No body | [`enable_user`](../backend/creator_interface/main.py#L1121) |
+| `PUT admin/users/{user_id}/status` | `path user_id string`<br>JSON enabled must be boolean. | [`update_user_status_admin`](../backend/creator_interface/main.py#L1663)<br>`read_object` |
+| `PUT admin/users/{user_id}/update-role` | `path user_id string`<br>JSON role must be admin or user. | [`update_user_role_admin`](../backend/creator_interface/main.py#L1570)<br>`positive_id`, `read_object` |
+| `PUT lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer`<br>JSON `UpdateSharesRequest` | [`update_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2395)<br>`check_sharing_permission` |
+| `PUT lamb/assistant-sharing/user-permission/{user_id}` | `path user_id integer`<br>`can_share boolean`<br>No body | [`update_user_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2508) |
 
 ## Analytics and reports
 
@@ -410,15 +410,14 @@ Resolve the target on the server. Apply the operation's required role and policy
 | `DELETE admin/org-admin/settings/lti-creator` | `org? string or null` | [`delete_lti_creator_settings`](../backend/creator_interface/organization_router.py#L3845)<br>`verify_organization_admin_access` |
 | `DELETE admin/org-admin/users/{user_id}` | `path user_id integer`<br>`org? string or null` | [`delete_organization_user`](../backend/creator_interface/organization_router.py#L2048)<br>`verify_organization_admin_access` |
 | `DELETE admin/organizations/{slug}` | `path slug string` | [`delete_organization`](../backend/creator_interface/organization_router.py#L953)<br>`verify_admin_access` |
-| `GET admin/cost-overview` | No declared inputs | [`get_cost_overview`](../backend/creator_interface/organization_router.py#L4717)<br>`verify_admin_access` |
-| `GET admin/lti-activities` | `org? string or null` | [`list_lti_activities`](../backend/creator_interface/organization_router.py#L4617) |
-| `GET admin/lti-global-config` | No declared inputs | [`get_lti_global_config`](../backend/creator_interface/organization_router.py#L4537)<br>`require_system_admin` |
-| `GET admin/org-admin/assistants/{assistant_id}/access` | `path assistant_id integer`<br>`org? string or null` | [`get_assistant_access`](../backend/creator_interface/organization_router.py#L3976)<br>`verify_organization_admin_access` |
-| `GET admin/org-admin/assistants` | `org? string or null`<br>`all_organizations? boolean = false` | [`list_organization_assistants`](../backend/creator_interface/organization_router.py#L3932) |
+| `GET admin/cost-overview` | No declared inputs | [`get_cost_overview`](../backend/creator_interface/organization_router.py#L4481)<br>`verify_admin_access` |
+| `GET admin/lti-activities` | `org? string or null` | [`list_lti_activities`](../backend/creator_interface/organization_router.py#L4381) |
+| `GET admin/lti-global-config` | No declared inputs | [`get_lti_global_config`](../backend/creator_interface/organization_router.py#L4301)<br>`require_system_admin` |
+| `GET admin/org-admin/assistants` | `org? string or null`<br>`all_organizations? boolean = false` | [`list_organization_assistants`](../backend/creator_interface/organization_router.py#L3923) |
 | `GET admin/org-admin/dashboard` | `org? string or null` | [`get_organization_dashboard`](../backend/creator_interface/organization_router.py#L1642)<br>`check_organization_api_status`, `verify_organization_admin_access` |
 | `GET admin/org-admin/keys` | `org? string or null` | [`list_admin_keys`](../backend/creator_interface/organization_router.py#L2534) |
 | `GET admin/org-admin/service-log` | `org? string or null`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 <= 2147483647 = 0` | [`organization_service_log`](../backend/creator_interface/organization_router.py#L2500) |
-| `GET admin/org-admin/settings/aac` | `org? string or null` | [`get_agent_settings`](../backend/creator_interface/organization_router.py#L4885) |
+| `GET admin/org-admin/settings/aac` | `org? string or null` | [`get_agent_settings`](../backend/creator_interface/organization_router.py#L4649) |
 | `GET admin/org-admin/settings/api-access` | `org? string or null` | [`get_api_access_settings`](../backend/creator_interface/organization_router.py#L2451)<br>`verify_organization_admin_access` |
 | `GET admin/org-admin/settings/api` | `org? string or null` | [`get_api_settings`](../backend/creator_interface/organization_router.py#L2692)<br>`check_organization_api_status`, `verify_organization_admin_access` |
 | `GET admin/org-admin/settings/kb/embeddings-config` | `org? string or null` | [`get_kb_embeddings_config`](../backend/creator_interface/organization_router.py#L3403)<br>`verify_organization_admin_access` |
@@ -426,21 +425,21 @@ Resolve the target on the server. Apply the operation's required role and policy
 | `GET admin/org-admin/settings/library-plugins` | `org? string or null` | [`get_library_plugins`](../backend/creator_interface/organization_router.py#L2629) |
 | `GET admin/org-admin/settings/lti-creator` | `org? string or null` | [`get_lti_creator_settings`](../backend/creator_interface/organization_router.py#L3630)<br>`verify_organization_admin_access` |
 | `GET admin/org-admin/settings/media` | `org? string or null` | [`get_media_settings`](../backend/creator_interface/organization_router.py#L2639) |
-| `GET admin/org-admin/settings/moodle` | `org? string or null` | [`get_moodle_settings`](../backend/creator_interface/organization_router.py#L4954)<br>`from_config` |
+| `GET admin/org-admin/settings/moodle` | `org? string or null` | [`get_moodle_settings`](../backend/creator_interface/organization_router.py#L4718)<br>`from_config` |
 | `GET admin/org-admin/settings/signup` | `org? string or null` | [`get_signup_settings`](../backend/creator_interface/organization_router.py#L2340)<br>`verify_organization_admin_access` |
-| `GET admin/org-admin/settings/token-dealer` | `org? string or null` | [`get_token_dealer_settings`](../backend/creator_interface/organization_router.py#L5031) |
-| `GET admin/org-admin/token-dealer/usage` | `org? string or null` | [`get_token_dealer_usage`](../backend/creator_interface/organization_router.py#L5073) |
+| `GET admin/org-admin/settings/token-dealer` | `org? string or null` | [`get_token_dealer_settings`](../backend/creator_interface/organization_router.py#L4795) |
+| `GET admin/org-admin/token-dealer/usage` | `org? string or null` | [`get_token_dealer_usage`](../backend/creator_interface/organization_router.py#L4837) |
 | `GET admin/org-admin/users` | `org? string or null` | [`list_organization_users`](../backend/creator_interface/organization_router.py#L1787)<br>`verify_organization_admin_access` |
 | `GET admin/organizations/list` | No declared inputs | [`list_organizations_for_users`](../backend/creator_interface/organization_router.py#L397)<br>`verify_admin_access` |
-| `GET admin/organizations/{slug}/assistant-defaults` | `path slug string` | [`get_organization_assistant_defaults`](../backend/creator_interface/organization_router.py#L4203)<br>`require_defaults_admin` |
+| `GET admin/organizations/{slug}/assistant-defaults` | `path slug string` | [`get_organization_assistant_defaults`](../backend/creator_interface/organization_router.py#L3969)<br>`require_defaults_admin` |
 | `GET admin/organizations/{slug}/config` | `path slug string` | [`get_organization_config`](../backend/creator_interface/organization_router.py#L1221)<br>`sanitize_org_config`, `verify_admin_access` |
 | `GET admin/organizations/{slug}/export` | `path slug string` | [`export_organization`](../backend/creator_interface/organization_router.py#L1441)<br>`verify_admin_access` |
 | `GET admin/organizations/{slug}/usage` | `path slug string` | [`get_organization_usage`](../backend/creator_interface/organization_router.py#L1367)<br>`verify_admin_access` |
 | `GET admin/organizations/{slug}` | `path slug string` | [`get_organization`](../backend/creator_interface/organization_router.py#L803)<br>`sanitize_organization`, `verify_admin_access` |
 | `GET admin/organizations` | `status? string or null` | [`list_organizations`](../backend/creator_interface/organization_router.py#L437)<br>`sanitize_organizations_list`, `verify_admin_access` |
 | `GET admin/service-log` | `limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 <= 2147483647 = 0` | [`site_service_log`](../backend/creator_interface/organization_router.py#L2512) |
-| `GET admin/system-stats` | No declared inputs | [`get_system_stats`](../backend/creator_interface/organization_router.py#L4295)<br>`verify_admin_access` |
-| `GET admin/users/{user_id}/profile` | `path user_id integer` | [`get_user_profile`](../backend/creator_interface/organization_router.py#L4461) |
+| `GET admin/system-stats` | No declared inputs | [`get_system_stats`](../backend/creator_interface/organization_router.py#L4061)<br>`verify_admin_access` |
+| `GET admin/users/{user_id}/profile` | `path user_id integer` | [`get_user_profile`](../backend/creator_interface/organization_router.py#L4225) |
 | `POST admin/org-admin/keys` | `org? string or null`<br>JSON `AdminKeyBody` | [`issue_admin_key`](../backend/creator_interface/organization_router.py#L2545) |
 | `POST admin/org-admin/settings/kb/test` | `org? string or null`<br>JSON `KBTestRequest` | [`test_kb_connection`](../backend/creator_interface/organization_router.py#L3048)<br>`verify_organization_admin_access` |
 | `POST admin/org-admin/users/disable-bulk` | `org? string or null`<br>JSON `BulkUserActionRequest` | [`org_admin_bulk_disable_users`](../backend/creator_interface/organization_router.py#L2224)<br>`verify_organization_admin_access` |
@@ -452,11 +451,10 @@ Resolve the target on the server. Apply the operation's required role and policy
 | `POST admin/organizations/{slug}/migrate` | `path slug string`<br>JSON `MigrationRequest` | [`migrate_organization`](../backend/creator_interface/organization_router.py#L1119)<br>`validate_migration`, `verify_admin_access` |
 | `POST admin/organizations/{slug}/migration/validate` | `path slug string`<br>JSON `MigrationValidateRequest` | [`validate_organization_migration`](../backend/creator_interface/organization_router.py#L1033)<br>`validate_migration`, `verify_admin_access` |
 | `POST admin/organizations` | JSON `OrganizationCreate` | [`create_organization`](../backend/creator_interface/organization_router.py#L501)<br>`sanitize_organization`, `verify_admin_access` |
-| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organization_router.py#L4824)<br>`verify_admin_access` |
-| `PUT admin/lti-activities/{activity_id}` | `path activity_id integer`<br>JSON with activity_name or status, or both. Status accepts active or disabled. | [`update_lti_activity`](../backend/creator_interface/organization_router.py#L4658)<br>`invalid`, `is_owner`, `read_object`, `text_fields` |
-| `PUT admin/lti-global-config` | JSON with oauth_consumer_key and oauth_consumer_secret as nonblank text. | [`update_lti_global_config`](../backend/creator_interface/organization_router.py#L4580)<br>`read_object`, `require_system_admin`, `text_fields` |
-| `PUT admin/org-admin/assistants/{assistant_id}/access` | `path assistant_id integer`<br>`org? string or null`<br>JSON `AssistantAccessUpdate` | [`update_assistant_access`](../backend/creator_interface/organization_router.py#L4088)<br>`verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/aac` | `org? string or null`<br>JSON `object`<br>The agent preferences validator checks provider, model, language_fallbacks, pack_line, pack_dev_mode, utility_provider and utility_model against the configured choices. | [`update_agent_settings`](../backend/creator_interface/organization_router.py#L4925)<br>`validate_settings` |
+| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organization_router.py#L4588)<br>`verify_admin_access` |
+| `PUT admin/lti-activities/{activity_id}` | `path activity_id integer`<br>JSON with activity_name or status, or both. Status accepts active or disabled. | [`update_lti_activity`](../backend/creator_interface/organization_router.py#L4422)<br>`invalid`, `is_owner`, `read_object`, `text_fields` |
+| `PUT admin/lti-global-config` | JSON with oauth_consumer_key and oauth_consumer_secret as nonblank text. | [`update_lti_global_config`](../backend/creator_interface/organization_router.py#L4344)<br>`read_object`, `require_system_admin`, `text_fields` |
+| `PUT admin/org-admin/settings/aac` | `org? string or null`<br>JSON `object`<br>The agent preferences validator checks provider, model, language_fallbacks, pack_line, pack_dev_mode, utility_provider and utility_model against the configured choices. | [`update_agent_settings`](../backend/creator_interface/organization_router.py#L4689)<br>`validate_settings` |
 | `PUT admin/org-admin/settings/api-access` | `org? string or null`<br>JSON `OrgAdminApiAccessSettings` | [`update_api_access_settings`](../backend/creator_interface/organization_router.py#L2470)<br>`verify_organization_admin_access` |
 | `PUT admin/org-admin/settings/api` | `org? string or null`<br>JSON `OrgAdminApiSettings` | [`update_api_settings`](../backend/creator_interface/organization_router.py#L2803)<br>`verify_organization_admin_access` |
 | `PUT admin/org-admin/settings/kb/embeddings-config` | `org? string or null`<br>JSON `KbEmbeddingsConfigUpdate` | [`update_kb_embeddings_config`](../backend/creator_interface/organization_router.py#L3487)<br>`verify_organization_admin_access` |
@@ -464,11 +462,11 @@ Resolve the target on the server. Apply the operation's required role and policy
 | `PUT admin/org-admin/settings/lti-creator` | `org? string or null`<br>JSON `LtiCreatorKeySettings` | [`update_lti_creator_settings`](../backend/creator_interface/organization_router.py#L3710)<br>`verify_organization_admin_access` |
 | `PUT admin/org-admin/settings/media/site` | JSON `SiteMediaSettings` | [`update_site_media_settings`](../backend/creator_interface/organization_router.py#L2670)<br>`normalize_list` |
 | `PUT admin/org-admin/settings/media` | `org? string or null`<br>JSON `OrgMediaSettings` | [`update_media_settings`](../backend/creator_interface/organization_router.py#L2647)<br>`normalize_list` |
-| `PUT admin/org-admin/settings/moodle` | `org? string or null`<br>JSON Moodle settings. Follow SettingsBody including strict flags, mode, base_url and write_groups.<br>The server validates the complete settings model, including the write groups. | [`update_moodle_settings`](../backend/creator_interface/organization_router.py#L4966)<br>`from_config`, `model_validate` |
+| `PUT admin/org-admin/settings/moodle` | `org? string or null`<br>JSON Moodle settings. Follow SettingsBody including strict flags, mode, base_url and write_groups.<br>The server validates the complete settings model, including the write groups. | [`update_moodle_settings`](../backend/creator_interface/organization_router.py#L4730)<br>`from_config`, `model_validate` |
 | `PUT admin/org-admin/settings/signup` | `org? string or null`<br>JSON `OrgAdminSignupSettings` | [`update_signup_settings`](../backend/creator_interface/organization_router.py#L2376)<br>`validate_signup_key_format`, `validate_signup_key_uniqueness`, `verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/token-dealer` | `org? string or null`<br>JSON settings. Policy keys are enabled, policy, teacher_allowance_tokens, teacher_allowances, models, slot_minutes and timezone. Site settings add proxy_url, public_url and proxy_admin_key. | [`update_token_dealer_settings`](../backend/creator_interface/organization_router.py#L5037)<br>`apply_update` |
+| `PUT admin/org-admin/settings/token-dealer` | `org? string or null`<br>JSON settings. Policy keys are enabled, policy, teacher_allowance_tokens, teacher_allowances, models, slot_minutes and timezone. Site settings add proxy_url, public_url and proxy_admin_key. | [`update_token_dealer_settings`](../backend/creator_interface/organization_router.py#L4801)<br>`apply_update` |
 | `PUT admin/org-admin/users/{user_id}` | `path user_id integer`<br>`org? string or null`<br>JSON `OrgAdminUserUpdate` | [`update_organization_user`](../backend/creator_interface/organization_router.py#L1921)<br>`verify_organization_admin_access` |
-| `PUT admin/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults. Known textual settings and the rag_placeholders list are checked. Extension keys survive. | [`update_organization_assistant_defaults`](../backend/creator_interface/organization_router.py#L4242)<br>`read_defaults`, `require_defaults_admin` |
+| `PUT admin/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults. Known textual settings and the rag_placeholders list are checked. Extension keys survive. | [`update_organization_assistant_defaults`](../backend/creator_interface/organization_router.py#L4008)<br>`read_defaults`, `require_defaults_admin` |
 | `PUT admin/organizations/{slug}/config` | `path slug string`<br>JSON `object`<br>Site-level full organization configuration. This operation replaces the document. Use the narrower settings routes to change one section. | [`update_organization_config`](../backend/creator_interface/organization_router.py#L1286)<br>`sanitize_org_config`, `verify_admin_access` |
 | `PUT admin/organizations/{slug}/members/{user_id}/role` | `path slug string`<br>`path user_id integer`<br>JSON `UpdateMemberRole` | [`update_member_role`](../backend/creator_interface/organization_router.py#L707)<br>`verify_admin_access` |
 | `PUT admin/organizations/{slug}` | `path slug string`<br>JSON `OrganizationUpdate` | [`update_organization`](../backend/creator_interface/organization_router.py#L867)<br>`sanitize_organization`, `verify_admin_access` |
@@ -610,7 +608,6 @@ Check the organization and configured provider again. Require the active revisio
 | `AdminKeyBody` | `label? string length <= 100 or null`, `assistant_ids [integer] items >= 1 items <= 200`, `expires_in_days integer >= 1.0 <= 365.0` |
 | `AnalysisReportInput` | `title string length >= 1 length <= 250`, `content string length >= 1 length <= 100000`, `reviewed_chat_ids [string]` |
 | `ApprovalPreferencesBody` | `advanced_mode boolean`, extra fields refused |
-| `AssistantAccessUpdate` | `user_emails [string]`, `action string` |
 | `AvailabilityChange` | `enabled boolean`, extra fields refused |
 | `BasePluginIngestRequest` | `plugin_name string`, `parameters? object` |
 | `BulkUserActionRequest` | `user_ids [integer]`, extra fields refused |
@@ -652,7 +649,7 @@ Check the organization and configured provider again. Require the active revisio
 | `OrgAdminKBSettings` | `url string`, `api_key? string or null`, `embedding_model? string or null`, `collection_defaults? object or null` |
 | `OrgAdminPasswordChange` | `new_password string` |
 | `OrgAdminSignupSettings` | `signup_enabled boolean`, `signup_key? string or null` |
-| `OrgAdminUserCreate` | `email string`, `name string`, `password string`, `enabled? boolean = true`, `user_type? string = "creator"` |
+| `OrgAdminUserCreate` | `email string`, `name string`, `password string`, `enabled? boolean = true`, `user_type? 'creator' = "creator"` |
 | `OrgAdminUserUpdate` | `name? string or null`, `enabled? boolean or null` |
 | `OrgMediaSettings` | `creator_uploads_enabled? boolean or null`, `extra_sites? [string]`, `uploads_enabled? boolean = false`, `upload_limit_bytes? integer >= 1.0 <= 52428800.0 or null` |
 | `OrganizationCreate` | `slug string`, `name string`, `config? object or null` |

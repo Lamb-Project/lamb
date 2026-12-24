@@ -169,9 +169,10 @@ direct_user = db.create_creator_user(
     "Direct learner",
     os.environ["NATIVE_FIXTURE_PASSWORD"],
     organization_id=owner["organization_id"],
-    user_type="end_user",
 )
 with db.get_connection() as conn:
+    # Simulate a password account and a grant from before the upgrade.
+    conn.execute(f"UPDATE {db.table_prefix}Creator_users SET user_type='end_user' WHERE id=?", (direct_user,))
     conn.execute(
         f"INSERT INTO {db.table_prefix}assistant_chat_grants VALUES (?,?)",
         (ids[0], direct_user),

@@ -141,19 +141,15 @@ def test_local_use_keeps_accepting_a_simple_administrator_password():
     assert result.returncode == 0, result.stderr[-400:]
 
 
-def test_an_end_user_signs_in_with_a_password_only_where_the_installation_allows_it(place, monkeypatch):
-    """Administrators must explicitly enable end-user password sign-in."""
-    import config
+def test_retired_account_cannot_sign_in_even_with_legacy_setting(place, monkeypatch):
     db, client, account = place
     user = account("limit-end-user@example.org")
     connection = db.get_connection()
     with connection:
         connection.execute(f"UPDATE {db.table_prefix}Creator_users SET user_type='end_user' WHERE id=?", (user["id"],))
     connection.close()
-    monkeypatch.setattr(config, "LAMB_ALLOW_END_USER_PASSWORD_SIGNIN", False)
+    monkeypatch.setenv("LAMB_ALLOW_END_USER_PASSWORD_SIGNIN", "true")
     refused = sign_in(client, "limit-end-user@example.org", PASSWORD).json()
-    assert refused["success"] is False and "not enabled" in refused["error"]
+    assert refused["success"] is False and "retired" in refused["error"]
     assert sign_in(client, "limit-end-user@example.org", "wrong").json()["error"] == "Invalid credentials"
-    monkeypatch.setattr(config, "LAMB_ALLOW_END_USER_PASSWORD_SIGNIN", True)
-    assert sign_in(client, "limit-end-user@example.org", PASSWORD).json()["success"] is True
     login_limit.clear(db, "limit-end-user@example.org")

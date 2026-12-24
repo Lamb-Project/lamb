@@ -80,7 +80,6 @@ def create_user(
     email: str = typer.Argument(..., help="User email address."),
     name: str = typer.Argument(..., help="User display name."),
     password: str = typer.Argument(..., help="User password."),
-    user_type: str = typer.Option("creator", "--user-type", "-t", help="User type: creator or end_user."),
     enabled: bool = typer.Option(True, "--enabled/--disabled", help="Enable or disable the user."),
     org: Optional[str] = typer.Option(None, "--org", help="Organization slug to create the user in (admin only). Defaults to your own organization."),
     output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
@@ -95,7 +94,6 @@ def create_user(
         "email": email,
         "name": name,
         "password": password,
-        "user_type": user_type,
         "enabled": enabled,
     }
     params: dict = {}

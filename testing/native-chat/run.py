@@ -59,8 +59,6 @@ environment = dict(
     HTTP_PROXY="http://127.0.0.1:1",
     HTTPS_PROXY="http://127.0.0.1:1",
     NO_PROXY="127.0.0.1,localhost",
-    # The suite covers direct chat for end users, which installations keep off by default.
-    LAMB_ALLOW_END_USER_PASSWORD_SIGNIN="true",
 )
 for key in (
     "NATIVE_FIXTURE_PASSWORD",
@@ -91,7 +89,6 @@ settings = [
         "HTTP_PROXY",
         "HTTPS_PROXY",
         "NO_PROXY",
-        "LAMB_ALLOW_END_USER_PASSWORD_SIGNIN",
     ]
     for arg in ("-e", key)
 ]
