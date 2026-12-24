@@ -232,6 +232,7 @@ export function savedRubricId(result) {
     return row?.rubric_id || row?.rubricId || result?.rubricId || (typeof row?.id === 'string' ? row.id : undefined);
 }
 
+/** @param {RubricReceipt} result */
 function validReceipt(result) {
     const id = savedRubricId(result);
     return typeof id === 'string' && id.trim().length > 0;

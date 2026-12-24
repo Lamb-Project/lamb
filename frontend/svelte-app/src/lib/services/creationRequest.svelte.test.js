@@ -1,14 +1,15 @@
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { webcrypto } from 'node:crypto';
 import { postCreation } from './creationRequest';
-import { apiFetch } from '$lib/services/apiClient';
 
+const apiFetch = vi.hoisted(() => vi.fn());
 const token = vi.hoisted(() => vi.fn());
 vi.mock('$lib/session/team', () => ({ activeToken: token }));
 afterEach(() => vi.unstubAllGlobals());
-vi.mock('$lib/services/apiClient', () => ({ apiFetch: vi.fn() }));
+vi.mock('$lib/services/apiClient', () => ({ apiFetch }));
 
 const saved = { ok: true, json: async () => ({ id: 'resource' }) };
+/** @param {number} n */
 const number = n => apiFetch.mock.calls[n][1].headers['Idempotency-Key'];
 
 describe('numbered saves', () => {
