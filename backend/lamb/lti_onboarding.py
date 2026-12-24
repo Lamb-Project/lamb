@@ -295,28 +295,6 @@ def instances_of(db, lms_user_id: str) -> Dict[int, set]:
     return obtained
 
 
-def accounts_of_instance(db, accounts: List[Dict[str, Any]], lms_user_id: str, lms_instance: str) -> List[Dict[str, Any]]:
-    """Of the LTI creator accounts tied to an LMS user id, those a launch from this LMS
-    installation may act as on LTI 1.1 and LTI 1.3 (#579). Use the organization, LMS user
-    and LMS instance to establish identity. Email can change.
-
-    A user id is only that LMS's own number: an account obtained with a creator code belongs
-    to the installation it was obtained from. An account made by the organization's own LTI
-    Creator tool carries no record of an installation and is recognised by the user id. The
-    installation is compared as the LMS names itself. An account of an organization this
-    launch may not enter is left out: on LTI 1.3 the organizations of the registration, on
-    LTI 1.1 the whitelist and the organization lock where an administrator enabled them.
-    ValueError when the registration of an LTI 1.3 session is no longer enabled.
-    """
-    from lamb.lti13.store import installation_of
-    here = installation_of(lms_instance, db)
-    obtained = instances_of(db, lms_user_id)
-    return [account for account in accounts
-            if lti_access.organization_allowed(db, account["organization_id"], lms_instance)
-            and (account["id"] not in obtained
-                 or any(lti_access.same_instance(v, here) for v in obtained[account["id"]]))]
-
-
 # ---------------------------------------------------------------------------
 # Redemption
 # ---------------------------------------------------------------------------
@@ -367,6 +345,8 @@ def redeem(db, manager, ticket: Dict[str, Any], code: str) -> Redemption:
         if result.ok:
             logger.info("Creator code redeemed for account %s", result.creator_user["id"])
         return result
+    except ValueError:
+        return Redemption(False, "not_allowed")
     except sqlite3.Error:
         # Neither the code nor a database message belongs in a log or in the reply.
         logger.error("Could not save an instructor's Creator account")
@@ -448,6 +428,8 @@ def _redeem_locked(db, manager, ticket, code, connection) -> Redemption:
             raise sqlite3.IntegrityError("Creator code was not updated")
         creator_id = lti_accounts.create_member(connection, p, org_id, lms_user_id,
             _generated_email(organization, lms_user_id), ticket.get("lti_display_name") or "LTI User", now)
+    from lamb import lms_identity
+    lms_identity.creator(connection, p, org_id, installation, lms_user_id, creator_id)
     lti_accounts.link(connection, p, lms_user_id, creator_id, ticket.get("lti_lms_email") or None, now)
     lti_accounts.insert(connection, f"""INSERT INTO {p}lti_creator_code_redemptions
         (code_id, creator_user_id, identity_hash, launch_id, protocol, redeemed_at, lms_instance, lms_email)

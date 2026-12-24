@@ -78,7 +78,6 @@ describe('createAssistantFormState', () => {
 		expect(form.selectedLlm).toBe('');
 		expect(form.selectedRagProcessor).toBe('');
 		expect(form.visionEnabled).toBe(false);
-		expect(form.imageGenerationEnabled).toBe(false);
 		expect(form.ownedKnowledgeBases).toEqual([]);
 		expect(form.sharedKnowledgeBases).toEqual([]);
 		expect(form.selectedKnowledgeBases).toEqual([]);
@@ -162,7 +161,6 @@ describe('resetFormFieldsToDefaults', () => {
 		expect(form.selectedKnowledgeBases).toEqual([]);
 		expect(form.selectedFilePath).toBe('');
 		expect(form.visionEnabled).toBe(false);
-		expect(form.imageGenerationEnabled).toBe(false);
 		// name and description are not reset by this function
 		expect(form.name).toBe('existing');
 		expect(form.description).toBe('existing');
@@ -188,7 +186,7 @@ describe('populateFormFields', () => {
 				connector: 'openai',
 				llm: 'gpt-4',
 				rag_processor: 'no_rag',
-				capabilities: { vision: false, image_generation: false }
+				capabilities: { vision: false }
 			})
 		};
 
@@ -223,7 +221,7 @@ describe('populateFormFields', () => {
 				connector: 'openai',
 				llm: 'gpt-4',
 				rag_processor: 'no_rag',
-				capabilities: { vision: false, image_generation: false }
+				capabilities: { vision: false }
 			})
 		};
 
@@ -260,7 +258,7 @@ describe('populateFormFields', () => {
 				connector: 'openai',
 				llm: 'gpt-4',
 				rag_processor: 'simple_rag',
-				capabilities: { vision: false, image_generation: false }
+				capabilities: { vision: false }
 			})
 		};
 
@@ -287,7 +285,7 @@ describe('populateFormFields', () => {
 				connector: 'openai',
 				llm: 'gpt-4',
 				rag_processor: 'no_rag',
-				capabilities: { vision: false, image_generation: false }
+				capabilities: { vision: false }
 			})
 		};
 
@@ -319,7 +317,7 @@ describe('revertToInitial', () => {
 				connector: 'openai',
 				llm: 'gpt-4',
 				rag_processor: 'no_rag',
-				capabilities: { vision: false, image_generation: false }
+				capabilities: { vision: false }
 			})
 		};
 

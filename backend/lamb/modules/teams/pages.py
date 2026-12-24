@@ -1,4 +1,4 @@
-"""The instructor's code and the learner's invitation have distinct, short-lived tickets."""
+"""Separate, short-lived tickets for course instructors and workshop learners."""
 from pathlib import Path
 import secrets
 
@@ -8,7 +8,7 @@ from jinja2 import Environment, FileSystemLoader
 
 from lamb import auth, lti_onboarding as onboarding
 from lamb.lti13.protocol import script_page
-from lamb.teams import launch as team_launch, service as teams, workspace, workshop
+from lamb.teams import launch as team_launch, workshop
 
 
 router = APIRouter()
@@ -40,7 +40,7 @@ def _page(status=200, **values):
 
 
 def manage_url(claims, activity):
-    fields = {k: claims[k] for k in ("activity_creator_id", "lti_lms_user_id", "lti_lms_instance",
+    fields = {k: claims[k] for k in ("lti_lms_user_id", "lti_lms_instance",
               "lti_context_id", "lti_launched_at", "lti_resource_link_id") if k in claims}
     return PREFIX + "/manage#" + _ticket("teams.manage", {**fields, "lti_activity_id": activity["id"]})
 
@@ -64,16 +64,14 @@ def start():
 
 
 @router.post("/manage")
-def manage(ticket: str = Form(...), action: str = Form("")):
+def manage(ticket: str = Form(...), before: int | None = Form(None), action: str = Form("")):
     claims = _read(ticket, "teams.manage")
-    return _page(instructor=True, ticket=ticket, **workshop.manage(database(), claims, action))
-
-
-def _participant(db, claims):
-    activity, team_id = workshop.activity_for(db, claims)
-    actor = teams.lms_actor(claims["lti_lms_instance"], claims["lti_lms_user_id"],
-                            claims.get("lti_display_name"), activity_id=activity["id"])
-    return actor, team_id
+    if action == "staff":
+        workshop.activity_for(database(), claims)
+        return team_launch.open_activity_team(database(), claims)
+    if action:
+        raise HTTPException(400, "Class codes have retired")
+    return _page(instructor=True, ticket=ticket, **workshop.manage(database(), claims, before))
 
 
 def launch(ctx, *, instructor):
@@ -85,41 +83,13 @@ def launch(ctx, *, instructor):
               "lti_context_id": ctx.context_id, "lti_display_name": ctx.display_name,
               "lti_launched_at": ctx.launched_at}
     if instructor:
-        return manage(_ticket("teams.manage", claims), "")
-    actor, team_id = _participant(db, claims)
-    with teams.connection(db) as (c, p):
-        joined = c.execute(f"""SELECT 1 FROM {p}team_members WHERE team_id=? AND actor_key=?
-                              AND removed_at IS NULL""", (team_id, actor.key)).fetchone()
-    return _page(instructor=False, ticket=_ticket("teams.study", claims),
-                 course=activity["context_title"], joined=bool(joined))
+        return manage(_ticket("teams.manage", claims), None, "")
+    return _page(instructor=False, ticket=_ticket("teams.study", claims), course=activity["context_title"])
 
 
 @router.post("/open")
 def enter(ticket: str = Form(...), team_code: str = Form("")):
-    try:
-        return _open(ticket, team_code)
-    except HTTPException as error:
-        # A failed form opens in its own tab. Do not echo a code or a ticket into that page.
-        if error.status_code == 429:
-            message = "Too many attempts. Wait 15 minutes, then open the activity again from your LMS."
-        elif error.status_code == 400:
-            message = "This code is unavailable for this activity. Close this tab and check the class code with your teacher."
-        else:
-            message = "Reopen the original activity in your LMS. If access is still unavailable, contact your teacher."
-        return _page(status=error.status_code, problem=message)
-
-
-def _open(ticket, team_code):
-    claims = _read(ticket, "teams.study")
-    db = database()
-    actor, team_id = _participant(db, claims)
     if team_code:
-        team_launch.check_attempts(db, actor)
-        try:
-            teams.join(db, actor, team_code)
-        except HTTPException:
-            team_launch.failed(db, actor, claims["lti_launch_id"])
-            raise
-    session = workspace.open_workspace(db, actor, team_id,
-        until=onboarding.launched_at(claims) + onboarding.ACTIVITY_SESSION_SECONDS)
-    return team_launch.handoff(session)
+        raise HTTPException(400, "Reopen the workshop through the course")
+    claims = _read(ticket, "teams.study")
+    return team_launch.handoff(workshop.open_student(database(), claims))

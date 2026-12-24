@@ -198,8 +198,7 @@ class OrganizationConfigResolver:
         }
 
     def _text_provider(self, provider, available_providers):
-        from lamb.completions.image_models import IMAGE_CONNECTOR
-        if not provider or provider in ("google", IMAGE_CONNECTOR, "bypass"):
+        if not provider or provider in ("google", "banana_img", "bypass"):
             return {}
         if available_providers is not None and provider not in available_providers:
             return {}
@@ -224,19 +223,16 @@ class OrganizationConfigResolver:
         Empty or omitted catalogs are unknown, not an explicit disable. A nonempty
         catalog remains an allowlist. Stored assistant preferences are untouched.
         """
-        from lamb.completions.image_models import IMAGE_CONNECTOR, image_model
+        # A retired image assistant must never fall back to a text model.
+        if requested_provider == "banana_img":
+            from lamb.assistant_model_config import IMAGE_UNAVAILABLE
+            raise ValueError(IMAGE_UNAVAILABLE)
         if model_role is not None:
             from lamb.assistant_model_config import MODEL_ROLES
             if model_role not in MODEL_ROLES:
                 raise ValueError("model_role must be default or fast")
             # A role is resolved afresh using only the owner's saved settings.
             requested_model, requested_provider = None, None
-        if requested_provider == IMAGE_CONNECTOR:
-            if available_providers is not None and IMAGE_CONNECTOR not in available_providers:
-                raise ValueError("Image generation is not enabled on this installation")
-            model = image_model(self.get_provider_config("google"), requested_model)
-            return {"provider": IMAGE_CONNECTOR, "model": model}
-
         def config_for(provider):
             return self._text_provider(provider, available_providers)
 

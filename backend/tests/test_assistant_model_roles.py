@@ -200,3 +200,16 @@ async def test_actual_runner_re_resolves_both_roles_on_every_call(school, monkey
     result = await EvaluatorClient.evaluate_text("Synthetic answer", aid, "Exercise", "system_prompt", key=key)
     assert result["success"] and captured[-1] == ("next", "lowest")
     assert len(captured) == 6
+
+
+def test_teacher_can_choose_a_text_model_for_a_retired_assistant(school):
+    from contextlib import closing
+
+    aid = school.create({"connector": "openai", "llm": "general"}).json()["assistant_id"]
+    retired = {**school.stored(aid), "connector": "banana_img", "llm": "image"}
+    with closing(school.db.get_connection()) as c, c:
+        c.execute(f"UPDATE {school.db.table_prefix}assistants SET api_callback=? WHERE id=?",
+                  (json.dumps(retired), aid))
+    assert school.update(aid, {"connector": "openai", "llm": "next"}).status_code == 200
+    current = school.db.get_assistant_by_id(aid)
+    assert runner.resolve_completion_config(current, school.stored(aid))["llm"] == "next"

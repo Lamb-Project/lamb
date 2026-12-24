@@ -373,7 +373,6 @@ def _get_assistant_capabilities(assistant: dict) -> dict:
     """
     capabilities = {
         "vision": False,  # Default to False for backward compatibility
-        "image_generation": False  # Support for image generation models
     }
 
     # Parse metadata from api_callback
@@ -382,6 +381,7 @@ def _get_assistant_capabilities(assistant: dict) -> dict:
             metadata = json.loads(assistant['api_callback'])
             if metadata.get('capabilities'):
                 capabilities.update(metadata['capabilities'])
+                capabilities.pop('image_generation', None)
         except json.JSONDecodeError:
             # Invalid JSON, keep defaults
             pass

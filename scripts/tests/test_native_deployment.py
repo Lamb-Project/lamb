@@ -45,10 +45,9 @@ class Installation(unittest.TestCase):
         for name in ("open-webui", "backend/lamb/owi_bridge", "backend/utils/pipelines"):
             folder = ROOT / name
             self.assertFalse(any(folder.rglob("*.py")), f"retired code still present in {name}")
-        self.assertIn("archive/0.8-open-webui export-ignore",
-                      (ROOT / ".gitattributes").read_text().splitlines())
+        self.assertFalse((ROOT / "archive/0.8-open-webui").exists())
         ignored = (ROOT / ".dockerignore").read_text().splitlines()
-        for name in ("archive/0.8-open-webui/", "frontend/chat-markdown/node_modules/",
+        for name in ("frontend/chat-markdown/node_modules/",
                      "frontend/svelte-app/static/config.js", "frontend/module-*/static/config.js",
                      "frontend/svelte-app/src/lib/version.js", "frontend/module-*/src/lib/version.js"):
             self.assertIn(name, ignored)

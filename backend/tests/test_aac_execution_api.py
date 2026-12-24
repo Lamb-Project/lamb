@@ -132,15 +132,12 @@ async def test_snapshot_requires_owner_access(store):
 
 
 @pytest.mark.asyncio
-async def test_restore_cannot_reinstate_revoked_image_generation(store, monkeypatch):
-    from lamb.completions import image_access
-
+async def test_restore_cannot_reinstate_image_generation(store):
     path, _, old, _ = store
     old['api_callback'] = '{"connector":"banana_img"}'
-    monkeypatch.setattr(image_access, "creator_allowed", lambda db, owner, org_id: False)
     request = N(json=AsyncMock(return_value={'session_id': 'session_1', 'change_id': 'change_1'}))
     with pytest.raises(HTTPException) as error:
         await api.restore_assistant(7, request, Auth())
-    assert error.value.status_code == 403
+    assert error.value.status_code == 422 and error.value.detail == "Image generation is not available"
     with sqlite3.connect(path) as c:
         assert c.execute("SELECT api_callback FROM T_assistants WHERE id=7").fetchone()[0] == '{}'

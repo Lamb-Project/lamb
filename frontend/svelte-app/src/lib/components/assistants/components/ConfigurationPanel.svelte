@@ -30,7 +30,6 @@
 		attachmentLimit = $bindable(/** @type {number|undefined} */ (undefined)),
 		selectedRagProcessor = $bindable(''),
 		visionEnabled = $bindable(false),
-		imageGenerationEnabled = $bindable(false),
 		RAG_Top_k = $bindable(3),
 		ownedKnowledgeBases = [],
 		sharedKnowledgeBases = [],
@@ -56,9 +55,8 @@
 	});
 
 	let currentModelMetadata = $derived(currentModelsMetadata.find((m) => m.id === selectedLlm) || null);
-	let imageGenerationForced = $derived(currentModelMetadata?.forced_capabilities?.image_generation === true);
 	let showRagOptions = $derived(hasRagOptions(selectedRagProcessor));
-	const unavailableImage = $derived(selectedConnector === 'banana_img' && !connectorsList.includes(selectedConnector));
+	const unavailableImage = $derived(selectedConnector === 'banana_img');
 	const vision = $derived(visionSupport(selectedConnector, currentConnectorMetadata, currentModelMetadata));
 
 	$effect(() => {
@@ -75,7 +73,6 @@
 			const choice = roleChoice(value, $assistantConfigStore);
 			selectedConnector = choice.selectedConnector;
 			selectedLlm = choice.selectedLlm;
-			imageGenerationEnabled = false;
 		}
 		onchange?.();
 	}
@@ -85,15 +82,7 @@
 		if (!availableModels.includes(selectedLlm)) {
 			selectedLlm = availableModels.length > 0 ? availableModels[0] : '';
 		}
-		const connectorSupportsImageGen =
-			currentConnectorMetadata?.capabilities?.image_generation === true;
 		if (vision === 'unavailable' || vision === 'unsupported') visionEnabled = false;
-		if (selectedConnector !== 'banana_img' && !connectorSupportsImageGen && imageGenerationEnabled) {
-			imageGenerationEnabled = false;
-		}
-		if (connectorSupportsImageGen && currentConnectorMetadata?.capabilities?.image_generation) {
-			imageGenerationEnabled = true;
-		}
 		onchange?.();
 	}
 
@@ -164,7 +153,7 @@
 				{#if !selectedConnector}
 					<option value="" disabled>{$_('modelChoice.select')}</option>
 				{:else if unavailableImage}
-					<option disabled value={selectedConnector}>{$_('imageAccess.unavailable')}</option>
+					<option disabled value={selectedConnector}>{$_('assistants.form.vision.imageUnavailable')}</option>
 				{:else if selectedConnector && !connectorsList.includes(selectedConnector)}
 					<option value={selectedConnector}>{selectedConnector} ({$_('modelChoice.saved')})</option>
 				{/if}
@@ -227,7 +216,7 @@
 	{/if}
 
 	{#if unavailableImage}
-		<p role="alert" class="text-sm text-amber-900">{$_('imageAccess.unavailable')}</p>
+		<p role="alert" class="text-sm text-amber-900">{$_('assistants.form.vision.imageUnavailable')}</p>
 	{:else if vision === 'unsupported'}
 		<p class="text-sm text-gray-600" data-testid="vision-unavailable">{$_('assistants.form.vision.unsupported')}</p>
 	{:else if vision !== 'unavailable' || visionEnabled}
@@ -240,39 +229,9 @@
 					<p class="text-xs text-gray-500 mt-1">
 						{#if vision === 'unconfirmed' && visionEnabled}
 							<span data-testid="vision-unconfirmed">{$_('assistants.form.vision.unconfirmed')}</span>
-						{:else if selectedConnector === 'banana_img'}
-							{$_('assistants.form.vision.imageToImageDescription', { default: 'Allow this assistant to accept images as input for image-to-image generation (editing, style transfer, etc.)' })}
 						{:else}
 							{$_('assistants.form.vision.description', { default: 'Allow this assistant to process images alongside text messages' })}
 						{/if}
-					</p>
-				</div>
-			</label>
-		</div>
-	{/if}
-
-	{#if !unavailableImage && (selectedConnector === 'banana_img' || imageGenerationEnabled || currentConnectorMetadata?.capabilities?.image_generation)}
-		<div class="mb-3">
-			<label class="inline-flex items-start {imageGenerationForced ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}">
-				<input type="checkbox" bind:checked={imageGenerationEnabled} onchange={onchange}
-					disabled={imageGenerationForced} class="sr-only peer" />
-				<div class="relative w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-green-300 dark:peer-focus:ring-green-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-green-600 {imageGenerationForced ? 'peer-disabled:opacity-50' : ''} shrink-0 mt-0.5"></div>
-				<div class="ms-3">
-					<span class="text-sm font-medium text-gray-900 dark:text-gray-300 flex items-center gap-2">
-						{$_('assistants.form.imageGeneration.label', { default: 'Enable Image Generation' })}
-						{#if imageGenerationForced}
-							<span class="inline-flex items-center text-xs text-amber-600" title={$_('assistants.form.imageGeneration.requiredForModel', { default: 'This capability is required for the selected model' })}>
-								<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-									<path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"/>
-								</svg>
-							</span>
-						{/if}
-					</span>
-					<p class="text-xs text-gray-500 mt-1">
-						{#if imageGenerationForced}
-							<span class="text-amber-600">{$_('assistants.form.imageGeneration.requiredForModelPrefix', { default: 'Required for this model - ' })}</span>
-						{/if}
-						{$_('assistants.form.imageGeneration.geminiDescription', { default: 'Allow this assistant to generate images using Google Gemini' })}
 					</p>
 				</div>
 			</label>

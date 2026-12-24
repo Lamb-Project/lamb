@@ -88,7 +88,7 @@ export function createSampleAssistant(overrides = {}) {
 			connector: 'openai',
 			llm: 'gpt-4',
 			rag_processor: 'simple_rag',
-			capabilities: { vision: false, image_generation: false }
+			capabilities: { vision: false }
 		}),
 		...overrides
 	};

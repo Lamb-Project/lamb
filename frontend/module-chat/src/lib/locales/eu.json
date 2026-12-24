@@ -1,5 +1,6 @@
 {
 	"courseDashboard": {
+		"openTeam": "Ireki taldea",
 		"loading": "Panela kargatzen…",
 		"error": "Panela ez dago erabilgarri",
 		"summaryError": "Ezin izan da jarduera kargatu. Saiatu berriro edo ireki ikastarotik.",
@@ -118,10 +119,11 @@
 			"legacy": "Aurreko epe honek ez du ordu-eremurik. Utzi bere horretan jatorrizko balioa gordetzeko edo aukeratu ordu berri bat zure ordu-eremuan."
 		},
 		"supervisedAssessment": "Ebaluazio gainbegiratua",
-		"teamWorkshop": "Taldeko RAG tailerra",
+		"teamWorkshop": "AA sortzailearen tailerra",
 		"teamDescription": "Sortu eta probatu laguntzaileak elkarrekin. Kalifikaziorik eta eperik gabe.",
 		"chooseTeam": "Aukeratu talde bat",
-		"teamWarning": "Ikasleek partekatutako lana aldatu edo ezaba dezakete. Aldaketek berehala eragiten diete argitaratutako laguntzaileei. Esperimentuak bereizteko, sortu beste talde bat Creator-en.",
+		"teamWarning": "Jarduera hau irekitzen duten irakasleak taldean sartuko dira. Ikasleek jarduera hau bakarrik erabili ahal izango dute.",
+		"personal": "Nire kontu pertsonala",
 		"yourOrganization": "Zure erakundea",
 		"chooseOrganization": "Aukeratu erakundea",
 		"chooseIntro": "Erakunde batean baino gehiagotan dituzu kontuak. Aukeratu bat jarduera honetarako.",
@@ -190,6 +192,7 @@
     "fileType": "Fitxategi mota hau ezin da erantsi. Erabili irudi bat edo PDF, Word, testu, Markdown, JSON edo CSV fitxategi bat.",
     "imageRejected": "Laguntzaileak ezin izan du irudia irakurri. Hasi beste txat bat irudirik gabe edo eskatu laguntza irakasleari.",
     "noPictures": "Laguntzaile honek ez ditu irudiak irakurtzen.",
+    "imageUnavailable": "Ezin da irudirik sortu",
     "readerBusy": "Dokumentu-irakurgailua lanpetuta dago. Saiatu berriro hemendik pixka batera.",
     "noText": "Ezin izan da testurik irakurri fitxategi honetatik.",
     "tooManyFiles": "Bidali erantsitako fitxategiak gehiago gehitu aurretik.",

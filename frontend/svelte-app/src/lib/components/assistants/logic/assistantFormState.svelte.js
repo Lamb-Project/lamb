@@ -61,7 +61,6 @@ export function createAssistantFormState() {
 
 		// --- Capabilities ---
 		visionEnabled: false,
-		imageGenerationEnabled: false,
 
 		// --- Knowledge Base state ---
 		/** @type {any[]} */
@@ -145,7 +144,6 @@ export function resetFormFieldsToDefaults(form, getAvailableModels) {
 	form.selectedKnowledgeBases = [];
 	form.selectedFilePath = '';
 	form.visionEnabled = false;
-	form.imageGenerationEnabled = false;
 }
 
 /**
@@ -206,7 +204,6 @@ export function populateFormFields(form, data, getAvailableModels, preserveDescr
 		// Vision capability
 		try {
 			form.visionEnabled = metadata?.capabilities?.vision || false;
-			form.imageGenerationEnabled = metadata?.capabilities?.image_generation || false;
 		} catch (e) {
 			console.warn('Failed to parse vision capability from metadata:', e);
 			form.visionEnabled = false;

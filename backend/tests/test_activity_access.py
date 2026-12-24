@@ -45,6 +45,10 @@ def env(tmp_path, monkeypatch):
             c.execute('INSERT INTO T_assistant_shares VALUES (?,?)', (aid, users[1]))
         access.migrate(c.cursor(), 'T_')
         access.migrate(c.cursor(), 'T_')
+        from lamb import lms_schema, lms_identity
+        lms_schema.migrate(c.cursor(), 'T_')
+        lms_identity.assign(c, 'T_', ORG_A, INSTANCE)
+        lms_identity.assign(c, 'T_', ORG_B, INSTANCE)
     for name in ('get_published_assistants_for_org_user', 'get_lti_activities_by_org', 'get_activity_assistants'):
         setattr(db, name, MethodType(getattr(LambDatabaseManager, name), db))
     db.assistant_has_rubric_for_eval = LambDatabaseManager.assistant_has_rubric_for_eval
@@ -81,22 +85,10 @@ def assessment_token(env, url):
     return reply.json()['token']
 
 
-def bridge(env, activity=1, user=1):
-    env.current['id'] = env.users[user]
-    response = env.client.post(f'/activities/{activity}/open')
-    assert response.status_code == 200, response.text
-    if activity == 2:
-        return assessment_token(env, response.json()['url'])
-    if activity == 3:
-        assert response.headers['cache-control'] == 'no-store'
-        page = urlparse(response.json()['url'])
-        assert page.path.endswith('/llm_access/manage') and not page.query
-        data = {'kind': 'manage', 'ticket': parse_qs(page.fragment)['launch'][0]}
-        reply = env.client.post('/td/start', data=data)
-        assert reply.status_code == 200 and 'no-store' in reply.headers['cache-control']
-        assert env.client.post('/td/start', data=data).status_code == 403
-        return reply.json()['token']
-    return parse_qs(urlparse(response.json()['url']).query)['token'][0]
+def chat_launch(env, user):
+    return lti_router._create_dashboard_jwt(access.activity_by_id(env.db, 1),
+        {"email": f"teacher-{user}@school.example", "display_name": "Teacher"},
+        f"teacher-{user}", lms_instance=INSTANCE)
 
 
 def grant(env, activity=1, user=2):
@@ -110,11 +102,11 @@ def test_shared_assistant_user_owns_activity_but_assistant_owner_does_not(env):
     assert access.validate_assistants(env.db, activity, creator, [11]) == [11]
     assert access.relationship(env.db, activity, creator) == 'owner'
     assert access.relationship(env.db, activity, env.db.get_creator_user_by_id(env.users[0])) == 'catalogue'
-    token = bridge(env)
+    token = chat_launch(env, 1)
     info = env.client.get('/lti/dashboard/info', params={'resource_link_id': 'resource-1', 'token': token})
     assert info.status_code == 200 and info.json()['is_owner'] is True
     env.current['id'] = env.users[0]
-    assert env.client.post('/activities/1/open').status_code == 403
+    assert env.client.post('/activities/1/open').status_code == 404
 
 
 def test_catalogue_is_org_scoped_and_contains_no_setup_or_student_data(env):
@@ -123,7 +115,7 @@ def test_catalogue_is_org_scoped_and_contains_no_setup_or_student_data(env):
     assert len(rows) == 3
     assert all(not r['can_manage'] and r['relationship'] == 'catalogue' for r in rows)
     assert not {'setup_config', 'submissions', 'resource_link_id', 'token'} & rows[0].keys()
-    assert env.client.post('/activities/1/open').status_code == 403
+    assert env.client.post('/activities/1/open').status_code == 404
     env.current['id'] = env.users[4]
     assert env.client.get('/activities').json()['activities'] == []
     assert env.client.post('/activities/1/open').status_code == 404
@@ -131,7 +123,7 @@ def test_catalogue_is_org_scoped_and_contains_no_setup_or_student_data(env):
 
 def test_verified_instructor_can_read_but_not_change_settings(env):
     grant(env)
-    token = bridge(env, user=2)
+    token = chat_launch(env, 2)
     info = env.client.get('/lti/dashboard/info', params={'token': token, 'resource_link_id': 'resource-1'})
     assert info.status_code == 200 and info.json()['is_owner'] is False
     assert info.json()['lms_origin'] == 'moodle.school.example'
@@ -142,14 +134,14 @@ def test_verified_instructor_can_read_but_not_change_settings(env):
     assert env.client.get('/lti/dashboard/chats', params={'token': token, 'resource_link_id': 'resource-1'}).status_code != 403
 
 
-def test_file_evaluation_instructor_keeps_view_but_only_activity_owner_can_edit(env):
+def test_file_evaluation_instructor_keeps_view_but_only_activity_owner_can_edit(env, grading_launch):
     grant(env, activity=2)
-    token = bridge(env, activity=2, user=2)
+    token = grading_launch()
     view = env.client.get('/fe/activities/2/view', headers={'Authorization': 'Bearer ' + token})
     assert view.status_code == 200, view.text
     assert view.json()['activity_info']['is_owner'] is False
     assert env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + token}, json={'description': 'changed'}).status_code == 403
-    owner = bridge(env, activity=2)
+    owner = grading_launch('teacher-1')
     response = env.client.put('/fe/activities/2/setup-config', headers={'Authorization': 'Bearer ' + owner}, json={'evaluator_id': '11', 'description': 'changed'})
     assert response.status_code == 200, response.text
     cfg = json.loads(access.activity_by_id(env.db, 2)['setup_config'])
@@ -158,16 +150,25 @@ def test_file_evaluation_instructor_keeps_view_but_only_activity_owner_can_edit(
     assert env.client.get('/fe/activities/1/view', headers={'Authorization': 'Bearer ' + token}).status_code == 403
 
 
-@pytest.mark.parametrize('change', ['disabled', 'moved', 'archived', 'grant_removed'])
-def test_bridge_rechecks_current_account_and_activity_access(env, change):
+@pytest.mark.parametrize("user", [0, 1, 2, 3, 4])
+def test_creator_catalogue_never_issues_course_sessions(env, user):
+    for aid in (1, 2, 3):
+        grant(env, activity=aid)
+        env.current["id"] = env.users[user]
+        assert env.client.post(f"/activities/{aid}/open").status_code == 404
+    assert all(not row["can_manage"] for row in env.client.get("/activities").json()["activities"])
+
+
+def test_old_creator_dashboard_sessions_do_not_survive_the_upgrade(env):
+    from lamb import auth
     grant(env)
-    token = bridge(env, user=2)
-    with env.db.get_connection() as c:
-        if change == 'disabled': c.execute('UPDATE T_Creator_users SET enabled=0 WHERE id=?', (env.users[2],))
-        if change == 'moved': c.execute('UPDATE T_Creator_users SET organization_id=? WHERE id=?', (ORG_B, env.users[2]))
-        if change == 'archived': c.execute("UPDATE T_lti_activities SET status='archived' WHERE id=1")
-        if change == 'grant_removed': c.execute('DELETE FROM T_activity_instructors')
-    assert env.client.get('/lti/dashboard/info', params={'token': token, 'resource_link_id': 'resource-1'}).status_code == 403
+    for user in (1, 2):
+        claims = auth.decode_token(chat_launch(env, user))
+        token = auth.create_token(dict(claims, activity_creator_id=env.users[user]))
+        for view in ("info", "stats", "students", "chats", "chats/export"):
+            reply = env.client.get("/lti/dashboard/" + view,
+                                   params={"token": token, "resource_link_id": "resource-1"})
+            assert reply.status_code == 403
 
 
 def test_legacy_context_is_unknown_until_verified_and_cannot_be_rebound(env):
@@ -234,22 +235,26 @@ def test_an_lti13_launch_records_the_installation_as_the_lms_names_itself(env):
         c.execute('UPDATE T_lti_activities SET resource_link_id=? WHERE id=1', (rid,))
     with env.db.get_connection() as c:
         c.execute("UPDATE T_lti_activities SET lms_origin='', lms_scope='' WHERE id=1")
+        # An organization that has not met its LMS yet: the first teacher's launch names it.
+        for table in ('lms_instructors', 'lms_students', 'lms_activities', 'lti_creators'):
+            c.execute(f'DELETE FROM T_{table}')
+        c.execute('UPDATE T_organizations SET lms_origin_id=NULL WHERE id=?', (ORG_A,))
     handle = store.instance_handle(reg, 'deployment-1', store.installation_for(store.registration(reg), 'moodle.new.example'))
     activity = access.activity_by_id(env.db, 1)
-    access.record_launch(env.db, activity, {'lti_lms_instance': handle}, instructor=False)
+    access.record_launch(env.db, activity, {'lti_lms_instance': handle, 'lti_lms_user_id': '9'}, instructor=True)
     assert activity['lms_origin'] == 'moodle.new.example'
     assert json.loads(activity['lms_scope']) == ['1.3', 'moodle.new.example']
     # The same installation on LTI 1.1 is the same installation; that it was seen there stays on record.
-    access.record_launch(env.db, activity, {'lti_lms_instance': 'moodle.new.example'}, instructor=False)
+    access.record_launch(env.db, activity, {'lti_lms_instance': 'moodle.new.example', 'lti_lms_user_id': '42'}, instructor=False)
     assert json.loads(activity['lms_scope']) == ['1.1', 'moodle.new.example']
-    access.record_launch(env.db, activity, {'lti_lms_instance': handle}, instructor=False)
+    access.record_launch(env.db, activity, {'lti_lms_instance': handle, 'lti_lms_user_id': '42'}, instructor=False)
     assert json.loads(access.activity_by_id(env.db, 1)['lms_scope']) == ['1.1', 'moodle.new.example']
     # Another installation is refused on either version.
     other = store.save_registration({**registration, 'issuer': 'https://other.example', 'client_id': 'client-2'})
     stranger = store.instance_handle(other, 'deployment-1', store.installation_for(store.registration(other), 'moodle.other.example'))
     for instance in (stranger, 'moodle.other.example'):
         with pytest.raises(HTTPException) as refused:
-            access.record_launch(env.db, activity, {'lti_lms_instance': instance}, instructor=False)
+            access.record_launch(env.db, activity, {'lti_lms_instance': instance, 'lti_lms_user_id': '42'}, instructor=False)
         assert refused.value.status_code == 403
     # A record of a build before #579 (registration and deployment) is read as that registration's installation.
     assert access.scope_instance(env.db, json.dumps(['1.3', reg, 'deployment-1'])) == 'moodle.new.example'
@@ -266,7 +271,6 @@ def test_llm_access_instructor_can_manage_students_but_only_owner_changes_timeta
     from tests.test_token_dealer import FakeProxy
     with env.db.get_connection() as c:
         MigrationRunner(env.db)._migration_33(c.cursor())
-        MigrationRunner(env.db)._migration_57(c.cursor())
     settings = Settings(enabled=True, proxy_url='http://synthetic', proxy_admin_key='test', models=['course-model'])
     store = TokenDealerStore(env.db)
     service = TokenDealerService(store, lambda org: settings, lambda org: FakeProxy())
@@ -276,14 +280,30 @@ def test_llm_access_instructor_can_manage_students_but_only_owner_changes_timeta
     monkeypatch.setattr(wiring, 'ledger', lambda: UsageLedger(tmp_path / 'usage.db'))
     service.configure_activity(ORG_A, 'resource-3', 'Activity owner@example.test', ['course-model'], {'mode': 'always', 'timezone': 'UTC'}, slot_tokens=1000)
     grant(env, activity=3)
-    instructor = bridge(env, activity=3, user=2)
+    from lamb.token_dealer import lti
+    td = store.get_activity_by_resource_link("resource-3")
+
+    def launch(user):
+        page = lti.launch_redirect("", td, True, f"teacher-{user}", "", "Teacher", INSTANCE)
+        url = urlparse(page.headers["location"])
+        assert url.path.endswith('/llm_access/manage') and not url.query
+        data = {'kind': 'manage', 'ticket': parse_qs(url.fragment)['launch'][0]}
+        reply = env.client.post('/td/start', data=data)
+        assert reply.status_code == 200 and 'no-store' in reply.headers['cache-control']
+        assert env.client.post('/td/start', data=data).status_code == 403
+        return reply.json()['token']
+
+    old = lti.make_token({"type": "manage", "activity_id": td["id"], "activity_creator_id": env.users[1],
+                          "lti_activity_id": 3, "lti_resource_link_id": "resource-3"})
+    assert lti.read_token(old, "manage") is None
+    instructor = launch(2)
     page = env.client.post('/td/manage', data={'token': instructor})
     assert page.status_code == 200, page.text
     assert 'Change limits and timetable' not in page.text
     assert 'moodle.school.example' in page.text and 'Databases' in page.text
     assert env.client.post('/td/configure', data={'token': instructor, 'models': 'course-model'}).status_code == 403
     assert env.client.post('/td/override', data={'token': instructor, 'override': 'closed'}).status_code == 403
-    owner = bridge(env, activity=3)
+    owner = launch(1)
     assert 'Change limits and timetable' in env.client.post('/td/manage', data={'token': owner}).text
     assert env.client.post('/td/override', data={'token': owner, 'override': 'closed'}, follow_redirects=False).status_code == 303
 
@@ -367,11 +387,13 @@ def test_first_grading_launch_can_redeem_a_creator_code_without_taking_ownership
 def test_grading_entry_requires_the_original_active_instructor_launch(env, grading_launch):
     from lamb import auth, lti_onboarding
     expired = grading_launch(age=lti_onboarding.ACTIVITY_SESSION_SECONDS + 1)
-    for token in (expired, bridge(env, activity=2)):
-        view = env.client.get('/fe/activities/2/view', headers={'Authorization': 'Bearer ' + token})
-        assert view.status_code == 200 and 'creator_access' not in view.json()['activity_info']
-        assert env.client.post('/lti/grading/creator', data={'token': token}).status_code == 403
+    view = env.client.get('/fe/activities/2/view', headers={'Authorization': 'Bearer ' + expired})
+    assert view.status_code == 200 and 'creator_access' not in view.json()['activity_info']
+    assert env.client.post('/lti/grading/creator', data={'token': expired}).status_code == 403
     claims = auth.decode_token(grading_launch())
+    old = auth.create_token(dict(claims, activity_creator_id=env.users[1]))
+    assert env.client.get('/fe/activities/2/view', headers={'Authorization': 'Bearer ' + old}).status_code == 403
+    assert env.client.post('/lti/grading/creator', data={'token': old}).status_code == 403
     for delta in ({'is_instructor': False}, {'lti_launched_at': None}, {'lti_activity_id': 1},
                   {'lti_resource_link_id': 'resource-1'}, {'lti_type': 'setup'}, {'lti_lms_user_id': ''}):
         invalid = auth.create_token(dict(claims, **delta))

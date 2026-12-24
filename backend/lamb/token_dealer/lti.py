@@ -56,9 +56,7 @@ def read_token(token, kind):
     if not data or data.get('scope') != SCOPE or data.get('type') != kind:
         return None
     if 'activity_creator_id' in data:
-        from lamb import activity_access
-        if not activity_access.valid_creator_token(wiring.store().db, data):
-            return None
+        return None  # Pre-upgrade Creator shortcut
     return data
 
 
