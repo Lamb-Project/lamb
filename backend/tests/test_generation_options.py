@@ -78,6 +78,26 @@ class GenerationOptionsTests(unittest.TestCase):
                 self.assertEqual(len(requests), 2)
 
 
+    def test_one_preview_sends_one_request_when_the_answer_is_lost(self):
+        # The provider may already have charged for the first request.
+        from unittest.mock import patch
+        import openai
+        requests = []
+
+        def lost(request):
+            requests.append(request)
+            return httpx.Response(502)
+
+        transport = httpx.Client(transport=httpx.MockTransport(lost))
+        provider = {"api_key": "test", "base_url": "http://local/v1", "default_model": "gpt-4o"}
+        with patch("lamb.evaluaitor.ai_generator.OrganizationConfigResolver") as resolver, \
+                patch("lamb.evaluaitor.ai_generator.OpenAI", lambda **kw: openai.OpenAI(http_client=transport, **kw)):
+            resolver.return_value.get_provider_config.return_value = provider
+            result = AIRubricGenerator("teacher@example.invalid").generate_rubric("Assess evidence", "en")
+        self.assertFalse(result["success"])
+        self.assertEqual(len(requests), 1)
+
+
 class DescriptionOptionsTests(unittest.IsolatedAsyncioTestCase):
     async def test_description_uses_reasoning_options(self):
         connector = OpenAIConnector.__new__(OpenAIConnector)

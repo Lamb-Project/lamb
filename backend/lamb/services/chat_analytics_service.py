@@ -150,8 +150,15 @@ class ChatAnalyticsService:
                 # A legacy user filter must never expand into the whole transcript set.
                 condition += " AND 0"
             if search_content:
-                condition += " AND c.chat LIKE ?"
-                args += (f"%{search_content}%",)
+                # Search what the reader can see, never file names or contents kept with an imported message.
+                condition += """ AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(c.chat) THEN c.chat END,
+                    '$.history.messages') m WHERE CASE WHEN m.type='object' THEN
+                      CASE json_type(m.value,'$.content')
+                        WHEN 'text' THEN json_extract(m.value,'$.content') LIKE ?
+                        WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(m.value,'$.content') part
+                          WHERE CASE WHEN part.type='object' THEN json_extract(part.value,'$.text') LIKE ? END)
+                      END END)"""
+                args += (f"%{search_content}%",) * 2
             actor = spec.actor if aggregate else "NULL"
             pieces.append(f"""SELECT c.id, {spec.title} AS title, c.created_at, c.updated_at, c.chat,
                                {actor} AS actor, '{name}' AS source FROM {spec.table} WHERE {condition}""")
