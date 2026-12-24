@@ -44,6 +44,8 @@ class FakeDb:
             migrate_lti13(c.cursor(), 'T_')
             onboarding.migrate(c.cursor(), 'T_')
             onboarding.migrate(c.cursor(), 'T_')  # idempotent
+            from lamb import launch_ticket
+            launch_ticket.migrate(c.cursor(), 'T_')
 
     def get_connection(self):
         return sqlite3.connect(self.db_path, timeout=10)

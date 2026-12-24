@@ -37,7 +37,6 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # Existing _migration_N docstrings supply names stored in schema_version.
 # Preserve their first lines, including punctuation, when editing documentation.
 # tests/test_migration_runner.py checks the recorded names and the numbering.
-# Migration 57 belongs to the one-use LLM Access launch (#733).
 LATEST_VERSION = 59
 
 # Numbers another line has applied to real databases; this line must never define them.
@@ -1518,8 +1517,8 @@ class MigrationRunner:
         migrate(cursor, self.db.table_prefix)
 
     def _migration_57(self, cursor):
-        """Exchange short one-use codes for LLM access pages."""
-        from lamb.token_dealer.launch import migrate
+        """Share one-use launch tickets across activity pages."""
+        from lamb.launch_ticket import migrate
         migrate(cursor, self.db.table_prefix)
 
     def _migration_58(self, cursor):

@@ -2,7 +2,7 @@
 
 lamb-0.8: mounted as the llm_access module's router at /lamb/v1/modules/llm_access. Setup happens
 in the module-chat setup app like every activity type; entry is always the LTI launch, which hands
-over a short-lived signed token; these pages never trust form fields for identity.
+over a one-use ticket. Only the server chooses the identity and the activity.
 """
 import os
 import time
@@ -13,7 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from lamb import auth as lamb_auth
+from lamb import auth as lamb_auth, launch_ticket
 from lamb.logging_config import get_logger
 
 from . import schedule as sched
@@ -88,9 +88,13 @@ def expired():
 
 
 def page_url(base, kind, token, *, message=None):
-    from .launch import issue
     claims = read_token(token, kind)
-    code = issue(wiring.store().db, claims, kind, message)
+    if kind not in ("manage", "student") or not claims or claims.get("exp", 0) <= time.time() + 1:
+        raise HTTPException(403, "Reopen the activity from your course.")
+    claims.pop("settings_error", None)
+    if message:
+        claims["settings_error"] = message
+    code = launch_ticket.issue(wiring.store().db, f"llm_access:{kind}", claims["activity_id"], claims)
     return f"{base}{PREFIX}/{kind}#launch={code}"
 
 
@@ -108,12 +112,13 @@ def launch_redirect(public_base, activity, roles_is_instructor, lms_user_id, ema
 
 
 @router.post('/start')
-def start(kind: str = Form(''), ticket: str = Form('')):
+def start(request: Request, kind: str = Form(''), ticket: str = Form('')):
     from lamb.lti13.store import session_active
-    from .launch import consume
 
+    if kind not in ("manage", "student") or request.headers.get("sec-fetch-site") == "cross-site":
+        return expired()
     store = wiring.store()
-    data = consume(store.db, ticket, kind)
+    data = launch_ticket.redeem(store.db, f"llm_access:{kind}", ticket)
     if not data or data.get('type') != kind or data.get('scope') != SCOPE or not session_active(data):
         return expired()
     _linked_activity(store.db, store.get_activity(data['activity_id']))

@@ -51,7 +51,7 @@
   "54": "Aggregate organization service failures without user or request data.",
   "55": "Store ordered Notepad pages in the Creator's organization (#581).",
   "56": "Track rolling per-user and organization Library import limits (#343).",
-  "57": "Exchange short one-use codes for LLM access pages.",
+  "57": "Share one-use launch tickets across activity pages.",
   "58": "Give each organization, instructor, activity and Team member an LMS origin.",
   "59": "Remove retired image provider credentials and Creator grants (#737)."
 }
