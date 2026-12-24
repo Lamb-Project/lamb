@@ -224,6 +224,7 @@ async def configure(request: Request):
         if mode == 'weekly':
             schedule['weekly'] = _weekly_windows(form, a)
         await run_in_threadpool(svc.configure_activity, a['organization_id'], a['resource_link_id'], a['owner_email'], form.getlist('models'), schedule,
+                               requested_interval=_int(form, 'use_interval'),
                                pool_tokens=_int(form, 'pool_tokens'), slot_tokens=_int(form, 'slot_tokens'),
                                total_tokens=_int(form, 'total_tokens'), owner_name=a['owner_name'],
                                context_id=a['context_id'], context_title=a['context_title'], activity_name=a['activity_name'])

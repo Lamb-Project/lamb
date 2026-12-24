@@ -289,7 +289,7 @@ class TokenDealerService:
     # ── activities ─────────────────────────────────────────────────────
     def configure_activity(self, organization_id, resource_link_id, owner_email, models, schedule,
                            pool_tokens=None, slot_tokens=None, total_tokens=None, owner_name=None,
-                           context_id=None, context_title=None, activity_name=None):
+                           context_id=None, context_title=None, activity_name=None, requested_interval=None):
         """Create the activity, or update it if this LTI resource link already has one. Returns
         (activity_id, warnings)."""
         settings = self.settings_for(organization_id)
@@ -299,13 +299,17 @@ class TokenDealerService:
         bad = [m for m in models if m not in settings.models]
         if not models or bad:
             raise SettingsError(f'models must be chosen from {settings.models}')
-        schedule = sched.validate(schedule, settings.slot_minutes)
-        # Keep the interval this activity was configured with. A later
-        # organization default takes effect when the teacher saves again.
-        saved_schedule = {**schedule, 'slot_minutes': settings.slot_minutes}
         existing = self.store.get_activity_by_resource_link(resource_link_id)
         if existing and existing['organization_id'] != organization_id:
             raise SettingsError('this LTI link belongs to another organization')
+        # A timetable edit must not change the rate of an existing allowance.
+        minutes = (existing or {}).get('slot_minutes') or settings.slot_minutes
+        if requested_interval is not None:
+            if requested_interval != settings.slot_minutes:
+                raise SettingsError('The organization interval changed. Reload the activity and check it again.')
+            minutes = requested_interval
+        schedule = sched.validate(schedule, minutes)
+        saved_schedule = {**schedule, 'slot_minutes': minutes}
         committed = pool_tokens or 0
         if existing and total_tokens and not pool_tokens:
             committed = total_tokens * len(self.store.list_keys(activity_id=existing['id']))
@@ -328,7 +332,7 @@ class TokenDealerService:
         else:
             activity_id = existing['id']
             client.update_team(existing['proxy_team_id'], models=models, max_budget=tokens_to_units(pool_tokens))
-            interval_changed = slot_tokens and existing.get('slot_minutes') != settings.slot_minutes
+            interval_changed = slot_tokens and existing.get('slot_minutes') != minutes
             changed = bool(interval_changed or (existing['slot_tokens'], existing['total_tokens'], existing['models'])
                            != (slot_tokens, total_tokens, models))
             self.store.update_activity(activity_id, sync_key_policy=changed,

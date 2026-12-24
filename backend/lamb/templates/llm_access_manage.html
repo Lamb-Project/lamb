@@ -67,16 +67,17 @@
     </section>
     <details>
         <summary>Change limits and timetable</summary>
-        {% if next_minutes != slot_minutes %}
-        <p role="status">This activity still uses {{ slot_minutes }}-minute slots.
-            Saving will switch it to the organization's current {{ next_minutes }}-minute slots. Check your timetable first.</p>
-        {% endif %}
         <form method="POST" action="configure">
+            {% if next_minutes != slot_minutes %}
+            <label><input type="checkbox" name="use_interval" value="{{ next_minutes }}">
+                Change the allowance interval from {{ slot_minutes }} to {{ next_minutes }} minutes
+                (the current organization default). Check the times below before changing it.</label>
+            {% endif %}
             <input type="hidden" name="token" value="{{ token }}">
             <div>Models: {% for m in models %}<label><input type="checkbox" name="models" value="{{ m }}" {% if m in a.models %}checked{% endif %}> {{ m }}</label>{% endfor %}</div>
             <label><input type="radio" name="mode" value="always" required {% if not a.invalid_controls and a.schedule.mode != 'weekly' %}checked{% endif %}> Open all the time</label>
             <label><input type="radio" name="mode" value="weekly" {% if a.schedule.mode == 'weekly' %}checked{% endif %}> Open during weekly windows</label>
-            <p>Choose the days for each window and enter times in {{ next_minutes }}-minute steps. Use the course time zone below.</p>
+            <p>Choose the days for each window and enter times in {{ slot_minutes }}-minute steps. Use the course time zone below.</p>
             {% set existing = a.schedule.weekly or [] %}
             {% for w in (existing or [{}]) + [{}] %}
             {% set suffix = '_' ~ loop.index0 if loop.index0 else '' %}
@@ -85,8 +86,8 @@
             <fieldset>
                 <legend>Window {{ loop.index }}</legend>
                 <div>
-                    <label>Start <input type="time" name="start{{ suffix }}" min="00:00" step="{{ next_minutes * 60 }}" value="{{ w.start or ('' if extra else '15:00') }}"></label>
-                    <label>End <input type="time" name="end{{ suffix }}" min="00:00" step="{{ next_minutes * 60 }}" value="{{ w.end or ('' if extra else '17:00') }}"></label>
+                    <label>Start <input type="time" name="start{{ suffix }}" min="00:00" step="{{ slot_minutes * 60 if next_minutes == slot_minutes else 60 }}" value="{{ w.start or ('' if extra else '15:00') }}"></label>
+                    <label>End <input type="time" name="end{{ suffix }}" min="00:00" step="{{ slot_minutes * 60 if next_minutes == slot_minutes else 60 }}" value="{{ w.end or ('' if extra else '17:00') }}"></label>
                 </div>
                 <div>{% for i, d in days %}<label><input type="checkbox" name="days{{ suffix }}" value="{{ i }}" {% if i in (w.days or []) %}checked{% endif %}> {{ d }}</label>{% endfor %}</div>
                 {% if not extra and existing|length > 1 %}
@@ -102,7 +103,7 @@
             </div>
             <div>
                 <label>Pool <input type="number" name="pool_tokens" min="1" value="{{ a.pool_tokens or '' }}"></label>
-                <label>Per student, {{ next_minutes }} min <input type="number" name="slot_tokens" min="1" value="{{ a.slot_tokens or '' }}"></label>
+                <label>Per student, per interval <input type="number" name="slot_tokens" min="1" value="{{ a.slot_tokens or '' }}"></label>
                 <label>Per student, total <input type="number" name="total_tokens" min="1" value="{{ a.total_tokens or '' }}"></label>
             </div>
             <p class="hint">Changes apply when the gateway confirms them. Policy of this organization: {{ policy }}.</p>
