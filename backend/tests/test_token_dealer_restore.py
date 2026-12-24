@@ -7,7 +7,7 @@ from lamb.token_dealer.settings import SettingsError
 from lamb.token_dealer.store import KeyChanged
 from tests.test_token_dealer import store, svc  # noqa: F401
 from tests.test_token_dealer_interval import lab  # noqa: F401
-from tests.test_token_dealer_lti import configure, env, PREFIX  # noqa: F401
+from tests.test_token_dealer_lti import management_return, configure, env, PREFIX  # noqa: F401
 
 
 def _launch(env):
@@ -28,7 +28,7 @@ def test_teacher_restores_access_then_student_requests_a_new_key(env, block_firs
     client = env.client
 
     def action(name):
-        return client.post(PREFIX + '/student-action', data={**manage, 'action': name})
+        return management_return(client, '/student-action', {**manage, 'action': name})
 
     if block_first:
         assert action('block').status_code == 200
@@ -39,7 +39,7 @@ def test_teacher_restores_access_then_student_requests_a_new_key(env, block_firs
     details = client.post(PREFIX + '/students', data={'token': manage['token']}).text
     assert 'Sample learner' in details and 'Restore access' in details
     assert 'name="action" value="unblock"' not in details and 'name="action" value="revoke"' not in details
-    page = client.get(PREFIX + '/student', params={'token': issue['token']}).text
+    page = client.post(PREFIX + '/student', data={'token': issue['token']}).text
     assert 'revoked' in page and 'restore access' in page and '<dd>500 tokens</dd>' in page
     assert 'Get my key' not in page and 'Replace my key' not in page and 'Connect a tool' not in page
     for form in (issue, {**issue, 'rotate': '1', 'current_key': manage['key_id']}):
@@ -53,7 +53,7 @@ def test_teacher_restores_access_then_student_requests_a_new_key(env, block_firs
     assert env.store.get_current_key(aid, 'learner') is None
     assert env.store.get_key(manage['key_id'])['status'] == 'revoked'
     assert 'unblock_key' not in env.proxy.names() and env.proxy.n == 1
-    page = client.get(PREFIX + '/student', params={'token': issue['token']}).text
+    page = client.post(PREFIX + '/student', data={'token': issue['token']}).text
     assert 'Get my key' in page and '<dd>500 tokens</dd>' in page and 'Replace my key' not in page
     assert 'accept the notice' in client.post(PREFIX + '/issue', data={'token': issue['token']}).text
     issued = client.post(PREFIX + '/issue', data=issue).text
@@ -125,7 +125,7 @@ def test_no_fresh_key_offered_when_restored_but_out_of_tokens(env):
     env.proxy.spend_by_key['hash-1'] = .007
     for action in ('revoke', 'restore'):
         assert env.client.post(PREFIX + '/student-action', data={**manage, 'action': action}).status_code == 200
-    page = env.client.get(PREFIX + '/student', params={'token': issue['token']}).text
+    page = env.client.post(PREFIX + '/student', data={'token': issue['token']}).text
     assert 'used the total' in page and 'Get my key' not in page
     assert 'used the total' in env.client.post(PREFIX + '/issue', data=issue).text
     assert env.store.get_current_key(aid, 'learner') is None and env.proxy.n == 1

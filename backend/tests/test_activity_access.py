@@ -285,20 +285,26 @@ def test_llm_access_instructor_can_manage_students_but_only_owner_changes_timeta
 
     def launch(user):
         page = lti.launch_redirect("", td, True, f"teacher-{user}", "", "Teacher", INSTANCE)
-        return parse_qs(urlparse(page.headers["location"]).query)["token"][0]
+        url = urlparse(page.headers["location"])
+        assert url.path.endswith('/llm_access/manage') and not url.query
+        data = {'kind': 'manage', 'ticket': parse_qs(url.fragment)['launch'][0]}
+        reply = env.client.post('/td/start', data=data)
+        assert reply.status_code == 200 and 'no-store' in reply.headers['cache-control']
+        assert env.client.post('/td/start', data=data).status_code == 403
+        return reply.json()['token']
 
     old = lti.make_token({"type": "manage", "activity_id": td["id"], "activity_creator_id": env.users[1],
                           "lti_activity_id": 3, "lti_resource_link_id": "resource-3"})
     assert lti.read_token(old, "manage") is None
     instructor = launch(2)
-    page = env.client.get('/td/manage', params={'token': instructor})
+    page = env.client.post('/td/manage', data={'token': instructor})
     assert page.status_code == 200, page.text
     assert 'Change limits and timetable' not in page.text
     assert 'moodle.school.example' in page.text and 'Databases' in page.text
     assert env.client.post('/td/configure', data={'token': instructor, 'models': 'course-model'}).status_code == 403
     assert env.client.post('/td/override', data={'token': instructor, 'override': 'closed'}).status_code == 403
     owner = launch(1)
-    assert 'Change limits and timetable' in env.client.get('/td/manage', params={'token': owner}).text
+    assert 'Change limits and timetable' in env.client.post('/td/manage', data={'token': owner}).text
     assert env.client.post('/td/override', data={'token': owner, 'override': 'closed'}, follow_redirects=False).status_code == 303
 
 

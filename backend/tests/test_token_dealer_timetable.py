@@ -5,7 +5,7 @@ import pytest
 
 from lamb.token_dealer import lti
 from lamb.token_dealer import schedule as sched
-from tests.test_token_dealer_lti import configure, env, PREFIX
+from tests.test_token_dealer_lti import management_return, configure, env, PREFIX
 
 
 def instant(value):
@@ -73,7 +73,7 @@ def test_teacher_can_add_edit_and_remove_windows_without_truncating_the_schedule
     def windows():
         return env.store.get_activity(a['id'])['schedule']['weekly']
 
-    page = env.client.post(path, data={**first, **other})
+    page = management_return(env.client, '/configure', {**first, **other})
     assert page.status_code == 200 and 'name="start_1"' in page.text and 'name="remove_1"' in page.text
     assert len(windows()) == 2 and windows()[1]['days'] == [3]
     env.client.post(path, data={**first, 'end':'11:10'})  # older editor
@@ -82,8 +82,8 @@ def test_teacher_can_add_edit_and_remove_windows_without_truncating_the_schedule
     assert windows()[1] == {'days':[3,4], 'start':'16:00', 'end':'17:30'}
     before = windows()
     for failure in [{'days':['bad']}, {'days_1':[]}, {'end_1':''}, {'start_1':'16:13'}]:
-        response = env.client.post(path, data={**first, **other, **failure}, follow_redirects=False)
-        assert response.status_code == 303 and 'error=' in response.headers['location']
+        page = management_return(env.client, '/configure', {**first, **other, **failure})
+        assert page.status_code == 200 and 'role="alert"' in page.text
         assert windows() == before
     env.client.post(path, data={**first, **other, 'remove_1':'1'})
     assert windows() == [{'days':[0,2], 'start':'09:00', 'end':'11:00'}]

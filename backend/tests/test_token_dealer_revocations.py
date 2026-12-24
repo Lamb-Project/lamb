@@ -8,7 +8,7 @@ from lamb.token_dealer.proxy_client import ProxyError, ProxyUnavailable
 from lamb.token_dealer.settings import SettingsError
 from lamb.token_dealer.worker import Worker
 from tests.test_token_dealer import store, svc, log  # noqa: F401
-from tests.test_token_dealer_lti import env, configure, PREFIX  # noqa: F401
+from tests.test_token_dealer_lti import management_return, env, configure, PREFIX  # noqa: F401
 
 
 def _course(svc):
@@ -101,11 +101,11 @@ def test_outage_is_visible_and_cannot_be_cancelled_by_an_old_form(env,monkeypatc
         raise ProxyUnavailable('offline')
     monkeypatch.setattr(env.proxy,'block_key',unavailable)
     form={'token':teacher,'key_id':key['id'],'action':'revoke'}
-    response=env.client.post(PREFIX+'/student-action', data=form)
+    response=management_return(env.client, '/student-action', form)
     assert 'gateway may still accept' in response.text
     page=env.client.post(PREFIX+'/students',data={'token':teacher}).text
     assert 'Revocation pending' in page and 'value="unblock"' not in page
-    page=env.client.get(PREFIX+'/student', params={'token':student}).text
+    page=env.client.post(PREFIX+'/student', data={'token':student}).text
     assert 'requested removal' in page and 'Replace my key' not in page
     assert env.client.post(PREFIX+'/student-action',data={**form,'action':'unblock'}).status_code==409
     assert env.client.post(PREFIX+'/student-action',data={**form,'action':'restore'}).status_code==409

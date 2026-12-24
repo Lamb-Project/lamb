@@ -10,7 +10,7 @@ from lamb.token_dealer.proxy_client import ProxyUnavailable
 from lamb.token_dealer.store import TokenDealerStore
 from lamb.token_dealer.worker import Worker
 from tests.test_token_dealer import SETTINGS, store, svc
-from tests.test_token_dealer_lti import configure, env, PREFIX
+from tests.test_token_dealer_lti import management_return, configure, env, PREFIX
 
 
 def worker_for(service):
@@ -111,13 +111,13 @@ def test_pending_policy_is_visible_in_both_roles_and_disappears_after_recovery(e
     teacher = lti.make_token({'type':'manage', 'activity_id':aid, 'lms_user_id':'teacher-1'})
     env.client.post(PREFIX + '/issue', data={'token':student, 'accept':lti.NOTICE_VERSION})
     env.proxy.fail.add('update_key')
-    page = env.client.post(PREFIX + '/configure', data={
+    page = management_return(env.client, '/configure', {
         'token':teacher, 'models':'course-model', 'mode':'always', 'timezone':'Europe/Madrid',
         'pool_tokens':'50000', 'slot_tokens':'1500'
     })
     assert 'Saved in LAMB' in page.text and 'Awaiting gateway update' in page.text
-    assert 'key may be paused' in env.client.get(PREFIX + '/student', params={'token':student}).text
+    assert 'key may be paused' in env.client.post(PREFIX + '/student', data={'token':student}).text
     env.proxy.fail.clear()
     assert not worker_for(wiring.service()).reconcile()['errors']
-    assert 'Awaiting gateway update' not in env.client.get(PREFIX + '/manage', params={'token':teacher}).text
-    assert 'key may be paused' not in env.client.get(PREFIX + '/student', params={'token':student}).text
+    assert 'Awaiting gateway update' not in env.client.post(PREFIX + '/manage', data={'token':teacher}).text
+    assert 'key may be paused' not in env.client.post(PREFIX + '/student', data={'token':student}).text

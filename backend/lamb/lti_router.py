@@ -681,7 +681,8 @@ async def lti_configure_activity(request: Request):
         module_redirect = module.configured_redirect(public_base, activity, lms_user_id, lms_email,
             lms_instance=data.get('lti_lms_instance', ''))
         if module_redirect:
-            return JSONResponse({"status": "success", "redirect_url": module_redirect})
+            return JSONResponse({"status": "success", "redirect_url": module_redirect},
+                                headers={"Cache-Control": "no-store"})
         if at == "file_evaluation":
             fe_lang = str(payload.get("language", "en")).lower()
             if fe_lang not in ("en", "es", "ca", "eu"):
@@ -694,7 +695,7 @@ async def lti_configure_activity(request: Request):
         return JSONResponse({
             "status": "success",
             "redirect_url": redirect_url,
-        })
+        }, headers={"Cache-Control": "no-store"})
 
     except HTTPException:
         raise
