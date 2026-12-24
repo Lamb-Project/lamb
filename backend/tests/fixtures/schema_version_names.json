@@ -53,5 +53,6 @@
   "56": "Track rolling per-user and organization Library import limits (#343).",
   "57": "Share one-use launch tickets across activity pages.",
   "58": "Give each organization, instructor, activity and Team member an LMS origin.",
-  "59": "Remove retired image provider credentials and Creator grants (#737)."
+  "59": "Remove retired image provider credentials and Creator grants (#737).",
+  "61": "Remove retired image generation assistants (#737)."
 }
