@@ -1,6 +1,6 @@
 # Creator input validation
 
-This checkout registers **312 operations** at **246 paths**. FastAPI declares request bodies for 100 operations. The review accounts for 45 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
+This checkout registers **311 operations** at **245 paths**. FastAPI declares request bodies for 101 operations. The review accounts for 44 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
 
 Use the operation row to find its handler. Plain field names are query parameters unless marked as path or header inputs. A question mark means the field may be omitted. An equals sign introduces the declared default. The body model table below expands JSON model names. The table excludes response models, authentication credentials and example data.
 
@@ -30,12 +30,12 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Creator test chat](#creator-test-chat) (4)
 - [Delegated support](#delegated-support) (5)
 - [Knowledge bases](#knowledge-bases) (22)
-- [LEGATUS conversations](#legatus-conversations) (15)
+- [LEGATUS conversations](#legatus-conversations) (14)
 - [LEGATUS documents and notebook](#legatus-documents-and-notebook) (6)
 - [LEGATUS execution and recovery](#legatus-execution-and-recovery) (5)
 - [LEGATUS fresh conversation](#legatus-fresh-conversation) (2)
 - [LTI onboarding and Creator codes](#lti-onboarding-and-creator-codes) (8)
-- [Learning activities](#learning-activities) (2)
+- [Learning activities](#learning-activities) (1)
 - [Learning scenarios](#learning-scenarios) (9)
 - [Libraries](#libraries) (19)
 - [Moodle](#moodle) (16)
@@ -47,7 +47,7 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Publication quotas](#publication-quotas) (4)
 - [Rubrics](#rubrics) (15)
 - [Saved chats](#saved-chats) (5)
-- [Teams](#teams) (15)
+- [Teams](#teams) (16)
 - [Transcription](#transcription) (2)
 - [Body models](#body-models)
 
@@ -59,20 +59,20 @@ Resolve the current account and organization on the server. Require the document
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE admin/users/{user_id}` | `path user_id string` | [`delete_user_admin`](../backend/creator_interface/main.py#L1762) |
+| `DELETE admin/users/{user_id}` | `path user_id string` | [`delete_user_admin`](../backend/creator_interface/main.py#L1777) |
 | `DELETE files/delete/{path}` | `path path string` | [`delete_file`](../backend/creator_interface/main.py#L1449) |
 | `GET admin/users/list` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`role? admin / user or null`<br>`user_type? creator / end_user or null`<br>`enabled? boolean or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`auth_provider? non_lti / lti_creator or null`<br>`sort_by? name / email / created_at / organization / id = "id"`<br>`sort_order? asc / desc = "asc"` | [`paged_admin_users`](../backend/creator_interface/main.py#L622)<br>`require_system_admin` |
-| `GET admin/users/{user_id}/dependencies` | `path user_id string` | [`check_user_dependencies_admin`](../backend/creator_interface/main.py#L1853)<br>`check_user_dependencies` |
+| `GET admin/users/{user_id}/dependencies` | `path user_id string` | [`check_user_dependencies_admin`](../backend/creator_interface/main.py#L1868)<br>`check_user_dependencies` |
 | `GET config/ingestion` | No declared inputs | [`get_ingestion_config`](../backend/creator_interface/main.py#L178) |
 | `GET files/list` | No declared inputs | [`list_user_files`](../backend/creator_interface/main.py#L1374) |
-| `GET lamb/assistant-sharing/check-permission` | No declared inputs | [`check_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2176)<br>`check_sharing_permission`, `require_share_permission` |
-| `GET lamb/assistant-sharing/organization-users` | No declared inputs | [`get_organization_users_endpoint`](../backend/creator_interface/main.py#L2250)<br>`check_sharing_permission` |
-| `GET lamb/assistant-sharing/shared-with-me` | No declared inputs | [`get_shared_assistants`](../backend/creator_interface/main.py#L2105) |
-| `GET lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer` | [`get_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2313) |
+| `GET lamb/assistant-sharing/check-permission` | No declared inputs | [`check_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2191)<br>`check_sharing_permission`, `require_share_permission` |
+| `GET lamb/assistant-sharing/organization-users` | No declared inputs | [`get_organization_users_endpoint`](../backend/creator_interface/main.py#L2265)<br>`check_sharing_permission` |
+| `GET lamb/assistant-sharing/shared-with-me` | No declared inputs | [`get_shared_assistants`](../backend/creator_interface/main.py#L2120) |
+| `GET lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer` | [`get_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2328) |
 | `GET me` | No declared inputs | [`get_current_profile`](../backend/creator_interface/main.py#L554) |
-| `GET news/{lang}` | `path lang string` | [`get_news`](../backend/creator_interface/main.py#L2010) |
-| `GET user/current` | No declared inputs | [`get_current_user`](../backend/creator_interface/main.py#L1923) |
-| `GET user/profile` | No declared inputs | [`get_own_profile`](../backend/creator_interface/main.py#L1968) |
+| `GET news/{lang}` | `path lang string` | [`get_news`](../backend/creator_interface/main.py#L2025) |
+| `GET user/current` | No declared inputs | [`get_current_user`](../backend/creator_interface/main.py#L1938) |
+| `GET user/profile` | No declared inputs | [`get_own_profile`](../backend/creator_interface/main.py#L1983) |
 | `GET users` | No declared inputs | [`list_users`](../backend/creator_interface/main.py#L651) |
 | `POST admin/users/create` | Form `email string`, `name string`, `password string`, `role? string = "user"`, `organization_id? integer`, `user_type? string = "creator"` | [`create_user_admin`](../backend/creator_interface/main.py#L884) |
 | `POST admin/users/disable-bulk` | JSON user_ids array. Normalize and deduplicate positive IDs, then remove the actor.<br>The operation refuses a selection that contains only the administrator. | [`disable_users_bulk`](../backend/creator_interface/main.py#L1202)<br>`bulk_user_ids` |
@@ -85,10 +85,10 @@ Resolve the current account and organization on the server. Require the document
 | `PUT admin/users/update-role-by-email` | JSON `EmailRoleUpdate` | [`update_user_role_by_email`](../backend/creator_interface/main.py#L1499) |
 | `PUT admin/users/{user_id}/disable` | `path user_id integer`<br>No body | [`disable_user`](../backend/creator_interface/main.py#L1047) |
 | `PUT admin/users/{user_id}/enable` | `path user_id integer`<br>No body | [`enable_user`](../backend/creator_interface/main.py#L1130) |
-| `PUT admin/users/{user_id}/status` | `path user_id string`<br>JSON enabled must be boolean. | [`update_user_status_admin`](../backend/creator_interface/main.py#L1657)<br>`read_object` |
-| `PUT admin/users/{user_id}/update-role` | `path user_id string`<br>JSON role must be admin or user. | [`update_user_role_admin`](../backend/creator_interface/main.py#L1578)<br>`positive_id`, `read_object` |
-| `PUT lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer`<br>JSON `UpdateSharesRequest` | [`update_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2389)<br>`check_sharing_permission` |
-| `PUT lamb/assistant-sharing/user-permission/{user_id}` | `path user_id integer`<br>`can_share boolean`<br>No body | [`update_user_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2502) |
+| `PUT admin/users/{user_id}/status` | `path user_id string`<br>JSON enabled must be boolean. | [`update_user_status_admin`](../backend/creator_interface/main.py#L1672)<br>`read_object` |
+| `PUT admin/users/{user_id}/update-role` | `path user_id string`<br>JSON role must be admin or user. | [`update_user_role_admin`](../backend/creator_interface/main.py#L1579)<br>`positive_id`, `read_object` |
+| `PUT lamb/assistant-sharing/shares/{assistant_id}` | `path assistant_id integer`<br>JSON `UpdateSharesRequest` | [`update_assistant_shares_endpoint`](../backend/creator_interface/main.py#L2404)<br>`check_sharing_permission` |
+| `PUT lamb/assistant-sharing/user-permission/{user_id}` | `path user_id integer`<br>`can_share boolean`<br>No body | [`update_user_sharing_permission_endpoint`](../backend/creator_interface/main.py#L2517) |
 
 ## Analytics and reports
 
@@ -230,21 +230,20 @@ Validate the selected skill, language and context, then check session ownership.
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE aac/sessions/{session_id}` | `path session_id string` | [`delete_session`](../backend/lamb/aac/router.py#L341) |
-| `GET aac/admin-reminders` | No declared inputs | [`get_admin_reminders`](../backend/lamb/aac/router.py#L251) |
+| `DELETE aac/sessions/{session_id}` | `path session_id string` | [`delete_session`](../backend/lamb/aac/router.py#L335) |
 | `GET aac/files/validate` | `reference string` | [`validate_file`](../backend/lamb/aac/router.py#L79) |
-| `GET aac/policy` | `language? string = "en"` | [`get_agent_policy`](../backend/lamb/aac/router.py#L257) |
-| `GET aac/results/{result_id}` | `path result_id string`<br>`path? string = ""`<br>`offset? integer = 0` | [`read_tool_result`](../backend/lamb/aac/router.py#L282) |
-| `GET aac/sessions/{session_id}` | `path session_id string`<br>`diagnostics? boolean = false` | [`get_session`](../backend/lamb/aac/router.py#L304) |
-| `GET aac/sessions` | No declared inputs | [`list_sessions`](../backend/lamb/aac/router.py#L297) |
-| `GET aac/skills` | No declared inputs | [`get_available_skills`](../backend/lamb/aac/router.py#L270) |
+| `GET aac/policy` | `language? string = "en"` | [`get_agent_policy`](../backend/lamb/aac/router.py#L251) |
+| `GET aac/results/{result_id}` | `path result_id string`<br>`path? string = ""`<br>`offset? integer = 0` | [`read_tool_result`](../backend/lamb/aac/router.py#L276) |
+| `GET aac/sessions/{session_id}` | `path session_id string`<br>`diagnostics? boolean = false` | [`get_session`](../backend/lamb/aac/router.py#L298) |
+| `GET aac/sessions` | No declared inputs | [`list_sessions`](../backend/lamb/aac/router.py#L291) |
+| `GET aac/skills` | No declared inputs | [`get_available_skills`](../backend/lamb/aac/router.py#L264) |
 | `POST aac/files` | Multipart `file string binary`, `moodle_transfer_id? string uuid4 or null`<br>Check the selected conversation or workspace and the upload policy. A file reference is distinct from a request to import it. | [`attach_file`](../backend/lamb/aac/router.py#L52) |
-| `POST aac/sessions/{session_id}/frontend/{action_id}/claim` | `path session_id string`<br>`path action_id string`<br>JSON channel matching the pending frontend action. | [`frontend_claim`](../backend/lamb/aac/router.py#L397)<br>`read_object` |
-| `POST aac/sessions/{session_id}/frontend/{action_id}` | `path session_id string`<br>`path action_id string`<br>JSON channel and status. Status must be opened, current, blocked or failed. Optional reason, route, resource, id and tab are bounded. | [`frontend_ack`](../backend/lamb/aac/router.py#L407)<br>`read_object`, `text_fields` |
-| `POST aac/sessions/{session_id}/message/stream` | `path session_id string`<br>Streaming uses the same message and approval fields with an optional frontend_channel. | [`send_message_stream`](../backend/lamb/aac/router.py#L428)<br>`_read_user_message` |
-| `POST aac/sessions/{session_id}/message` | `path session_id string`<br>JSON with a nonempty message. Optional ui_language and approval with action_id and decision (approve, reject or edit). | [`send_message`](../backend/lamb/aac/router.py#L421)<br>`_read_user_message` |
+| `POST aac/sessions/{session_id}/frontend/{action_id}/claim` | `path session_id string`<br>`path action_id string`<br>JSON channel matching the pending frontend action. | [`frontend_claim`](../backend/lamb/aac/router.py#L391)<br>`read_object` |
+| `POST aac/sessions/{session_id}/frontend/{action_id}` | `path session_id string`<br>`path action_id string`<br>JSON channel and status. Status must be opened, current, blocked or failed. Optional reason, route, resource, id and tab are bounded. | [`frontend_ack`](../backend/lamb/aac/router.py#L401)<br>`read_object`, `text_fields` |
+| `POST aac/sessions/{session_id}/message/stream` | `path session_id string`<br>Streaming uses the same message and approval fields with an optional frontend_channel. | [`send_message_stream`](../backend/lamb/aac/router.py#L422)<br>`_read_user_message` |
+| `POST aac/sessions/{session_id}/message` | `path session_id string`<br>JSON with a nonempty message. Optional ui_language and approval with action_id and decision (approve, reject or edit). | [`send_message`](../backend/lamb/aac/router.py#L415)<br>`_read_user_message` |
 | `POST aac/sessions` | Optional JSON. assistant_id, skill, context, ui_language, learning_scenario_id, chart_id and moodle_onboarding control startup. | [`create_session`](../backend/lamb/aac/router.py#L92)<br>`_validate_skill_selection`, `invalid`, `normalize_context`, `read_object`, `validate_ui_language` |
-| `PUT aac/sessions/{session_id}/title` | `path session_id string`<br>JSON with a nonblank title. At most 200 characters are kept. | [`rename_session`](../backend/lamb/aac/router.py#L353)<br>`invalid`, `read_object`, `text_fields` |
+| `PUT aac/sessions/{session_id}/title` | `path session_id string`<br>JSON with a nonblank title. At most 200 characters are kept. | [`rename_session`](../backend/lamb/aac/router.py#L347)<br>`invalid`, `read_object`, `text_fields` |
 
 ## LEGATUS documents and notebook
 
@@ -295,13 +294,13 @@ Validate each selected registration and the target organization. Do not remove t
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
 | `GET admin/lti-access` | No declared inputs | [`get_lms_whitelist`](../backend/creator_interface/lti_onboarding_router.py#L29)<br>`require_system_admin` |
-| `GET admin/org-admin/settings/creator-codes` | `org? string or null` | [`list_creator_codes`](../backend/creator_interface/lti_onboarding_router.py#L113) |
-| `GET admin/org-admin/settings/lti-access` | `org? string or null` | [`get_organization_lock`](../backend/creator_interface/lti_onboarding_router.py#L60) |
-| `POST admin/org-admin/settings/creator-codes` | `org? string or null`<br>JSON `NewCreatorCode` | [`create_creator_code`](../backend/creator_interface/lti_onboarding_router.py#L127) |
+| `GET admin/org-admin/settings/creator-codes` | `org? string or null` | [`list_creator_codes`](../backend/creator_interface/lti_onboarding_router.py#L116) |
+| `GET admin/org-admin/settings/lti-access` | `org? string or null` | [`get_organization_lock`](../backend/creator_interface/lti_onboarding_router.py#L61) |
+| `POST admin/org-admin/settings/creator-codes` | `org? string or null`<br>JSON `NewCreatorCode` | [`create_creator_code`](../backend/creator_interface/lti_onboarding_router.py#L130) |
 | `PUT admin/lti-access` | JSON `LmsWhitelist` | [`set_lms_whitelist`](../backend/creator_interface/lti_onboarding_router.py#L35)<br>`require_system_admin`, `validate_global` |
-| `PUT admin/org-admin/settings/creator-codes/page-text` | `org? string or null`<br>JSON `OnboardingPageText` | [`update_onboarding_page_text`](../backend/creator_interface/lti_onboarding_router.py#L138) |
-| `PUT admin/org-admin/settings/creator-codes/{code_id}` | `path code_id integer`<br>`org? string or null`<br>JSON `CreatorCodeState` | [`update_creator_code`](../backend/creator_interface/lti_onboarding_router.py#L149) |
-| `PUT admin/org-admin/settings/lti-access` | `org? string or null`<br>JSON `OrganizationLock` | [`set_organization_lock`](../backend/creator_interface/lti_onboarding_router.py#L67)<br>`validate_instances` |
+| `PUT admin/org-admin/settings/creator-codes/page-text` | `org? string or null`<br>JSON `OnboardingPageText` | [`update_onboarding_page_text`](../backend/creator_interface/lti_onboarding_router.py#L141) |
+| `PUT admin/org-admin/settings/creator-codes/{code_id}` | `path code_id integer`<br>`org? string or null`<br>JSON `CreatorCodeState` | [`update_creator_code`](../backend/creator_interface/lti_onboarding_router.py#L152) |
+| `PUT admin/org-admin/settings/lti-access` | `org? string or null`<br>JSON `OrganizationLock` | [`set_organization_lock`](../backend/creator_interface/lti_onboarding_router.py#L68)<br>`validate_instances` |
 
 ## Learning activities
 
@@ -311,8 +310,7 @@ Resolve the activity and current teaching relationship. Opening an activity does
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `GET activities` | No declared inputs | [`list_activities`](../backend/creator_interface/activities_router.py#L15) |
-| `POST activities/{activity_id}/open` | `path activity_id integer`<br>No body | [`open_activity`](../backend/creator_interface/activities_router.py#L29)<br>`require_owner` |
+| `GET activities` | No declared inputs | [`list_activities`](../backend/creator_interface/activities_router.py#L12) |
 
 ## Learning scenarios
 
@@ -581,12 +579,12 @@ The administrator directory returns Team names, counts, display names and roles 
 | --- | --- | --- |
 | `DELETE teams/session` | No declared inputs | [`leave_team`](../backend/creator_interface/teams_router.py#L109)<br>`require_workspace` |
 | `DELETE teams/{team_id}/invitation` | `path team_id integer` | [`withdraw_invitation`](../backend/creator_interface/teams_router.py#L124) |
-| `DELETE teams/{team_id}/members/{member_id}` | `path team_id integer`<br>`path member_id integer` | [`remove_member`](../backend/creator_interface/teams_router.py#L129) |
+| `DELETE teams/{team_id}/members/{member_id}` | `path team_id integer`<br>`path member_id integer` | [`remove_member`](../backend/creator_interface/teams_router.py#L134) |
 | `GET admin/org-admin/settings/teams` | `org? string or null` | [`settings`](../backend/creator_interface/teams_router.py#L46) |
 | `GET admin/org-admin/teams/{team_id}/members` | `path team_id integer >= 1 < 9223372036854775808`<br>`org? string or null`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 < 9223372036854775808 = 0` | [`organization_team_members`](../backend/creator_interface/teams_router.py#L76) |
 | `GET admin/org-admin/teams` | `org? string or null`<br>`search? string length <= 100 or null`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 < 9223372036854775808 = 0` | [`organization_teams`](../backend/creator_interface/teams_router.py#L69) |
 | `GET teams/session` | No declared inputs | [`team_session`](../backend/creator_interface/teams_router.py#L104)<br>`require_workspace` |
-| `GET teams/{team_id}/history` | `path team_id integer`<br>`before? integer >= 1 or null` | [`changes`](../backend/creator_interface/teams_router.py#L134) |
+| `GET teams/{team_id}/history` | `path team_id integer`<br>`before? integer >= 1 or null` | [`changes`](../backend/creator_interface/teams_router.py#L139) |
 | `GET teams/{team_id}` | `path team_id integer` | [`team_members`](../backend/creator_interface/teams_router.py#L114) |
 | `GET teams` | No declared inputs | [`my_teams`](../backend/creator_interface/teams_router.py#L84) |
 | `POST teams/join` | JSON `JoinCode` | [`join_team`](../backend/creator_interface/teams_router.py#L94) |
@@ -594,6 +592,7 @@ The administrator directory returns Team names, counts, display names and roles 
 | `POST teams/{team_id}/session` | `path team_id integer`<br>No body | [`enter_team`](../backend/creator_interface/teams_router.py#L99) |
 | `POST teams` | JSON `NewTeam` | [`create_team`](../backend/creator_interface/teams_router.py#L89) |
 | `PUT admin/org-admin/settings/teams` | `org? string or null`<br>JSON `Creation` | [`set_creation`](../backend/creator_interface/teams_router.py#L51) |
+| `PUT teams/{team_id}/members/{member_id}/co-owner` | `path team_id integer`<br>`path member_id integer`<br>JSON `Creation` | [`set_co_owner`](../backend/creator_interface/teams_router.py#L129) |
 
 ## Transcription
 
