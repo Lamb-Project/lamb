@@ -313,6 +313,8 @@ async def lti_launch(request: Request):
         logger.info(f"Instructor setup flow for {resource_link_id}")
         # Who the instructor is: the LMS user and the installation, never the email
         # (15 November 2026), and the same person on LTI 1.1 and LTI 1.3 (#579).
+        from lamb import lms_identity
+        lms_identity.enter(db_manager, lms_instance, lms_user_id)
         creator_users = manager.identify_instructor(lms_user_id=lms_user_id, lms_instance=lms_instance)
 
         if not creator_users:

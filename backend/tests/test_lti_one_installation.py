@@ -218,9 +218,6 @@ def test_a_teacher_is_the_same_person_on_both_versions(lms):
 
 def test_an_account_from_the_organizations_creator_tool_is_found_on_lti13(lms):
     legacy = lms.db.create_lti_creator_user(ORG_A, '42', 'lti_creator_alpha_42@lamb-lti.local', 'Ana')
-    # An older account belongs to nobody until the organization's LMS is known (#579 found it by number alone).
-    assert 'Creator code' in lms.on13('91', teacher=True).text
-    lti_access.save_settings(lms.db, ORG_A, {'locked_instances': [SCHOOL]})
     setup = lms.on13('91', teacher=True)
     assert setup.status_code == 303
     assert lti_router.lamb_auth.decode_token(setup.headers['location'].split('token=')[1])['lti_creator_user_ids'] == [legacy]

@@ -1,14 +1,13 @@
 """After an upgrade the first LTI entry into an organization sets its LMS, and it stays set."""
 import sqlite3
-from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from lamb import activity_access, lms_identity, lms_schema, lti_access, lti_creator_router
-from lamb.lti_activity_manager import LtiActivityManager
-from tests.test_lti_onboarding import FakeDb, ORG_A, ORG_B
+from lamb import activity_access, lms_identity, lms_schema, lti_access, lti_creator_router, lti_router
+from lamb.lti13.store import Store
+from tests.test_lti_onboarding import FakeDb, ORG_A, ORG_B, client, launch, manager  # noqa: F401
 from tests.test_lti_security import CREATOR_URL, STRONG, signed
 
 NORTH, SOUTH = "north.example", "south.example"
@@ -24,7 +23,8 @@ def db(tmp_path):
         c.execute("INSERT INTO T_organization_roles (organization_id,user_id,role) VALUES (?,?,'admin')",
                   (ORG_A, people["ana"]))
         c.execute("""CREATE TABLE T_lti_activities (id INTEGER PRIMARY KEY, resource_link_id TEXT UNIQUE,
-                     organization_id INTEGER, owner_email TEXT, activity_type TEXT, setup_config TEXT)""")
+                     organization_id INTEGER, owner_email TEXT, activity_type TEXT, setup_config TEXT,
+                     status TEXT DEFAULT 'active', context_id TEXT, context_title TEXT)""")
         activity_access.migrate(c.cursor(), "T_")
         for aid, origin in ((57, ""), (58, "https://" + NORTH)):
             c.execute("""INSERT INTO T_lti_activities (id,resource_link_id,organization_id,owner_email,activity_type,lms_origin)
@@ -77,7 +77,7 @@ def test_it_stays_set(db):
     assert not lti_access.organization_allowed(db, ORG_A, SOUTH)
 
 
-def test_a_teacher_may_come_back_through_the_creator_link_or_a_new_activity(db, monkeypatch):
+def test_a_teacher_may_come_back_through_the_creator_link(db, monkeypatch):
     monkeypatch.setattr(lti_creator_router, "db_manager", db)
     monkeypatch.setattr(db, "get_organization_by_lti_consumer_key", lambda key: dict(
         db.get_organization_by_id(ORG_A), lti_creator={"oauth_consumer_secret": STRONG}), raising=False)
@@ -86,13 +86,19 @@ def test_a_teacher_may_come_back_through_the_creator_link_or_a_new_activity(db, 
     answer = TestClient(app).post("/v1/lti_creator/launch", follow_redirects=False, data=signed(
         CREATOR_URL, STRONG, roles="Instructor", user_id="1", tool_consumer_instance_guid=NORTH))
     assert answer.status_code == 303 and lms_of(db) == NORTH
-    accounts = LtiActivityManager.identify_instructor(SimpleNamespace(db_manager=db), lms_user_id="1", lms_instance=SOUTH)
-    assert [account["id"] for account in accounts] == [db.people["elsewhere"]] and lms_of(db, ORG_B) == SOUTH
+    assert lms_of(db, ORG_B) == NORTH  # user 1 has an account there too, and one LMS may serve several organizations
 
 
-def test_a_suspended_organization_is_not_entered(db):
-    with db.get_connection() as c:
-        c.execute("UPDATE T_organizations SET status='suspended' WHERE id=?", (ORG_A,))
+def test_a_teacher_may_come_back_through_a_new_activity(db, client, monkeypatch):
+    monkeypatch.setattr(lti_router, "Store", lambda: Store(db))
+    answer = launch(client, resource_link_id="new", user_id="2", tool_consumer_instance_guid=NORTH)
+    assert answer.status_code == 303 and "/setup?token=" in answer.headers["location"]
+    assert lms_of(db) == NORTH and lms_of(db, ORG_B) is None
+
+
+def test_a_suspended_organization_is_not_entered(db, monkeypatch):
+    suspended = dict(db.get_organization_by_id(ORG_A), status="suspended")
+    monkeypatch.setattr(db, "get_organization_by_id", lambda org: suspended)
     lms_identity.enter(db, NORTH, "2")
     assert lms_of(db) is None
 

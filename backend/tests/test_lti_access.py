@@ -287,7 +287,7 @@ def lti_session(instance, user='teacher-1'):
 def test_an_organization_admin_locks_to_the_lms_they_came_from_and_cannot_lock_themselves_out(db, manager, settings):
     client, context, path = settings.client, settings.context, settings.path
     # A password session has no LMS to offer, and nothing has launched yet.
-    assert client.get(path).json() == {'locked_instances': [], 'pending': False, 'my_instance': '', 'seen_instances': [], 'can_type': False,
+    assert client.get(path).json() == {'locked_instances': [], 'my_instance': '', 'seen_instances': [], 'can_type': False,
                                        'whitelist_enabled': False, 'allowed_instances': []}
     assert client.put(path, json={'locked_instances': [A]}).status_code == 400  # not typed by an organization admin
     context.token_payload = lti_session(A)

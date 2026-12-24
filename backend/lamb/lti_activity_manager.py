@@ -136,7 +136,6 @@ class LtiActivityManager:
         """
         from lamb import lms_identity, lti_access
         from lamb.lti13.store import installation_of
-        lms_identity.enter(self.db_manager, lms_instance, lms_user_id)
         accounts = lms_identity.accounts(self.db_manager, installation_of(lms_instance, self.db_manager), lms_user_id)
         return [account for account in accounts if lti_access.organization_allowed(
             self.db_manager, account["organization_id"], lms_instance)]

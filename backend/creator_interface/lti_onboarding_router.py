@@ -73,7 +73,7 @@ async def set_organization_lock(request: Request, body: OrganizationLock, org: O
         wanted = lti_access.validate_instances(body.locked_instances)
         view = _lock_view(organization, auth)
         if view['locked_instances'] and not wanted:
-            raise ValueError('The organization's LMS cannot be removed.')
+            raise ValueError('The LMS of this organization cannot be removed.')
         known = view['locked_instances'] + view['seen_instances'] + [view['my_instance']]
         if not auth.is_system_admin and any(v not in known for v in wanted):
             raise ValueError('Choose the LMS you opened LAMB from, or one already used with this organization.')

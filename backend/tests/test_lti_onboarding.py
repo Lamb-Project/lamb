@@ -596,19 +596,18 @@ def password_account(db, organization, email, role='user'):
                          (organization, email, 'With Password', 'creator', None, 'password', role)).lastrowid
 
 
-def test_only_confirmed_lti_creators_are_offered_from_their_assigned_origin(db, manager):
+def test_an_older_lti_creator_is_found_by_the_first_entry_and_no_password_account_is(db, manager):
     # An administrator of the system organization and a creator of Alpha, both with the address the LMS sends.
     password_account(db, SYSTEM, 'teacher@school.example', role='admin')
     linked = password_account(db, ORG_A, 'linked@alpha.example')
     with db.get_connection() as c:
         # A link made earlier by signing in during a launch: it grants nothing any more.
         c.execute('INSERT INTO T_lti_identity_links (lms_user_id, lms_email, creator_user_id) VALUES (?,?,?)', ('teacher-1', 'teacher@school.example', linked))
-        # An older LTI Creator needs an administrator to confirm its origin.
+        # An older LTI Creator, from before organizations had an LMS.
         older = c.execute("INSERT INTO T_Creator_users (organization_id,user_email,user_name,user_type,lti_user_id,auth_provider,enabled,role) VALUES (?,?,?,?,?,?,1,'user')",
                           (ORG_B, 'lti_creator_beta_teacher-1@lamb-lti.local', 'Ana of the older tool', 'creator', 'teacher-1', 'lti_creator')).lastrowid
-    from lamb import lti_access
-    assert manager.identify_instructor(lms_user_id='teacher-1', lms_instance=INSTANCE) == []
-    lti_access.save_settings(db, ORG_B, {"locked_instances": [INSTANCE]})
+    from lamb import lms_identity
+    lms_identity.enter(db, INSTANCE, 'teacher-1')
     identified = manager.identify_instructor(lms_user_id='teacher-1', lms_instance=INSTANCE)
     assert [(a['id'], a['organization_id']) for a in identified] == [(older, ORG_B)]
     offered = onboarding.creator_access(db, manager, launch_claims())
@@ -696,11 +695,10 @@ def test_the_same_user_id_from_another_lms_is_another_person(db, manager):
     assert manager.identify_instructor(lms_user_id='teacher-1', lms_instance=elsewhere) == []
 
 
-def test_an_account_of_the_lti_creator_tool_is_bound_to_an_instance_once_a_code_links_it(db, manager):
+def test_an_account_of_the_lti_creator_tool_keeps_its_account_when_a_code_links_it(db, manager):
     with db.get_connection() as c:
         older = c.execute("INSERT INTO T_Creator_users (organization_id,user_email,user_name,user_type,lti_user_id,auth_provider,enabled,role) VALUES (?,?,?,?,?,?,1,'user')",
                           (ORG_A, 'lti_creator_alpha_teacher-1@lamb-lti.local', 'Ana of the older tool', 'creator', 'teacher-1', 'lti_creator')).lastrowid
-    assert manager.identify_instructor(lms_user_id='teacher-1', lms_instance='anywhere') == []
     linked = onboarding.redeem(db, manager, ticket(), onboarding.create_code(db, ORG_A)['code'])
     assert linked.ok and linked.creator_user['id'] == older
     assert manager.identify_instructor(lms_user_id='teacher-1', lms_instance='anywhere') == []
