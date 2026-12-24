@@ -35,8 +35,9 @@
 		if (!d) return '';
 		return new Intl.DateTimeFormat($locale || 'en', {
 			dateStyle: 'long',
-			timeStyle: 'short'
-		}).format(d);
+			timeStyle: 'short',
+			timeZone: activityView?.activity_info?.timezone
+		}).format(d) + ' ' + (activityView?.activity_info?.timezone || '');
 	}
 
 	/** @param {number | null | undefined} ts Unix seconds */

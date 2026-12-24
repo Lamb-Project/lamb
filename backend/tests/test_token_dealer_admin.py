@@ -12,6 +12,16 @@ CONNECTED = {'token_dealer': {'proxy_url': 'http://proxy:4000', 'proxy_admin_key
                               'public_url': 'https://llm.x/v1', 'models': ['course-model']}}
 
 
+def test_org_admin_can_set_zero_student_access_margin():
+    assert settings_view(CONNECTED, False, env={})['margin_minutes'] == 15
+    for minutes in (0, 7, 15, 60):
+        saved = apply_update(CONNECTED, {'margin_minutes': minutes}, False, env={})
+        assert settings_view(saved, False, env={})['margin_minutes'] == minutes
+    for bad in (-1, False, 1.5, None, '0', 1441):
+        with pytest.raises(SettingsError):
+            apply_update(CONNECTED, {'margin_minutes': bad}, False, env={})
+
+
 def test_org_admin_sees_policy_but_not_the_proxy_connection():
     view = settings_view(CONNECTED, is_system_admin=False, env={})
     assert view['proxy_configured'] and view['public_url'] == 'https://llm.x/v1'
@@ -44,11 +54,11 @@ def test_org_admin_cannot_touch_the_proxy_connection():
 
 
 def test_org_admin_sets_policy_allowances_and_enables():
-    out = apply_update(CONNECTED, {'enabled': True, 'policy': 'both', 'teacher_allowance_tokens': '500000',
+    out = apply_update(CONNECTED, {'enabled': True, 'teacher_interval_tokens': 100000, 'teacher_allowance_tokens': '500000',
                                    'teacher_allowances': {' Big.Course@X.edu ': 2000000}, 'models': ['course-model', 'course-model'],
-                                   'slot_minutes': 10, 'timezone': 'Europe/Madrid'}, is_system_admin=False, env={})
+                                   'slot_minutes': 10}, is_system_admin=False, env={})
     td = out['token_dealer']
-    assert td['enabled'] and td['policy'] == 'both' and td['teacher_allowance_tokens'] == 500000
+    assert td['enabled'] and td['teacher_interval_tokens'] == 100000 and td['teacher_allowance_tokens'] == 500000
     assert td['teacher_allowances'] == {'big.course@x.edu': 2000000} and td['models'] == ['course-model']
     assert td['proxy_admin_key'] == 'sk-master'          # untouched
     assert CONNECTED['token_dealer'].get('enabled') is None   # input not mutated
@@ -98,6 +108,6 @@ def test_usage_overview_per_teacher(svc, tmp_path):
     rows = usage_overview(service, ledger, 1, SETTINGS)
     assert [t['email'] for t in rows] == ['t@x.edu', 'u@x.edu']
     t = rows[0]
-    assert t['allowance'] == 20000 and t['allocated'] == 7000 and t['used'] == 150 and issued['secret']
+    assert t['allowance'] == 20000 and t['interval_used'] == 0 and t['used'] == 150 and issued['secret']
     assert t['activities'][0]['name'] == 'Lab' and t['activities'][0]['students'] == 1
     assert t['activities'][0]['refused'] == 1 and rows[1]['used'] == 0

@@ -18,7 +18,7 @@ def tokens(aid):
             lti.make_token({'type': 'manage', 'activity_id': aid, 'lms_user_id': 'teacher-1'}))
 
 
-def test_a_changed_school_default_waits_for_the_teacher_save(env):
+def test_changed_default_only_applies_after_the_teacher_explicitly_accepts_it(env):
     env.settings['s'] = replace(env.settings['s'], slot_minutes=5)
     a = configure(env, pool_tokens='50000', slot_tokens='2000')
     assert a['slot_minutes'] == 5
@@ -31,12 +31,19 @@ def test_a_changed_school_default_waits_for_the_teacher_save(env):
     assert [args[7] for name, args, _ in env.proxy.calls if name == 'generate_key'] == ['5m', '5m']
     assert 'this 5-minute slot' in env.client.post(PREFIX + '/student', data={'token': second}).text
     teacher = env.client.post(PREFIX + '/manage', data={'token': manager}).text
-    assert 'still uses 5-minute slots' in teacher and 'step="900"' in teacher
-    response = env.client.post(PREFIX + '/configure', data={
-        'token': manager, 'models': 'course-model', 'mode': 'always', 'timezone': 'Europe/Madrid',
-        'pool_tokens': '50000', 'slot_tokens': '2000'
-    })
-    assert 'still uses' not in response.text
+    assert 'name="use_interval" value="15"' in teacher
+    form = {'token': manager, 'models': 'course-model', 'mode': 'weekly', 'days': ['0'],
+            'start': '16:05', 'end': '16:15', 'timezone': 'Europe/Madrid',
+            'pool_tokens': '50000', 'slot_tokens': '2000'}
+    env.client.post(PREFIX + '/configure', data=form)
+    current = env.store.get_activity(a['id'])
+    assert current['schedule']['weekly'][0]['start'] == '16:05'
+    assert current['slot_minutes'] == 5
+    assert not [cmd for cmd, _, _ in env.proxy.calls if cmd == 'update_key']
+    form.update(start='16:00', use_interval='30')
+    env.client.post(PREFIX + '/configure', data=form)
+    assert env.store.get_activity(a['id'])['slot_minutes'] == 5
+    env.client.post(PREFIX + '/configure', data=dict(form, use_interval='15'))
     assert env.store.get_activity(a['id'])['slot_minutes'] == 15
     updates = [kwargs['budget_limits'] for cmd, _, kwargs in env.proxy.calls if cmd == 'update_key']
     assert updates == [[{'budget_duration': '15m', 'max_budget': 0.002}]] * 2
@@ -44,7 +51,7 @@ def test_a_changed_school_default_waits_for_the_teacher_save(env):
 
 
 def test_a_five_minute_schedule_can_open_in_the_second_half_of_a_ten_minute_block(env):
-    env.settings['s'] = replace(env.settings['s'], slot_minutes=5)
+    env.settings['s'] = replace(env.settings['s'], slot_minutes=5, margin_minutes=0)
     a = configure(env, pool_tokens='50000', slot_tokens='2000')
     _, manager = tokens(a['id'])
     env.client.post(PREFIX + '/configure', data={
@@ -97,7 +104,7 @@ def test_each_school_sees_only_its_current_slot_and_remaining_balance(env, monke
                         ('previous', start - 1, 347), ('current', start, 111)
                     ]], env.store.key_index())
     result = env.client.post(PREFIX + '/student', data={'token': student}).text
-    assert '111 of 2,000' in result and '458 of 5,000' in result
-    assert '1,889 tokens' in result and '4,542 tokens' in result and '49,542 tokens' in result
+    assert '111 of 2,000' not in result and '458 of 5,000' not in result
+    assert '1,889 tokens' in result and '4,542 tokens' not in result and '49,542 tokens' not in result
     teacher = env.client.post(PREFIX + '/manage', data={'token': manager}).text
     assert '>111</td>' in teacher and '>458</td>' in teacher

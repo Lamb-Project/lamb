@@ -139,8 +139,9 @@ def thread(client,target,*,parent=None):
                                    reply_to=target.discussion if parent is not None else None)
     if warned or [(did,root) for did,root,_ in fresh if did==target.discussion] != [(target.discussion,target.root)]:
         raise PermissionError(NO_TARGET)
-    if parent is None:
-        return [Post(**row).model_dump(mode='json') for row in posts.values() if not unavailable(row)]
+    if parent is not None:
+        return list(posts.values())
+    return [Post(**row).model_dump(mode='json') for row in posts.values() if not unavailable(row)]
 
 
 def read_posts(client,course,modules,params,context):

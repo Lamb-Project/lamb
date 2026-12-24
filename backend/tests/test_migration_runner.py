@@ -98,6 +98,7 @@ def test_recorded_migration_names_still_open_a_populated_database(tmp_path):
     names = json.loads((Path(__file__).parent / "fixtures" / "schema_version_names.json").read_text(
         encoding="utf-8"
     ))
+    assert set(names) == {str(number) for number in defined_numbers()}
     db = old_database(tmp_path / 'recorded.db', [])
     runner = MigrationRunner(db)
     with db.get_connection() as connection:

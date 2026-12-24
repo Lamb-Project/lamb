@@ -34,4 +34,4 @@ def inventory(directory):
             count = len(pending(path))
             size = path.stat().st_size if path.exists() else 0
     return {"records": count, "bytes": size, "quota_bytes": MAX_BYTES, "record_limit": MAX_OUTCOMES,
-            "policy": "durable pending outcomes, no automatic expiry or resend"}
+            "policy": "durable pending outcomes, verify twice before any resend"}

@@ -173,6 +173,30 @@ class UsageLedger:
                                   'completion_tokens': r['cpl'], 'tokens': r['p'] + r['cpl']}
                     for r in c.execute(q + ' GROUP BY key_id', args)}
 
+    def teacher_totals(self, org, accounts, start, end):
+        """One snapshot per organization. Replace provisional usage as late requests arrive."""
+        if not accounts:
+            return {}
+        with closing(self._conn()) as c, c:
+            c.execute("BEGIN")
+            spend = {(aid, kid): (total, recent) for aid, kid, total, recent in c.execute(
+                "SELECT activity_id,key_id,SUM(prompt_tokens+completion_tokens),"
+                "SUM(CASE WHEN slot_start>=? AND slot_start<? THEN prompt_tokens+completion_tokens ELSE 0 END) "
+                "FROM usage_slot WHERE organization_id=? GROUP BY activity_id,key_id", (start, end, org))}
+            result = {}
+            for ref, (owner, retired) in accounts.items():
+                total, recent = spend.get(ref, (0, 0))
+                if retired:
+                    row = c.execute("SELECT tokens FROM final_spend WHERE activity_id=? AND key_id=?", ref).fetchone()
+                    pending = max(0, row[0] - total) if row else 0
+                    total += pending
+                    if start <= retired < end:
+                        recent += pending
+                counts = result.setdefault(owner, [0, 0])
+                counts[0] += total
+                counts[1] += recent
+            return result
+
     def organization_usage(self, organization_id, keys):
         """Totals per key and alias, plus spend known only from retiring a key.
 

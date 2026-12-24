@@ -615,7 +615,7 @@
                                                                         <p class="mt-1 text-xs font-semibold text-amber-800">{$_('analytics.incompleteReply')}</p>
                                                                     {/if}
                                                                     {#if message.attachment_count}
-                                                                        <p class="mt-1 text-xs text-gray-600">{$_('analytics.attachedFiles')} ({message.attachment_count})</p>
+                                                                        <p class="mt-1 text-xs text-gray-600">{$_('analytics.attachedFiles')} ({message.attachment_count}) {message.attachment_types?.join(', ') || ''}</p>
                                                                     {/if}
                                                                 </div>
                                                             </div>

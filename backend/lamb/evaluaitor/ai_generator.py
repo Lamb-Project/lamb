@@ -453,7 +453,8 @@ Respond with ONLY the JSON object for the user's request. No markdown, no explan
         return prompt
     
     
-    def _generate_markdown(self, rubric_data: Dict[str, Any]) -> str:
+    @staticmethod
+    def _generate_markdown(rubric_data: Dict[str, Any]) -> str:
         """
         Generate markdown representation of rubric.
         

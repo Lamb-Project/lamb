@@ -17,7 +17,7 @@ from lamb.modules.base import LTIContext
 from tests.test_token_dealer import Db, FakeProxy
 
 SETTINGS = Settings(enabled=True, proxy_url='http://proxy', proxy_admin_key='k', public_url='https://llm.x/v1',
-                    policy='both', teacher_allowance_tokens=100000, models=['course-model'], timezone='Europe/Madrid')
+                    teacher_allowance_tokens=100000, models=['course-model'], timezone='Europe/Madrid')
 LTI_ACTIVITY = {'id': 7, 'resource_link_id': 'rl-9', 'organization_id': 1, 'owner_email': 't@x.edu', 'owner_name': 'Teacher',
                 'context_id': 'c1', 'context_title': 'Databases', 'activity_type': 'llm_access', 'status': 'active'}
 PREFIX = '/lamb/v1/modules/llm_access'
@@ -34,8 +34,10 @@ def env(tmp_path, monkeypatch):
     db.get_lti_activity_by_resource_link = lambda rid: LTI_ACTIVITY if rid == 'rl-9' else None
     db.get_organization_by_id = lambda oid: {'name': 'Test organization'}
     from lamb import activity_access
-    monkeypatch.setattr(activity_access, 'creators_for_payload', lambda db, data:
-        [{'id': 1, 'organization_id': 1, 'user_email': 't@x.edu'}] if data.get('lti_lms_user_id') == 'teacher-1' else [])
+    # This fixture has only gateway tables. test_activity_access exercises
+    # actual role records, link binding and withdrawal through the LMS.
+    monkeypatch.setattr(activity_access, 'current_instructor', lambda db, activity, subject, instance:
+        activity['id'] == 7 and subject in {'teacher-1', 'covering-teacher'})
     store, proxy = TokenDealerStore(db), FakeProxy()
     settings = {'s': SETTINGS}
     monkeypatch.setattr(wiring, 'store', lambda: store)
@@ -93,7 +95,7 @@ def test_setup_creates_the_activity_open_all_the_time_in_the_org_zone(env):
     assert url.startswith('https://lamb.x/lamb/v1/modules/llm_access/manage#launch=')
 
 
-@pytest.mark.parametrize('fields,status', [({'slot_tokens': '2000'}, 400), ({'pool_tokens': 'lots', 'slot_tokens': '1'}, 400)])
+@pytest.mark.parametrize('fields,status', [({'slot_tokens': '0'}, 400), ({'pool_tokens': 'lots', 'slot_tokens': '1'}, 400)])
 def test_setup_errors_reach_the_setup_app_as_400(env, fields, status):
     with pytest.raises(HTTPException) as e:
         configure(env, **fields)
@@ -141,8 +143,13 @@ def test_allowance_follows_the_lms_email_not_the_synthetic_creator_address(env):
     a = configure(env, pool_tokens='50000', slot_tokens='2000', configured_by_email='lti_creator_org_1@lamb-lti.local',
                   lms_email=' Ana.Teacher@X.edu ')
     assert a['owner_email'] == 'ana.teacher@x.edu'
-    b = configure(env, pool_tokens='50000', slot_tokens='2000', lms_email='')
-    assert b['owner_email'] == 't@x.edu'
+    # A later edit, by anybody, keeps the instructor whose allowance pays for the activity.
+    assert configure(env, pool_tokens='50000', slot_tokens='2000', lms_email='')['owner_email'] == 'ana.teacher@x.edu'
+
+
+def test_allowance_uses_the_creator_address_when_the_lms_sends_no_email(env):
+    a = configure(env, pool_tokens='50000', slot_tokens='2000', lms_email='')
+    assert a['owner_email'] == 't@x.edu'
 
 
 def test_student_and_teacher_pages_keep_activity_usage_and_respect_blocks(env):
@@ -156,7 +163,7 @@ def test_student_and_teacher_pages_keep_activity_usage_and_respect_blocks(env):
     env.proxy.spend_by_key[key['proxy_token']] = 0.0015
     response = env.client.post(PREFIX + '/issue', data={**issue, 'rotate': '1', 'current_key': key['id']})
     assert 'sk-secret-2' in response.text
-    assert '1,500 of 5,000' in env.client.post(PREFIX + '/student', data={'token': st}).text
+    assert 'Left in this' in env.client.post(PREFIX + '/student', data={'token': st}).text
     teacher = env.client.post(PREFIX + '/manage', data={'token': mt}).text
     assert '1,500' in teacher and 'Failed' in teacher and 'Refused' not in teacher
     assert 'LMS did not supply a teacher email' in teacher
@@ -170,3 +177,26 @@ def test_student_and_teacher_pages_keep_activity_usage_and_respect_blocks(env):
         response = env.client.post(PREFIX + '/issue', data={**issue, 'rotate': rotate})
         assert 'instructor has blocked' in response.text and 'sk-secret-' not in response.text
     assert env.proxy.n == 2
+
+
+def test_covering_instructor_can_open_and_close_without_changing_the_account(env):
+    activity = configure(env, pool_tokens='50000', slot_tokens='2000')
+    aid = activity['id']
+
+    def enter(role):
+        return lti.make_token({'type': role, 'activity_id': aid, 'lms_user_id': 'covering-teacher'})
+
+    def set_state(token, value):
+        return env.client.post(PREFIX + '/override', data={'token': token, 'override': value},
+                               follow_redirects=False)
+
+    teacher = enter('manage')
+    assert 'Change limits and timetable' in env.client.post(PREFIX + '/manage', data={'token': teacher}).text
+    assert set_state(teacher, 'closed').status_code == 303
+    assert set_state(enter('student'), 'open').status_code == 403
+    assert env.store.get_activity(aid)['override'] == 'closed'
+    assert set_state(teacher, 'open').status_code == 303
+    current = env.store.get_activity(aid)
+    assert current['override'] == 'open'
+    assert current['owner_email'] == activity['owner_email']
+    assert current['slot_tokens'] == 2000

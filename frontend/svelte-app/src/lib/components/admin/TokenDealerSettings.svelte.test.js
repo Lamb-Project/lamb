@@ -19,8 +19,8 @@ afterEach(async () => {
 
 vi.mock('$lib/services/tokenDealerService', () => ({
     getTokenDealerSettings: vi.fn(async () => ({ settings: {
-        enabled: true, policy: 'per_student', models: ['model'], teacher_allowances: {},
-        slot_minutes: 10, timezone: 'UTC'
+        enabled: true, models: ['model'], default_model: 'model', teacher_allowances: {},
+        teacher_interval_tokens: 10000000, teacher_allowance_tokens: 500000000, slot_minutes: 10, timezone: 'UTC'
     }})),
     saveTokenDealerSettings: vi.fn(),
     getTokenDealerUsage: vi.fn(async () => ({ teachers: [{
@@ -38,34 +38,35 @@ it('explains which email counts and describes logged failures without guessing t
     expect(screen.queryByText(/2 refused/)).not.toBeInTheDocument();
 });
 
-it('keeps unsaved limits, notice and policy while changing language and saves only the expected values', async () => {
+it('keeps unsaved limits and notice while changing language and saves only the expected values', async () => {
     const saved = await getTokenDealerSettings(null);
     vi.mocked(saveTokenDealerSettings).mockResolvedValueOnce(saved);
     const { container } = render(TokenDealerSettings);
-    const check = await screen.findByRole('radio', { name: /Shared pool per activity/ });
-    await fireEvent.click(check);
-    await fireEvent.input(screen.getByLabelText(/Default allowance/), { target: { value: '8000' } });
+    await fireEvent.input(await screen.findByLabelText(/Total tokens per teacher/), { target: { value: '8000' } });
     await fireEvent.input(screen.getByLabelText(/How long usage/), { target: { value: 'For the semester.' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Add exception' }));
     await fireEvent.input(screen.getByLabelText('Teacher email'), { target: { value: 'a@example.invalid' } });
     await fireEvent.input(screen.getByLabelText('Tokens'), { target: { value: '2000' } });
     await locale.set('es');
     await tick();
-    expect(screen.getByRole('radio', { name: /Fondo común por actividad/ })).toBeChecked();
+    expect(screen.getByLabelText(/Tokens totales por docente/)).toHaveValue(8000);
     expect(screen.getByLabelText('Correo electrónico del docente')).toHaveValue('a@example.invalid');
     expect(container.querySelector('[name="proxy_admin_key"]')).toBeNull();
+    const margin = screen.getByRole('spinbutton', {name: /Minutos de acceso del alumnado/});
+    expect(margin).toHaveValue(15);
+    await fireEvent.input(margin, { target: { value: '0' } });
     expect(saveTokenDealerSettings).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar la configuración de acceso a los modelos de lenguaje' }));
     expect(saveTokenDealerSettings).toHaveBeenCalledTimes(1);
     expect(saveTokenDealerSettings).toHaveBeenCalledWith({
-        enabled:true, policy:'pool', teacher_allowance_tokens:8000, teacher_allowances:{'a@example.invalid':2000},
-        models:['model'], slot_minutes:10, timezone:'UTC', notice_retention:'For the semester.', notice_contact:'',
+        enabled:true, teacher_interval_tokens:10000000, teacher_allowance_tokens:8000, teacher_allowances:{'a@example.invalid':2000},
+        models:['model'], default_model:'model', slot_minutes:10, margin_minutes:0, notice_retention:'For the semester.', notice_contact:'',
     }, null);
     expect(await screen.findByRole('status')).toHaveTextContent(/Se ha guardado/);
     await locale.set('ca');
     await tick();
     expect(screen.getByRole('status')).toHaveTextContent(/S’ha desat/);
-    expect(screen.getByTestId('existing-activities-note')).toHaveTextContent(/L’activitat existent/);
+    expect(screen.getByTestId('existing-activities-note')).toHaveTextContent(/Les activitats existents \(1\)/);
 });
 
 it('keeps the previous report on refresh failure and explains it in the chosen language', async () => {

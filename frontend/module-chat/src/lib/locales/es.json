@@ -83,6 +83,7 @@
 			"shared": "compartido",
 			"author": "Autoría",
 			"noMatch": "Ningún asistente cumple los filtros actuales. Ajusta los filtros de arriba.",
+			"replaceUnavailable": "Esta actividad usa asistentes que no puedes seleccionar. Si guardas, tu selección los sustituirá.",
 			"options": "Opciones",
 			"groupRange": "Entre 2 y 20 estudiantes",
 			"unsaved": "No se ha guardado",
@@ -109,12 +110,12 @@
 			"llm_access_name": "Acceso a modelos de lenguaje",
 			"llm_access_about": "Cada estudiante recibe una clave personal para usar un modelo del curso en sus herramientas de programación. Tú defines los horarios y los límites de tokens.",
 			"llm_access_title": "Nombre de la actividad que verá el alumnado",
-			"llm_access_pool_tokens": "Tokens compartidos por todo el alumnado de la actividad",
-			"llm_access_slot_tokens": "Tokens por estudiante y franja horaria (10 minutos, salvo que la organización lo haya cambiado)",
-			"llm_access_total_tokens": "Total de tokens por estudiante"
+			"llm_access_pool_tokens": "Actividad completa (0 sin límite)",
+			"llm_access_slot_tokens": "Tokens por estudiante e intervalo (por defecto 100.000)",
+			"llm_access_total_tokens": "Total por estudiante (por defecto 5.000.000)"
 		},
 		"deadlineInfo": {
-			"zone": "Tu zona horaria",
+			"zone": "Zona horaria del sistema",
 			"invalid": "Esta hora local no existe. Elige otra hora.",
 			"legacy": "Esta fecha límite anterior no tiene zona horaria. Déjala sin cambios para conservar el valor original o elige una hora nueva en tu zona horaria."
 		},

@@ -37,6 +37,9 @@ def usage_report(service, ledger, organization_id, settings):
     """Report all recorded use, reserving the teacher allowance view for current commitments."""
     activities, keys, context, rates = service.store.report_catalog(organization_id)
     rows, pending = ledger.organization_usage(organization_id, keys)
+    from datetime import datetime, timezone
+    from .service import teacher_usage
+    owners, balances = teacher_usage(service.store, ledger, organization_id, settings, datetime.now(timezone.utc))
     teachers, courses, models = {}, {}, {}
     for a in activities:
         aid = a['id']
@@ -53,15 +56,14 @@ def usage_report(service, ledger, organization_id, settings):
         course['pending'] += stats['pending']
         label = a['activity_name'] or f'Activity {aid}'
         course['activities'].append(dict(id=aid, name=label, status=a['status'], **stats))
-        if a['status'] != 'active':
+        if a['status'] != 'active' and not stats['used'] and not stats['pending']:
             continue
         students = sum(s in ('active', 'blocked') for s in keys.get(aid, {}).values())
         email = (a.get('owner_email') or '').lower()
-        teacher = teachers.setdefault(email, dict(
+        account = owners.get(aid) or email
+        teacher = teachers.setdefault(account, dict(
             email=email, name=a.get('owner_name') or email, allowance=settings.allowance_for(email),
-            allocated=0, used=0, activities=[]))
-        teacher['allocated'] += a['pool_tokens'] or students * (a['total_tokens'] or 0)
-        teacher['used'] += stats['used']
+            interval_used=balances.get(account, (0, 0))[1], used=balances.get(account, (0, 0))[0], activities=[]))
         teacher['activities'].append(dict(
             id=aid, name=label, course=course['name'], override=a.get('override'),
             pool_tokens=a.get('pool_tokens'), slot_tokens=a.get('slot_tokens'),
@@ -69,5 +71,5 @@ def usage_report(service, ledger, organization_id, settings):
             refused=stats['failed']))
     for course in courses.values():
         course.update(_summary(course.pop('by_model'), course['pending'], rates))
-    return dict(teachers=[teachers[key] for key in sorted(teachers)], slot_minutes=settings.slot_minutes,
+    return dict(teachers=sorted(teachers.values(), key=lambda row: row["email"]), slot_minutes=settings.slot_minutes,
                 courses=list(courses.values()), **_summary(models, sum(pending.values()), rates))

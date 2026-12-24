@@ -51,7 +51,7 @@ def test_key_in_one_place_and_in_no_snippet(env):
         nonces.add(nonce)
 
 
-def test_school_wording_is_escaped_and_versioned_at_issue_and_rotation(env):
+def test_notice_edits_keep_the_original_tick_on_issue_and_rotation(env):
     activity, token = _student(env)
     fields = {'notice_retention': '  Until term end.  ', 'notice_contact': 'Office <staff@example.invalid>'}
     cfg = apply_update({}, fields, False, env={})
@@ -60,20 +60,22 @@ def test_school_wording_is_escaped_and_versioned_at_issue_and_rotation(env):
     school = from_org_config(cfg, {})
     env.settings['s'] = replace(env.settings['s'], notice_retention=school.notice_retention,
                                 notice_contact=school.notice_contact)
-    stale = env.client.post(PREFIX + '/issue', data={'token': token, 'accept': old})
-    assert 'updated it' in stale.text and 'Office &lt;staff@example.invalid&gt;' in stale.text
-    assert env.store.get_current_key(activity['id'], 'student') is None
-    current = env.settings['s'].notice_version
-    assert current != old and f'value="{current}"' in stale.text and 'Until term end.' in stale.text
-    data = {'token': token, 'accept': current}
-    page = env.client.post(PREFIX + '/issue', data=data)
-    assert 'sk-secret-1' in page.text
+    page = env.client.post(PREFIX + '/issue', data={'token': token, 'accept': old})
+    assert 'sk-secret-1' in page.text and 'Office &lt;staff@example.invalid&gt;' in page.text
     key = env.store.get_current_key(activity['id'], 'student')
-    assert key['notice_version'] == current and key['notice_accepted_at']
+    assert key['notice_version'] == old and key['notice_accepted_at']
+    page = env.client.post(PREFIX + '/student', data={'token': token})
+    current = env.settings['s'].notice_version
+    assert current != old and f'value="{current}"' in page.text and 'Until term end.' in page.text
     env.settings['s'] = replace(env.settings['s'], notice_contact='New contact')
-    page = env.client.post(PREFIX + '/issue', data={**data, 'rotate': '1', 'current_key': key['id']})
-    assert 'New contact' in page.text and 'sk-secret-' not in page.text
     assert env.store.get_current_key(activity['id'], 'student') == key
+    data = {'token': token, 'rotate': '1', 'current_key': key['id']}
+    unchecked = env.client.post(PREFIX + '/issue', data=data)
+    assert 'accept the notice' in unchecked.text and 'sk-secret-' not in unchecked.text
+    page = env.client.post(PREFIX + '/issue', data={**data, 'accept': current})
+    assert 'New contact' in page.text and 'sk-secret-2' in page.text
+    replacement = env.store.get_current_key(activity['id'], 'student')
+    assert replacement['id'] != key['id'] and replacement['notice_version'] == current
 
 
 @pytest.mark.parametrize('bad', [{'notice_contact': 'X'*201}, {'notice_retention': 'X'*601},

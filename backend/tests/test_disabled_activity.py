@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 from lamb import activity_access, lti_router
 from lamb.modules.file_evaluation import launch
-from tests.test_activity_access import env
+from tests.test_activity_access import env, grant
 from tests.test_lti_one_installation import SCHOOL, lms
 from tests.test_lti_onboarding import INSTANCE
 
@@ -23,6 +23,7 @@ def disable(db, activity_id):
 
 def test_open_dashboard_stops_at_local_disablement(env):
     activity = activity_access.activity_by_id(env.db, 1)
+    grant(env, 1, 1)
     token = session(activity)
     params = {"token": token, "resource_link_id": "resource-1"}
     assert env.client.get("/lti/dashboard/info", params=params).status_code == 200
@@ -37,6 +38,7 @@ def test_open_dashboard_stops_at_local_disablement(env):
 def test_grading_views_and_an_unopened_launch_stop_together(env):
     from urllib.parse import parse_qs, urlparse
     activity = activity_access.activity_by_id(env.db, 2)
+    grant(env, 2, 1)
     token = session(activity)
     page = urlparse(launch.page_url(env.db, "", 2, token, instructor=True))
     data = {"ticket": parse_qs(page.fragment)["launch"][0], "view": parse_qs(page.query)["view"][0]}

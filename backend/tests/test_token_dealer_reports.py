@@ -50,7 +50,7 @@ def test_same_course_names_across_schools_and_installations(svc):
     assert [a['name'] for a in result['courses'][0]['activities']] == ['Lab 1', 'Lab 2']
     assert result['used'] == 1500 and result['failed'] == 1 and result['ok'] == 5
     assert Decimal(result['estimated_usd']) == Decimal('0.003')
-    assert result['teachers'][0]['used'] == 1000 and result['teachers'][0]['allocated'] == 20000
+    assert result['teachers'][0]['used'] == 1500 and result['teachers'][0]['interval_used'] == 0
     assert result['models'][0]['used'] == 1500
     for private in ('Private learner', 'secret@', 'user-ref', 'prefix', 'proxy-key', 'Lab 6', 'learner1'):
         assert private not in json.dumps(result)

@@ -31,7 +31,7 @@ def school(tmp_path, monkeypatch):
     monkeypatch.setattr(assessment, "ensure_mod_file_eval_student_name_column", Mock())
     monkeypatch.setattr(creator, "_news_refresh_task", None)
     monkeypatch.setattr(creator, "refresh_news_cache_background", AsyncMock())
-    monkeypatch.setattr(storage_lifecycle, "cleanup_loop", lambda root: asyncio.Event().wait())
+    monkeypatch.setattr(storage_lifecycle, "cleanup_loop", lambda root, db: asyncio.Event().wait())
     monkeypatch.setenv("DB_MAINTENANCE_ENABLED", "true")
     monkeypatch.setenv("DB_CHECKPOINT_CRON", "*/30")
     for name in ("DB_OPTIMIZE_HOUR", "DB_OPTIMIZE_MINUTE", "DB_VACUUM_DAY",

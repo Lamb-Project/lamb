@@ -40,6 +40,7 @@ import { apiAxios as axios } from '$lib/services/apiClient';
  * @property {string} content - Message content
  * @property {string} [timestamp] - Message timestamp
  * @property {boolean} [interrupted] - Interrupted answer
+ * @property {string[]} [attachment_types] - Sent file formats
  * @property {number} [attachment_count] - Count of files without filenames
  */
 

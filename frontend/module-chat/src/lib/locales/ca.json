@@ -83,6 +83,7 @@
 			"shared": "compartit",
 			"author": "Autoria",
 			"noMatch": "Cap assistent no compleix els filtres actuals. Ajusta els filtres de dalt.",
+			"replaceUnavailable": "Aquesta activitat fa servir assistents que no pots seleccionar. Si deses, la teva selecció els substituirà.",
 			"options": "Opcions",
 			"groupRange": "Entre 2 i 20 estudiants",
 			"unsaved": "No s’ha desat",
@@ -109,12 +110,12 @@
 			"llm_access_name": "Accés als models de llenguatge",
 			"llm_access_about": "Cada estudiant rep una clau personal per fer servir un model del curs a les seves eines de programació. Tu defineixes els horaris i els límits de tokens.",
 			"llm_access_title": "Nom de l’activitat que veurà l’alumnat",
-			"llm_access_pool_tokens": "Tokens compartits per tot l’alumnat de l’activitat",
-			"llm_access_slot_tokens": "Tokens per estudiant i franja horària (10 minuts, llevat que l’organització ho hagi canviat)",
-			"llm_access_total_tokens": "Total de tokens per estudiant"
+			"llm_access_pool_tokens": "Activitat completa (0 sense límit)",
+			"llm_access_slot_tokens": "Tokens per estudiant i interval (per defecte 100.000)",
+			"llm_access_total_tokens": "Total per estudiant (per defecte 5.000.000)"
 		},
 		"deadlineInfo": {
-			"zone": "El teu fus horari",
+			"zone": "Fus horari del sistema",
 			"invalid": "Aquesta hora local no existeix. Tria una altra hora.",
 			"legacy": "Aquesta data límit antiga no té fus horari. Deixa-la com està per conservar el valor original o tria una hora nova en el teu fus horari."
 		},

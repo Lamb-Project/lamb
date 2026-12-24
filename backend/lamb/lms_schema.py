@@ -126,3 +126,9 @@ def workshop_schema(c, p):
         WHERE activity_id<>0 AND revoked_at IS NULL""")
     c.execute(f"""UPDATE {p}team_members SET removed_at=CAST(strftime('%s','now') AS INTEGER)
         WHERE kind='student' AND removed_at IS NULL""")
+
+
+def instructor_status(c, p):
+    columns = {r[1] for r in c.execute(f"PRAGMA table_info({p}lms_instructors)")}
+    if columns and "active" not in columns:
+        c.execute(f"ALTER TABLE {p}lms_instructors ADD COLUMN active INTEGER NOT NULL DEFAULT 1")

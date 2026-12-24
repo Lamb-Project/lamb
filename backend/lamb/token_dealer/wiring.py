@@ -21,7 +21,10 @@ def db():
 
 def settings_for(org_id):
     org = db().get_organization_by_id(org_id) or {}
-    return from_org_config(org.get('config') or {})
+    from lamb.system_time import zone_name
+    settings = from_org_config(org.get('config') or {})
+    settings.timezone = zone_name(db())
+    return settings
 
 
 def client_for(org_id):

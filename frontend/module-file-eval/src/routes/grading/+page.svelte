@@ -140,7 +140,8 @@
 	function formatDeadlineDisplay(deadline) {
 		const d = parseDeadline(deadline);
 		if (!d) return '';
-		return d.toLocaleDateString($locale || 'en') + ' ' + d.toLocaleTimeString($locale || 'en');
+		const timeZone = data?.activity_info?.timezone;
+		return d.toLocaleString($locale || 'en', { timeZone }) + ' ' + (timeZone || '');
 	}
 
 	/** @param {import('$lib/services/assessment').Deadline} deadline */
@@ -171,7 +172,7 @@
 		editPlacement = data?.setup_config?.assignment_to_evaluator || 'none';
 		originalDeadline = data?.activity_info?.deadline;
 		reviewDeadline = !!data?.activity_info?.deadline_needs_review;
-		const fields = deadlineFields(originalDeadline, reviewDeadline);
+		const fields = deadlineFields(originalDeadline, reviewDeadline, data?.activity_info?.timezone);
 		editDeadlineDate = fields.date;
 		editDeadlineTime = fields.time;
 	}
@@ -189,7 +190,7 @@
 			}
 			let deadline;
 			try {
-				deadline = deadlineUpdate(editDeadlineDate, editDeadlineTime, originalDeadline, reviewDeadline);
+				deadline = deadlineUpdate(editDeadlineDate, editDeadlineTime, originalDeadline, reviewDeadline, data?.activity_info?.timezone);
 			} catch {
 				error = $_('fileEval.interface.invalidTime');
 				return;
@@ -409,12 +410,15 @@
 
 	function reviewSelected() {
 		if (reviewBusy || proposals.length === 0) return;
-		review = proposals;
+		// Snapshot the current page. Reopening must require fresh acknowledgements.
+		review = proposalsOnPage(getPaginatedSubmissions(), selectedIds);
 		proposalDialog.showModal();
 	}
 
+	const awaitingAcknowledgement = $derived(review.some(row => row.proposal.acknowledged_failure === false));
+
 	async function confirmGrades() {
-		if (reviewBusy || review.length === 0) return;
+		if (reviewBusy || !review.length || awaitingAcknowledgement) return;
 		accepting = true;
 		proposalDialog.close();
 		resetMessages();
@@ -499,6 +503,12 @@
 					<strong class="min-w-0 break-words">{row.label} · {row.filename}</strong>
 					<span class="font-semibold">{row.proposal.ai_score}/10</span>
 				</div>
+				{#if row.proposal.acknowledged_failure !== undefined}
+					<label class="mt-2 flex items-center gap-2 text-sm font-medium text-red-800">
+						<input type="checkbox" bind:checked={row.proposal.acknowledged_failure} />
+						{$_('fileEval.grading.confirmFailure', { values: { name: row.label } })}
+					</label>
+				{/if}
 				{#if row.proposal.ai_comment}
 					<p class="mt-2 whitespace-pre-wrap break-words text-sm">{row.proposal.ai_comment}</p>
 				{/if}
@@ -510,7 +520,7 @@
 			{$_('fileEval.grading.cancel')}
 		</button>
 		<button type="button" class="rounded-lg bg-green-700 px-4 py-2 text-white disabled:opacity-50"
-			disabled={reviewBusy || !review.length} onclick={confirmGrades}>
+			disabled={reviewBusy || !review.length || awaitingAcknowledgement} onclick={confirmGrades}>
 			{$_('fileEval.grading.reviewConfirm', { values: { count: review.length } })}
 		</button>
 	</div>
@@ -584,7 +594,7 @@
 				<div class="bg-white rounded-xl shadow-sm border p-6 mb-6">
 					<div class="flex items-center justify-between mb-4">
 						<h2 class="text-lg font-semibold text-gray-900">{$_('fileEval.grading.activityConfig')}</h2>
-						{#if editingConfig && data.activity_info?.is_owner}
+						{#if editingConfig && data.activity_info?.can_manage}
 							<div class="flex gap-2">
 								<button onclick={saveConfig} class="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
 									<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
@@ -594,19 +604,19 @@
 									{$_('fileEval.grading.cancel')}
 								</button>
 							</div>
-						{:else if data.activity_info.is_owner}
+						{:else if data.activity_info.can_manage}
 							<button onclick={startEditConfig} class="rounded-lg bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100">
 								{$_('fileEval.grading.editConfig')}
 							</button>
 						{/if}
 					</div>
 
-					{#if data.activity_info?.deadline_needs_review && data.activity_info?.is_owner}
+					{#if data.activity_info?.deadline_needs_review && data.activity_info?.can_manage}
 						<p role="status" class="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
-							{$_('fileEval.interface.deadlineReview', { values: { zone: Intl.DateTimeFormat().resolvedOptions().timeZone } })}
+							{$_('fileEval.interface.deadlineReview', { values: { zone: data.activity_info.timezone || 'Europe/Madrid' } })}
 						</p>
 					{/if}
-					{#if editingConfig && data.activity_info?.is_owner}
+					{#if editingConfig && data.activity_info?.can_manage}
 						<div class="space-y-4">
 							<div>
 								<label class="block text-sm font-medium text-gray-700 mb-1" for="review-description">{$_('fileEval.grading.description')}</label>
@@ -631,7 +641,7 @@
 									<input id="review-deadlineDate" type="date" class="w-full rounded-lg border border-gray-300 p-2 text-sm" bind:value={editDeadlineDate} />
 								</div>
 								<div class="w-40">
-									<label class="block text-sm font-medium text-gray-700 mb-1" for="review-deadlineTime">{$_('fileEval.grading.deadlineTime')}</label>
+									<label class="block text-sm font-medium text-gray-700 mb-1" for="review-deadlineTime">{$_('fileEval.grading.deadlineTime')} ({data.activity_info.timezone})</label>
 									<input id="review-deadlineTime" type="time" class="w-full rounded-lg border border-gray-300 p-2 text-sm" bind:value={editDeadlineTime} />
 								</div>
 							</div>
@@ -647,7 +657,7 @@
 								<span class="font-medium">{$_('fileEval.grading.assignmentPlacement')}:</span>
 								{$_({system_prompt: 'fileEval.grading.placementSystemPrompt', submission: 'fileEval.grading.placementSubmission', none: 'fileEval.grading.placementNone'}[data.setup_config.assignment_to_evaluator ?? 'none'] || 'fileEval.grading.placementNone')}
 							</p>
-							{#if data.activity_info.deadline_needs_review && !data.activity_info.is_owner}
+							{#if data.activity_info.deadline_needs_review && !data.activity_info.can_manage}
 								<p role="status">{$_('fileEval.interface.deadlineUnknown')}</p>
 							{:else if data.activity_info.deadline != null && data.activity_info.deadline !== '' && !data.activity_info.deadline_needs_review}
 								<p class="flex items-center gap-2">

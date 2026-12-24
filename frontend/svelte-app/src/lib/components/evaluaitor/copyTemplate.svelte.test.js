@@ -62,7 +62,7 @@ it('opens the private copy by the saved outer ID, only once', async () => {
     await start();
     await fireEvent.click(copy());
     await fireEvent.click(copy());
-    expect(request).toHaveBeenCalledTimes(3);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
     expect(request).toHaveBeenLastCalledWith('/rubrics/sample/duplicate', expect.objectContaining({method:'POST'}));
     finish(Response.json(normal));
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/evaluaitor/private-copy?edit=true'));
@@ -76,12 +76,15 @@ it.each([
     {success:true, rubric:{rubric_id:'sample'}},
     {success:true, rubric:{rubric_id:876}}
 ])('reports an unconfirmed copy %# and never opens a missing ID or the source', async receipt => {
-    request.mockResolvedValueOnce(Response.json(receipt));
+    request.mockResolvedValueOnce(Response.json(receipt)).mockResolvedValueOnce(Response.json(receipt));
     await start();
     await fireEvent.click(copy());
     await screen.findByText(en.rubrics.editor.copyUnconfirmed);
     expect(navigate).not.toHaveBeenCalled();
-    expect(request).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledTimes(4);
+    const numbers = request.mock.calls.slice(2).map(([,options]) => options.headers['Idempotency-Key']);
+    expect(numbers[0]).toBeTruthy();
+    expect(numbers[1]).toBe(numbers[0]);
 });
 
 it('does not redirect a teacher who has returned to My Rubrics', async () => {
@@ -90,6 +93,7 @@ it('does not redirect a teacher who has returned to My Rubrics', async () => {
         .mockResolvedValueOnce(reply([]));
     await start();
     await fireEvent.click(copy());
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
     await fireEvent.click(mine());
     await finishLateCopy(finish);
     expect(navigate).not.toHaveBeenCalled();
@@ -100,18 +104,22 @@ it('does not redirect after leaving the rubric page', async () => {
     request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const { unmount } = await start();
     await fireEvent.click(copy());
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
     unmount();
     await finishLateCopy(finish);
     expect(navigate).not.toHaveBeenCalled();
 });
 
 it('keeps the teacher on the gallery after a failed POST without silently making another copy', async () => {
-    request.mockRejectedValueOnce(new Error('Network failed'));
+    request.mockRejectedValue(new Error('Network failed'));
     await start();
     await fireEvent.click(copy());
     await screen.findByText(en.rubrics.editor.copyUnconfirmed);
     expect(navigate).not.toHaveBeenCalled();
-    expect(request).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledTimes(4);
+    const numbers = request.mock.calls.slice(2).map(([,options]) => options.headers['Idempotency-Key']);
+    expect(numbers[0]).toBeTruthy();
+    expect(numbers[1]).toBe(numbers[0]);
 });
 
 it('does not open a late copy in another workspace', async () => {
@@ -119,6 +127,7 @@ it('does not open a late copy in another workspace', async () => {
     request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     await start();
     await fireEvent.click(copy());
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
     token.mockReturnValue('another-workspace');
     await finishLateCopy(finish);
     expect(navigate).not.toHaveBeenCalled();

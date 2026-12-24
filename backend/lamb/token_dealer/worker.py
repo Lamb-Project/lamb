@@ -28,6 +28,7 @@ from functools import cache
 from . import timing
 from .heartbeat import Heartbeat
 from .interval import prior_in_slot
+from .service import teacher_stop, teacher_usage
 from .service import desired_state, discard_retired, finish_revocation, prior_spend, reconcile_key
 
 log = logging.getLogger('lamb.token_dealer.worker')
@@ -87,12 +88,56 @@ class Worker:
                 activity['slot_minutes'] = self.settings_for(activity['organization_id']).slot_minutes
             return activity['slot_minutes'], prior_in_slot(self.store, self.ledger, activity, now)
 
+        settings_for = cache(self.settings_for)
+
+        @cache
+        def balances(org):
+            return teacher_usage(self.store, self.ledger, org, settings_for(org), now)
+
+        @cache
+        def available(org):
+            allowed = set(settings_for(org).models)
+            if self.store.require_lti:
+                # A failed catalogue read is not proof of withdrawal.
+                with _attempt('Read gateway models', out):
+                    return allowed.intersection(client_for(org).list_models())
+            return allowed
+
+        @cache
+        def controls(aid, org, owner, models):
+            settings = settings_for(org)
+            stop = teacher_stop(settings, owner, balances(org), aid)
+            if not settings.enabled:
+                return stop
+            valid = available(org)
+            if any(m not in valid for m in models):
+                fallback = settings.default_model
+                if fallback not in valid:
+                    return 'The organization default model is unavailable.'
+                updated = list(dict.fromkeys(m if m in valid else fallback for m in models))
+                a = self.store.get_activity(aid)
+                if a['models'] != list(models):
+                    return 'The model selection changed.'
+                client_for(org).update_team(a['proxy_team_id'], models=updated)
+                self.store.update_activity(aid, models=updated, expected_models=a['models'], sync_key_policy=True)
+                log.warning('Activity %s switched to the organization default model.', aid)
+                # Re-read pending policies for this batch, including previously idle keys.
+                pending[aid] = self.store.pending_policies(aid)
+            return stop
+
+        pending = {}
         for c in _rows(self.store.reconcile_candidates, out):
             with _attempt('Apply timetable', out):
                 k, a = c['key'], c['activity']
                 if a.get('invalid_controls'):
                     out['errors'] += 1
                     log.warning('Unreadable timetable or policy for activity %s. Keeping access closed.', a['id'])
+                if a['status'] == 'active' and not a.get('invalid_controls'):
+                    a['usage_stop'] = 'Allowance or models unavailable.'
+                    with _attempt('Apply organization controls', out):
+                        a['usage_stop'] = controls(a['id'], a['organization_id'], a['owner_email'], tuple(a['models']))
+                    if a['id'] in pending and k['id'] in pending[a['id']]:
+                        c['policy_revision'] = True
                 used = slot_used = None
                 if k['has_history'] and a['status'] == 'active':
                     if a['total_tokens']:
@@ -212,19 +257,13 @@ def run(worker, args):
         if t >= next_b + 0.2:
             next_r = t
             next_b = next_boundary(t)
-        if t >= next_r:
-            r = dict(opened=0, closed=0, errors=0)
-            with _attempt('Reconcile timetables', r):
-                r.update(worker.reconcile())
-            pulse.completed('reconcile', r['errors'])
-            if r['opened'] or r['closed'] or r['errors']:
-                log.info('reconcile %s', r)
-            next_r = t + args.reconcile_every
         if t >= next_i:
             i = dict(new=0, skipped=0, errors=0)
             with _attempt('Read usage', i):
                 i.update(worker.ingest())
             next_i = t + args.ingest_every
+            if i['new']:
+                next_r = t
             if t >= next_p and not i['errors']:
                 # Keep receipts during an interrupted scan or proxy outage.
                 with _attempt('Prune receipts', i):
@@ -233,6 +272,14 @@ def run(worker, args):
             if i['new'] or i['errors']:
                 log.info('ingest %s', i)
             pulse.completed('ingest', i['errors'])
+        if t >= next_r:
+            r = dict(opened=0, closed=0, errors=0)
+            with _attempt('Reconcile timetables', r):
+                r.update(worker.reconcile())
+            pulse.completed('reconcile', r['errors'])
+            if r['opened'] or r['closed'] or r['errors']:
+                log.info('reconcile %s', r)
+            next_r = t + args.reconcile_every
         if args.once:
             return int(bool(r['errors'] or i['errors']))
         time.sleep(0.2)

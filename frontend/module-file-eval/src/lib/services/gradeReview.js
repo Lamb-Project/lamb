@@ -21,7 +21,8 @@ export function proposalsOnPage(rows, selected) {
 			proposal: {
 				file_submission_id: file.id,
 				ai_score: grade.ai_score,
-				ai_comment: grade.ai_comment ?? null
+				ai_comment: grade.ai_comment ?? null,
+				...(grade.ai_score < 5 ? { acknowledged_failure: false } : {})
 			}
 		}];
 	});

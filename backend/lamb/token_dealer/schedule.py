@@ -67,6 +67,11 @@ def validate(schedule, slot_minutes=10):
                 raise ScheduleError(f'{k} must be YYYY-MM-DD')
     if 'from' in bounds and 'until' in bounds and bounds['from'] > bounds['until']:
         raise ScheduleError('from must not be after until')
+    if 'margin_minutes' in schedule:
+        minutes = schedule['margin_minutes']
+        if type(minutes) is not int or not 0 <= minutes <= 1440:
+            raise ScheduleError('margin_minutes must be a whole number from 0 to 1440')
+        bounds['margin_minutes'] = minutes
     return {'timezone': tz, 'mode': mode, 'weekly': weekly, **bounds}
 
 
@@ -76,8 +81,34 @@ def is_open(schedule, override='auto', now=None):
         return True
     if override == 'closed':
         return False
-    now = now or datetime.now(timezone.utc)
-    local = now.astimezone(ZoneInfo(schedule.get('timezone') or 'UTC'))
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    zone = ZoneInfo(schedule.get('timezone') or 'UTC')
+    margin = _margin(schedule)
+    if not margin:
+        return _scheduled(schedule, now.astimezone(zone))
+
+    # Access is open if any teaching time falls in [now - margin, now + margin].
+    # Use real instants across midnight and the two clock changes. The class
+    # date, not the student's arrival date, must fall inside the term.
+    start, end = now - margin, now + margin
+    local = start.astimezone(zone)
+    if _scheduled(schedule, local):
+        return True
+    day = local.date()
+    while day <= end.astimezone(zone).date():
+        for point in _boundaries(day, zone, schedule['weekly']):
+            if start < point <= end and _scheduled(schedule, point.astimezone(zone)):
+                return True
+        day += timedelta(days=1)
+    return False
+
+
+def _margin(schedule):
+    minutes = schedule.get('margin_minutes', 0) if schedule.get('mode') == 'weekly' else 0
+    return timedelta(minutes=minutes)
+
+
+def _scheduled(schedule, local):
     day = local.date().isoformat()
     if schedule.get('from') and day < schedule['from']:
         return False
@@ -128,7 +159,8 @@ def next_change(schedule, override='auto', now=None, slot_minutes=10, horizon_da
         return None
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     zone = ZoneInfo(schedule.get('timezone') or 'UTC')
-    today = now.astimezone(zone).date()
+    margin = _margin(schedule)
+    today = (now - margin).astimezone(zone).date()
     first = max(today, date.fromisoformat(schedule['from'])) if schedule.get('from') else today
     last = date.fromisoformat(schedule['until']) if schedule.get('until') else None
     if last and last < today:
@@ -140,17 +172,22 @@ def next_change(schedule, override='auto', now=None, slot_minutes=10, horizon_da
         return change if change and (horizon is None or change <= horizon) else None
 
     state = is_open(schedule, override, now)
-    # Start on the first permitted day, even for a class scheduled next term.
-    # A weekly window skipped by a clock change can reappear the following week.
-    for offset in range(15):
-        day = first + timedelta(days=offset)
-        if last and day > last:
+    # A clock change can skip one week's class. Include the last class
+    # separately if overlapping margins make a longer stretch continuous.
+    days = {first + timedelta(days=i) for i in range(17)}
+    if last:
+        days = {day for day in days if day <= last}
+        if state and margin:
+            days.update(last - timedelta(days=i) for i in range(8))
+    candidates = set()
+    for day in days:
+        for boundary in _boundaries(day, zone, schedule.get('weekly', [])):
+            candidates.update((boundary - margin, boundary + margin))
+    for candidate in sorted(candidates):
+        if horizon and candidate > horizon:
             break
-        for candidate in _boundaries(day, zone, schedule.get('weekly', [])):
-            if horizon and candidate > horizon:
-                return None
-            if candidate > now and is_open(schedule, override, candidate) != state:
-                return candidate
+        if candidate > now and is_open(schedule, override, candidate) != state:
+            return candidate
     return None
 
 
@@ -165,7 +202,7 @@ def end_of_validity(schedule):
 def expiry(activity):
     """Desired proxy expiry as an epoch, or None while a teacher forces access open."""
     end = None if activity['override'] == 'open' else end_of_validity(activity['schedule'])
-    return int(end.timestamp()) if end else None
+    return int((end + _margin(activity['schedule'])).timestamp()) if end else None
 
 
 def duration(expires_at, now):

@@ -4775,7 +4775,10 @@ def _token_dealer_response(organization, role):
     from lamb.token_dealer.settings import SettingsError
     config = organization.get('config') or {}
     try:
+        from lamb.system_time import zone_name
         view = settings_view(config, role == 'system_admin')
+        view['timezone'] = zone_name(db_manager)
+        view['can_edit_timezone'] = role == 'system_admin' and bool(organization.get('is_system'))
     except SettingsError as exc:
         raise HTTPException(500, f'Stored LLM access settings are invalid: {exc}') from None
     models, status = _token_dealer_proxy_models(config)
@@ -4811,6 +4814,8 @@ async def update_token_dealer_settings(request: Request, org: Optional[str] = No
             config = json.loads(row[0]) if row[0] else {}
             try:
                 previous = config
+                if isinstance(body, dict) and 'timezone' in body and not admin['organization'].get('is_system'):
+                    raise PermissionError('Set the time zone in the system organization')
                 config = apply_update(config, body, admin.get('role') == 'system_admin')
                 preserve_slot_length(connection, db_manager.table_prefix, admin['organization_id'], previous, config)
             except PermissionError as exc:

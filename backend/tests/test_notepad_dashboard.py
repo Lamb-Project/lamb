@@ -6,7 +6,7 @@ import pytest
 
 from lamb import lti_router
 from lamb.modules.chat.service import page_labels
-from tests.test_teacher_access import place
+from tests.test_teacher_access import dashboard_token, place
 
 
 def test_only_the_recorded_page_label_goes_to_an_authorized_teacher(place):
@@ -19,7 +19,7 @@ def test_only_the_recorded_page_label_goes_to_an_authorized_teacher(place):
     payload = {"items": [{"options": {"notepads": {"exercises": "internal-id"}}}],
                "assigned_pages": [{**page, "content": prompt, "secret": "internal-id"}]}
     path = "/lamb/v1/lti/dashboard/chats"
-    token = lti_router._create_dashboard_jwt(activity, {"email": "t@invalid", "display_name": "Teacher"}, "lms-teacher")
+    token = dashboard_token(place, activity)
     params = {"resource_link_id": activity["resource_link_id"], "token": token}
     client = place["client"]
     with closing(db.get_connection()) as conn, conn:

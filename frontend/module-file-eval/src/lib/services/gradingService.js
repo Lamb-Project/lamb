@@ -101,7 +101,7 @@ export async function downloadSubmission(fileSubmissionId, fileName) {
  * @param {Object} config
  * @param {string} [config.description]
  * @param {import('./assessment').AssignmentPlacement} [config.assignment_to_evaluator]
- * @param {number|null} [config.deadline] Unix timestamp in seconds, null clears it
+ * @param {number|string|null} [config.deadline] Unix seconds or system wall time, null clears it
  */
 export async function updateActivityConfig(activityId, config) {
 	return apiFetch(`/activities/${activityId}/setup-config`, {

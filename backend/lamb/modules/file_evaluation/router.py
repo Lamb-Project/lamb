@@ -137,6 +137,7 @@ async def get_activity_view(activity_id: int, request: Request):
     if not activity or activity.get('activity_type') != 'file_evaluation':
         raise HTTPException(404, 'Supervised Assessment activity not found')
     activity_info.update(activity_access.context(_service.db, activity))
+    activity_info['can_manage'] = bool(is_instructor)
     activity_info['is_owner'] = bool(is_instructor and activity_access.owner_for_payload(_service.db, activity, payload))
 
     if is_instructor:
@@ -166,8 +167,8 @@ async def update_setup_config(
     activity = activity_access.activity_by_id(_service.db, activity_id)
     if not activity or activity.get('activity_type') != 'file_evaluation':
         raise HTTPException(404, 'Supervised Assessment activity not found')
-    creator = activity_access.require_owner(_service.db, activity, payload)
     if 'evaluator_id' in body:
+        creator = activity_access.selection_account(_service.db, activity, payload)
         activity_access.validate_assistants(_service.db, activity, creator, [body['evaluator_id']], evaluator=True)
 
     # Allowed fields to update
@@ -176,7 +177,7 @@ async def update_setup_config(
     updates = {k: v for k, v in body.items() if k in allowed_fields}
     if "deadline" in updates:
         try:
-            policy.validate_deadline(updates["deadline"])
+            updates["deadline"] = policy.validate_deadline(updates["deadline"])
         except ValueError as exc:
             raise HTTPException(400, detail=str(exc)) from exc
     if "assignment_to_evaluator" in updates and updates["assignment_to_evaluator"] not in ("system_prompt", "submission", "none"):
@@ -269,7 +270,7 @@ async def _read_pdf(request, limit):
             raise _oversize(limit)
         if not content.lstrip(b"\xef\xbb\xbf\r\n\t ").startswith(b"%PDF-"):
             raise HTTPException(400, detail=PDF_ONLY)
-        return name, content, file.content_type or "application/pdf", note
+        return name, content, "application/pdf", note
 
 
 def _disposition(name):
@@ -281,19 +282,22 @@ def _disposition(name):
 
 @router.post("/activities/{activity_id}/submissions", openapi_extra=UPLOAD_SCHEMA)
 async def upload_submission(activity_id: int, request: Request):
+    # The server sees the request before reading the multipart body.
+    started_at = policy.now()
     payload = _decode_jwt(request)
     _assert_activity(payload, activity_id)
     student_id = _require_learner(payload)
     display_name = (payload.get("lti_display_name") or "").strip() or None
 
     try:
-        limit = _service.submission_limit(activity_id)
+        limit = _service.submission_limit(activity_id, started_at=started_at)
         filename, content, content_type, student_note = await _read_pdf(request, limit)
         result = _service.create_submission(
             activity_id=activity_id,
             student_id=student_id,
             file_name=filename,
             file_bytes=content,
+            started_at=started_at,
             file_type=content_type,
             student_note=student_note,
             student_name=display_name,
