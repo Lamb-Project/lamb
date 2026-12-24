@@ -140,7 +140,8 @@
 	function formatDeadlineDisplay(deadline) {
 		const d = parseDeadline(deadline);
 		if (!d) return '';
-		return d.toLocaleDateString($locale || 'en') + ' ' + d.toLocaleTimeString($locale || 'en');
+		const timeZone = data?.activity_info?.timezone;
+		return d.toLocaleString($locale || 'en', { timeZone }) + ' ' + (timeZone || '');
 	}
 
 	/** @param {import('$lib/services/assessment').Deadline} deadline */
@@ -171,7 +172,7 @@
 		editPlacement = data?.setup_config?.assignment_to_evaluator || 'none';
 		originalDeadline = data?.activity_info?.deadline;
 		reviewDeadline = !!data?.activity_info?.deadline_needs_review;
-		const fields = deadlineFields(originalDeadline, reviewDeadline);
+		const fields = deadlineFields(originalDeadline, reviewDeadline, data?.activity_info?.timezone);
 		editDeadlineDate = fields.date;
 		editDeadlineTime = fields.time;
 	}
@@ -189,7 +190,7 @@
 			}
 			let deadline;
 			try {
-				deadline = deadlineUpdate(editDeadlineDate, editDeadlineTime, originalDeadline, reviewDeadline);
+				deadline = deadlineUpdate(editDeadlineDate, editDeadlineTime, originalDeadline, reviewDeadline, data?.activity_info?.timezone);
 			} catch {
 				error = $_('fileEval.interface.invalidTime');
 				return;
@@ -612,7 +613,7 @@
 
 					{#if data.activity_info?.deadline_needs_review && data.activity_info?.can_manage}
 						<p role="status" class="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
-							{$_('fileEval.interface.deadlineReview', { values: { zone: Intl.DateTimeFormat().resolvedOptions().timeZone } })}
+							{$_('fileEval.interface.deadlineReview', { values: { zone: data.activity_info.timezone || 'Europe/Madrid' } })}
 						</p>
 					{/if}
 					{#if editingConfig && data.activity_info?.can_manage}
@@ -640,7 +641,7 @@
 									<input id="review-deadlineDate" type="date" class="w-full rounded-lg border border-gray-300 p-2 text-sm" bind:value={editDeadlineDate} />
 								</div>
 								<div class="w-40">
-									<label class="block text-sm font-medium text-gray-700 mb-1" for="review-deadlineTime">{$_('fileEval.grading.deadlineTime')}</label>
+									<label class="block text-sm font-medium text-gray-700 mb-1" for="review-deadlineTime">{$_('fileEval.grading.deadlineTime')} ({data.activity_info.timezone})</label>
 									<input id="review-deadlineTime" type="time" class="w-full rounded-lg border border-gray-300 p-2 text-sm" bind:value={editDeadlineTime} />
 								</div>
 							</div>

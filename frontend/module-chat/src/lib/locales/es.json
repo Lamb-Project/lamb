@@ -114,7 +114,7 @@
 			"llm_access_total_tokens": "Total por estudiante (por defecto 5.000.000)"
 		},
 		"deadlineInfo": {
-			"zone": "Tu zona horaria",
+			"zone": "Zona horaria del sistema",
 			"invalid": "Esta hora local no existe. Elige otra hora.",
 			"legacy": "Esta fecha límite anterior no tiene zona horaria. Déjala sin cambios para conservar el valor original o elige una hora nueva en tu zona horaria."
 		},

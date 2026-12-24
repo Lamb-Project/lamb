@@ -11,6 +11,7 @@ import time as _time
 import json
 from typing import Optional, Dict, Any, List
 from lamb.database_manager import LambDatabaseManager
+from lamb.system_time import zone_name
 from . import submission_policy as policy
 from lamb.logging_config import get_logger
 from . import learners
@@ -140,10 +141,15 @@ class FileEvalService:
 
             owner_display = row.get("owner_name") or row.get("owner_email") or ""
 
+            status = policy.state(cfg)
+            deadline = cfg.get("deadline")
+            if not status["deadline_needs_review"]:
+                deadline = policy.validate_deadline(deadline)
             return {
                 "description": cfg.get("description"),
-                "deadline": cfg.get("deadline"),
-                **policy.state(cfg),
+                "deadline": deadline,
+                "timezone": zone_name(self.db),
+                **status,
                 "upload_limit_bytes": policy.limit_bytes(conn, self.db.table_prefix, activity_id),
                 "course_name": row.get("context_title") or "",
                 "context_title": row.get("context_title") or "",

@@ -11,7 +11,7 @@ from typing import NamedTuple
 from lamb import teacher_access
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
-from lamb.native_chat import file_counts, transcript
+from lamb.native_chat import attachment_types, transcript
 
 logger = get_logger(__name__, component="SERVICE")
 
@@ -199,9 +199,9 @@ class ChatAnalyticsService:
         if len(matches) != 1:
             return None
         origin, (title, created, updated, raw) = matches[0]
-        counts = file_counts(self._execute_query, self.lamb_db.table_prefix, chat_id) if origin == "activity" else None
+        attachments = attachment_types(self._execute_query, self.lamb_db.table_prefix, chat_id) if origin == "activity" else None
         try:
-            messages = transcript(json.loads(raw or "{}"), counts=counts, iso=True)
+            messages = transcript(json.loads(raw or "{}"), attachments=attachments, iso=True)
         except (ValueError, TypeError):
             logger.warning("Unable to parse stored conversation")
             return None

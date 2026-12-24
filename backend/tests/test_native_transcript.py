@@ -58,6 +58,7 @@ def test_dashboard_creator_analysis_and_student_agree_on_selected_line(files, wh
     context = thread["messages"]
     for messages in [dashboard, creator, context]:
         assert messages[0]["attachment_count"] == 1
+        assert messages[0]["attachment_types"] == ["PDF"]
         assert "identifying-student" not in json.dumps(messages)
     for messages in [dashboard, creator, context, conversations.messages({"chat": graph}),
                      parse_messages_from_chat(json.loads(graph))]:

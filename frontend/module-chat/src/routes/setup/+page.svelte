@@ -143,7 +143,7 @@
             const saved = existing && existing.activity_type === selectedActivity
                 && String(existing.organization_id) === String(selectedOrg) ? existing : null;
             draft = previous?.values ?? (saved ? {
-                ...initialOptions(selectedActivity, saved.setup_config ?? {}),
+                ...initialOptions(selectedActivity, saved.setup_config ?? {}, setupData?.timezone),
                 identify_chat_originator: saved.identify_chat_originator
             } : {});
             selectedAssistants = previous?.assistants ?? [...(saved?.assistant_ids ?? [])];
@@ -153,14 +153,12 @@
     });
 
     let dynamicOptions = $derived(submittedOptions(
-        selectedActivity, currentModuleFields, draft, selectedAssistants, setupData?.existing_activity
+        selectedActivity, currentModuleFields, draft, selectedAssistants, setupData?.existing_activity, setupData?.timezone
     ));
 
-    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const timeZone = $derived(setupData?.timezone || 'Europe/Madrid');
     const invalidDeadline = $derived(selectedActivity === 'file_evaluation'
         && Boolean(draft.deadline) && dynamicOptions.deadline === '');
-    const keepsWallTime = $derived(selectedActivity === 'file_evaluation'
-        && Boolean(dynamicOptions.deadline) && !/(?:Z|[+-]\d\d:?\d\d)$/i.test(dynamicOptions.deadline));
 
     // Default first option for select/radio fields (options come from /lti/setup/info)
     $effect(() => {
@@ -506,14 +504,10 @@
                                         />
                                         {#if f.name === 'deadline' && selectedActivity === 'file_evaluation'}
                                             <p id="deadline-note" class="mt-1 text-sm text-gray-600">
-                                                {$locale ? $_('setupHub.deadlineInfo.zone') : 'Your time zone'}: {timeZone}
+                                                {$locale ? $_('setupHub.deadlineInfo.zone') : 'System time zone'}: {timeZone}
                                                 {#if invalidDeadline}
                                                     <span class="block text-red-700" role="alert">
                                                         {$locale ? $_('setupHub.deadlineInfo.invalid') : 'This local time does not exist. Choose another time.'}
-                                                    </span>
-                                                {:else if keepsWallTime}
-                                                    <span class="block text-amber-800">
-                                                        {$locale ? $_('setupHub.deadlineInfo.legacy') : 'This older deadline has no time zone.'}
                                                     </span>
                                                 {/if}
                                             </p>

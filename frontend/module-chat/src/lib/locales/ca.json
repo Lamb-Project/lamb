@@ -114,7 +114,7 @@
 			"llm_access_total_tokens": "Total per estudiant (per defecte 5.000.000)"
 		},
 		"deadlineInfo": {
-			"zone": "El teu fus horari",
+			"zone": "Fus horari del sistema",
 			"invalid": "Aquesta hora local no existeix. Tria una altra hora.",
 			"legacy": "Aquesta data límit antiga no té fus horari. Deixa-la com està per conservar el valor original o tria una hora nova en el teu fus horari."
 		},

@@ -9,9 +9,10 @@ import { submittedDeadline } from './assessmentOptions.js';
  * @param {Record<string, any>} values
  * @param {number[]} assistants
  * @param {{activity_type: string, chat_visibility_enabled?: boolean, setup_config?: Record<string, any>} | null} [existing]
+ * @param {string} [timeZone]
  * @returns {Record<string, any>}
  */
-export function submittedOptions(kind, fields, values, assistants, existing) {
+export function submittedOptions(kind, fields, values, assistants, existing, timeZone) {
     /** @type {Record<string, any>} */
     const result = {};
     for (const { name } of fields) {
@@ -20,7 +21,7 @@ export function submittedOptions(kind, fields, values, assistants, existing) {
     }
     if (kind === 'file_evaluation' && Object.hasOwn(result, 'deadline')) {
         const previous = existing?.activity_type === kind ? existing?.setup_config?.deadline : undefined;
-        result.deadline = submittedDeadline(result.deadline, previous);
+        result.deadline = submittedDeadline(result.deadline, previous, timeZone);
     }
     if (existing?.activity_type === kind) {
         if (typeof existing.chat_visibility_enabled === 'boolean') {

@@ -402,7 +402,7 @@
                                                             <p class="mt-1 text-xs font-semibold text-amber-800">{$_('transcript.incompleteReply')}</p>
                                                         {/if}
                                                         {#if msg.attachment_count}
-                                                            <p class="mt-1 text-xs text-gray-600">{$_('transcript.attachedFiles')} ({msg.attachment_count})</p>
+                                                            <p class="mt-1 text-xs text-gray-600">{$_('transcript.attachedFiles')} ({msg.attachment_count}) {msg.attachment_types?.join(', ') || ''}</p>
                                                         {/if}
                                                     </div>
                                                 {/each}

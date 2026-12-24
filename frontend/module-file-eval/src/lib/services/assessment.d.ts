@@ -55,6 +55,7 @@ interface ActivityView {
 		org_name?: string;
 		lms_origin?: string;
 		deadline?: Deadline;
+		timezone?: string;
 		submissions_closed?: boolean;
 		deadline_needs_review?: boolean;
 		upload_limit_bytes?: number;

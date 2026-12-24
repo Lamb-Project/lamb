@@ -44,8 +44,15 @@ def test_setup_utc_offset_and_teacher_edits_in_seconds_or_milliseconds_match(clo
         assert not policy.state(cfg)["deadline_needs_review"]
 
 
-def test_wall_time_is_preserved_for_the_teacher_to_resolve():
-    for value in ("2020-01-15T13:00", "2020-01-15", "invalid older value"):
+def test_wall_time_uses_the_system_zone(monkeypatch):
+    from zoneinfo import ZoneInfo
+    monkeypatch.setattr(policy.system_time, "local_zone", lambda: ZoneInfo("Europe/Madrid"))
+    for month, utc_hour in (("01", "12"), ("07", "11")):
+        wall = f"2027-{month}-15T13:00"
+        assert policy.deadline_seconds(wall) == policy.deadline_seconds(f"2027-{month}-15T{utc_hour}:00Z")
+    with pytest.raises(ValueError):
+        policy.validate_deadline("2027-03-28T02:30")
+    for value in ("2027-03-28T02:30", "2020-01-15", "invalid older value"):
         assert policy.state({"deadline": value}) == {"deadline_needs_review": True, "submissions_closed": False}
     for empty in (None, ""):
         assert policy.state({"deadline": empty}) == {"deadline_needs_review": False, "submissions_closed": False}

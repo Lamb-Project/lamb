@@ -423,7 +423,9 @@ async def lti_setup_info(request: Request, token: str = ""):
             row["options"] = [{"value": o["value"], "label": o["label"]} for o in f.options]
         return row
 
+    from lamb.system_time import zone_name
     return JSONResponse({
+        "timezone": zone_name(db_manager),
         "existing_activity": ({**activity_access.context(db_manager, existing),
             'organization_id': existing['organization_id'], 'activity_type': existing.get('activity_type') or 'chat',
             'assistant_ids': [a['id'] for a in db_manager.get_activity_assistants(existing['id'])],
@@ -504,7 +506,7 @@ async def lti_configure_activity(request: Request):
             if fe_deadline in (None, ""):
                 return JSONResponse({"detail": "Deadline is required"}, status_code=400)
             try:
-                validate_deadline(fe_deadline)
+                extras["deadline"] = validate_deadline(fe_deadline)
             except ValueError as exc:
                 return JSONResponse({"detail": str(exc)}, status_code=400)
             fe_sub_type = payload.get("submission_type", "individual")

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import math
 import time
 
-from lamb import media_policy
+from lamb import media_policy, system_time
 
 
 class SubmissionClosed(ValueError):
@@ -18,7 +18,7 @@ class SubmissionTooLarge(ValueError):
 
 
 def deadline_seconds(value):
-    """UTC epoch seconds. A legacy wall time without a zone has no unambiguous cut-off."""
+    """Resolve unzoned class times with the administrator’s clock, never the host clock."""
     if value is None or value == "":
         return None
     if type(value) in (float, int):
@@ -28,15 +28,25 @@ def deadline_seconds(value):
         return seconds
     if not isinstance(value, str):
         raise ValueError("Invalid deadline")
+    if len(value) < 16 or value[10] not in ("T", " "):
+        raise ValueError("A deadline needs both date and time")
     date = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if date.tzinfo is None:
-        return None
+        zone = system_time.local_zone()
+        # The first occurrence wins in autumn. Reject missing times in spring.
+        candidate = date.replace(tzinfo=zone, fold=0)
+        if datetime.fromtimestamp(candidate.timestamp(), zone).replace(tzinfo=None) != date:
+            raise ValueError("This time is skipped by the clock change")
+        date = candidate
     return date.astimezone(timezone.utc).timestamp()
 
 
 def validate_deadline(value):
     try:
-        deadline_seconds(value)
+        seconds = deadline_seconds(value)
+        if isinstance(value, str) and seconds is not None:
+            return datetime.fromtimestamp(seconds, timezone.utc).isoformat()
+        return value
     except (ValueError, TypeError, OverflowError, OSError):
         raise ValueError("Enter a valid date and time.") from None
 

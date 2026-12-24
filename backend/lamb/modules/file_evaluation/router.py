@@ -177,7 +177,7 @@ async def update_setup_config(
     updates = {k: v for k, v in body.items() if k in allowed_fields}
     if "deadline" in updates:
         try:
-            policy.validate_deadline(updates["deadline"])
+            updates["deadline"] = policy.validate_deadline(updates["deadline"])
         except ValueError as exc:
             raise HTTPException(400, detail=str(exc)) from exc
     if "assignment_to_evaluator" in updates and updates["assignment_to_evaluator"] not in ("system_prompt", "submission", "none"):
@@ -270,7 +270,7 @@ async def _read_pdf(request, limit):
             raise _oversize(limit)
         if not content.lstrip(b"\xef\xbb\xbf\r\n\t ").startswith(b"%PDF-"):
             raise HTTPException(400, detail=PDF_ONLY)
-        return name, content, file.content_type or "application/pdf", note
+        return name, content, "application/pdf", note
 
 
 def _disposition(name):
