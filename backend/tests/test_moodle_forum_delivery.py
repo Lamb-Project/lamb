@@ -151,11 +151,11 @@ def test_stop_after_reservation_clears_the_receipt_if_the_call_has_not_started(f
     captured = []
     actual = forum_delivery.deliver
 
-    def stop(runtime, client, record, key, params, checkpoint):
+    def stop(runtime, client, record, key, params, checkpoint, *, check):
         def cancelled():
             captured.append(True)
             raise TaskCancelled("Teacher stopped the task")
-        return actual(runtime, client, record, key, params, cancelled)
+        return actual(runtime, client, record, key, params, cancelled, check=check)
 
     with monkeypatch.context() as patch:
         patch.setattr(forum_delivery, "write_forum", lambda *_: pytest.fail("No call after Stop"))
@@ -260,3 +260,101 @@ def test_decimal_string_and_integer_acknowledgements_both_work(forum, ack):
     result = deliver(fresh(), REPLY)
     assert result.success and result.data["post_id"] == 91
     assert len(sent) == 1
+
+
+@pytest.mark.parametrize('reply', [True, False])
+@pytest.mark.parametrize('visibility', ['first', 'delayed', 'absent', 'unreadable', 'similar', 'restart'])
+def test_read_back_before_one_retry(tmp_path, monkeypatch, reply, visibility):
+    from lamb.moodle import forum_delivery as delivery
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from time import time
+    runtime = SimpleNamespace(cache_root=tmp_path, context={'course_id': 10},
+                              store=SimpleNamespace(organization_id=17, owner_id=4))
+    record = {'moodle_user_id': 7, 'base_url': 'https://moodle.test'}
+    params = {'subject': 'Course & dates', 'message': 'Thank you', 'post_id': 90, 'forum_id': 20}
+    key = 'forum.reply' if reply else 'forum.post'
+    reader = Mock()
+    attempts, reads, pauses = [], [], []
+    target = SimpleNamespace(discussion=30, root=90)
+    def verify(client, kind, fields, **kwargs):
+        reads.append(kind)
+        if visibility == 'unreadable':
+            raise TimeoutError
+        now = int(time())
+        item = {'id': 91, 'subject': 'Course &amp; dates', 'message': '<p>Thank you</p>',
+                'discussion': 30, 'userid': 7, 'created': now, 'timecreated': now,
+                'parentid': 90, 'author': {'id': 7}}
+        if visibility == 'similar':
+            item['message'] += ' very much'
+        rows = [] if visibility == 'absent' or (visibility == 'delayed' and len(reads) == 1) else [item]
+        if reply:
+            return target, [{'id': 90, 'timecreated': now - 20}, *rows]
+        reader.call.return_value = {'discussions': rows}
+    def send(client, kind, fields):
+        attempts.append((kind, fields.copy()))
+        if len(attempts) == 1:
+            if visibility == 'restart':
+                raise Interrupted
+            raise TimeoutError
+        return {'post_id': 91} if reply else {'discussion_id': 30}
+    class Interrupted(BaseException):
+        pass
+    monkeypatch.setattr(delivery, 'verify_forum_target', verify)
+    monkeypatch.setattr(delivery, 'write_forum', send)
+    monkeypatch.setattr(delivery, 'time', SimpleNamespace(time=time, sleep=pauses.append))
+    def attempt():
+        return delivery.deliver(runtime, None, record, key, params, lambda: None,
+            check=lambda started: delivery.find_message(reader, record, key, params, runtime.context, started))
+    if visibility == 'restart':
+        with pytest.raises(Interrupted):
+            attempt()
+    if visibility in {'unreadable', 'similar'}:
+        with pytest.raises(ValueError, match='Check again'):
+            attempt()
+        assert len(attempts) == 1 and len(reads) == 1
+        visibility = 'first'
+    result = attempt()
+    assert len(attempts) == (2 if visibility == 'absent' else 1)
+    assert all(pair == (key, params) for pair in attempts)
+    if visibility != 'absent':
+        assert result['verified'] and result['url'] == 'https://moodle.test/mod/forum/discuss.php?d=30#p91'
+    assert pauses == ([delivery.RECHECK_SECONDS] if visibility in {'absent', 'delayed'} else [])
+    attempt()  # A later intentional approval is a new post.
+    assert len(attempts) == (3 if visibility == 'absent' else 2)
+
+
+@pytest.mark.parametrize('command', [REPLY, POST])
+def test_real_transport_rechecks_the_course_and_finds_the_saved_post(stores, tmp_path, command):
+    import time
+    rt = runtime(stores)
+    rt.store.configure(OPTIONS)
+    reads, read = responses()
+    writes = []
+    def respond(request):
+        params = parse_qs(request.content.decode())
+        operation = params['wsfunction'][0]
+        if operation.startswith('mod_forum_add_'):
+            writes.append(operation)
+            return httpx.Response(502)
+        if writes:
+            now = int(time.time())
+            if command == POST and operation == 'mod_forum_get_forum_discussions':
+                return httpx.Response(200, json={'discussions': [
+                    {'id': 91, 'discussion': 31, 'subject': 'Example', 'message': '<p>Approved</p>',
+                     'userid': 70, 'created': now, 'forum': 20}]})
+            if command == REPLY and operation == 'mod_forum_get_discussion_posts':
+                return httpx.Response(200, json={'posts': [
+                    {'id': 90, 'discussionid': 30, 'timecreated': now - 60},
+                    {'id': 91, 'discussionid': 30, 'parentid': 90, 'subject': 'Re:', 'message': 'Approved',
+                     'author': {'id': 70}, 'timecreated': now}]})
+        return read(request)
+    with respx.mock() as fake:
+        fake.post(REST).mock(side_effect=respond)
+        session = MoodleRuntime(rt.store, cipher=rt._cipher, cache_root=tmp_path)
+        shell = LiteShell('', '', 'fixture', 1, user_id=7, moodle=session)
+        assert deliver(shell, 'moodle course get 10').success
+        result = deliver(shell, command)
+        assert result.success and result.data['verified'] and result.data['url'].endswith('#p91')
+        assert len(writes) == 1
+        assert sum(fn == 'core_course_get_contents' for fn, _ in reads) >= 2

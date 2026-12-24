@@ -37,9 +37,11 @@ LAMB retains up to 256 recent post and discussion locations of each kind per ses
 
 ## When Moodle may already have published a message
 
-If LEGATUS cannot confirm delivery, open the forum in Moodle and look for the post. Wait for any in-flight request to finish. If the post exists, leave it there. If you have checked that the post is missing, publish it directly in Moodle. Do not approve the request again or ask LEGATUS to reword it.
+If Moodle loses the response, LAMB reads the thread or recent discussions. An exact match from the connected author in the right place since the attempt confirms publication. LAMB gives you the link. If the message is absent, LAMB waits three seconds and checks again. Only two conclusive misses allow a single resend of the approved message. LAMB verifies the course and target again before sending. A very late first delivery can still cause a duplicate.
 
-Moodle can publish a post even when LAMB receives a timeout or an unreadable response. Before sending, LAMB saves a timestamp and a fingerprint of the account, site, course, target and message in private storage for that Creator. It saves no text in that record. While the outcome is uncertain, LAMB blocks the same message to the same target, including after a restart or reconnection. A positive Moodle acknowledgement or a definite refusal clears the reservation. There is no automatic expiration or resend. Changing the text or using a different Creator account can produce another post. This check cannot establish what Moodle saved.
+If Moodle is unavailable or the evidence is unclear, LAMB stops. Ask LEGATUS to check again using the identical message and destination. A similar post needs your review. Changing the message or switching accounts could cause a duplicate.
+
+Before delivery LAMB records a timestamp and a fingerprint of the account, site, course, target and message. This private record contains no message text. Restarting LAMB or reconnecting preserves the check. Acknowledgement, a verified match or an explicit refusal clears the reservation so you can later send the same text intentionally.
 
 The existing private storage inventory counts pending outcomes under `forum_outcomes`. It returns sizes and counts without exposing the message or its fingerprint. Routine cleanup can reclaim abandoned temporary files after an hour. It preserves pending outcomes. After restoring a backup, check Moodle for any posts that may have been sent after the snapshot. A restored school cannot know about those later submissions.
 

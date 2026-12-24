@@ -21,9 +21,9 @@ def verify_forum_target(client, key, params, *, owner_moodle_id, context):
         return
     if key=='forum.reply':
         target = locate(client,course,forums,params,context)
-        thread(client,target,parent=params['post_id'])
+        posts = thread(client,target,parent=params['post_id'])
         if context.get('course_id')==course and target.forum in live_forums():
-            return
+            return target, posts
     raise PermissionError(NO_TARGET)
 
 
