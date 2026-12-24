@@ -114,7 +114,7 @@ def launch(
 
 # What an instructor who entered from the dashboard needs to go back to it (claims of its token).
 BACK_CLAIMS = ("lti_resource_link_id", "lti_activity_id", "lti_user_email", "lti_display_name", "lti_username",
-               "lti_lms_user_id", "lti_lms_email", "lti_lms_instance", "lti_launched_at", "activity_creator_id")
+               "lti_lms_user_id", "lti_lms_email", "lti_lms_instance", "lti_launched_at")
 
 
 def _cookie_options():
@@ -227,7 +227,7 @@ def set_session_cookie(response, aid, uid, lms_instance="", back=None):
         "participant": uid,
         "lms_instance": lms_instance,
     }
-    if back:
+    if back and "activity_creator_id" not in back:
         claims["back"] = {k: back[k] for k in BACK_CLAIMS if k in back}
     token = auth.create_token(claims, expires_delta=timedelta(hours=2))
     # No max_age: a browser-session cookie, gone when the browser closes.
@@ -431,7 +431,9 @@ def _check_file(policy, size, picture):
 def _back_claims(request, activity):
     data = auth.decode_token(request.cookies.get(COOKIE, "")) or {}
     back = data.get("back")
-    return back if isinstance(back, dict) and back.get("lti_activity_id") == activity else None
+    if not isinstance(back, dict) or "activity_creator_id" in back:
+        return None
+    return back if back.get("lti_activity_id") == activity else None
 
 
 @router.post("/{activity}/exit")

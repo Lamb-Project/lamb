@@ -50,7 +50,8 @@ def _lock_view(organization, auth):
     """What the lock screen shows: the lock, the installation this administrator came in
     from, and the ones already seen launching into the organization. Only a system
     administrator may type an identifier that is neither."""
-    return {'locked_instances': lti_access.locked_instances(organization),
+    origin = lti_access.organization_lms(db_manager, organization['id'])
+    return {'locked_instances': [origin] if origin else [],
             'my_instance': lti_access.session_instance(auth.token_payload),
             'seen_instances': lti_access.seen_instances(db_manager, organization['id']),
             'can_type': bool(auth.is_system_admin),
@@ -71,6 +72,8 @@ async def set_organization_lock(request: Request, body: OrganizationLock, org: O
     try:
         wanted = lti_access.validate_instances(body.locked_instances)
         view = _lock_view(organization, auth)
+        if view['locked_instances'] and not wanted:
+            raise ValueError('The LMS of this organization cannot be removed.')
         known = view['locked_instances'] + view['seen_instances'] + [view['my_instance']]
         if not auth.is_system_admin and any(v not in known for v in wanted):
             raise ValueError('Choose the LMS you opened LAMB from, or one already used with this organization.')

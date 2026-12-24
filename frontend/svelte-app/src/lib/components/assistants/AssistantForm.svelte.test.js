@@ -164,7 +164,7 @@ describe('AssistantForm.svelte — baseline contract tests', () => {
 			const { container, rerender } = render(component.default, { props: {
 				formState: 'create', selectedConnector: 'openai', selectedLlm: 'gpt-4',
 				onchange: vi.fn(), onFilesChanged: vi.fn(),
-				connectorsList: ['openai', 'bypass', 'banana_img'], availableModels: ['gpt-4', 'o3']
+				connectorsList: ['openai', 'bypass'], availableModels: ['gpt-4', 'o3']
 			} });
 			const control = () => container.querySelector('input[name="temperature"]:checked');
 			expect(control()).toBeNull();
@@ -212,7 +212,7 @@ describe('AssistantForm.svelte — baseline contract tests', () => {
 							connector: 'openai',
 							llm: 'gpt-4',
 							rag_processor: 'simple_rag',
-							capabilities: { vision: false, image_generation: false }
+							capabilities: { vision: false }
 						})
 					}
 				}
@@ -363,7 +363,7 @@ describe('AssistantForm.svelte — behavioral test coverage', () => {
 							connector: 'openai',
 							llm: 'gpt-4',
 							rag_processor: 'simple_rag',
-							capabilities: { vision: false, image_generation: false }
+							capabilities: { vision: false }
 						})
 					}
 				}
@@ -393,7 +393,7 @@ describe('AssistantForm.svelte — behavioral test coverage', () => {
 							connector: 'openai',
 							llm: 'gpt-4',
 							rag_processor: 'simple_rag',
-							capabilities: { vision: false, image_generation: false }
+							capabilities: { vision: false }
 						})
 					}
 				}

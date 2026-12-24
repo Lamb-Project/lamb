@@ -13,7 +13,10 @@ export type Team = {
 
 export type TeamSession = {
     token: string;
-    team: Team & { display_name: string; kind: 'instructor' | 'student' | 'creator' };
+    team: Omit<Team, 'member_id'> & { display_name: string } & (
+        { kind: 'student'; member_id: null; student_id: number; activity_id: number }
+        | { kind: 'instructor' | 'creator'; member_id: number }
+    );
     email: string;
     personal: boolean;
     support?: true;
@@ -26,7 +29,10 @@ function valid(value: TeamSession | null): value is TeamSession {
     if (!value) return false;
     const pattern = value.support === true ? /^lwt_[\w-]{43}\.[a-f0-9]{32}$/ : /^lwt_[\w-]{43}$/;
     return pattern.test(value.token) && !!value.team?.team_id
-        && !!value.team.member_id && typeof value.personal === 'boolean'
+        && (value.team.kind === 'student'
+            ? !!value.team.student_id && !!value.team.activity_id && !value.personal
+            : !!value.team.member_id)
+        && typeof value.personal === 'boolean'
         && Number.isSafeInteger(value.expires_at) && !!value.email?.endsWith('@lamb-team.invalid');
 }
 
@@ -97,7 +103,11 @@ export async function checkTeam() {
         });
         if (response.ok) {
             const profile: TeamSession = await response.json();
-            if (profile.team.member_id === workspace.team.member_id && profile.team.team_id === workspace.team.team_id
+            const sameActor = profile.team.kind === 'student'
+                ? workspace.team.kind === 'student' && profile.team.student_id === workspace.team.student_id
+                    && profile.team.activity_id === workspace.team.activity_id
+                : profile.team.kind === workspace.team.kind && profile.team.member_id === workspace.team.member_id;
+            if (sameActor && profile.team.team_id === workspace.team.team_id
                 && profile.team.role === workspace.team.role && profile.email === workspace.email
                 && profile.support === workspace.support) return true;
         } else if (response.status >= 500) throw Error('Team service unavailable');

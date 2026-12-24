@@ -52,9 +52,6 @@ def _make_organization(
     """Return a minimal organization dict."""
     config = {
         "features": features or {
-            "rag_enabled": True,
-            "mcp_enabled": True,
-            "lti_publishing": True,
             "signup_enabled": False,
             "sharing_enabled": True,
         }
@@ -123,7 +120,7 @@ class TestBuildAuthContext:
         assert ctx.organization_role == "member"
         assert ctx.is_org_admin is False
         assert ctx.organization["slug"] == "test-org"
-        assert ctx.features.get("rag_enabled") is True
+        assert ctx.features.get("sharing_enabled") is True
 
     @patch("lamb.auth_context._db")
     @patch("lamb.auth.decode_token")
@@ -201,7 +198,7 @@ class TestBuildAuthContext:
         ctx = _build_auth_context("token")
 
         assert ctx is not None
-        assert ctx.features.get("rag_enabled") is True
+        assert ctx.features.get("sharing_enabled") is True
 
     @patch("lamb.auth_context._db")
     @patch("lamb.auth.decode_token")

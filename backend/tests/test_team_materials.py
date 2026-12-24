@@ -8,7 +8,7 @@ from tests.test_admin_keys import place
 from tests.test_notepad_pages import metadata
 from tests.test_notepads import FIRST, call as pad, make as make_pad
 from tests.test_team_guests import handoff, post, ticket
-from tests.test_team_workshop import configure, form, instructor, issue, page, study
+from tests.test_team_workshop import configure, form, instructor, page, study
 from tests.test_team_workspace import enter
 from tests.test_teams import call, join
 
@@ -17,7 +17,7 @@ from tests.test_teams import call, join
 def class_group(place):
     uid, team = instructor(place)
     link, owner = configure(place, uid, team)
-    _, learner = handoff(study(place, form(page(link, uuid4().hex)), issue(place, owner)))
+    _, learner = handoff(study(place, form(page(link, uuid4().hex))))
     code = call(place, f"/{team}/invitation", uid, "POST").json()["code"]
     _, guest = handoff(post(place, ticket(uuid4().hex), team_code=code))
     assert join(place, code, "stranger").status_code == 200
@@ -52,7 +52,8 @@ def test_libraries_and_kbs_in_a_workshop(place, class_group, monkeypatch):
     assert colleague in read(place, "libraries", home).text
     for headers in visitors:
         listing = read(place, "libraries", headers)
-        assert listing.status_code == 200 and ours in listing.text and colleague not in listing.text
+        assert listing.status_code == 200 and colleague not in listing.text
+        assert (ours in listing.text) == (headers != visitors[0])
         assert read(place, "libraries/" + colleague, headers).status_code == 404
         assert read(place, "libraries/" + colleague + "/export", headers).status_code == 404
         assert read(place, "knowledgebases/shared", headers).json() == {"knowledge_bases": []}
@@ -79,10 +80,14 @@ def test_notepad_pages_follow_the_same_scope_in_the_prompt_preview(place, class_
     assert FIRST["text"] in preview(code, home).text
     for headers in visitors:
         listing = read(place, "notepads", headers)
-        assert listing.status_code == 200 and code not in listing.text and our_book in listing.text
+        assert listing.status_code == 200 and code not in listing.text
+        assert (our_book in listing.text) == (headers == visitors[0])
         assert read(place, "notepads/" + code, headers).status_code == 404
         assert preview(code, headers).status_code == 404
-        assert FIRST["text"] in preview(our_book, headers).text
+        if headers == visitors[0]:
+            assert FIRST["text"] in preview(our_book, headers).text
+        else:
+            assert preview(our_book, headers).status_code == 404
 
 
 def test_organization_templates_and_their_exports_stay_with_the_host(place, class_group):
@@ -125,6 +130,6 @@ def test_rubric_picker_and_gallery_respect_the_visiting_person(place, class_grou
             reply = read(place, "rubrics/" + route, headers)
             assert reply.status_code == 200 and mine not in reply.text
             if route.startswith("accessible"):
-                assert ours in reply.text
+                assert (ours in reply.text) == (headers == visitors[0])
         assert read(place, "rubrics/" + mine + "/export/json", headers).status_code == 404
-        assert read(place, "rubrics/" + ours, headers).status_code == 200
+        assert read(place, "rubrics/" + ours, headers).status_code == (200 if headers == visitors[0] else 404)

@@ -1331,21 +1331,6 @@
           "is_flag": true
         },
         {
-          "name": "image_generation",
-          "kind": "TyperOption",
-          "opts": [
-            "--image-generation"
-          ],
-          "secondary_opts": [
-            "--no-image-generation"
-          ],
-          "required": false,
-          "default": "False",
-          "type": "BOOL",
-          "nargs": 1,
-          "is_flag": true
-        },
-        {
           "name": "rag_top_k",
           "kind": "TyperOption",
           "opts": [
@@ -1638,21 +1623,6 @@
           ],
           "secondary_opts": [
             "--no-vision"
-          ],
-          "required": false,
-          "default": "None",
-          "type": "BOOL",
-          "nargs": 1,
-          "is_flag": true
-        },
-        {
-          "name": "image_generation",
-          "kind": "TyperOption",
-          "opts": [
-            "--image-generation"
-          ],
-          "secondary_opts": [
-            "--no-image-generation"
           ],
           "required": false,
           "default": "None",
@@ -3538,19 +3508,6 @@
           ],
           "secondary_opts": [],
           "required": true,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "admin_user_id",
-          "kind": "TyperOption",
-          "opts": [
-            "--admin-user-id"
-          ],
-          "secondary_opts": [],
-          "required": false,
           "default": "None",
           "type": "STRING",
           "nargs": 1,
@@ -8770,12 +8727,12 @@
     "assistant.create": [
       1,
       1,
-      "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters notepad"
+      "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"
     ],
     "assistant.update": [
       1,
       1,
-      "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision image_generation no_image_generation random_filter no_random_filter prompt_filters notepad"
+      "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"
     ],
     "assistant.publish": [
       1,

@@ -29,15 +29,11 @@ from lamb.services import OrganizationService
 from creator_interface.assistant_defaults import read_defaults, require_defaults_admin
 from schemas import BulkUserActionRequest
 
-from creator_interface.creator_move_router import router as creator_move_router
 
 # Initialize router
-from . import image_settings
 from lamb.attachment_rules import site_ceiling
-from lamb.completions import image_access
 
 router = APIRouter()
-router.include_router(creator_move_router)
 security = HTTPBearer()
 
 # Initialize database manager
@@ -189,21 +185,13 @@ class OrganizationCreate(BaseModel):
     name: str = Field(..., description="Organization display name")
     config: Optional[Dict[str, Any]] = Field(None, description="Organization configuration")
 
-class OrganizationCreateEnhanced(BaseModel):
+class OrganizationCreateEnhanced(BaseModel, extra="forbid"):
     slug: str = Field(..., description="URL-friendly unique identifier")
     name: str = Field(..., description="Organization display name")
-    admin_user_id: Optional[int] = Field(None, description="ID of user from system org to become org admin (optional — org can be created without an admin)")
     signup_enabled: bool = Field(False, description="Whether signup is enabled for this organization")
     signup_key: Optional[str] = Field(None, description="Unique signup key for organization-specific signup")
     use_system_baseline: bool = Field(True, description="Whether to copy system org config as baseline")
     config: Optional[Dict[str, Any]] = Field(None, description="Custom configuration (overrides system baseline)")
-
-class SystemOrgUser(BaseModel):
-    id: int
-    email: str
-    name: str
-    role: str
-    joined_at: int
 
 class OrganizationUpdate(BaseModel):
     name: Optional[str] = Field(None, description="Organization display name")
@@ -258,6 +246,13 @@ _PRIVATE_CONFIG_FIELDS = _CONFIGURED_FLAGS | {
 }
 
 
+def _active_usage_limits(limits):
+    """Ignore old placeholders while preserving school-specific entries."""
+    retired = {"tokens_per_month", "max_assistants", "max_assistants_per_user", "storage_gb"}
+    usage = limits.get("usage")
+    return {k: v for k, v in usage.items() if k not in retired} if isinstance(usage, dict) else {}
+
+
 def sanitize_org_config(config: Dict[str, Any]) -> Dict[str, Any]:
     """Remove stored credentials from the admin UI's configuration view."""
     def sanitize(value):
@@ -277,7 +272,22 @@ def sanitize_org_config(config: Dict[str, Any]) -> Dict[str, Any]:
                 safe[key] = sanitize(item)
         return safe
 
-    return sanitize(config)
+    safe = sanitize(config)
+    if isinstance(safe, dict):
+        features = safe.get("features")
+        if isinstance(features, dict):
+            for flag in ("rag_enabled", "mcp_enabled", "lti_publishing"):
+                features.pop(flag, None)
+        limits = safe.get("limits")
+        if isinstance(limits, dict):
+            usage = _active_usage_limits(limits)
+            if usage:
+                limits["usage"] = usage
+            else:
+                limits.pop("usage", None)
+            if not limits:
+                safe.pop("limits")
+    return safe
 
 
 # Export only explicitly supported settings. A mapping describes fixed fields,
@@ -291,13 +301,9 @@ _KB_EXPORT = {
 _ORGANIZATION_EXPORT = {
     "version": str,
     "features": {
-        "api_access": bool, "mcp_enabled": bool, "lti_publishing": bool,
-        "rag_enabled": bool, "sharing_enabled": bool, "signup_enabled": bool,
+        "api_access": bool, "sharing_enabled": bool, "signup_enabled": bool,
+        "teams": bool, "student_uploads": bool, "creator_uploads": bool,
     },
-    "limits": {"usage": {
-        "tokens_per_month": int, "max_assistants": int,
-        "max_assistants_per_user": int, "storage_gb": (int, float),
-    }},
     "metadata": {"created_from_system": bool, "system_managed": bool},
     "assistant_defaults": {
         "connector": str, "llm": str, "prompt_processor": str, "rag_processor": str,
@@ -310,7 +316,7 @@ _SETUP_EXPORT = {
     "small_fast_model": _MODEL_SELECTION, "knowledge_base": _KB_EXPORT,
     "library": {"allowed_import_plugins": [str]},
     "providers": {name: _PROVIDER_EXPORT for name in (
-        "openai", "ollama", "anthropic", "google", "openrouter", "llm",
+        "openai", "ollama", "anthropic", "openrouter", "llm",
     )},
 }
 
@@ -429,70 +435,6 @@ async def list_organizations_for_users(request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get(
-    "/organizations/system/users",
-    tags=["Organization Management"],
-    summary="List System Organization Users (Admin Only)",
-    description="""List all users from the system organization ('lamb') for admin assignment to new organizations.
-    
-Example Request:
-```bash
-curl -X GET 'http://localhost:8000/creator/admin/organizations/system/users' \\
--H 'Authorization: Bearer <admin_token>'
-```
-
-Example Success Response:
-```json
-[
-  {
-    "id": 1,
-    "email": "admin@lamb.com",
-    "name": "System Admin",
-    "role": "admin",
-    "joined_at": 1678886400
-  },
-  {
-    "id": 2,
-    "email": "user@lamb.com", 
-    "name": "John Doe",
-    "role": "member",
-    "joined_at": 1678886500
-  }
-]
-```
-    """,
-    response_model=List[SystemOrgUser],
-    dependencies=[Depends(security)],
-    responses={
-        200: {"model": List[SystemOrgUser], "description": "List of system organization users"},
-        401: {"model": ErrorResponse, "description": "Authentication required"},
-        403: {"model": ErrorResponse, "description": "Admin privileges required"},
-        500: {"model": ErrorResponse, "description": "Internal server error"}
-    }
-)
-async def list_system_org_users(request: Request):
-    """List all users from the system organization for admin assignment"""
-    try:
-        await verify_admin_access(request)
-        
-        users = db_manager.get_system_org_users()
-        return [
-            SystemOrgUser(
-                id=user['id'],
-                email=user['email'],
-                name=user['name'],
-                role=user['role'],
-                joined_at=user['joined_at']
-            )
-            for user in users
-        ]
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error listing system org users: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-@router.get(
     "/organizations",
     tags=["Organization Management"],
     summary="List All Organizations (Admin Only)",
@@ -579,7 +521,7 @@ curl -X POST 'http://localhost:8000/creator/admin/organizations' \\
       }
     },
     "features": {
-      "rag_enabled": true
+      "sharing_enabled": true
     }
   }
 }'
@@ -649,10 +591,8 @@ async def create_organization(
 @router.post(
     "/organizations/enhanced",
     tags=["Organization Management"],
-    summary="Create Organization with Admin Assignment (Admin Only)",
-    description="""Create a new organization with admin user assignment and signup configuration.
-    This endpoint copies the system organization configuration as baseline and assigns a user from 
-    the system organization as the new organization's admin.
+    summary="Create Organization with Signup Settings (Admin Only)",
+    description="""Create a new organization with signup configuration.
 
 Example Request:
 ```bash
@@ -662,7 +602,6 @@ curl -X POST 'http://localhost:8000/creator/admin/organizations/enhanced' \\
 -d '{
   "slug": "engineering",
   "name": "Engineering Department", 
-  "admin_user_id": 2,
   "signup_enabled": true,
   "signup_key": "eng-dept-2024",
   "use_system_baseline": true
@@ -680,8 +619,6 @@ Example Success Response:
   "config": {
     "version": "1.0",
     "metadata": {
-      "admin_user_id": 2,
-      "admin_user_email": "john@lamb.com",
       "created_by_system_admin": true
     },
     "features": {
@@ -697,8 +634,8 @@ Example Success Response:
     response_model=OrganizationResponse,
     dependencies=[Depends(security)],
     responses={
-        201: {"model": OrganizationResponse, "description": "Organization created successfully with admin assigned"},
-        400: {"model": ErrorResponse, "description": "Invalid input, signup key exists, or user not in system org"},
+        201: {"model": OrganizationResponse, "description": "Organization created successfully"},
+        400: {"model": ErrorResponse, "description": "Invalid input or duplicate signup key"},
         401: {"model": ErrorResponse, "description": "Authentication required"},
         403: {"model": ErrorResponse, "description": "Admin privileges required"},
         500: {"model": ErrorResponse, "description": "Internal server error"}
@@ -708,7 +645,7 @@ async def create_organization_enhanced(
     request: Request,
     org_data: OrganizationCreateEnhanced
 ):
-    """Create a new organization with optional admin user assignment and signup configuration"""
+    """Create a new organization with signup configuration"""
     try:
         await verify_admin_access(request)
         
@@ -726,24 +663,9 @@ async def create_organization_enhanced(
         if existing:
             raise HTTPException(status_code=400, detail=f"Organization with slug '{org_data.slug}' already exists")
         
-        # If admin_user_id is provided, validate the user
-        if org_data.admin_user_id is not None:
-            admin_user = db_manager.get_creator_user_by_id(org_data.admin_user_id)
-            if admin_user:
-                system_org = db_manager.get_organization_by_slug("lamb")
-                if system_org:
-                    current_role = db_manager.get_user_organization_role(org_data.admin_user_id, system_org['id'])
-                    if current_role == "admin":
-                        raise HTTPException(
-                            status_code=400, 
-                            detail="System administrators cannot be assigned to new organizations. They must remain in the system organization to manage it."
-                        )
-        
-        # Create organization (with or without admin assignment)
-        org_id = db_manager.create_organization_with_admin(
+        org_id = db_manager.create_organization_with_signup(
             slug=org_data.slug,
             name=org_data.name,
-            admin_user_id=org_data.admin_user_id,
             signup_enabled=org_data.signup_enabled,
             signup_key=org_data.signup_key,
             use_system_baseline=org_data.use_system_baseline,
@@ -1324,13 +1246,7 @@ Example Success Response:
     }
   },
   "features": {
-    "rag_enabled": true,
-    "mcp_enabled": true
-  },
-  "limits": {
-    "usage": {
-      "tokens_per_month": 1000000
-    }
+    "sharing_enabled": true
   }
 }
 ```
@@ -1463,11 +1379,7 @@ curl -X GET 'http://localhost:8000/creator/admin/organizations/engineering/usage
 Example Success Response:
 ```json
 {
-  "limits": {
-    "tokens_per_month": 1000000,
-    "max_assistants": 100,
-    "storage_gb": 10
-  },
+  "limits": {},
   "current": {
     "tokens_this_month": 150000,
     "storage_used_gb": 2.5,
@@ -1508,11 +1420,10 @@ async def get_organization_usage(
             raise HTTPException(status_code=404, detail=f"Organization '{slug}' not found")
 
         # Get usage from config
-        usage_limits = org['config'].get('limits', {}).get('usage', {})
         current_usage = org['config'].get('limits', {}).get('current_usage', {})
 
         return {
-            "limits": usage_limits,
+            "limits": _active_usage_limits(org['config'].get('limits', {})),
             "current": current_usage,
             "organization": {
                 "id": org['id'],
@@ -1716,8 +1627,6 @@ class KBTestRequest(BaseModel):
     api_key: str = Field(..., description="API key to test")
 
 class OrgUserResponse(BaseModel):
-    image_access: Optional[bool] = None
-    image_default: bool = False
     id: int
     email: str
     name: str
@@ -1905,7 +1814,6 @@ async def list_organization_users(request: Request, org: Optional[str] = None):
         org_id = admin_info['organization_id']
         
         users = db_manager.get_organization_users(org_id)
-        default_images = image_access.default_access(image_access.google(admin_info['organization'].get('config') or {}))
         user_responses = []
         for user in users:
             # Parse user_config from JSON string if needed
@@ -1919,7 +1827,6 @@ async def list_organization_users(request: Request, org: Optional[str] = None):
                 user_config = raw_config if raw_config else {}
 
             user_responses.append(OrgUserResponse(
-                image_access=image_access.override(user_config, org_id), image_default=default_images,
                 id=user['id'],
                 email=user['email'],
                 name=user['name'],
@@ -2701,28 +2608,6 @@ async def _settings_admin(request: Request, org: Optional[str]):
             raise HTTPException(status_code=404, detail=f"Organization '{org}' not found")
         target_org_id = target_organization['id']
     return await verify_organization_admin_access(request, target_org_id)
-
-
-@router.get("/org-admin/settings/images", tags=["Organization Admin - Settings"], dependencies=[Depends(security)])
-async def get_image_settings(request: Request, org: Optional[str] = None):
-    info = await _settings_admin(request, org)
-    return image_settings.status(info["organization"].get("config") or {})
-
-
-@router.put("/org-admin/settings/images", tags=["Organization Admin - Settings"], dependencies=[Depends(security)])
-async def set_image_settings(request: Request, body: image_settings.ImageSettings, org: Optional[str] = None):
-    info = await _settings_admin(request, org)
-    return image_settings.update(db_manager, info["organization_id"], body)
-
-
-@router.put("/org-admin/users/{user_id}/image-access", tags=["Organization Admin - User Management"],
-            dependencies=[Depends(security)])
-async def set_creator_image_access(request: Request, user_id: int, body: image_settings.ImageAccess,
-                                   org: Optional[str] = None):
-    info = await _settings_admin(request, org)
-    image_access.set_access(db_manager, info["organization_id"], user_id, body.enabled,
-                            info.get("role") == "system_admin")
-    return {"image_access": body.enabled}
 
 
 def _media_view(organization_id: int) -> Dict[str, Any]:

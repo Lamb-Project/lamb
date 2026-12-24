@@ -22,6 +22,7 @@ class Actor:
     user_id: int | None = None
     instance: str | None = None
     activity_id: int | None = None
+    subject: str | None = None
 
 
 def now():
@@ -37,9 +38,10 @@ def lms_actor(instance, subject, name, *, user_id=None, activity_id=None):
     if not subject or not str(subject).strip():
         raise HTTPException(403, "Missing LMS identity")
     kind = "student" if activity_id is not None else "instructor"
-    identity = [kind, str(instance or "").strip(), str(subject), activity_id]
+    from lamb.lti13.store import installation_of
+    identity = [kind, installation_of(instance), str(subject), activity_id]
     return Actor("lms:" + digest(json.dumps(identity)), str(name or kind).strip()[:100], kind,
-                 user_id, identity[1], activity_id)
+                 user_id, str(instance or "").strip(), activity_id, str(subject))
 
 
 def person(auth):
@@ -101,6 +103,10 @@ def _unknown():
 
 
 def event(c, p, member, name, resource=None, status=200):
+    if member["kind"] == "student":
+        c.execute(f"""INSERT INTO {p}workshop_events(student_id,display_name,event,resource,status,created_at)
+                     VALUES (?,?,?,?,?,?)""", (member["student_id"], member["display_name"], name, resource, status, now()))
+        return
     c.execute(f"""INSERT INTO {p}team_events(team_id,member_id,event,resource,status,created_at)
                   VALUES (?,?,?,?,?,?)""",
               (member["team_id"], member["member_id"], name, resource, status, now()))
@@ -108,11 +114,14 @@ def event(c, p, member, name, resource=None, status=200):
 
 def _select(p):
     return f"""SELECT t.id AS team_id, t.organization_id, t.name, o.name AS organization_name,
-        m.id AS member_id, m.display_name, m.role, m.kind, m.activity_id, m.creator_user_id
+        m.id AS member_id, m.display_name, CASE WHEN m.co_owner THEN 'owner' ELSE m.role END AS role,
+        m.kind, m.activity_id, m.creator_user_id, m.identity_id, m.co_owner
         FROM {p}team_members m JOIN {p}creator_teams t ON t.id=m.team_id
         JOIN {p}organizations o ON o.id=t.organization_id
         JOIN {p}Creator_users u ON u.id=t.id AND u.organization_id=o.id
-        WHERE m.removed_at IS NULL AND u.auth_provider='team' AND o.status!='suspended'"""
+        WHERE m.removed_at IS NULL AND u.auth_provider='team' AND o.status!='suspended' AND m.kind!='student'
+        AND (m.role!='owner' OR EXISTS (SELECT 1 FROM {p}Creator_users owner
+             WHERE owner.id=m.creator_user_id AND owner.enabled=1 AND owner.organization_id=t.organization_id))"""
 
 
 def _public(member):
@@ -120,13 +129,26 @@ def _public(member):
 
 
 def _allowed(db, actor, row):
-    # A Moodle account can have multiple Creators. Each membership stays with
-    # the Creator that joined, even across organization switches and renewals.
-    if row["creator_user_id"] != actor.user_id or row["kind"] != actor.kind:
+    # actor_key has already matched. The personal account is only a way into the Team.
+    if row["kind"] != actor.kind or actor.kind == "student":
         return False
-    if row["role"] == "owner" and actor.user_id is None:
-        return False
+    if row["creator_user_id"] != actor.user_id:
+        if actor.kind != "instructor" or not actor.instance or not row["identity_id"]:
+            return False
+        if actor.user_id is None and row["creator_user_id"] is not None:
+            return False
     return _may_enter(db, actor, row["organization_id"])
+
+
+def _identify(c, p, actor, org, team_id):
+    if actor.kind != "instructor" or not actor.subject or not actor.instance:
+        return
+    from lamb import lms_identity
+    from lamb.lti13.store import installation_of
+    oid = lms_identity.assign(c, p, org, installation_of(actor.instance))
+    who = lms_identity.instructor(c, p, oid, actor.subject)
+    c.execute(f"UPDATE {p}team_members SET identity_id=? WHERE actor_key=? AND team_id=?",
+              (who, actor.key, team_id))
 
 
 def membership(db, c, p, actor, team_id, *, owner=False):
@@ -134,9 +156,6 @@ def membership(db, c, p, actor, team_id, *, owner=False):
     row = c.execute(_select(p) + " AND m.actor_key=? AND t.id=?", (actor.key, team_id)).fetchone()
     if not row or not _allowed(db, actor, row):
         raise _unknown()
-    if actor.kind == "student" or row["kind"] == "student":
-        from .workshop import validate_student
-        validate_student(c, p, actor, row)
     if owner and row["role"] != "owner":
         raise HTTPException(403, "Only the Team owner may do this")
     return row
@@ -158,7 +177,8 @@ def create(db, actor, name):
         raise HTTPException(422, "Enter a Team name of up to 100 characters")
     with connection(db, write=True) as (c, p):
         own = _user(c, p, actor)
-        if (not own or actor.kind == "student" or not enabled(json.loads(own["config"] or "{}"))
+        if (not own or actor.kind == "student" or (actor.kind == "instructor" and not actor.instance)
+                or not enabled(json.loads(own["config"] or "{}"))
                 or not _may_enter(db, actor, own["organization_id"])):
             raise HTTPException(403, "Team creation is off in this organization")
         org = own["organization_id"]
@@ -173,6 +193,7 @@ def create(db, actor, name):
         c.execute(f"""INSERT INTO {p}team_members
             (team_id,actor_key,display_name,creator_user_id,kind,role,joined_at)
             VALUES (?,?,?,?,?,'owner',?)""", (team_id, actor.key, actor.name, actor.user_id, actor.kind, stamp))
+        _identify(c, p, actor, org, team_id)
         member = membership(db, c, p, actor, team_id)
         event(c, p, member, "created")
         return _public(member)
@@ -181,8 +202,8 @@ def create(db, actor, name):
 def details(db, actor, team_id):
     with connection(db) as (c, p):
         member = membership(db, c, p, actor, team_id, owner=True)
-        people = c.execute(f"""SELECT id,display_name,kind,role,joined_at,activity_id
-            FROM {p}team_members WHERE team_id=? AND removed_at IS NULL ORDER BY id""", (team_id,))
+        people = c.execute(f"""SELECT id,display_name,kind,role,co_owner,joined_at,activity_id
+            FROM {p}team_members WHERE team_id=? AND kind!='student' AND removed_at IS NULL ORDER BY id""", (team_id,))
         current = c.execute(f"""SELECT activity_id,created_at FROM {p}team_invites
             WHERE team_id=? AND revoked_at IS NULL ORDER BY activity_id""", (team_id,))
         return {**_public(member), "members": [dict(m) for m in people], "invitations": [dict(i) for i in current]}
@@ -193,7 +214,7 @@ def history(db, actor, team_id, before=None):
         membership(db, c, p, actor, team_id, owner=True)
         rows = c.execute(f"""SELECT e.id,e.created_at,e.member_id,m.display_name,e.event,e.resource,e.status
               FROM {p}team_events e JOIN {p}team_members m ON m.id=e.member_id AND m.team_id=e.team_id
-              WHERE e.team_id=? AND (? IS NULL OR e.id<?) ORDER BY e.id DESC LIMIT 100""", (team_id, before, before))
+              WHERE e.team_id=? AND m.kind!='student' AND (? IS NULL OR e.id<?) ORDER BY e.id DESC LIMIT 100""", (team_id, before, before))
         return [dict(row) for row in rows]
 
 
@@ -219,8 +240,10 @@ def invite(db, actor, team_id, *, revoke=False):
 
 
 def join(db, actor, code):
-    """A general invitation cannot admit students. An activity invitation works only in its LMS activity."""
+    """A Team invitation grants staff membership only."""
     failure = HTTPException(400, "This Team code is unavailable")
+    if actor.kind == "student" or actor.activity_id:
+        raise failure
     with connection(db, write=True) as (c, p):
         _user(c, p, actor)
         item = c.execute(f"""SELECT i.id, i.team_id, t.organization_id FROM {p}team_invites i
@@ -234,7 +257,8 @@ def join(db, actor, code):
         existing = c.execute(f"SELECT * FROM {p}team_members WHERE team_id=? AND actor_key=?",
                              (team_id, actor.key)).fetchone()
         if existing and existing["creator_user_id"] != actor.user_id:
-            raise failure
+            if actor.kind != "instructor" or not actor.user_id or not existing["identity_id"]:
+                raise failure
         if existing and existing["removed_at"] is None:
             return _public(membership(db, c, p, actor, team_id))
         if existing and item["id"] <= existing["blocked_through"]:
@@ -247,9 +271,26 @@ def join(db, actor, code):
                 (team_id,actor_key,display_name,creator_user_id,kind,role,activity_id,joined_at)
                 VALUES (?,?,?,?,?,'member',?,?)""",
                 (team_id, actor.key, actor.name, actor.user_id, actor.kind, actor.activity_id, now()))
+        _identify(c, p, actor, item["organization_id"], team_id)
         member = membership(db, c, p, actor, team_id)
         event(c, p, member, "joined")
         return _public(member)
+
+
+def set_co_owner(db, actor, team_id, member_id, enabled):
+    """The founding owner delegates management to an existing instructor."""
+    with connection(db, write=True) as (c, p):
+        owner = membership(db, c, p, actor, team_id, owner=True)
+        if owner["co_owner"]:
+            raise HTTPException(403, "Only the original owner may delegate ownership")
+        target = c.execute(f"""SELECT co_owner FROM {p}team_members
+            WHERE id=? AND team_id=? AND kind='instructor' AND role='member'
+              AND identity_id IS NOT NULL AND removed_at IS NULL""", (member_id, team_id)).fetchone()
+        if not target:
+            raise _unknown()
+        if target["co_owner"] != enabled:
+            c.execute(f"UPDATE {p}team_members SET co_owner=? WHERE id=?", (enabled, member_id))
+            event(c, p, owner, "promoted" if enabled else "demoted", str(member_id))
 
 
 def remove(db, actor, team_id, member_id):
@@ -259,7 +300,7 @@ def remove(db, actor, team_id, member_id):
             raise HTTPException(409, "A Team must keep its owner")
         changed = c.execute(f"""UPDATE {p}team_members SET removed_at=?,
             blocked_through=(SELECT COALESCE(max(id),0) FROM {p}team_invites WHERE team_id=?)
-            WHERE id=? AND team_id=? AND role='member' AND removed_at IS NULL""",
+            WHERE id=? AND team_id=? AND role='member' AND co_owner=0 AND removed_at IS NULL""",
             (now(), team_id, member_id, team_id)).rowcount
         if not changed:
             raise _unknown()
