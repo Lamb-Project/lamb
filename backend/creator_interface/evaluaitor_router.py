@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse, Response
 # Import business logic functions
 from lamb.creation_request import CreationRequest
 from lamb.evaluaitor import rubric_service
+from lamb.evaluaitor.rubric_database import RubricChanged
 from lamb.evaluaitor.ai_generator import generate_rubric_ai
 from creator_interface.request_data import invalid, read_object, text_fields
 from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_context
@@ -257,11 +258,14 @@ async def update_rubric(
             criteria=criteria_data,
             scoring_type=scoringType,
             max_score=maxScore,
-            user_email=creator_user['email']
+            user_email=creator_user['email'],
+            expected_revision=submitted.get("revision", existing_rubric.get("revision")),
         )
 
         return result
 
+    except RubricChanged as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
     except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="Invalid criteria JSON")
     except ValueError as e:

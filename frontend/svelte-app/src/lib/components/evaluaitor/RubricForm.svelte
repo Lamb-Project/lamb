@@ -9,7 +9,7 @@
   // Default text for when i18n isn't loaded yet
   const localeLoaded = $derived(!!$locale);
 
-  /** @type {{rubric?: {rubricId: string, rubricData: import('$lib/services/rubricService.js').RubricData} | null}} */
+  /** @type {{rubric?: {rubricId: string, revision?: string, rubricData: import('$lib/services/rubricService.js').RubricData} | null}} */
   let { rubric = null } = $props();
 
   // Form state
@@ -89,7 +89,7 @@
       };
 
       const result = rubric
-        ? await updateRubric(rubric.rubricId, { ...rubricData, rubricId: rubric.rubricId })
+        ? await updateRubric(rubric.rubricId, { ...rubricData, rubricId: rubric.rubricId, revision: rubric.revision })
         : await createRubric(rubricData);
 
       clearWorkspaceDirty(submittedForm);

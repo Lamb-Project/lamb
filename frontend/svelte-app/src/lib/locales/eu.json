@@ -874,6 +874,7 @@
       "saveError": "Ezin izan da errubrika gorde",
       "titleNeeded": "Sartu errubrika berriaren izenburua",
       "retryLoad": "Saiatu berriro",
+      "saveConflict": "Beste aldaketa bat gorde da. Zure aldaketak hemen dituzu. Gorde kopia bat edo ireki berriro azken bertsioa.",
       "updateUnconfirmed": "Zerbitzariak ez du eguneratzea baieztatu. Aldaketak hemen dituzu oraindik. Egiaztatu gordetako errubrika berriro saiatu aurretik.",
       "copyUnconfirmed": "Oraindik ez da gorde. Saiatu berriro.",
       "missingReceipt": "Oraindik ez da gorde. Saiatu berriro.",

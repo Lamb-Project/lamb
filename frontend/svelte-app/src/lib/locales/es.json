@@ -874,6 +874,7 @@
       "saveError": "No se ha podido guardar la rúbrica",
       "titleNeeded": "Escribe un título para la nueva rúbrica",
       "retryLoad": "Reintentar",
+      "saveConflict": "Se ha guardado otra edición. Conservas tus cambios. Guarda una copia o vuelve a abrir la última versión.",
       "updateUnconfirmed": "El servidor no ha confirmado la actualización. Tus cambios siguen aquí. Consulta la rúbrica guardada antes de volver a intentarlo.",
       "copyUnconfirmed": "Todavía no se ha guardado. Vuelve a intentarlo.",
       "missingReceipt": "Todavía no se ha guardado. Vuelve a intentarlo.",

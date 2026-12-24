@@ -365,5 +365,7 @@ def update_rubric(
         try:form=_authoring_form(current,changes)
         except (ValueError,TypeError) as e:
             print_error(str(e));raise typer.Exit(1)
+        if current.get("revision"):
+            form["revision"] = current["revision"]
         data=client.put('/creator/rubrics/'+rubric_id,data=form)
     format_output(data.get('rubric',data),RUBRIC_LIST_COLUMNS,output or get_output_format())

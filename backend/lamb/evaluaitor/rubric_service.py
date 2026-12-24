@@ -170,7 +170,8 @@ def update_rubric_logic(
     criteria: List[Dict[str, Any]],
     scoring_type: str,
     max_score: float,
-    user_email: str
+    user_email: str,
+    expected_revision: str | None = None,
 ) -> Dict[str, Any]:
     """
     Update an existing rubric
@@ -220,7 +221,8 @@ def update_rubric_logic(
         result = db_manager.update_rubric(
             rubric_id=rubric_id,
             rubric_data=full_rubric_data,
-            owner_email=user_email
+            owner_email=user_email,
+            expected_revision=expected_revision,
         )
 
         return result
