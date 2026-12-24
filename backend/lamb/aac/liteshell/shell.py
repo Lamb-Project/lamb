@@ -564,7 +564,8 @@ class LiteShell:
             if isinstance(data, Reconcile):
                 data = await reconcile(data, self._get_http(), self.moodle)
             if isinstance(data, PreparedFolder):
-                data = await deliver_folder(data, self._get_http(), self.moodle, self.user_id)
+                data = await deliver_folder(data, self._get_http(), self.moodle, self.user_id,
+                                            emit=getattr(bridge, 'emit', None))
             if isinstance(data, (PreparedImport, ResumeImport)):
                 from lamb.moodle.import_delivery import deliver
                 try:
@@ -598,7 +599,7 @@ class LiteShell:
                 binding.pop('course_ids', None)
                 binding['course_id'] = int(data['source']['course_id'])
                 binding['document_scope_version'] = 1
-            if key in {'moodle.folder.status','moodle.folder.reconcile','moodle.folder.finish','moodle.import.folder','moodle.import.course'}:
+            if key in {'moodle.folder.status','moodle.folder.reconcile','moodle.folder.finish','moodle.folder.retry','moodle.import.folder','moodle.import.course'}:
                 binding.pop('course_ids', None)
                 binding['course_id'] = int(data['source']['course_id'])
             if key in {'moodle.import.status','moodle.import.reconcile','moodle.import.finish'} and data.get('course_id'):

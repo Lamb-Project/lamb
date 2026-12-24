@@ -39,7 +39,7 @@ LAMB_TERMS = {
 
 # Deliberately uncovered: recovery handles and LAMB ingestion state describe
 # LAMB's own operations, not Moodle evidence.
-UNCOVERED = frozenset({'runs', 'folder.status', 'folder.reconcile', 'folder.finish', 'import.folder', 'import.course', 'import.file',
+UNCOVERED = frozenset({'runs', 'folder.status', 'folder.reconcile', 'folder.finish', 'folder.stop', 'folder.retry', 'import.folder', 'import.course', 'import.file',
                        'import.page', 'import.book', 'import.status', 'import.reconcile', 'import.finish', 'import.list', 'import.check',
                        'import.refresh', 'file.read', 'page.read', 'book.read', 'read.summary', 'read.ask',
                        'read.verbatim'})

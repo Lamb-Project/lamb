@@ -2211,6 +2211,7 @@
     "placeholder": "Escribe un mensaje…",
     "send": "Enviar",
     "stop": "Detener",
+    "stopImportFailed": "No se pudo detener la importación. Comprueba el progreso y vuelve a intentarlo.",
     "stopResponse": "Detener la respuesta",
     "stopped": "Respuesta detenida",
     "stopNotice": "Se ha detenido la recepción de la respuesta. Puede que una acción termine en el servidor. Comprueba el resultado antes de volver a intentarlo.",

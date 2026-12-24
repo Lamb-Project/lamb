@@ -2211,6 +2211,7 @@
     "placeholder": "Escriu un missatge…",
     "send": "Envia",
     "stop": "Atura",
+    "stopImportFailed": "No s’ha pogut aturar la importació. Comprova el progrés i torna-ho a provar.",
     "stopResponse": "Atura la resposta",
     "stopped": "Resposta aturada",
     "stopNotice": "S’ha aturat la recepció de la resposta. Pot ser que una acció acabi al servidor. Comprova’n el resultat abans de tornar-ho a provar.",

@@ -1,5 +1,6 @@
 <script>
     import { base } from '$app/paths';
+    import { apiJson } from '$lib/services/apiClient';
     import { workspaceText } from '$lib/utils/moodleChartWorkspaceText';
     import { locale } from 'svelte-i18n';
 	import { onMount, onDestroy, tick, untrack } from 'svelte';
@@ -131,7 +132,17 @@
     }
     /** @type {Record<string, string>} */
     const languageNames = {en:'English',es:'Español',ca:'Català',eu:'Euskara'};
+    /** @type {{batch_id: string, current: number, total: number} | null} */
+    let batch = $state(null);
+    let batchError = $state('');
     function updateProgress(event) {
+        if (event.status === 'moodle_batch') {
+            batch = event;
+            commandInProgress = 'moodle import';
+            progress = 'tool';
+            return;
+        }
+        if (['tool_done', 'responding', 'thinking'].includes(event.status)) batch = null;
         if (event.status === 'size_recovery') { recovery = event.recovery; return; }
         if (event.status === 'execution') { execution = event.execution; return; }
         if (event.status === 'chart') {
@@ -180,7 +191,18 @@
             openTabs.update(tabs=>tabs.map(t=>t.id===sessionId?{...t,title:sessionTitle}:t));
         } catch (_) { /* transcript remains usable if metadata refresh fails */ }
     }
-    function stopResponse() {
+    async function stopResponse() {
+        const controller = streamAbort;
+        if (batch) {
+            try {
+                await apiJson('/moodle/batches/' + encodeURIComponent(batch.batch_id) + '/stop', {method: 'POST'});
+            } catch {
+                if (controller === streamAbort) batchError = $_('legatusPanel.stopImportFailed');
+                return;
+            }
+            if (controller !== streamAbort) return;
+            batch = null;
+        }
         stopped=true;
         progress = 'stopped';
         streamAbort?.abort();
@@ -290,6 +312,8 @@
 		loading = true;
         recovery = '';
 		stopped = false;
+        batch = null;
+        batchError = '';
 		lastStats = null;
 		beginProgress();
 		const streamIdx = messages.length;
@@ -517,7 +541,8 @@
         {#if stopped}<p role="status" class="text-sm">{$_('legatusPanel.stopNotice')}</p>{/if}
 		{#if loading && statusText}
 			<div class="pl-2 text-xs" class:text-yellow-300={darkMode} class:text-gray-600={!darkMode}>
-                <span role="status" aria-live="polite">{statusText}</span>
+                <span role="status" aria-live="polite">{statusText}{#if batch} {batch.current}/{batch.total}{/if}</span>
+                {#if batchError}<span role="alert">{batchError}</span>{/if}
                 <span aria-hidden="true" class="ml-2 tabular-nums">{activitySeconds}s</span>
                 {#if lastActivity}<div class="mt-1 text-xs">{lastActivity}</div>{/if}
 			</div>
@@ -552,7 +577,7 @@
             class="flex-1 min-w-0 resize-y min-h-[76px] max-h-[240px] bg-transparent outline-none placeholder:opacity-40"
         ></textarea>
         {#if loading}
-        <button onclick={stopResponse} class="px-3 py-2 rounded border border-red-300 text-red-700" aria-label={$_('legatusPanel.stopResponse')}>{$_('legatusPanel.stop')}</button>
+        <button onclick={stopResponse} class="px-3 py-2 rounded border border-red-300 text-red-700" aria-label={batch ? $_('legatusPanel.stop') : $_('legatusPanel.stopResponse')}>{$_('legatusPanel.stop')}</button>
         {:else}
 		<button
 			onclick={handleSend}

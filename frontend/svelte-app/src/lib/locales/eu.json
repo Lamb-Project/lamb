@@ -2211,6 +2211,7 @@
     "placeholder": "Idatzi mezu bat…",
     "send": "Bidali",
     "stop": "Gelditu",
+    "stopImportFailed": "Ezin izan da inportazioa gelditu. Egiaztatu aurrerapena eta saiatu berriro.",
     "stopResponse": "Gelditu erantzuna",
     "stopped": "Erantzuna gelditu da",
     "stopNotice": "Erantzuna jasotzeari utzi diozu. Baliteke zerbitzariak ekintza burutzea. Egiaztatu emaitza berriro saiatu aurretik.",

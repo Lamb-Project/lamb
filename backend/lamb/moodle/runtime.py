@@ -238,16 +238,17 @@ class MoodleRuntime:
                         ticket = load_batch(self, params['batch_id'])
                         MoodleScope(client, record['moodle_user_id']).require_teacher(ticket['review']['source']['course_id'])
                         current_status = status(self, ticket)
-                        if key == 'folder.reconcile':
+                        if key == 'folder.stop':
+                            from .batch_worker import request_stop
+                            result = request_stop(self, ticket)
+                        elif key == 'folder.reconcile':
                             from .reconciliation import Reconcile
                             result = Reconcile(self.result_binding(), params['batch_id'])
-                        elif key == 'folder.status' or not current_status['can_continue']:
+                        elif key == 'folder.status' or (key == 'folder.finish' and not current_status['can_continue']):
                             result = current_status
                         else:
-                            if confirmed is not True:
-                                raise PermissionError('Continuing a folder batch requires approval')
                             from .batch_resume import prepare_remaining
-                            result = prepare_remaining(self, client, record, token, ticket)
+                            result = prepare_remaining(self, client, record, token, ticket, retry=key == 'folder.retry')
                 elif key in {'page.list', 'book.list'}:
                     from .document_sources import list_activities
                     result = list_activities(client, key.split('.')[0], params['course_id'],

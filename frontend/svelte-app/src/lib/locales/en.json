@@ -2211,6 +2211,7 @@
     "placeholder": "Type a message...",
     "send": "Send",
     "stop": "Stop",
+    "stopImportFailed": "Could not stop the import. Check progress and try again.",
     "stopResponse": "Stop response",
     "stopped": "Stopped",
     "stopNotice": "Stopped receiving the response. An action may still finish on the server. Check its result before retrying.",

@@ -192,6 +192,7 @@ def test_aac_does_not_request_another_approval_for_a_completed_batch(completed):
     a, _, shell = agent([])
     shell.execute.return_value = ShellResult(True, data={'batch_id':'batch', 'status':'completed' if completed else 'partial'})
     result = asyncio.run(a._execute_tool(tool('moodle folder finish batch')))
-    shell.execute.assert_awaited_once_with('moodle folder status batch')
-    assert bool(a.pending_action) is not completed
-    if completed: assert result['action_executed'] is False and result['data']['status'] == 'completed'
+    shell.execute.assert_awaited_once()
+    assert shell.execute.await_args.args[0] == 'moodle folder finish batch'
+    assert not a.pending_action
+    assert result['data']['status'] == ('completed' if completed else 'partial')
