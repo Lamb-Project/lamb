@@ -1834,7 +1834,6 @@
         "slug": "Slug",
         "name": "Name",
         "features": "Features",
-        "limits": "Usage Limits",
         "cancel": "Cancel",
         "creating": "Creating...",
         "create": "Create Organization",

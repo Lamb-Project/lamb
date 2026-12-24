@@ -34,7 +34,7 @@ def school(monkeypatch):
             }
         },
         "assistant_defaults": {"connector": "openai", "llm": "blue", "system_prompt": "Ask why."},
-        "features": {"lti_publishing": True},
+        "features": {"sharing_enabled": True},
     }
     admin = AsyncMock(return_value={"organization_id": 13, "organization": {"config": deepcopy(original)}})
     saved = Mock(return_value=True)

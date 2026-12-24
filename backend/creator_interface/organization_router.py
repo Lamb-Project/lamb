@@ -246,6 +246,13 @@ _PRIVATE_CONFIG_FIELDS = _CONFIGURED_FLAGS | {
 }
 
 
+def _active_usage_limits(limits):
+    """Ignore old placeholders while preserving school-specific entries."""
+    retired = {"tokens_per_month", "max_assistants", "max_assistants_per_user", "storage_gb"}
+    usage = limits.get("usage")
+    return {k: v for k, v in usage.items() if k not in retired} if isinstance(usage, dict) else {}
+
+
 def sanitize_org_config(config: Dict[str, Any]) -> Dict[str, Any]:
     """Remove stored credentials from the admin UI's configuration view."""
     def sanitize(value):
@@ -265,7 +272,22 @@ def sanitize_org_config(config: Dict[str, Any]) -> Dict[str, Any]:
                 safe[key] = sanitize(item)
         return safe
 
-    return sanitize(config)
+    safe = sanitize(config)
+    if isinstance(safe, dict):
+        features = safe.get("features")
+        if isinstance(features, dict):
+            for flag in ("rag_enabled", "mcp_enabled", "lti_publishing"):
+                features.pop(flag, None)
+        limits = safe.get("limits")
+        if isinstance(limits, dict):
+            usage = _active_usage_limits(limits)
+            if usage:
+                limits["usage"] = usage
+            else:
+                limits.pop("usage", None)
+            if not limits:
+                safe.pop("limits")
+    return safe
 
 
 # Export only explicitly supported settings. A mapping describes fixed fields,
@@ -279,13 +301,9 @@ _KB_EXPORT = {
 _ORGANIZATION_EXPORT = {
     "version": str,
     "features": {
-        "api_access": bool, "mcp_enabled": bool, "lti_publishing": bool,
-        "rag_enabled": bool, "sharing_enabled": bool, "signup_enabled": bool,
+        "api_access": bool, "sharing_enabled": bool, "signup_enabled": bool,
+        "teams": bool, "student_uploads": bool, "creator_uploads": bool,
     },
-    "limits": {"usage": {
-        "tokens_per_month": int, "max_assistants": int,
-        "max_assistants_per_user": int, "storage_gb": (int, float),
-    }},
     "metadata": {"created_from_system": bool, "system_managed": bool},
     "assistant_defaults": {
         "connector": str, "llm": str, "prompt_processor": str, "rag_processor": str,
@@ -503,7 +521,7 @@ curl -X POST 'http://localhost:8000/creator/admin/organizations' \\
       }
     },
     "features": {
-      "rag_enabled": true
+      "sharing_enabled": true
     }
   }
 }'
@@ -1228,13 +1246,7 @@ Example Success Response:
     }
   },
   "features": {
-    "rag_enabled": true,
-    "mcp_enabled": true
-  },
-  "limits": {
-    "usage": {
-      "tokens_per_month": 1000000
-    }
+    "sharing_enabled": true
   }
 }
 ```
@@ -1367,11 +1379,7 @@ curl -X GET 'http://localhost:8000/creator/admin/organizations/engineering/usage
 Example Success Response:
 ```json
 {
-  "limits": {
-    "tokens_per_month": 1000000,
-    "max_assistants": 100,
-    "storage_gb": 10
-  },
+  "limits": {},
   "current": {
     "tokens_this_month": 150000,
     "storage_used_gb": 2.5,
@@ -1412,11 +1420,10 @@ async def get_organization_usage(
             raise HTTPException(status_code=404, detail=f"Organization '{slug}' not found")
 
         # Get usage from config
-        usage_limits = org['config'].get('limits', {}).get('usage', {})
         current_usage = org['config'].get('limits', {}).get('current_usage', {})
 
         return {
-            "limits": usage_limits,
+            "limits": _active_usage_limits(org['config'].get('limits', {})),
             "current": current_usage,
             "organization": {
                 "id": org['id'],

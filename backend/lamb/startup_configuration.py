@@ -141,16 +141,10 @@ class StartupConfiguration:
         put("KNOWLEDGE_CONNECTIONS", library, "api_token", "LAMB_LIBRARY_TOKEN")
 
         features = result.setdefault("features", {})
-        for field, name in (("signup_enabled", "SIGNUP_ENABLED"),
-                            ("api_access", "API_ACCESS_ENABLED"),
-                            ("mcp_enabled", "MCP_ENABLED"),
-                            ("lti_publishing", "LTI_PUBLISHING_ENABLED"),
-                            ("rag_enabled", "RAG_ENABLED")):
-            put("FEATURES", features, field, name, boolean)
+        put("FEATURES", features, "signup_enabled", "SIGNUP_ENABLED", boolean)
+        put("FEATURES", features, "api_access", "API_ACCESS_ENABLED", boolean)
         put("FEATURES", features, "signup_key", "SIGNUP_SECRET_KEY")
-        merge_missing(features, {"signup_enabled": False, "api_access": False,
-                                 "mcp_enabled": True, "lti_publishing": True,
-                                 "rag_enabled": True})
+        merge_missing(features, {"signup_enabled": False, "api_access": False})
 
         defaults = result.setdefault("assistant_defaults", {})
         for field in ("connector", "llm", "prompt_processor", "rag_processor",

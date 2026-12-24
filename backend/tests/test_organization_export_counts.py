@@ -115,3 +115,20 @@ def test_export_returns_only_portable_settings(monkeypatch):
         },
     }
     assert config["kb_server"]["api_key"] == "fixture-secret-kb"
+
+
+def test_legacy_config_keeps_working_features_and_current_usage():
+    from creator_interface.organization_router import export_org_config, sanitize_org_config
+
+    active = dict(api_access=True, sharing_enabled=False, signup_enabled=True,
+                  teams=True, student_uploads=False, creator_uploads=True)
+    config = {
+        "features": dict(active, mcp_enabled=True, rag_enabled=True, lti_publishing=True),
+        "limits": {"usage": dict(tokens_per_month=1, max_assistants=2, max_assistants_per_user=1, storage_gb=3),
+                   "current_usage": {"tokens_this_month": 12}},
+    }
+    assert export_org_config(config) == {"features": active}
+    assert sanitize_org_config(config) == {
+        "features": active, "limits": {"current_usage": {"tokens_this_month": 12}}
+    }
+    assert "rag_enabled" in config["features"] and "usage" in config["limits"]
