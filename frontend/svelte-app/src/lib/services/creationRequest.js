@@ -1,14 +1,22 @@
 import { activeToken } from '$lib/session/team';
 import { apiFetch } from '$lib/services/apiClient';
 
+/** @typedef {{body?: string | FormData, headers?: Record<string, string>, signal?: AbortSignal}} CreationOptions */
+
 // Retain only the digest and number of an unconfirmed save, never a document or token.
+/** @type {Map<string, string>} */
 const pending = new Map();
 
+/** @param {BufferSource} bytes */
 async function digest(bytes) {
     const data = await crypto.subtle.digest('SHA-256', bytes);
     return Array.from(new Uint8Array(data), n => n.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * @param {string} url
+ * @param {CreationOptions} options
+ */
 async function signature(url, options) {
     const body = options.body;
     const entries = [];
@@ -21,6 +29,10 @@ async function signature(url, options) {
     return 'lamb:save:' + await digest(new TextEncoder().encode(JSON.stringify(input)));
 }
 
+/**
+ * @param {string} key
+ * @param {string | null} number
+ */
 function remember(key, number) {
     if (number) pending.set(key, number);
     else pending.delete(key);
@@ -30,13 +42,19 @@ function remember(key, number) {
     } catch { /* The in-memory key still protects this editor. */ }
 }
 
-/** Send a creation twice at most. Retain the same number for a later explicit retry. */
+/**
+ * Send a creation twice at most. Retain the same number for a later explicit retry.
+ * @param {string} url
+ * @param {CreationOptions} options
+ * @param {(value: Record<string, unknown>) => boolean} [accepted]
+ */
 export async function postCreation(url, options, accepted = () => true) {
     const key = await signature(url, options);
-    let number = pending.get(key);
+    let number = pending.get(key) ?? null;
     try { number ||= sessionStorage.getItem(key); } catch { /* Storage is optional. */ }
     number ||= crypto.randomUUID();
     remember(key, number);
+    /** @type {Record<string, string>} */
     const headers = { ...options.headers, 'Idempotency-Key': number };
     for (let attempt = 0; attempt < 2; attempt++) {
         const auth = headers.Authorization;
