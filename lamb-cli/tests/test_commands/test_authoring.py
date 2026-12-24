@@ -91,3 +91,15 @@ def test_case_run_alias_preserves_payload(flag,httpx_mock,mock_token):
     result=runner.invoke(app,['test','run','42',flag,'existing','-o','json'])
     assert result.exit_code==0,result.output
     assert json.loads(httpx_mock.get_request().content)['scenario_id']=='existing'
+
+
+def test_rubric_retry_reuses_one_number(httpx_mock, mock_token):
+    import uuid
+    import httpx
+    httpx_mock.add_exception(httpx.ReadTimeout('reply lost'))
+    httpx_mock.add_response(json={'success': True, 'rubric': {'rubric_id': 'r1'}})
+    result = runner.invoke(app, ['rubric', 'create', 'Clarity', '--criteria', '[{"name":"Clarity"}]', '-o', 'json'])
+    assert result.exit_code == 0, result.output
+    first, second = httpx_mock.get_requests()
+    assert uuid.UUID(first.headers['Idempotency-Key']) == uuid.UUID(second.headers['Idempotency-Key'])
+    assert first.content == second.content

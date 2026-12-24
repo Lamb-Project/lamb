@@ -38,7 +38,7 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # Preserve their first lines, including punctuation, when editing documentation.
 # tests/test_migration_runner.py checks the recorded names and the numbering.
 # Migration 57 belongs to the one-use LLM Access launch (#733).
-LATEST_VERSION = 59
+LATEST_VERSION = 60
 
 # Numbers another line has applied to real databases; this line must never define them.
 RESERVED_ON_OTHER_LINES = {
@@ -1562,3 +1562,15 @@ class MigrationRunner:
                         continue
                 cursor.execute(f"UPDATE {name} SET {field}=? WHERE id=?",
                                (json.dumps(config, ensure_ascii=False), uid))
+
+    def _migration_60(self, cursor):
+        """Remember creation numbers and short-lived rubric drafts."""
+        p = self.db.table_prefix
+        cursor.execute(f"""CREATE TABLE IF NOT EXISTS {p}creation_requests (
+            owner TEXT NOT NULL, operation TEXT NOT NULL, request_id TEXT NOT NULL,
+            fingerprint TEXT NOT NULL, resource_id TEXT, expires_at INTEGER NOT NULL,
+            PRIMARY KEY (owner, operation, request_id))""")
+        cursor.execute(f"CREATE INDEX IF NOT EXISTS {p}creation_expiry ON {p}creation_requests(expires_at)")
+        cursor.execute(f"""CREATE TABLE IF NOT EXISTS {p}rubric_drafts (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, rubric TEXT, explanation TEXT,
+            expires_at INTEGER NOT NULL)""")

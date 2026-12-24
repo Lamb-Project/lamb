@@ -230,7 +230,7 @@
       window.location.assign(base + '/evaluaitor/' + encodeURIComponent(id));
     } catch {
       if (request === active) error = $locale ? $_('rubrics.editor.copyUnconfirmed')
-        : 'Check the rubric list before creating another copy.';
+        : 'Not saved yet. Try again.';
     } finally {
       if (request === active) {
         clearTimeout(expiry);
