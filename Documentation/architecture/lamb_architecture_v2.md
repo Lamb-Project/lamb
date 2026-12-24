@@ -2125,11 +2125,12 @@ API_LOG_LEVEL=DEBUG
 | Document | Purpose |
 |----------|---------|
 | [.env.next.example](../../.env.next.example) | All environment variables |
-| [deployLocal.md](../installation/deployLocal.md) | Local Docker deployment |
-| [deployNext.md](../installation/deployNext.md) | Production deployment (Hetzner) |
-| [migrating-to-lamb-next.md](../installation/migrating-to-lamb-next.md) | Migrate from the legacy Docker stack |
-| [deployment.apache.md](../installation/deployment.apache.md) | Apache deployment |
-| [deployment.nginx.md](../installation/deployment.nginx.md) | Nginx deployment |
+| [native-09.md](../installation/native-09.md) | Current installation and development with hot reload |
+| [deployLocal.md](../installation/deployLocal.md) | Earlier releases. Local Docker deployment |
+| [deployNext.md](../installation/deployNext.md) | Earlier releases. Production deployment (Hetzner) |
+| [migrating-to-lamb-next.md](../installation/migrating-to-lamb-next.md) | Earlier releases. Migrate from the legacy Docker stack |
+| [deployment.apache.md](../installation/deployment.apache.md) | Earlier releases. Apache deployment |
+| [deployment.nginx.md](../installation/deployment.nginx.md) | Earlier releases. Nginx deployment |
 | [svelte-refactoring.md](../svelte-refactoring.md) | Frontend refactoring guide |
 
 > Design docs, product requirements and detailed feature documentation

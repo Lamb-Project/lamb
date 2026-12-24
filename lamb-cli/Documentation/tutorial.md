@@ -552,10 +552,10 @@ lamb org get university-a
 lamb org create "University A" --slug university-a
 ```
 
-Assign an admin during creation:
+To assign an administrator, promote a member who already belongs to that organization.
 
 ```bash
-lamb org create "University A" --slug university-a --admin-user-id user-123
+lamb org set-role university-a 123 admin
 ```
 
 Enable self-signup with a key:

@@ -359,6 +359,15 @@ def _build_auth_context(token: str) -> Optional[AuthContext]:
     if not creator_user:
         logger.warning(f"Rejected token for missing or disabled creator user: {user_email}")
         return None
+    # Recheck the link on every personal LTI session, including pre-upgrade
+    # tokens. A legacy account with an unresolved origin cannot select a Team.
+    if payload.get("lti_identity") or (creator_user.get("auth_provider") == "lti_creator"
+                                       and payload.get("takeover") is None):
+        from lamb.lti_onboarding import session_identity
+        from lamb.activity_access import creators_for_payload
+        linked = creators_for_payload(_db, session_identity(payload))
+        if not any(row["id"] == creator_user["id"] for row in linked):
+            return None
     effective_role = creator_user["role"]
 
     is_system_admin = effective_role == "admin"

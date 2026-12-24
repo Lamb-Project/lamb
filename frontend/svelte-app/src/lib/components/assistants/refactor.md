@@ -33,7 +33,6 @@ The goal was to apply **SRP** (Single Responsibility Principle) and support **Op
 ```
 assistants/
 ├── AssistantForm.svelte              ← Form orchestrator (refactored)
-├── AssistantSharing.svelte           ← NOT part of form refactor (see below)
 ├── AssistantSharingModal.svelte      ← NOT part of form refactor (see below)
 ├── refactor.md                       ← This document
 ├── components/                       ← Form presentation only (10 Svelte files)
@@ -51,12 +50,7 @@ External consumers:
 
 ## Assistant sharing — out of scope
 
-`AssistantSharing.svelte` and `AssistantSharingModal.svelte` live at the **assistants root** (same level as `AssistantForm.svelte`). They are **not** part of this refactor:
-
-- `AssistantForm.svelte` does not import them.
-- They were only grouped under `components/` during folder layout (`3e5ada8f`). The only incidental touch during the form work was `{#each}` keys on `AssistantSharing` (`6f1e5b21`).
-- They still use inline `fetch` and hardcoded API paths instead of the form’s `logic/` + service pattern (`apiJson`, `assistantFormFetchers`, etc.).
-- `AssistantSharingModal` and `AssistantSharing` are **parallel implementations** (dual-list modal vs table/LTI UI). The modal does **not** wrap `AssistantSharing`. `AssistantSharing.svelte` is currently **unused** by any route.
+Both routes use `AssistantSharingModal.svelte` directly. The assistant form does not import it.
 
 A **future refactor** is needed to align sharing with the form architecture: dedicated service module, logic extraction, thin UI, and tests.
 
@@ -105,7 +99,6 @@ graph LR
 
 | File | Role |
 |------|------|
-| [AssistantSharing.svelte](./AssistantSharing.svelte) | Org/LTI sharing UI (standalone; unused by routes today). |
 | [AssistantSharingModal.svelte](./AssistantSharingModal.svelte) | Dual-list sharing modal (used from routes). |
 
 ### Tests (root of `assistants/`)
@@ -345,7 +338,7 @@ graph TD
 | New save validation rule | `assistantFormSubmit.js` + `assistantFormSubmit.test.js` |
 | New import JSON rule | `importAssistantValidator.js` + validator tests |
 | Visual-only change | Specific file under `components/` |
-| Assistant sharing feature | Root-level `AssistantSharing*.svelte` + future service module; **not** form `logic/` until a dedicated sharing refactor |
+| Assistant sharing feature | Root-level `AssistantSharingModal.svelte` + future service module; **not** form `logic/` until a dedicated sharing refactor |
 
 ---
 

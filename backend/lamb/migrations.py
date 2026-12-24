@@ -37,7 +37,8 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # Existing _migration_N docstrings supply names stored in schema_version.
 # Preserve their first lines, including punctuation, when editing documentation.
 # tests/test_migration_runner.py checks the recorded names and the numbering.
-LATEST_VERSION = 57
+# Migration 57 belongs to the one-use LLM Access launch (#733).
+LATEST_VERSION = 59
 
 # Numbers another line has applied to real databases; this line must never define them.
 RESERVED_ON_OTHER_LINES = {
@@ -1516,7 +1517,14 @@ class MigrationRunner:
         from lamb.library_import_limit import migrate
         migrate(cursor, self.db.table_prefix)
 
-    def _migration_57(self, cursor):
+    def _migration_58(self, cursor):
+        """Give each organization, instructor, activity and Team member an LMS origin.
+
+        The first LTI entry into an organization sets its LMS."""
+        from lamb.lms_schema import migrate
+        migrate(cursor, self.db.table_prefix)
+
+    def _migration_59(self, cursor):
         """Remove retired image provider credentials and Creator grants (#737)."""
         import json
         for table, field in (("organizations", "config"), ("Creator_users", "user_config")):

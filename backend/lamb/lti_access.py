@@ -1,9 +1,7 @@
-"""Optional LMS admission for LTI 1.1 launches.
+"""Which LMS may launch into LAMB, and into each organization.
 
-Off by default: with no whitelist and no organization lock LAMB
-does not compare the installation a launch names, and launches behave as they did in 0.8.
-A system administrator may restrict LAMB to a whitelist of installations; an organization
-administrator may lock the organization to the installations it is used from.
+Each organization belongs to one LMS installation: the one of its first LTI entry (lms_identity). A system administrator may also restrict the whole of LAMB to a whitelist of
+installations, which is off by default.
 
 LTI 1.1 authenticates a launch with a shared secret, and the installation identifier is a
 claim signed with it. These checks keep honest installations that share credentials apart;
@@ -116,25 +114,55 @@ def locked_instances(organization):
 
 def require_organization(db, organization, instance):
     """Refuse a launch into this organization: on LTI 1.3 when its registration does not list
-    the organization, on LTI 1.1 only where an administrator asked for it."""
+    the organization, and on both versions when it belongs to another LMS."""
+    from contextlib import closing
+    from lamb import lms_identity
+    from lamb.lti13.store import installation_of
     registration = registration_of(db, instance)
-    if registration is not None:
-        if not organization:
-            raise ValueError("Organization not found.")
-        if organization.get("status") == "suspended":
-            raise ValueError("This organization is suspended.")
-        if organization["id"] not in registration["organization_ids"]:
-            raise ValueError("Organization is not allowed for this LMS registration")
-        return instance
-    require_global(db, instance)
+    if registration is None:
+        require_global(db, instance)
     if not organization:
         raise ValueError("Organization not found.")
     if organization.get("status") == "suspended":
         raise ValueError("This organization is suspended.")
+    if registration is not None and organization["id"] not in registration["organization_ids"]:
+        raise ValueError("Organization is not allowed for this LMS registration")
+    with closing(db.get_connection()) as c:
+        lms_identity.check(c, db.table_prefix, organization["id"], installation_of(instance, db))
+    if registration is not None:
+        return instance
     lock = locked_instances(organization)
     if lock and not _listed(instance, lock):
         raise ValueError("This LMS is not connected to the organization.")
     return instance
+
+
+def organization_lms(db, organization_id):
+    """What the organization's LMS calls itself, or None before its first LTI entry."""
+    from contextlib import closing
+    p = db.table_prefix
+    with closing(db.get_connection()) as c:
+        row = c.execute(f"""SELECT l.declared_id FROM {p}organizations o
+            JOIN {p}lms_origins l ON l.id=o.lms_origin_id WHERE o.id=?""", (organization_id,)).fetchone()
+    return row[0] if row else None
+
+
+def other_name(db, instance):
+    """What the LMS calls itself on LTI 1.3 when every organization of its registration belongs
+    to an LMS with another name; else empty. Moodle names itself by its host or by a site id, as
+    each tool is set up, so a new tool can look like another LMS."""
+    from lamb import lms_identity
+    from lamb.lti13.store import installation_of
+    registration = registration_of(db, instance)
+    for org_id in registration["organization_ids"] if registration else ():
+        try:
+            require_organization(db, db.get_organization_by_id(org_id), instance)
+            return ""
+        except lms_identity.OtherOrigin:
+            continue
+        except ValueError:
+            return ""
+    return installation_of(instance, db) if registration else ""
 
 
 def organization_allowed(db, organization_id, instance):
@@ -197,6 +225,13 @@ def save_settings(db, organization_id, settings):
         row = connection.execute(f"SELECT config FROM {table} WHERE id=?", (organization_id,)).fetchone()
         if not row:
             raise ValueError("Organization not found.")
+        if "locked_instances" in settings:
+            names = settings["locked_instances"]
+            if len(names) > 1:
+                raise ValueError("Choose one LMS origin for this organization")
+            if names:
+                from lamb import lms_identity
+                lms_identity.assign(connection, db.table_prefix, organization_id, names[0])
         config = json.loads(row[0] or '{}')
         current = config.get(KEY) if isinstance(config.get(KEY), dict) else {}
         config[KEY] = {k: v for k, v in {**current, **settings}.items() if k not in LEGACY_KEYS}

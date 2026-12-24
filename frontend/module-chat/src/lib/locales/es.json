@@ -1,5 +1,6 @@
 {
 	"courseDashboard": {
+		"openTeam": "Abrir equipo",
 		"loading": "Cargando el panel…",
 		"error": "Panel no disponible",
 		"summaryError": "No se ha podido cargar la actividad. Vuelve a intentarlo o ábrela desde el curso.",
@@ -118,10 +119,11 @@
 			"legacy": "Esta fecha límite anterior no tiene zona horaria. Déjala sin cambios para conservar el valor original o elige una hora nueva en tu zona horaria."
 		},
 		"supervisedAssessment": "Evaluación supervisada",
-		"teamWorkshop": "Taller de RAG en equipo",
+		"teamWorkshop": "Taller de IA generativa",
 		"teamDescription": "Cread y probad asistentes en grupo. Sin calificaciones ni plazos.",
 		"chooseTeam": "Elige un equipo",
-		"teamWarning": "El alumnado puede modificar o eliminar el trabajo compartido. Los cambios afectan de inmediato a los asistentes publicados. Para separar los experimentos, crea un equipo nuevo en Creator.",
+		"teamWarning": "Los docentes que abran esta actividad se incorporarán al equipo. El alumnado solo podrá acceder a esta actividad.",
+		"personal": "Mi cuenta personal",
 		"yourOrganization": "Tu organización",
 		"chooseOrganization": "Elige una organización",
 		"chooseIntro": "Tienes cuentas en varias organizaciones. Elige una para esta actividad.",

@@ -1549,7 +1549,8 @@ async def update_user_role_by_email(
                 detail=f"Invalid role: {new_role}. Must be 'admin' or 'user'"
             )
 
-        # LAMB primary: update role in Creator_users
+        if new_role == 'admin':
+            _check_global_promotion(db_manager.get_creator_user_by_email(role_update.email))
         lamb_result = db_manager.update_creator_user_role(role_update.email, new_role)
 
         if not lamb_result:
@@ -1628,6 +1629,8 @@ async def update_user_role_admin(
 
     try:
         updated = await run_in_threadpool(_save_creator_role, target, role)
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Could not save Creator role for account %s", target)
         raise HTTPException(500, "Could not update the user role") from None
@@ -1641,12 +1644,24 @@ async def update_user_role_admin(
     }
 
 
+def _check_global_promotion(user):
+    if user and user.get('auth_provider') == 'lti_creator':
+        raise HTTPException(400, 'An LTI-Creator can administer an organization but cannot be a global administrator.')
+
+
 def _save_creator_role(user_id: int, role: str) -> bool:
     # Keep the write on the selected account if the directory changed since it was opened.
     connection = db_manager.get_connection()
     if connection is None:
         raise RuntimeError("Database unavailable")
     with closing(connection), connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if role == 'admin':
+            row = connection.execute(
+                f"SELECT auth_provider FROM {db_manager.table_prefix}Creator_users WHERE id=?", (user_id,)
+            ).fetchone()
+            if row:
+                _check_global_promotion({"auth_provider": row[0]})
         result = connection.execute(
             f"UPDATE {db_manager.table_prefix}Creator_users SET role = ?, updated_at = ? WHERE id = ?",
             (role, int(time.time()), user_id),

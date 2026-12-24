@@ -4,4 +4,4 @@ LAMB no longer generates images. Removed the Gemini image connector, its image r
 
 Existing image assistants say “Image generation is not available”. Their owners can choose a text model to use them again. LAMB never makes that choice for them.
 
-Upgrade 57 clears the old Google image provider settings, including stored keys, from organization setups and removes Creator image grants. LAMB now ignores `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GEMINI_MODELS`, `GEMINI_DEFAULT_MODEL`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `VERTEX_PROJECT_ID`, `VERTEX_LOCATION` and `VERTEX_ENABLED`. Administrators can remove them from deployment files.
+Migration 59 clears the old Google image provider settings, including stored keys, from organization setups and removes Creator image grants. LAMB now ignores `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GEMINI_MODELS`, `GEMINI_DEFAULT_MODEL`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `VERTEX_PROJECT_ID`, `VERTEX_LOCATION` and `VERTEX_ENABLED`. Administrators can remove them from deployment files.

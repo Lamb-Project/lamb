@@ -26,6 +26,9 @@ def entry_of(verified) -> str:
 async def open_entry(request: Request, verified: dict, entry: str):
     custom = verified.get('custom') or {}
     instance = verified['lms_instance']
+    name = lti_access.other_name(db_manager, instance)
+    if name:
+        return lti_problem.page(request, {}, 'other_lms_name', 403, name)
     if entry == 'creator':
         slug = str(custom.get('organization') or '').strip()
         organization = db_manager.get_organization_by_slug(slug) if slug else None

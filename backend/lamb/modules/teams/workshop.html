@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Team RAG workshop | LAMB</title>
+  <title>Gen AI Workshop | LAMB</title>
   <style>
     body { font: 1rem/1.5 system-ui, sans-serif; color: #172f46; margin: 0; background: #f3f6f9 }
     main { max-width: 37rem; margin: 4vh auto; padding: 1rem 1.6rem 2rem; background: white; border-radius: .8rem }
@@ -20,36 +20,29 @@
 <body>
 <main>
 <header>LAMB{% if course %} · {{ course }}{% endif %}</header>
-<h1>Team RAG workshop{% if instructor %} · {{ name }}{% endif %}</h1>
-{% if problem %}
-  <aside role="alert">{{ problem }}</aside>
-{% elif instructor %}
-  <p>Give the code to your students. They must use it in this activity. Each person joins with their own LMS identity.</p>
-  <aside>Members can change or delete shared work. Changes can affect live assistants immediately. To remove someone, open Teams in Creator.</aside>
-  {% if code %}
-    <strong>Copy this code now. It appears only once.</strong>
-    <code data-team-code>{{ code }}</code>
-  {% elif active %}
-    <p>A code is active. Replace it if you need a new one.</p>
-  {% else %}
-    <p>No code is active.</p>
-  {% endif %}
+<h1>Gen AI Workshop{% if instructor %} · {{ name }}{% endif %}</h1>
+{% if instructor %}
+  <h2>Student activity</h2>
+  <p>Students enter from this course. They share the work in this workshop.</p>
   <form method="post" action="{{ prefix }}/manage">
     <input type="hidden" name="ticket" value="{{ ticket }}">
-    <button name="action" value="issue">{{ 'Replace code' if active else 'Create class code' }}</button>
-    {% if active %}<button class="secondary" name="action" value="revoke">Revoke code</button>{% endif %}
+    <button>Refresh</button>
+    <button name="action" value="staff" formtarget="_blank">Open Team in a new tab</button>
+    {% if earlier %}<button name="before" value="{{ earlier }}">Earlier actions</button>{% endif %}
   </form>
-  <p>Replacing or revoking a code leaves existing memberships in place. This workshop has no deadlines, submissions or grades.</p>
+  {% if events %}
+    <table><thead><tr><th>Student</th><th>Action</th><th>Resource</th><th>Status</th></tr></thead>
+    <tbody>{% for event in events %}
+      <tr><td>{{ event.display_name }} · {{ event.student_id }}</td><td>{{ event.event }}</td>
+      <td>{{ event.resource or '' }}</td><td>{{ event.status }}</td></tr>
+    {% endfor %}</tbody></table>
+  {% else %}<p>No student actions yet.</p>{% endif %}
 {% else %}
-  <p>Build and test assistants together. Try importing the same handbook into two knowledge bases with different chunk sizes. Ask the same question and compare the passages retrieved.</p>
-  <aside>Everyone in the Team can change or delete shared work. Changes go live immediately. The Team owner can see your name and actions. Use material you can share with the group.</aside>
-  <p>There are no deadlines, submissions or grades. You can return through this activity.</p>
+  <p>Build and test assistants together. Your work stays in this workshop.</p>
+  <aside>Other participants can change shared work. The instructors of this activity can see your name and actions.</aside>
   <form method="post" action="{{ prefix }}/open" target="_blank" rel="noopener noreferrer" autocomplete="off">
     <input type="hidden" name="ticket" value="{{ ticket }}">
-    {% if not joined %}
-      <label>Class code<input name="team_code" required maxlength="64" spellcheck="false" placeholder="TEAM-XXXX-XXXX-XXXX-XXXX"></label>
-    {% endif %}
-    <button>{{ 'Open Team' if joined else 'Join Team' }} in a new tab</button>
+    <button>Open workshop in a new tab</button>
   </form>
 {% endif %}
 </main>

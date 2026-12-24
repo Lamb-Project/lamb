@@ -33,7 +33,7 @@ def test_retired_assistant_and_organization_upgrade(uploads):
     try:
         with closing(db.get_connection()) as c, c:
             for _ in range(2):
-                MigrationRunner(db)._migration_57(c.cursor())
+                MigrationRunner(db)._migration_59(c.cursor())
             saved = c.execute(f"SELECT config FROM {p}organizations WHERE id=?", (org,)).fetchone()[0]
             assert "old-image-secret" not in saved
             for record in json.loads(saved)["setups"].values():

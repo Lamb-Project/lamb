@@ -286,34 +286,34 @@ class Store:
         The LMS's own identifier when an activity set up on LTI 1.1 from this installation has
         it; else the opaque key of an activity set up on LTI 1.3 from this installation; else
         a new opaque key under this registration. An activity from before installations were
-        recorded has none: a platform takes it only when LAMB has seen its installation on
-        LTI 1.1, or the system administrator declared the installation on the registration.
+        recorded names none: it opens when its organization is on the registration and no LMS
+        has entered it yet, and that entry sets the organization's LMS.
         """
         from lamb.activity_access import scope_instance
-        from lamb.lti_access import same_instance, seen_instances
+        from lamb.lti_access import same_instance
         with self.connection() as c:
+            from lamb import lms_identity
+            match = lms_identity.resolve(c, self.p, installation, external_id)
+            if match:
+                return match
             recorded = self._activity_scope(c, external_id)
             if recorded is not None:
                 owner = scope_instance(self.db, recorded)
-                if owner:
-                    if same_instance(owner, installation):
-                        return external_id
-                elif (registration['installation_declared']
-                      or any(same_instance(seen, installation) for seen in seen_instances(self.db))):
+                if (same_instance(owner, installation) if owner
+                        else lms_identity.unassigned(c, self.p, external_id) in registration['organization_ids']):
                     return external_id
             opaque = self._opaque_activity(c, installation, external_id, (registration['id'], deployment_id))
         return opaque or self.object_id(registration['id'], deployment_id, 'resource', external_id)
 
     def legacy_activity_key(self, installation, external_id):
-        """The key of the activity an LTI 1.1 launch opens: its own identifier, as always, unless
-        no such activity exists and one was set up on LTI 1.3 from the same installation."""
+        """Resolve the LMS's own resource number before considering an older internal key."""
+        from lamb import lms_identity
         installation = str(installation or '').strip()
         if not installation or not external_id:
-            return external_id
+            raise ValueError("The launch needs an LMS origin and resource link")
         with self.connection() as c:
-            if self._activity_scope(c, external_id) is not None:
-                return external_id
-            return self._opaque_activity(c, installation, external_id) or external_id
+            key = lms_identity.legacy_key(c, self.p, installation, external_id)
+            return key or self._opaque_activity(c, installation, external_id) or external_id
 
     # -- grade service of each learner ---------------------------------------------------
 

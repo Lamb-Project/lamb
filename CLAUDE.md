@@ -149,7 +149,7 @@ Svelte 5 + SvelteKit + Vite + TailwindCSS 4. The frontend contains JavaScript wi
 - Library Manager env: `library-manager/backend/.env` (copy from `.env.example`) — requires `LAMB_API_TOKEN`
 - Playwright env: `testing/playwright/.env` (copy from `.env.sample`)
 - Frontend runtime config: `frontend/svelte-app/static/config.js` (copy from `config.js.sample`)
-- Docker orchestration: `docker-compose.next.yaml` (+ `.gpu` / `.prod` overrides; requires a root `.env` — see `Documentation/installation/deployLocal.md`)
+- Docker orchestration: `docker-compose.next.yaml` (+ `.gpu` / `.prod` overrides). See the [native installation guide](Documentation/installation/native-09.md#development) for the root `.env` and hot reload.
 - Reverse proxy: `Caddyfile.next` (used by `docker-compose.next.prod.yaml`)
 
 ## Vendored Dependencies — Do Not Modify
