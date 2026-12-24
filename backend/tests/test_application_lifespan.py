@@ -21,7 +21,7 @@ def school(tmp_path, monkeypatch):
     runner = Mock()
     monkeypatch.setattr(main, "LambDatabaseManager", Mock(return_value=db))
     monkeypatch.setattr(private_storage, "data_root", lambda: tmp_path)
-    monkeypatch.setattr(storage, "migrate_legacy_cache", Mock())
+    monkeypatch.setattr(storage, "remove_retired_course_copies", Mock())
     monkeypatch.setattr(migrations, "MigrationRunner", Mock(return_value=runner))
     monkeypatch.setattr(frontend, "get_mailbox", Mock())
     monkeypatch.setattr(main, "discover_modules", Mock())

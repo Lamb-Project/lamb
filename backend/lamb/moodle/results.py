@@ -7,7 +7,6 @@ import time
 import uuid
 from pathlib import Path
 
-from .cache import positive_id
 from .storage import ensure_private, private_root
 from .forum_activity import preview
 from lamb.private_storage import atomic_json
@@ -16,6 +15,12 @@ TTL_SECONDS = 24 * 60 * 60
 MAX_RESULTS = 16
 MAX_RESULT_BYTES = 4 * 1024 * 1024
 MODEL_PAGE_BYTES = 6000
+
+
+def positive_id(value):
+    if isinstance(value, bool) or not str(value).isdigit() or int(value) < 1:
+        raise ValueError('Moodle identifiers must be positive integers')
+    return str(int(value))
 
 
 def encoded(value):

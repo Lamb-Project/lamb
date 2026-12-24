@@ -24,7 +24,7 @@ def test_all_registered_moodle_reads_auto_writes_ask_and_unknown_denied():
 def test_read_commands_execute_without_confirmation_even_with_translation():
     async def run():
         for command in ['moodle course list', 'moodle forum posts 42', 'moodle folder status batch',
-                        'moodle import list', 'moodle sync 10 --section forums']:
+                        'moodle import list', 'moodle course get 10']:
             a, _, shell = agent([])
             a.skill_state = {'translation_interpretations': [{'term': 'forum'}]}
             a.required_skill = lambda *args: None

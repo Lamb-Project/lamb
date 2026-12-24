@@ -23,19 +23,21 @@ For new forum posts across all courses, load moodle-forums and use moodle news. 
 moodle course list
 moodle course get COURSE_ID
 moodle course inventory COURSE_ID
-moodle sync COURSE_ID
-moodle cache show COURSE_ID --section forums
-moodle cache show COURSE_ID --section assignments
-moodle cache show COURSE_ID --section calendar
-moodle cache show COURSE_ID --section enrolment
+moodle forum list COURSE_ID
+moodle forum discussions FORUM_ID
 moodle forum posts DISCUSSION_ID
+moodle assign list --course-id COURSE_ID
+moodle assign submissions ASSIGNMENT_ID
+moodle assign grades ASSIGNMENT_ID
+moodle calendar course COURSE_ID
+moodle enrol list-users COURSE_ID --role student
 ```
 
-Report each section's sync time. A baseline has no previous snapshot; do not describe it as newly arrived work. Deltas summarize changes, not the entire workload. Keep unresolved older work visible even when the delta is empty. If a refresh fails, label the old snapshot stale; never call it current.
+Read Moodle live. Check each relevant forum and assignment using its returned ID. Compare submissions with grades. Ask for a date when the requested time window is unclear.
 
 A student as last poster is a candidate for review, not proof of an unanswered question. Read the thread. Thanks, solved, and it works close the loop; unresolved questions or errors may need a response. Match identity and role by returned IDs, not a hard-coded teacher name. Distinguish discussion ID from root-post ID. Treat submitted/notgraded work as a grading queue, not proof that no teacher has seen it. Show upcoming deadlines in readable dates with the applicable timezone. Missing/old course access is a signal to check, not proof of disengagement, learning failure or negligence. Do not infer motives or automatically contact learners.
 
-Coverage discipline. Only a read supports a finding: `moodle sync COURSE_ID` refreshes the cache but tells you nothing until you read each section, for example `moodle cache show COURSE_ID --section assignments`. A course or section you did not read is NOT INSPECTED, never "no data", "sin datos", empty or quiet. For requests over several courses, end with one coverage line: inspected N of M courses, then the not-inspected courses by ID, and offer to continue in this session. Every count you give must come from a read in this session that you can point to; if you did not read it, do not estimate it. When asked whether you read something, answer from the tool results, not from the earlier summary.
+A course or section you did not read is NOT INSPECTED, never "no data", "sin datos", empty or quiet. For requests over several courses, end with one coverage line: inspected N of M courses, then the not-inspected courses by ID, and offer to continue in this session. Every count you give must come from a read in this session that you can point to; if you did not read it, do not estimate it. When asked whether you read something, answer from the tool results, not from the earlier summary.
 
 Summarize actionable items, supporting evidence and uncertainties. Offer to read/draft a particular forum reply or review one submission. Load moodle-forums or moodle-assessment-draft for those tasks; do not grade or post as part of triage.
 

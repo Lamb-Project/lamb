@@ -50,15 +50,10 @@ async def run(shell, key, kwargs=None):
 
 
 def test_every_lamb_moodle_command_is_mapped_or_deliberately_uncovered():
-    keys = set(command_specs()) | set(task_specs()) | set(document_specs()) | {'sync'}
+    keys = set(command_specs()) | set(task_specs()) | set(document_specs())
     for key in keys:
         assert glossary.term_ids(key) or key in glossary.UNCOVERED or key == 'content.types', key
     assert glossary.UNCOVERED <= keys
-    for section in glossary.CACHE_SECTIONS:
-        ids = glossary.term_ids(glossary.glossary_key('moodle.cache.show', {'section': section}))
-        assert 'snapshot' in ids and 'response_scope' in ids
-    assert glossary.term_ids('sync') == ('response_scope', 'missing_value', 'snapshot')
-    assert glossary.glossary_key('moodle.cache.show', {'section': 'forged'}) is None
     assert glossary.glossary_key('assistant.get') is None
     assert glossary.field_notes(None) == {} and glossary.field_notes('unknown.command') == {}
 
@@ -68,7 +63,7 @@ def test_notes_are_upstream_text_selected_by_upstream_mapping():
         assert list(glossary.field_notes(key)) == list(terms_for_command(key))
     # LAMB reads take their notes from LAMB_TERMS, still upstream definitions.
     assert list(glossary.field_notes('course.inventory')) == ['response_scope', 'missing_value', 'module_identity', 'resource_listing', 'file']
-    for term, text in glossary.field_notes('cache.show:assignments').items():
+    for term, text in glossary.field_notes('assign.submissions').items():
         assert text == canonical(term)
 
 
@@ -82,8 +77,6 @@ def test_semantic_fixtures_use_actual_mappings():
     assert 'roster_lastaccess' in roster and 'my_course_lastaccess' not in roster
     assert 'lastcourseaccess refers to the queried course' in roster['roster_lastaccess']
     assert 'access to that course' in mine['my_course_lastaccess']
-    cached = glossary.field_notes('cache.show:enrolment')
-    assert 'roster_lastaccess' in cached and 'my_course_lastaccess' not in cached
 
 
 def test_command_reference_carries_canonical_help_without_changing_vocabulary():
@@ -170,12 +163,6 @@ async def test_notes_reserve_budget_near_the_limit(store):
 
 @pytest.mark.anyio
 async def test_custom_lamb_workflow_results_use_explicit_mappings(store):
-    cached = 'Synced at: 2026-09-25T08:00:00Z\n' + json.dumps({'section': 'assignments', 'data': ['w' * 400] * 60})
-    raw, projected = await run(moodle_shell(cached), 'cache.show', {'course_id': 42, 'section': 'assignments'})
-    assert set(projected['field_notes']) >= {'snapshot', 'submission_modified', 'assignment_grade_configuration'}
-    assert len(rs.encode(projected)) <= rs.RESULT_BYTES
-    raw, projected = await run(moodle_shell({'sections': {}}), 'sync', {'course_id': 42})
-    assert set(projected['field_notes']) == {'response_scope', 'missing_value', 'snapshot'}
     raw, projected = await run(moodle_shell({'status': 'partial', 'outcome': 'running', 'source':{'course_id':42}}), 'folder.status', {'batch_id': 'b'})
     assert 'field_notes' not in projected
 

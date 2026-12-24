@@ -1,9 +1,7 @@
 """Per-command connection revalidation and scoped Moodle execution."""
 from .client import MoodleHTTPClient
 from .secrets import TokenCipher
-from .cache import CourseCache
 from .scope import MoodleScope
-from .sync import sync_course
 from .writes import FORUM_WRITES, verify_forum_target
 from .forum_delivery import deliver as deliver_forum
 from .reads import execute_read
@@ -105,7 +103,7 @@ class MoodleRuntime:
             keys=keys | {'assign.grade'}
         except PermissionError:
             pass
-        return {'moodle.'+key for key in keys | task_specs().keys() | document_specs().keys()} | {'moodle.sync','moodle.cache.show','moodle.import.file'}
+        return {'moodle.'+key for key in keys | task_specs().keys() | document_specs().keys()} | {'moodle.import.file'}
 
     def task(self, key, params, *, cancel=None, progress=None, full=False):
         if key in {'chart.list', 'chart.read'}:
@@ -221,7 +219,7 @@ class MoodleRuntime:
         cipher=self._cipher or TokenCipher()
         token=cipher.decrypt(record['token_encrypted'],organization_id=self.store.organization_id,
                              owner_id=self.store.owner_id,base_url=record['base_url'])
-        if key not in SELF_READS | SCOPED_READS | FORUM_WRITES | {'sync','cache.show','assign.grade'} | document_specs().keys():
+        if key not in SELF_READS | SCOPED_READS | FORUM_WRITES | {'assign.grade'} | document_specs().keys():
             raise PermissionError('This Moodle command requires a verified course/resource scope')
         if self.context.get('generation') != snap['generation']:
             self.context.clear();self.context['generation']=snap['generation']
@@ -332,15 +330,8 @@ class MoodleRuntime:
 
             with MoodleHTTPClient(record['base_url'],token,functions=record.get('functions'), readonly=False) as writer:
                 return deliver_forum(self, writer, record, key, params, client.checkpoint, check=check)
-        cache=CourseCache(self.store.organization_id,self.store.owner_id,base_url=record['base_url'],
-                          moodle_user_id=record['moodle_user_id'],root=self.cache_root)
         with MoodleHTTPClient(record['base_url'],token,functions=record.get('functions'), readonly=True) as client:
-            if key=='sync':
-                result=sync_course(client,cache,params['course_id'],params.get('section'))
-            elif key=='cache.show':
-                MoodleScope(client,record['moodle_user_id']).require_teacher(params['course_id'])
-                result=cache.show(params['course_id'],params['section'])
-            elif key in SCOPED_READS:
+            if key in SCOPED_READS:
                 reader = target_client(client) if key=='forum.posts' else client
                 result=execute_scoped_read(reader,key,params,owner_moodle_id=record['moodle_user_id'],context=self.context)
             elif key in {'course.list','course.search'}:
@@ -440,9 +431,7 @@ def attach_to_agent(agent, store):
         references += ['moodle course list: list your enrolled courses',
                        'Other Moodle commands enabled for this account are listed by lamb help, and lamb moodle GROUP VERB --help gives their arguments. A workflow, when one fits, describes the best procedure; without one you may still use these commands for what the user asks. Never invent a command.']
         references += ['Raw activity/individual commands need moodle course get COURSE_ID first. The news task resolves each course itself. A course ID in a learning scenario is a suggestion, not permission.',
-                       'moodle import file FILE_ID --to kb ID | --single-file (confirmation required; use file_id from moodle file list, not a local path)',
-                       'moodle sync COURSE_ID [--section course|forums|assignments|enrolment|calendar]',
-                       'moodle cache show COURSE_ID --section course|forums|assignments|enrolment|calendar']
+                       'moodle import file FILE_ID --to kb ID | --single-file (confirmation required; use file_id from moodle file list, not a local path)']
         pack=getattr(agent,'pack',None)
         if pack:
             from lamb.aac.skill_loader import list_skills

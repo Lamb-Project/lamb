@@ -56,10 +56,10 @@ def test_runtime_guard_loads_recipe_before_execution_and_revokes_access(stores):
     a.pack=load_pack();a.skill_state={'context':{},'brief':{'layers':['creator']}}
     attach_to_agent(a,rt.store)
     assert 'moodle-triage' in a.conversation[-1]['content']
-    first=asyncio.run(a._execute_tool(tool('moodle sync 10')))
+    first=asyncio.run(a._execute_tool(tool('moodle course get 10')))
     assert first['skill_loaded']=='moodle-triage' and not first['success']
     shell.execute.assert_not_awaited()
-    second=asyncio.run(a._execute_tool(tool('moodle sync 10')))
+    second=asyncio.run(a._execute_tool(tool('moodle course get 10')))
     assert second['success']
     shell.execute.assert_awaited_once()
     rt.store.disconnect();attach_to_agent(a,rt.store)

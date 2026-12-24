@@ -95,11 +95,11 @@ def test_a_guide_that_exists_is_still_read_first_and_is_not_an_unguided_attempt(
     a, _, shell = prepared(load_pack())
     attach_to_agent(a, rt.store)
 
-    first = asyncio.run(a._execute_tool(tool('lamb moodle sync 10')))
+    first = asyncio.run(a._execute_tool(tool('lamb moodle course get 10')))
     assert first['skill_loaded'] == 'moodle-triage' and not first['success']
     assert 'run the command again' in first['error']
     shell.execute.assert_not_awaited()
-    assert asyncio.run(a._execute_tool(tool('lamb moodle sync 10')))['success']
+    assert asyncio.run(a._execute_tool(tool('lamb moodle course get 10')))['success']
     assert unguided(a) == []
 
 
