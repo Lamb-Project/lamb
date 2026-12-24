@@ -20,8 +20,11 @@ def assistant(template, system='You are the teaching assistant of this course.\n
 def assembled(a, text, maximum=10):
     rubric = json.loads(json.dumps(RUBRIC))
     rubric['rubric_data']['maxScore'] = maximum
-    with patch('lamb.evaluaitor.rubric_database.RubricDatabaseManager') as manager:
-        manager.return_value.get_rubric_by_id.return_value = rubric
+    # The processor imports rubric_service lazily. Preserve the real class
+    # so another route cannot retain a mock after this fixture finishes.
+    from lamb.evaluaitor.rubric_database import RubricDatabaseManager
+    with patch.object(RubricDatabaseManager, '__init__', return_value=None), \
+            patch.object(RubricDatabaseManager, 'get_rubric_by_id', return_value=rubric):
         context = rubric_rag.rag_processor([{'role': 'user', 'content': text}], assistant=a)
     return prompt_processor({'messages': [{'role': 'user', 'content': text}]}, assistant=a, rag_context=context), context
 
