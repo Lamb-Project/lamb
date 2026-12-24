@@ -248,18 +248,11 @@ def _is_system_admin(c, p, owner):
 
 def activity_assistant_rows(c, p, activity_id: int):
     """The assistants an activity offers: bound ones in its organization, a file evaluation's
-    evaluator, and for a direct chat the end user's own and granted published assistants."""
+    evaluator."""
     rows = c.execute(f"""SELECT s.id AS id, s.name AS name FROM {p}lti_activity_assistants b
         JOIN {p}assistants s ON s.id=b.assistant_id JOIN {p}lti_activities a ON a.id=b.activity_id
         WHERE b.activity_id=? AND s.organization_id=a.organization_id AND s.owner!=? AND s.enabled=1
-        UNION
-        SELECT s.id AS id, s.name AS name FROM {p}direct_chat_activities d
-        JOIN {p}Creator_users cu ON cu.id=d.account_id
-        JOIN {p}assistants s ON s.organization_id=cu.organization_id
-        JOIN {p}assistant_publish pub ON pub.assistant_id=s.id
-        WHERE d.activity_id=? AND cu.enabled=1 AND s.enabled=1 AND (s.owner=cu.user_email OR EXISTS
-            (SELECT 1 FROM {p}assistant_chat_grants g WHERE g.account_id=cu.id AND g.assistant_id=s.id))
-        ORDER BY name,id""", (activity_id, DELETED_OWNER, activity_id)).fetchall()
+        ORDER BY name,id""", (activity_id, DELETED_OWNER)).fetchall()
     result = [dict(id=r[0], name=r[1]) for r in rows]
     activity = c.execute(f"SELECT activity_type, setup_config, organization_id FROM {p}lti_activities WHERE id=?",
                          (activity_id,)).fetchone()

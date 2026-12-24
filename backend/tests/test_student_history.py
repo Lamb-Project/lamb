@@ -78,27 +78,15 @@ def test_history_still_requires_the_owner_and_its_active_class_key(place):
 
 
 @pytest.mark.parametrize("kind", ["direct", "publication"])
-def test_removed_direct_grant_or_withdrawn_publication_stays_private(publication, kind):
+def test_retired_session_or_withdrawn_publication_stays_private(publication, kind):
     from http.cookies import SimpleCookie
-    from uuid import uuid4
-    from fastapi import Response
     from lamb.modules.chat import student
 
     db, client, aid = publication["db"], publication["client"], publication["aid"]
     p = db.table_prefix
     with closing(db.get_connection()) as conn:
         key = conn.execute(f"SELECT oauth_consumer_name FROM {p}assistant_publish WHERE assistant_id=?", (aid,)).fetchone()[0]
-        org = conn.execute(f"SELECT organization_id FROM {p}assistants WHERE id=?", (aid,)).fetchone()[0]
-    if kind == "direct":
-        email = f"reader-{uuid4().hex}@example.invalid"
-        uid = db.create_creator_user(email, "Direct reader", "a-password-0123456789",
-                                     organization_id=org, user_type="end_user")
-        with closing(db.get_connection()) as conn, conn:
-            conn.execute(f"INSERT INTO {p}assistant_chat_grants VALUES (?,?)", (aid, uid))
-        response = Response()
-        student.direct_login(response, {"user_id": uid, "email": email, "name": "Direct reader"})
-    else:
-        response = student.published_launch("Reader", key, "Learner", "School", "History")
+    response = student.published_launch("Reader", key, "Learner", "School", "History")
     # Python before 3.14 cannot parse the HTTPS Partitioned attribute.
     # test_chat_entry checks the attribute itself on the original header.
     token = SimpleCookie(response.headers["set-cookie"].replace("; Partitioned", ""))[student.COOKIE].value
@@ -108,18 +96,17 @@ def test_removed_direct_grant_or_withdrawn_publication_stays_private(publication
     assert client.get(f"{api}/chats/{chat}").status_code == 200
     try:
         with closing(db.get_connection()) as conn, conn:
+            activity = student.auth.decode_token(token)["activity"]
             if kind == "direct":
-                conn.execute(f"DELETE FROM {p}assistant_chat_grants WHERE account_id=?", (uid,))
+                # A cookie issued before the upgrade must stop working.
+                conn.execute(f"UPDATE {p}lti_activities SET activity_type='direct_chat' WHERE id=?", (activity,))
             else:
                 conn.execute(f"UPDATE {p}assistant_publish SET oauth_consumer_name=? WHERE assistant_id=?",
                              (key + "-changed", aid))
         listed = client.get(f"{api}/history")
-        if kind == "direct":
-            assert listed.json()["chats"] == []
-            assert client.get(f"{api}/chats/{chat}").status_code == 404
-        else:
-            assert listed.status_code == client.get(f"{api}/chats/{chat}").status_code == 403
+        assert listed.status_code == client.get(f"{api}/chats/{chat}").status_code == 403
     finally:
-        if kind == "publication":
-            with closing(db.get_connection()) as conn, conn:
-                conn.execute(f"UPDATE {p}assistant_publish SET oauth_consumer_name=? WHERE assistant_id=?", (key, aid))
+        with closing(db.get_connection()) as conn, conn:
+            conn.execute(f"UPDATE {p}lti_activities SET activity_type='chat' WHERE id=?", (activity,))
+            conn.execute(f"UPDATE {p}assistant_publish SET oauth_consumer_name=? WHERE assistant_id=?", (key, aid))
+    assert client.get(f"{api}/chats/{chat}").status_code == 200

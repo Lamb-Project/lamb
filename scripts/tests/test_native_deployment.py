@@ -72,7 +72,6 @@ class Installation(unittest.TestCase):
                 "SIGNUP_SECRET_KEY", "LAMB_KB_SERVER_TOKEN", "LAMB_MOODLE_ENCRYPTION_KEY"]
         self.assertEqual(len(set(env[k] for k in keys)), len(keys))
         self.assertTrue(all(env[k] and env[k] not in first.stdout + first.stderr for k in keys))
-        self.assertEqual(env["LAMB_ALLOW_END_USER_PASSWORD_SIGNIN"], "false")
         self.assertEqual(env["SIGNUP_ENABLED"], "false")
 
     def test_https_overlay(self):

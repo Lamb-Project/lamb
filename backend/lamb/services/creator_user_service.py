@@ -35,7 +35,7 @@ class CreatorUserService:
             name: User's full name
             password: User's password
             organization_id: Optional organization ID to assign user to
-            user_type: Type of user ('creator' or 'end_user')
+            user_type: Must be creator.
             
         Returns:
             User ID if successful, None if user already exists
@@ -111,11 +111,9 @@ class CreatorUserService:
                 logger.warning(f"Disabled user {email} attempted login")
                 raise ValueError("Account has been disabled. Please contact your administrator.")
 
-            # End users sign in only where the installation allows it.
-            import config
-            if user.get('user_type') == 'end_user' and not config.LAMB_ALLOW_END_USER_PASSWORD_SIGNIN:
-                logger.warning(f"End user {email} attempted password sign-in, which this installation does not allow")
-                raise ValueError("Signing in with a password is not enabled on this LAMB. Open your course activity from your LMS.")
+            if user.get('user_type') == 'end_user':
+                logger.warning(f"Retired account {email} attempted password sign-in")
+                raise ValueError("This account has been retired. Open your course activity from your LMS.")
 
             login_limit.clear(self.db_manager, email)
             user_role = user.get('role', 'user')
@@ -125,7 +123,6 @@ class CreatorUserService:
                 "sub": str(user["id"]),
                 "email": user["email"],
                 "role": user_role,
-                **({"scope": "direct_chat"} if user.get("user_type") == "end_user" else {})
             })
 
             logger.info(f"User {email} verified successfully with role: {user_role}")

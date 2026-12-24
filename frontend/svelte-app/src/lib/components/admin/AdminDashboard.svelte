@@ -3,7 +3,7 @@
     
     /**
      * @typedef {Object} SystemStats
-     * @property {{ total: number, enabled: number, disabled: number, creators: number, end_users: number }} users
+     * @property {{ total: number, enabled: number, disabled: number, creators: number }} users
      * @property {{ total: number, active: number, inactive: number }} organizations
      * @property {{ total: number, published: number, unpublished: number }} assistants
      * @property {{ total: number, shared: number }} knowledge_bases
@@ -86,7 +86,6 @@
                 </div>
                 <div class="mt-3 pt-3 border-t border-blue-100 flex gap-4 text-xs text-gray-500">
                     <span>{$_('admin.dashboard.creators', { values: { count: systemStats.users.creators } })}</span>
-                    <span>{$_('admin.dashboard.endUsers', { values: { count: systemStats.users.end_users } })}</span>
                 </div>
             </div>
 

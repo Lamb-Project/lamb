@@ -128,11 +128,40 @@ def leave(db, auth):
         teams.event(c, p, auth.team, "support.leave" if auth.support_id else "team.leave")
 
 
+def _deletable_drafts(c, p, auth, ids):
+    """IDs the acting member may delete if unpublished. Edits never transfer authorship."""
+    if not ids or auth.support_id:
+        return set()
+    if auth.team["role"] == "owner":
+        return set(ids)
+    # Older drafts with no recorded creation remain manageable by the Team owners.
+    placeholders = ",".join("?" for _ in ids)
+    rows = c.execute(f"""SELECT resource FROM {p}team_events
+        WHERE team_id=? AND member_id=? AND event='create_assistant_directly'
+        AND status BETWEEN 200 AND 299 AND resource IN ({placeholders})""",
+        (auth.team["team_id"], auth.team["member_id"], *ids))
+    return {row[0] for row in rows}
+
+
+def mark_team_drafts(db, auth, assistants):
+    """One history lookup for the entire page. Only the Team's own drafts qualify."""
+    if not isinstance(auth, Workspace):
+        return
+    ids = [str(a["id"]) for a in assistants
+           if a.get("owner") == auth.user["email"] and not a.get("published")]
+    with teams.connection(db) as (c, p):
+        allowed = _deletable_drafts(c, p, auth, ids)
+    for assistant in assistants:
+        assistant["can_delete_team_draft"] = str(assistant["id"]) in allowed
+
+
 def delete_draft(db, auth, assistant_id):
     """Serialize deletion with publication, including owner and member requests in different tabs."""
     from lamb.assistant_availability import InvalidAvailability, change
 
     with teams.connection(db, write=True) as (c, p):
+        if not _deletable_drafts(c, p, auth, [str(assistant_id)]):
+            raise HTTPException(403, "Only the draft author or a Team owner can delete this draft")
         try:
             # A concurrent publication sees a disabled assistant if this transaction won.
             change(c, p, assistant_id, False)

@@ -105,6 +105,6 @@ To roll back, quiesce the native writer and snapshot native changes first. Resto
 
 ### Password logins on installations predating native authentication
 
-Importing credentials leaves direct end-user password sign-in disabled by default. To permit it, set `LAMB_ALLOW_END_USER_PASSWORD_SIGNIN=true` on the LAMB service after reconciling the accounts. Recreate that service and verify sign-in with a designated test account. Leave it off where learners enter only through the LMS.
+Historical chat-only accounts and their conversations stay in the database. Those accounts cannot sign in. Restoring a password or a historical grant does not restore access. Learners open chat through the LMS.
 
 When an existing password user still depends on the historical credential store, verify the historical WebUI account and the corresponding native account against the institution’s records. Supply that reviewed mapping separately with `--password-map PATH`, using the same JSON object format as `--account-map`. Run the preview and reconcile the credential counts before applying it to the restored copy. Only a matching active source login and an enabled native password account with an empty password hash qualify. An existing native hash takes precedence. The receipt prevents a later rerun from restoring a password that an administrator has cleared. Keep the mapping and source file with the protected backup.

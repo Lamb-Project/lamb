@@ -84,7 +84,7 @@ class UserCreatorManager:
             password: User's password
             role: User's role, either 'user' or 'admin' (default: 'user')
             organization_id: Organization ID to assign user to (optional, defaults to system org)
-            user_type: Type of user - 'creator' (default) or 'end_user'
+            user_type: Must be creator.
             
         Returns:
             Dict[str, Any]: Response containing success status and error information if any

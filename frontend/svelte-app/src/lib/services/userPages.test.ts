@@ -28,7 +28,7 @@ describe('system directory pages', () => {
 		expect(init).toMatchObject({ token: 'session', signal });
 	});
 
-	it.each([['admin', 'role'], ['lti_creator', 'auth_provider'], ['end_user', 'user_type']])(
+	it.each([['admin', 'role'], ['lti_creator', 'auth_provider']])(
 		'translates the %s option and omits unused filters', async (type, key) => {
 			await getUsers('session', { ...options, type, enabled: '', search: '', organization: '' });
 			const url = new URL(String(vi.mocked(apiFetch).mock.calls[0][0]), 'https://test.invalid');

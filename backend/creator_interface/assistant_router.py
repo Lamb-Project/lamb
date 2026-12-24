@@ -18,6 +18,7 @@ from creator_interface.assistant_defaults import read_defaults, require_defaults
 from creator_interface.request_data import assistant_input, invalid, read_object
 from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_context
 from lamb.assistant_availability import InvalidAvailability, set_enabled
+from lamb.teams.workspace import mark_team_drafts
 from creator_interface.list_page import ListPage
 from typing import Literal
 from typing import Optional, List, Dict, Any, Tuple, Union
@@ -98,6 +99,7 @@ class AssistantGetResponse(BaseModel):
     is_owner: Optional[bool] = None  # Whether the requesting user owns this assistant
     explicitly_shared: bool = False  # A grant, not general access to chat within an organization
     teaches_activity: bool = False
+    can_delete_team_draft: bool = False
 
 
 class GenerateDescriptionRequest(BaseModel):
@@ -952,6 +954,7 @@ async def get_assistant_proxy(assistant_id: int, request: Request, response: Res
         # Add access metadata to response so frontend can adjust UI
         assistant_data['access_level'] = access_level
         assistant_data['is_owner'] = is_owner
+        mark_team_drafts(db_manager, auth, [assistant_data])
         from lamb.teacher_access import explicitly_shared, teaches
         assistant_data['explicitly_shared'] = bool(
             not support and not is_owner and explicitly_shared(db_manager, auth, assistant_id))
@@ -1132,6 +1135,7 @@ def get_assistants_proxy(
             owner=owner_email, limit=limit, offset=offset, organization_id=organization_id,
             search=search, status=status, sort_by=sort_by, sort_order=sort_order, admin_scope=admin_scope,
         )
+        mark_team_drafts(db_manager, auth, assistants)
     except Exception as exc:
         logger.exception("Could not load assistants")
         raise HTTPException(500, detail="Could not load assistants.") from exc
@@ -1683,6 +1687,7 @@ async def publish_assistant(assistant_id: int, publish_request: PublishRequest, 
         # Add access metadata so the frontend can adjust UI correctly after publish/unpublish
         updated_assistant_data['is_owner'] = True  # Only owner can publish/unpublish (verified above)
         updated_assistant_data['access_level'] = 'full'
+        mark_team_drafts(db_manager, auth, [updated_assistant_data])
 
         logger.info(f"Successfully processed publish request for assistant {assistant_id}. Returning updated data.")
         return updated_assistant_data

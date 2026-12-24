@@ -180,7 +180,6 @@ export function getUsers(token, options, signal) {
 			break;
 		case 'lti_creator': query.set('auth_provider', type); break;
 		case 'admin': query.set('role', type); break;
-		case 'end_user': query.set('user_type', type); break;
 	}
 	return jsonRequest('/admin/users/list?' + query, token, { signal });
 }

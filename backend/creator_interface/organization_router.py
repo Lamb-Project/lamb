@@ -1579,7 +1579,7 @@ class OrgAdminUserCreate(BaseModel):
     name: str = Field(..., description="User display name")
     password: str = Field(..., description="User password")
     enabled: bool = Field(True, description="Whether user is enabled")
-    user_type: str = Field('creator', description="User type: 'creator' or 'end_user'")
+    user_type: Literal["creator"] = "creator"
 
 class OrgAdminUserUpdate(BaseModel):
     name: Optional[str] = Field(None, description="User display name")
@@ -3889,10 +3889,6 @@ async def delete_lti_creator_settings(request: Request, org: Optional[str] = Non
 # assistants within their organization
 # ============================================================================
 
-class AssistantAccessUpdate(BaseModel):
-    user_emails: List[str] = Field(..., description="List of user emails to grant/revoke access")
-    action: str = Field(..., description="Action to perform: 'grant' or 'revoke'")
-
 class AssistantListItem(BaseModel):
     id: int
     name: str
@@ -3901,11 +3897,6 @@ class AssistantListItem(BaseModel):
     published: bool
     group_id: Optional[str]
     created_at: int
-
-class AssistantAccessInfo(BaseModel):
-    assistant: AssistantListItem
-    users_with_access: List[str]  # emails
-    organization_users: List[Dict[str, Any]]  # all org users for selection
 
 class AssistantUsageItem(AssistantListItem):
     organization: str
@@ -3963,231 +3954,6 @@ async def list_organization_assistants(
         raise HTTPException(503, "Assistant usage is unavailable") from None
     return {"assistants": assistants}
 
-
-@router.get(
-    "/org-admin/assistants/{assistant_id}/access",
-    tags=["Organization Admin - Assistant Management"],
-    summary="Get Assistant Access Info",
-    description="""Get information about who has access to an assistant and all organization users.
-    
-Example Request:
-```bash
-curl -X GET 'http://localhost:8000/creator/admin/org-admin/assistants/123/access' \\
--H 'Authorization: Bearer <org_admin_token>'
-```
-
-Example Response:
-```json
-{
-  "assistant": {
-    "id": 123,
-    "name": "Math_Tutor",
-    "owner": "prof@university.edu",
-    "published": true,
-    "group_id": "assistant_123"
-  },
-  "users_with_access": [
-    "prof@university.edu",
-    "student1@university.edu"
-  ],
-  "organization_users": [
-    {
-      "id": 1,
-      "email": "prof@university.edu",
-      "name": "Professor Smith",
-      "user_type": "creator",
-      "is_owner": true
-    },
-    {
-      "id": 2,
-      "email": "student1@university.edu",
-      "name": "Student One",
-      "user_type": "end_user",
-      "is_owner": false
-    }
-  ]
-}
-```
-    """,
-    dependencies=[Depends(security)],
-    response_model=AssistantAccessInfo
-)
-async def get_assistant_access(request: Request, assistant_id: int, org: Optional[str] = None):
-    """Get access information for an assistant"""
-    try:
-        # If org parameter is provided, get organization by slug
-        target_org_id = None
-        if org:
-            target_organization = db_manager.get_organization_by_slug(org)
-            if not target_organization:
-                raise HTTPException(status_code=404, detail=f"Organization '{org}' not found")
-            target_org_id = target_organization['id']
-        
-        admin_info = await verify_organization_admin_access(request, target_org_id)
-        org_id = admin_info['organization_id']
-        
-        # Get assistant and verify it belongs to this organization
-        assistants = db_manager.get_assistants_by_organization(org_id)
-        assistant = next((a for a in assistants if a['id'] == assistant_id), None)
-        
-        if not assistant:
-            raise HTTPException(
-                status_code=404, 
-                detail="Assistant not found in this organization"
-            )
-        
-        from lamb.modules.chat.student import database
-        with database() as (db, p):
-            users_with_access = [row[0] for row in db.execute(f"""
-                SELECT u.user_email FROM {p}Creator_users u
-                WHERE u.organization_id=? AND (u.user_email=? OR EXISTS (
-                    SELECT 1 FROM {p}assistant_chat_grants g WHERE g.account_id=u.id AND g.assistant_id=?))
-                ORDER BY u.user_email""", (org_id, assistant["owner"], assistant_id))]
-
-        # Get all organization users
-        org_users = db_manager.get_organization_users(org_id)
-        organization_users = []
-        for user in org_users:
-            organization_users.append({
-                "id": user['id'],
-                "email": user['email'],
-                "name": user['name'],
-                "user_type": user.get('user_type', 'creator'),
-                "is_owner": user['email'] == assistant['owner']
-            })
-        
-        return AssistantAccessInfo(
-            assistant=AssistantListItem(
-                id=assistant['id'],
-                name=assistant['name'],
-                description=assistant.get('description'),
-                owner=assistant['owner'],
-                published=assistant.get('published', False),
-                group_id=assistant.get('group_id'),
-                created_at=assistant.get('created_at', 0)
-            ),
-            users_with_access=users_with_access,
-            organization_users=organization_users
-        )
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error getting assistant access info: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-@router.put(
-    "/org-admin/assistants/{assistant_id}/access",
-    tags=["Organization Admin - Assistant Management"],
-    summary="Update Assistant Access",
-    description="""Grant or revoke access to an assistant for multiple users.
-    The owner cannot be removed from access.
-    
-Example Request (Grant Access):
-```bash
-curl -X PUT 'http://localhost:8000/creator/admin/org-admin/assistants/123/access' \\
--H 'Authorization: Bearer <org_admin_token>' \\
--H 'Content-Type: application/json' \\
--d '{
-  "user_emails": ["student1@university.edu", "student2@university.edu"],
-  "action": "grant"
-}'
-```
-
-Example Request (Revoke Access):
-```bash
-curl -X PUT 'http://localhost:8000/creator/admin/org-admin/assistants/123/access' \\
--H 'Authorization: Bearer <org_admin_token>' \\
--H 'Content-Type: application/json' \\
--d '{
-  "user_emails": ["student1@university.edu"],
-  "action": "revoke"
-}'
-```
-
-Example Success Response:
-```json
-{
-  "message": "Access updated successfully",
-  "results": {
-    "added": ["student1@university.edu", "student2@university.edu"],
-    "removed": [],
-    "already_member": [],
-    "not_found": [],
-    "errors": []
-  }
-}
-```
-    """,
-    dependencies=[Depends(security)]
-)
-async def update_assistant_access(
-    request: Request, 
-    assistant_id: int, 
-    access_update: AssistantAccessUpdate,
-    org: Optional[str] = None
-):
-    """Grant or revoke access to an assistant for users"""
-    try:
-        # If org parameter is provided, get organization by slug
-        target_org_id = None
-        if org:
-            target_organization = db_manager.get_organization_by_slug(org)
-            if not target_organization:
-                raise HTTPException(status_code=404, detail=f"Organization '{org}' not found")
-            target_org_id = target_organization['id']
-        
-        admin_info = await verify_organization_admin_access(request, target_org_id)
-        org_id = admin_info['organization_id']
-        
-        # Validate action
-        if access_update.action not in ['grant', 'revoke']:
-            raise HTTPException(
-                status_code=400, 
-                detail="Action must be 'grant' or 'revoke'"
-            )
-        
-        # Get assistant and verify it belongs to this organization
-        assistants = db_manager.get_assistants_by_organization(org_id)
-        assistant = next((a for a in assistants if a['id'] == assistant_id), None)
-        
-        if not assistant:
-            raise HTTPException(
-                status_code=404, 
-                detail="Assistant not found in this organization"
-            )
-        
-        from lamb.modules.chat.student import database
-        with database() as (db, p):
-            db.execute("BEGIN IMMEDIATE")
-            published = db.execute(f"""SELECT a.owner FROM {p}assistants a
-                JOIN {p}assistant_publish pub ON pub.assistant_id=a.id
-                WHERE a.organization_id=? AND a.id=?""", (org_id, assistant_id)).fetchone()
-            if not published:
-                raise HTTPException(400, "Publish the assistant before assigning access")
-            results = {"added": [], "removed": [], "already_member": [], "not_found": [], "errors": []}
-            for email in dict.fromkeys(access_update.user_emails):
-                account = db.execute(f"SELECT id FROM {p}Creator_users WHERE user_email=? AND organization_id=?",
-                                     (email, org_id)).fetchone()
-                if not account:
-                    raise HTTPException(400, "Account does not belong to this organization")
-                if email == published["owner"] and access_update.action == "revoke":
-                    raise HTTPException(403, "Cannot remove the assistant owner from access")
-                if access_update.action == "grant":
-                    change = db.execute(f"INSERT OR IGNORE INTO {p}assistant_chat_grants VALUES (?,?)",
-                                        (assistant_id, account["id"]))
-                    results["added" if change.rowcount else "already_member"].append(email)
-                else:
-                    change = db.execute(f"DELETE FROM {p}assistant_chat_grants WHERE assistant_id=? AND account_id=?",
-                                        (assistant_id, account["id"]))
-                    results["removed" if change.rowcount else "not_found"].append(email)
-        return {"message": "Access updated successfully", "results": results}
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error updating assistant access: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
 
 # Assistant Defaults Management Endpoints
 
@@ -4305,8 +4071,7 @@ Example Success Response:
     "total": 150,
     "enabled": 145,
     "disabled": 5,
-    "creators": 50,
-    "end_users": 100
+    "creators": 50
   },
   "organizations": {
     "total": 10,
@@ -4358,10 +4123,10 @@ async def get_system_stats(request: Request):
             
             # Match the user directory. A Team identity exists to own resources.
             cursor.execute(f"""SELECT COUNT(*), COUNT(*) FILTER (WHERE enabled=1),
-                    COUNT(*) FILTER (WHERE user_type='creator'), COUNT(*) FILTER (WHERE user_type='end_user')
+                    COUNT(*) FILTER (WHERE user_type='creator')
                 FROM {table_prefix}Creator_users
                 WHERE COALESCE(auth_provider,'password')!='team'""")
-            total_users, enabled_users, creator_users, end_users = cursor.fetchone()
+            total_users, enabled_users, creator_users = cursor.fetchone()
 
             # Organization statistics
             cursor.execute(f"SELECT COUNT(*) FROM {table_prefix}organizations")
@@ -4408,8 +4173,7 @@ async def get_system_stats(request: Request):
                     "total": total_users,
                     "enabled": enabled_users,
                     "disabled": total_users - enabled_users,
-                    "creators": creator_users,
-                    "end_users": end_users
+                    "creators": creator_users
                 },
                 "organizations": {
                     "total": total_orgs,

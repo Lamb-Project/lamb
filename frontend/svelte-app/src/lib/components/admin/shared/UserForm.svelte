@@ -16,7 +16,6 @@
      * @property {string} name
      * @property {string} password
      * @property {string} [role] - Only for super-admin
-     * @property {string} user_type - 'creator' or 'end_user'
      * @property {number|null} [organization_id] - Only for super-admin
      * @property {boolean} [enabled] - Only for org-admin
      */
@@ -59,19 +58,6 @@
         onClose = () => {},
         onUserChange = () => {}
     } = $props();
-    
-    /**
-     * Handle role change - auto-set user_type for admins (super-admin only)
-     * @param {Event} e
-     */
-    function handleRoleChange(e) {
-        const target = /** @type {HTMLSelectElement} */ (e.target);
-        if (target.value === 'admin') {
-            onUserChange({ ...newUser, role: target.value, user_type: 'creator' });
-        } else {
-            onUserChange({ ...newUser, role: target.value });
-        }
-    }
     
     /**
      * Update a single field
@@ -162,34 +148,13 @@
                                     name="role"
                                     class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline" 
                                     value={newUser.role || 'user'}
-                                    onchange={handleRoleChange}
+                                    onchange={(e) => updateField('role', /** @type {HTMLSelectElement} */ (e.target).value)}
                                 >
                                     <option value="user">{localeLoaded ? $_('admin.users.create.roleUser', { default: 'User' }) : 'User'}</option>
                                     <option value="admin">{localeLoaded ? $_('admin.users.create.roleAdmin', { default: 'Admin' }) : 'Admin'}</option>
                                 </select>
                             </div>
                         {/if}
-
-                        <!-- User Type Field -->
-                        <div class="mb-4 text-left">
-                            <label for="user_type" class="block text-gray-700 text-sm font-bold mb-2">
-                                {localeLoaded ? $_('admin.users.create.userType', { default: 'User Type' }) : 'User Type'}
-                            </label>
-                            <select 
-                                id="user_type" 
-                                name="user_type"
-                                class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline" 
-                                value={newUser.user_type || 'creator'}
-                                onchange={(e) => updateField('user_type', /** @type {HTMLSelectElement} */ (e.target).value)}
-                                disabled={isSuperAdmin && newUser.role === 'admin'}
-                            >
-                                <option value="creator">{localeLoaded ? $_('admin.users.create.typeCreator', { default: 'Creator (Can create assistants)' }) : 'Creator (Can create assistants)'}</option>
-                                <option value="end_user">{localeLoaded ? $_('admin.users.create.typeEndUser', { default: 'End user' }) : 'End user'}</option>
-                            </select>
-                            {#if isSuperAdmin && newUser.role === 'admin'}
-                                <p class="text-xs text-gray-500 mt-1">{localeLoaded ? $_('admin.users.create.adminAutoCreator', { default: 'Admin users are automatically creators' }) : 'Admin users are automatically creators'}</p>
-                            {/if}
-                        </div>
 
                         <!-- Organization Field - Super Admin Only -->
                         {#if isSuperAdmin}

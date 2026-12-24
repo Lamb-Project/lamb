@@ -34,11 +34,6 @@
 
       // Check the success flag and nested data object
       if (result.success && result.data) {
-        if (result.data.user_type === 'end_user') {
-          window.location.assign(result.data.launch_url);
-          return;
-        }
-
         // The home page reacts to this store immediately. A delayed redirect here
         // would discard the first page the Creator opened after signing in.
         replaceSessionWithLoginData(result.data);

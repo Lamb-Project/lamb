@@ -34,7 +34,7 @@ The database counts and fetches within one read transaction. Each request uses a
 |---|---|
 | `limit`, `offset` | Page size from 1 to 100 and a nonnegative offset. Defaults are 10 and 0. |
 | `search` | Literal, case-insensitive substring in the name, email or organization name, up to 256 characters. |
-| `role`, `user_type` | System role (`user` or `admin`) and account type (`creator` or `end_user`). |
+| `role`, `user_type` | System role (`user` or `admin`) and account type (`creator`). |
 | `auth_provider` | Choose `lti_creator` or `non_lti`. Omit to include both. |
 | `organization_id`, `enabled` | Numeric organization ID and a boolean. Omitting either filter accepts any value for that field. |
 | `sort_by`, `sort_order` | `name`, `email`, `organization`, `created_at` or `id`, in `asc` or `desc` order. Default is ascending ID. |

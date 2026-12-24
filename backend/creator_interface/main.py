@@ -252,7 +252,7 @@ class CreateUserAdminRequest(BaseModel):
     name: str
     password: str
     role: str = "user"
-    user_type: str = "creator"  # 'creator' or 'end_user'
+    user_type: Literal["creator"] = "creator"
     organization_id: Optional[int] = None
 
 
@@ -474,7 +474,7 @@ async def refresh_news_cache_background():
     "/login",
     tags=["Authentication"],
     summary="User Login",
-    description="""Sign in to LAMB with an email address and password. Creator accounts receive a token. Eligible end users also receive a link to student chat.
+    description="""Sign in to LAMB with an email address and password. Creator accounts receive a token. Learners enter through their LTI activity.
 
 Example:
 ```bash
@@ -492,7 +492,6 @@ Example Success Response:
     "token": "eyJhbGciOi...",
     "name": "Test User",
     "email": "user@example.com",
-    "launch_url": null,
     "user_id": "some-uuid",
     "role": "user",
     "user_type": "creator",
@@ -520,16 +519,12 @@ async def login(response: Response, email: str = Form(...), password: str = Form
     result = await user_creator.verify_user(email, password)
 
     if result["success"]:
-        if result["data"].get("user_type") == "end_user":
-            from lamb.modules.chat.student import direct_login
-            result["data"]["launch_url"] = direct_login(response, result["data"])
         return {
             "success": True,
             "data": {
                 "token": result["data"]["token"],
                 "name": result["data"]["name"],
                 "email": result["data"]["email"],
-                "launch_url": result["data"].get("launch_url"),
                 "user_id": result["data"]["user_id"],
                 "role": result["data"]["role"],
                 # Include user_type
@@ -622,7 +617,7 @@ def paged_admin_users(
     offset: int = Query(0, ge=0, lt=2**63),
     search: Optional[str] = Query(None, max_length=256),
     role: Optional[Literal["admin", "user"]] = None,
-    user_type: Optional[Literal["creator", "end_user"]] = None,
+    user_type: Optional[Literal["creator"]] = None,
     enabled: Optional[bool] = None,
     organization_id: Optional[int] = Query(None, ge=1, lt=2**63),
     auth_provider: Optional[Literal["non_lti", "lti_creator"]] = None,
@@ -914,7 +909,7 @@ async def create_user_admin(
     password: str = Form(...),
     role: str = Form("user"),
     organization_id: int = Form(None),
-    user_type: str = Form("creator"),  # 'creator' or 'end_user'
+    user_type: Literal["creator"] = Form("creator"),
     auth: AuthContext = Depends(get_auth_context)
 ):
     """Create a new user (admin only)"""
@@ -926,10 +921,6 @@ async def create_user_admin(
                 "error": "Access denied. Admin privileges required."
             }
         )
-
-    # Ensure admin users have user_type='creator' (admins are always creators)
-    if role == "admin":
-        user_type = "creator"
 
     # User is admin, proceed with creating a new user
     try:
