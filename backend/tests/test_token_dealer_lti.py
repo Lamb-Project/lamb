@@ -143,8 +143,13 @@ def test_allowance_follows_the_lms_email_not_the_synthetic_creator_address(env):
     a = configure(env, pool_tokens='50000', slot_tokens='2000', configured_by_email='lti_creator_org_1@lamb-lti.local',
                   lms_email=' Ana.Teacher@X.edu ')
     assert a['owner_email'] == 'ana.teacher@x.edu'
-    b = configure(env, pool_tokens='50000', slot_tokens='2000', lms_email='')
-    assert b['owner_email'] == 't@x.edu'
+    # A later edit, by anybody, keeps the instructor whose allowance pays for the activity.
+    assert configure(env, pool_tokens='50000', slot_tokens='2000', lms_email='')['owner_email'] == 'ana.teacher@x.edu'
+
+
+def test_allowance_uses_the_creator_address_when_the_lms_sends_no_email(env):
+    a = configure(env, pool_tokens='50000', slot_tokens='2000', lms_email='')
+    assert a['owner_email'] == 't@x.edu'
 
 
 def test_student_and_teacher_pages_keep_activity_usage_and_respect_blocks(env):

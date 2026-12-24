@@ -103,6 +103,7 @@ def page(dealer, monkeypatch):
     db = SimpleNamespace(
         get_creator_user_by_id=USERS.get,
         get_organization_by_id=lambda i: {'name': f'Faculty {i}', 'slug': f'f{i}'},
+        get_organization_by_slug=lambda slug: {},
         get_published_assistants_for_org_user=lambda org, uid, email: list(published[org]),
         get_lti_activity_by_resource_link=created.get,
         get_assistant_by_id=lambda i: SimpleNamespace(name='a', api_callback='{}'),
@@ -173,7 +174,7 @@ def test_saving_a_kind_that_is_not_offered_is_refused(page):
     page.published[3] = [PLAIN]
     page.dealer.settings[4] = Settings(**ON, teacher_allowance_tokens=0)
     # File evaluation in an organization where the teacher has no assistant with a rubric.
-    r = page.save(organization_id=3, activity_type='file_evaluation', assistant_ids=[11], title='Essay', deadline='2026-12-01')
+    r = page.save(organization_id=3, activity_type='file_evaluation', assistant_ids=[11], title='Essay', deadline='2026-12-01T10:00')
     assert r.status_code == 400 and 'not available to you' in r.json()['detail']
     # LLM access where the organization has it but this teacher's allowance is zero.
     r = page.save(organization_id=4, activity_type='llm_access', pool_tokens='100')
@@ -191,6 +192,8 @@ def test_an_existing_activity_can_still_be_saved_when_its_kind_is_no_longer_offe
     page.dealer.settings[4] = Settings(**ON, teacher_allowance_tokens=0)
     page.created['rl-new'] = {'id': 9, 'resource_link_id': 'rl-new', 'status': 'active', 'activity_type': 'llm_access', 'organization_id': 4, 'owner_email': USERS[6]['user_email']}
     monkeypatch.setattr(lti_router.manager, 'reconfigure_activity', lambda activity, ids: ([], []))
+    # test_activity_access covers who may edit an existing activity.
+    monkeypatch.setattr(lti_router.activity_access, 'selection_account', lambda *a: USERS[6])
     monkeypatch.setattr(get_module('llm_access'), 'on_activity_reconfigured', lambda *a: None)
     r = page.save(organization_id=4, activity_type='llm_access', pool_tokens='100')
     assert r.status_code == 200

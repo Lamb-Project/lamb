@@ -13,7 +13,7 @@ import pytest
 from lamb import access_keys, auth, conversations, lti_router
 from lamb.migrations import MigrationRunner
 from lamb.services.chat_csv import COLUMNS, cell, disposition, timestamp
-from tests.test_teacher_access import place  # real accounts, two activities and a Creator chat
+from tests.test_teacher_access import dashboard_token, place  # real accounts, two activities and a Creator chat
 
 
 DASH = '/lamb/v1/lti/dashboard/chats/export'
@@ -56,7 +56,7 @@ def creator(place, who='owner', **filters):
 
 def dashboard(place, **filters):
     a = place['courses']['first course'][0]
-    token = lti_router._create_dashboard_jwt(a, {'email': 'hidden@invalid', 'display_name': 'Teacher'}, 'lms-teacher')
+    token = dashboard_token(place, a)
     return place['client'].get(DASH, params={'token': token, 'resource_link_id': a['resource_link_id'], **filters})
 
 

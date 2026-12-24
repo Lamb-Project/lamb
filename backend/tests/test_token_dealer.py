@@ -90,6 +90,9 @@ class Db:
         c.execute('PRAGMA foreign_keys = ON')
         return c
 
+    def get_organization_by_slug(self, slug):
+        return {}  # no system time zone saved: Europe/Madrid
+
 
 @pytest.fixture
 def store(tmp_path):

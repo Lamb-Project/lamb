@@ -178,12 +178,17 @@ def institution(svc, monkeypatch):
     service, proxy, task, aid, kid = classroom(svc, now=during)
     other = another_class(service)
     with closing(service.store._conn()) as conn, conn:
-        conn.execute("CREATE TABLE T_lti_activities (resource_link_id TEXT UNIQUE, organization_id INTEGER, "
-                     "activity_type TEXT, status TEXT)")
-        conn.executemany("INSERT INTO T_lti_activities VALUES (?, 1, 'llm_access', 'active')",
+        conn.execute("CREATE TABLE T_lti_activities (id INTEGER PRIMARY KEY, resource_link_id TEXT UNIQUE, "
+                     "organization_id INTEGER, activity_type TEXT, status TEXT)")
+        # Classes from before setup actors were recorded spend from their stored billing address.
+        conn.execute("CREATE TABLE T_lms_activities (activity_id INTEGER, organization_id INTEGER, "
+                     "configured_by INTEGER, owner_id INTEGER)")
+        conn.execute("CREATE TABLE T_lti_creators (creator_user_id INTEGER, organization_id INTEGER, identity_id INTEGER)")
+        conn.executemany("INSERT INTO T_lti_activities VALUES (NULL, ?, 1, 'llm_access', 'active')",
                          [('class',), ('class-2',)])
     database = service.store.db
     monkeypatch.setattr(wiring, 'db', lambda: database)
+    monkeypatch.setattr(proxy, 'list_models', lambda: ['m'], raising=False)
     task.store = wiring.store()
     service.store = wiring.store()
     proxy.calls.clear()

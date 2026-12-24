@@ -218,7 +218,7 @@
     h2{font-size:1.3rem;font-weight:600}h3{font-size:1.1rem;font-weight:600;margin-top:1.2rem}p{margin:.6rem 0}
     .card{border:1px solid #cbd5e1;border-radius:.6rem;padding:1.25rem;margin:1.5rem 0;background:white}
     label{display:flex;flex-direction:column;gap:.4rem;margin:1rem 0;font-weight:500}.check{flex-direction:row;align-items:flex-start;gap:.6rem}
-    .option{margin:.6rem 0}fieldset{margin:1rem 0}legend{font-weight:500;margin-bottom:.3rem}
+    fieldset{margin:1rem 0}legend{font-weight:500;margin-bottom:.3rem}
     input:not([type=checkbox]):not([type=radio]),select,textarea{border:1px solid #94a3b8;border-radius:.3rem;padding:.6rem;width:100%;background:white}
     button{background:#173f64;color:white;padding:.6rem 1rem;border-radius:.35rem;min-height:44px;margin:.3rem 0}button:disabled{opacity:.55}
     button.secondary{background:white;color:#173f64;border:1px solid #173f64;min-height:36px;padding:.3rem .8rem}

@@ -63,6 +63,14 @@ def place():
             "tutor": tutor, "courses": courses, "creator_chat": creator_chat}
 
 
+def dashboard_token(place, activity, email="hidden@invalid", subject="lms-teacher"):
+    """The instructor opens the activity in the LMS, then uses its dashboard."""
+    from lamb import activity_access, lti_router
+    activity_access.record_launch(place["db"], activity, {"lti_lms_user_id": subject, "lti_lms_instance": "campus"})
+    return lti_router._create_dashboard_jwt(activity, {"email": email, "display_name": "Teacher"}, subject,
+                                            lms_instance="campus")
+
+
 def listed(place, who):
     answer = place["client"].get(f"/creator/analytics/assistant/{place['tutor']}/chats?per_page=100", headers=place["people"][who][1])
     return answer.status_code, ({c["id"] for c in answer.json()["chats"]} if answer.status_code == 200 else set())
