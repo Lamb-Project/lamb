@@ -121,28 +121,6 @@
     "changed": "El fitxer ha canviat o s’ha suprimit. Consulta la llista actualitzada.",
     "truncated": "Es mostren els primers 128 KiB. Baixa el fitxer per llegir la resta."
   },
-  "imageSettings": {
-    "title": "Generació d’imatges amb Gemini",
-    "intro": "Configura els assistents d’imatges d’aquesta organització. Qualsevol persona que tingui l’enllaç pot veure la imatge generada.",
-    "enabled": "Activa la generació d’imatges",
-    "key": "Clau de l’API de Google",
-    "keySaved": "Hi ha una clau desada. Deixa el camp en blanc per conservar-la.",
-    "noKey": "No hi ha cap clau desada.",
-    "clear": "Suprimeix la clau en desar",
-    "models": "Identificadors de models d’imatge, un per línia",
-    "primary": "Model d’imatge per defecte",
-    "choose": "Tria un model",
-    "save": "Desa la configuració d’imatges",
-    "saved": "S’ha desat la configuració d’imatges.",
-    "failed": "No s’ha pogut carregar o desar la configuració d’imatges.",
-    "loading": "S’està carregant la configuració d’imatges…",
-    "retry": "Torna-ho a provar",
-    "needKey": "Introdueix una clau d’API per activar la generació d’imatges.",
-    "invalidKey": "Comprova la clau d’API. No pot contenir espais.",
-    "invalidModel": "Introdueix un identificador per línia, sense espais.",
-    "chooseDefault": "Tria un model per defecte de la llista.",
-    "disableBeforeClear": "Desactiva la generació d’imatges abans de suprimir la clau."
-  },
   "modelChoice": {
     "label": "Model",
     "default": "Model per defecte",
@@ -156,18 +134,6 @@
     "imported": "L'assistent importat indicava un model específic. Farà servir el model per defecte de la teva organització si no en tries cap altre.",
     "saved": "Selecció desada",
     "select": "Tria un model específic o fes servir el model per defecte de l'organització."
-  },
-  "imageAccess": {
-    "default": "Permet-ho als creadors per defecte",
-    "hint": "Configura els permisos individuals a Usuaris. Si revoques el permís, els assistents d’imatges deixaran de funcionar fins que el restableixis.",
-    "access": "Generació d’imatges",
-    "allow": "Permet",
-    "block": "Bloca",
-    "inheritOn": "Per defecte (permet)",
-    "inheritOff": "Per defecte (bloca)",
-    "saved": "S’ha desat el permís.",
-    "failed": "No s’ha pogut canviar el permís.",
-    "unavailable": "La generació d’imatges no està disponible per a aquest compte. Tria un altre connector o contacta amb l’administrador de l’organització."
   },
   "chatFiles": {
     "assistant": "Mida màxima dels adjunts per a aquest assistent en MB",
@@ -311,15 +277,9 @@
         "failed": "L’assistent no ha pogut acabar la resposta. Torna-ho a provar.",
         "label": "Habilitar Capacitat de Visió",
         "description": "Permetre que aquest assistent processi imatges juntament amb missatges de text",
-        "imageToImageDescription": "Permetre que aquest assistent accepti imatges com a entrada per a generació d'imatge a imatge (edició, transferència d'estil, etc.)",
         "enabled": "Activada",
-        "disabled": "Desactivada"
-      },
-      "imageGeneration": {
-        "label": "Habilitar Generació d'Imatges",
-        "requiredForModel": "Aquesta capacitat és necessària per al model seleccionat",
-        "requiredForModelPrefix": "Necessari per a aquest model - ",
-        "geminiDescription": "Permetre que aquest assistent generi imatges usant Google Gemini"
+        "disabled": "Desactivada",
+        "imageUnavailable": "La generació d’imatges no està disponible"
       },
       "ragProcessor": {
         "label": "Processador RAG"

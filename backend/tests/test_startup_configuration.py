@@ -289,14 +289,6 @@ def test_recovery_preserves_existing_membership_and_name(installation, monkeypat
     assert db.get_user_organization_role(recovered['id'], organization_id) == 'admin'
 
 
-def test_google_defaults_seed_once_without_replacing_model_selection():
-    env = {'GOOGLE_API_KEY': 'synthetic'}
-    defaults = {'google': {'models': ['image-a'], 'default_model': 'image-a'}}
-    first = StartupConfiguration(env).organization_config({}, {}, defaults)
-    assert first['setups']['default']['providers']['google']['models'] == ['image-a']
-    changed = {'google': {'models': ['image-b'], 'default_model': 'image-b'}}
-    assert StartupConfiguration(env).organization_config(first, {}, changed) == first
-
 
 @pytest.mark.asyncio
 async def test_signup_cannot_use_environment_key_after_saved_disable(monkeypatch):
@@ -308,19 +300,6 @@ async def test_signup_cannot_use_environment_key_after_saved_disable(monkeypatch
     result = await main.signup(None, email='nobody@example.test', name='Nobody',
                                password='synthetic-password', secret_key='environment-key')
     assert result['success'] is False
-
-
-def test_google_model_discovery_and_metadata_use_saved_catalog(monkeypatch):
-    from types import SimpleNamespace
-    from lamb.completions.connectors import banana_img
-    settings = {'models': ['saved-image-model'], 'default_model': 'saved-image-model', 'enabled': True}
-    monkeypatch.setattr(banana_img, 'OrganizationConfigResolver', lambda _: SimpleNamespace(get_provider_config=lambda _: settings))
-    assert banana_img.get_available_llms('teacher@example.test') == ['saved-image-model']
-    assert [model['id'] for model in banana_img.get_available_llms_with_metadata('teacher@example.test')] == ['saved-image-model']
-    settings['enabled'] = False
-    assert banana_img.get_available_llms('teacher@example.test') == []
-    assert banana_img.get_available_llms_with_metadata('teacher@example.test') == []
-
 
 
 def test_required_model_defaults_do_not_enable_a_provider_without_credentials():
@@ -337,5 +316,12 @@ def test_required_model_defaults_do_not_enable_a_provider_without_credentials():
 
 def test_retired_feature_variables_are_ignored_on_first_install():
     env = {"MCP_ENABLED": "junk", "LTI_PUBLISHING_ENABLED": "junk", "RAG_ENABLED": "junk"}
-    config = StartupConfiguration(env).organization_config({}, {}, {})
+    config = StartupConfiguration(env).organization_config({}, {})
     assert not {"mcp_enabled", "lti_publishing", "rag_enabled"} & config["features"].keys()
+
+
+def test_retired_provider_environment_cannot_restore_an_image_key():
+    env = {"GOOGLE_API_KEY": "unused", "GEMINI_API_KEY": "unused", "VERTEX_ENABLED": "invalid",
+           "GEMINI_MODELS": "image", "LAMB_STARTUP_OVERRIDE_PROVIDER_CONNECTIONS": "true"}
+    config = StartupConfiguration(env).organization_config({}, {})
+    assert "google" not in config["setups"]["default"]["providers"]

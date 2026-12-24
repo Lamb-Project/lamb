@@ -656,10 +656,7 @@ class OrganizationConfigResolver:
 | `simple_augment` | `openai` | `simple_rag` |
 | | `ollama` | `single_file_rag` |
 | | `anthropic` | `no_rag` |
-| | `banana_img`* | |
 | | `bypass` | |
-
-> *`banana_img` uses Google Gen AI (Gemini) for image generation with intelligent routing (title requests → GPT-4o-mini, image requests → Gemini).
 
 **Creating a Custom Plugin:**
 

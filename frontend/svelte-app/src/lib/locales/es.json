@@ -121,28 +121,6 @@
     "changed": "Este archivo ha cambiado o se ha eliminado. Consulta la lista actualizada.",
     "truncated": "Se muestran los primeros 128 KiB. Descarga el archivo para leer el resto."
   },
-  "imageSettings": {
-    "title": "Generación de imágenes con Gemini",
-    "intro": "Configura los asistentes de imágenes de esta organización. Cualquier persona que tenga el enlace puede ver la imagen generada.",
-    "enabled": "Activar la generación de imágenes",
-    "key": "Clave de la API de Google",
-    "keySaved": "Hay una clave guardada. Deja el campo en blanco para conservarla.",
-    "noKey": "No hay ninguna clave guardada.",
-    "clear": "Eliminar la clave al guardar",
-    "models": "Identificadores de modelos de imagen, uno por línea",
-    "primary": "Modelo de imagen predeterminado",
-    "choose": "Elige un modelo",
-    "save": "Guardar ajustes de imagen",
-    "saved": "Ajustes de imagen guardados.",
-    "failed": "No se han podido cargar o guardar los ajustes de imagen.",
-    "loading": "Cargando ajustes de imagen…",
-    "retry": "Reintentar",
-    "needKey": "Introduce una clave de API para activar la generación de imágenes.",
-    "invalidKey": "Comprueba la clave de API. No puede contener espacios.",
-    "invalidModel": "Introduce un identificador por línea, sin espacios.",
-    "chooseDefault": "Elige un modelo predeterminado de la lista.",
-    "disableBeforeClear": "Desactiva la generación de imágenes antes de eliminar la clave."
-  },
   "modelChoice": {
     "label": "Modelo",
     "default": "Modelo predeterminado",
@@ -156,18 +134,6 @@
     "imported": "El asistente importado indicaba un modelo específico. Usará el modelo predeterminado de tu organización si no eliges otro.",
     "saved": "Selección guardada",
     "select": "Elige un modelo específico o usa el predeterminado de la organización."
-  },
-  "imageAccess": {
-    "default": "Permitir a los creadores por defecto",
-    "hint": "Configura los permisos individuales en Usuarios. Al revocar el permiso, los asistentes de imágenes dejan de funcionar hasta que lo restablezcas.",
-    "access": "Generación de imágenes",
-    "allow": "Permitir",
-    "block": "Bloquear",
-    "inheritOn": "Por defecto (permitir)",
-    "inheritOff": "Por defecto (bloquear)",
-    "saved": "Permiso guardado.",
-    "failed": "No se ha podido cambiar el permiso.",
-    "unavailable": "Esta cuenta no puede generar imágenes. Elige otro conector o contacta con el administrador de la organización."
   },
   "chatFiles": {
     "assistant": "Tamaño máximo de adjuntos para este asistente en MB",
@@ -311,15 +277,9 @@
         "failed": "El asistente no ha podido terminar la respuesta. Inténtalo de nuevo.",
         "label": "Habilitar Capacidad de Visión",
         "description": "Permitir que este asistente procese imágenes junto con mensajes de texto",
-        "imageToImageDescription": "Permitir que este asistente acepte imágenes como entrada para generación de imagen a imagen (edición, transferencia de estilo, etc.)",
         "enabled": "Activada",
-        "disabled": "Desactivada"
-      },
-      "imageGeneration": {
-        "label": "Habilitar Generación de Imágenes",
-        "requiredForModel": "Esta capacidad es necesaria para el modelo seleccionado",
-        "requiredForModelPrefix": "Necesario para este modelo - ",
-        "geminiDescription": "Permitir que este asistente genere imágenes usando Google Gemini"
+        "disabled": "Desactivada",
+        "imageUnavailable": "La generación de imágenes no está disponible"
       },
       "ragProcessor": {
         "label": "Procesador RAG"
