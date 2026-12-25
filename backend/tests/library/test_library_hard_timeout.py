@@ -55,8 +55,8 @@ def enqueue(tmp_path, monkeypatch):
         source.write_text(mode)
         source.chmod(0o600)
         with get_session_direct() as db:
-            item, job = queue_import(db, lib_id, "campus", "Pràctica", "probe_import", "file",
-                                     file_path=str(source), original_filename=f"{name}.txt")
+            item, job, _ = queue_import(db, lib_id, "campus", "Pràctica", "probe_import", "file",
+                                        file_path=str(source), original_filename=f"{name}.txt").values()
         return Probe(job, item, source, reports / name)
 
     yield put

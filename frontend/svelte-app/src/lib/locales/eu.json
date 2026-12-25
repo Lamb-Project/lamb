@@ -2104,6 +2104,7 @@
     "upload": "Igo",
     "uploading": "Igotzen...",
     "uploadSuccess": "Fitxategia igota. Prozesatzen...",
+    "uploadPresent": "Fitxategi hau liburutegian zegoen jada, «{title}» izenburuarekin.",
     "statusInterrupted": "Ezin izan da fitxategien egoera eguneratu. Saiatu berriro.",
     "fileTooLarge": "Fitxategiak 500 MB-ko muga gainditzen du.",
     "importContent": "Inportatu URL / YouTube",

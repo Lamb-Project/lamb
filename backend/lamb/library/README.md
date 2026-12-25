@@ -30,6 +30,10 @@ The process keeps a broken document away from LAMB. It has network access, and c
 
 A timeout stops the whole process group and marks the item as failed, with `processing_stats.timed_out`. Run the container with an init process (`init: true` in the Compose file).
 
+### The same file again
+
+A file already in the Library, with the same type and import settings, returns its item with `already_present: true`. No copy is stored and no conversion runs. If that import failed, the new upload tries it again under the same item. A changed file is a different document. Two Libraries never share an item.
+
 ## Import plugins
 
 | Plugin | Sources |

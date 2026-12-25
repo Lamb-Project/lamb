@@ -2104,6 +2104,7 @@
     "upload": "Pujar",
     "uploading": "Pujant...",
     "uploadSuccess": "Fitxer pujat. Processant...",
+    "uploadPresent": "Aquest fitxer ja era a la biblioteca amb el títol «{title}».",
     "statusInterrupted": "No s’ha pogut actualitzar l’estat dels fitxers. Torna-ho a provar.",
     "fileTooLarge": "El fitxer supera el límit de 500 MB.",
     "importContent": "Importar URL / YouTube",

@@ -64,6 +64,7 @@ class ContentItem(Base):
     """A single imported document stored in the structured repository."""
 
     __tablename__ = "content_items"
+    __table_args__ = (Index("idx_items_digest", "library_id", "content_sha256"),)
 
     id = Column(String, primary_key=True)
     library_id = Column(String, ForeignKey("libraries.id", ondelete="CASCADE"), nullable=False)
@@ -76,6 +77,8 @@ class ContentItem(Base):
     content_type = Column(String, nullable=True)  # MIME type
     file_size = Column(Integer, nullable=True)
     source_url = Column(String, nullable=True)  # For URL/YouTube sources
+    # Of the uploaded file. Empty for items from before 1.0 until an upload of the same size needs it.
+    content_sha256 = Column(String, nullable=True)
 
     # Structured content paths (relative to CONTENT_DIR/{org}/{lib}/{item}/)
     base_path = Column(String, nullable=False)

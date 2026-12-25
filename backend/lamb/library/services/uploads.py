@@ -1,5 +1,6 @@
 """Uploaded files waiting for their import."""
 
+import hashlib
 import logging
 import time
 import uuid
@@ -21,21 +22,23 @@ class TooLarge(Exception):
     """The upload exceeds the configured size."""
 
 
-def save(stream: BinaryIO, filename: str | None, limit: int) -> Path:
+def save(stream: BinaryIO, filename: str | None, limit: int) -> tuple[Path, str]:
+    """Keep the upload. Return its path and SHA-256 digest."""
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     path = UPLOAD_DIR / f"{uuid.uuid4().hex}_{sanitize_filename(filename or '')}"
     try:
-        size = 0
+        size, digest = 0, hashlib.sha256()
         with path.open("wb") as output:
             while chunk := stream.read(1024 * 1024):
                 size += len(chunk)
                 if size > limit:
                     raise TooLarge
                 output.write(chunk)
+                digest.update(chunk)
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-    return path
+    return path, digest.hexdigest()
 
 
 def locate(source_path: str) -> Path:

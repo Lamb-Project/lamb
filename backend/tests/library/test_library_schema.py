@@ -110,7 +110,10 @@ def test_adopt_unversioned_without_rebuilding_content(tmp_path, kind):
     start(tmp_path)
     start(tmp_path)
     with closing(sqlite3.connect(path)) as db:
+        # The only addition to an imported document is its still unknown digest.
+        assert not db.execute("SELECT 1 FROM content_items WHERE content_sha256 IS NOT NULL").fetchall()
         after = rows(db)
+        after["content_items"] = [row[:-1] for row in after["content_items"]]
         assert {k: after[k] for k in before} == before
         assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(HEAD,)]
         indexes = {

@@ -194,7 +194,7 @@
         successMessage = '';
         error = '';
         try {
-            await uploadFile(libraryId, selectedFile, {
+            const result = await uploadFile(libraryId, selectedFile, {
                 title: fileTitle.trim() || selectedFile.name,
                 pluginName: pluginForFile(selectedFile),
             });
@@ -202,7 +202,9 @@
             selectedFile = null;
             if (fileControl) fileControl.value = '';
             fileTitle = '';
-            showSuccess($_('libraries.uploadSuccess', { default: 'File uploaded. Processing...' }));
+            showSuccess(result?.already_present
+                ? $_('libraries.uploadPresent', { default: 'This file was already in the library as “{title}”.', values: { title: result.title || '' } })
+                : $_('libraries.uploadSuccess', { default: 'File uploaded. Processing...' }));
             await loadData();
         } catch (/** @type {unknown} */ err) {
             if (!isMounted) return;

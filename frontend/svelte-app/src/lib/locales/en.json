@@ -2104,6 +2104,7 @@
     "upload": "Upload",
     "uploading": "Uploading...",
     "uploadSuccess": "File uploaded. Processing...",
+    "uploadPresent": "This file was already in the library as “{title}”.",
     "statusInterrupted": "Could not update file status. Retry to check again.",
     "fileTooLarge": "File exceeds 500 MB limit.",
     "importContent": "Import URL / YouTube",

@@ -126,9 +126,11 @@ def _queue(library_id: str, title: str, plugin_name: str, source_type: str, **so
         library = library_service.get_library(db, library_id)
         if library is None:
             raise _missing("Library")
-        item_id, job_id = import_service.queue_import(
+        queued = import_service.queue_import(
             db, library_id, library.organization_id, title, plugin_name, source_type, **source)
-    return {"item_id": item_id, "job_id": job_id, "status": "processing"}
+        item = db.get(ContentItem, queued["item_id"])
+        ready = item is not None and item.status == "ready"
+        return {**queued, "title": item.title if item else title, "status": "ready" if ready else "processing"}
 
 
 def import_file(library_id: str, stream: BinaryIO, filename: str | None, content_type: str | None,
@@ -144,16 +146,19 @@ def import_file(library_id: str, stream: BinaryIO, filename: str | None, content
                    f"Supported: {', '.join(sorted(plugin.supported_file_types))}",
         )
     try:
-        path = uploads.save(stream, filename, MAX_UPLOAD_SIZE_BYTES)
+        path, digest = uploads.save(stream, filename, MAX_UPLOAD_SIZE_BYTES)
     except uploads.TooLarge as exc:
         raise _too_large("File", MAX_UPLOAD_SIZE_BYTES) from exc
     try:
-        return _queue(library_id, title, plugin_name, "file", file_path=str(path),
-                      original_filename=filename or "unnamed", content_type=content_type,
-                      file_size=path.stat().st_size, plugin_params=plugin_params)
+        result = _queue(library_id, title, plugin_name, "file", file_path=str(path),
+                        original_filename=filename or "unnamed", content_type=content_type,
+                        file_size=path.stat().st_size, plugin_params=plugin_params, content_sha256=digest)
     except BaseException:
         path.unlink(missing_ok=True)
         raise
+    if result["already_present"]:
+        path.unlink(missing_ok=True)
+    return result
 
 
 def import_url(library_id: str, url: str, plugin_name: str, title: str, plugin_params: dict | None = None) -> dict:

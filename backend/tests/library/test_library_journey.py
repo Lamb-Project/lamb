@@ -15,6 +15,7 @@ TEXT = "# Lliçó 3\n\nEl circuit RC es carrega en cinc constants de temps."
 @pytest.fixture
 def people(place, monkeypatch):  # noqa: F811
     monkeypatch.setattr(settings, "ENABLED", True)
+    monkeypatch.setenv("LAMB_LIBRARY_IMPORTS_PER_USER_MINUTE", "1000")
     db, client = place["db"], place["client"]
     tag = place["slug"]
     email = f"colleague-{tag}-{id(monkeypatch)}@example.invalid"
@@ -121,3 +122,80 @@ def test_storage_failure_is_an_answer_the_interface_can_show(people, monkeypatch
     for path in (f"/creator/libraries/{library}", base):
         response = people("member", "GET", path)
         assert response.status_code == 503 and "/data/private" not in response.text
+
+
+def send(call, library, *, who="member", text=TEXT, name="lliçó 3.md", title="Another title", plugin="simple_import"):
+    sent = call(who, "POST", f"/creator/libraries/{library}/upload", data={"title": title, "plugin_name": plugin},
+                files={"file": (name, text.encode(), "text/markdown")})
+    assert sent.status_code == 200, sent.text
+    return sent.json()
+
+
+def stored(library):
+    return [path for path in settings.CONTENT_DIR.glob(f"*/{library}/*/original/*")], list(settings.UPLOAD_DIR.iterdir())
+
+
+def test_the_same_file_again_returns_its_item_without_another_copy(people):
+    library, item, base = imported(people, "Repeated")
+    before = stored(library)
+    again = send(people, library, name="copy.md")
+    assert again["item_id"] == item and again["already_present"] and again["status"] == "ready"
+    assert again["title"] == "Lliçó 3" and stored(library) == before and not worker._pending()
+    corrected = send(people, library, text=TEXT + " Corregit.")
+    assert corrected["item_id"] != item and not corrected["already_present"]
+    waiting = send(people, library, text=TEXT + " Corregit.")
+    assert waiting["item_id"] == corrected["item_id"] and waiting["job_id"] == corrected["job_id"]
+    assert waiting["already_present"] and waiting["status"] == "processing"
+    convert_waiting()
+    assert people("member", "GET", f"/creator/libraries/{library}/items").json()["total"] == 2
+    # A deleted document can come back, and another library keeps its own.
+    assert people("member", "DELETE", base).status_code in (200, 202)
+    assert send(people, library)["item_id"] != item
+    other = people("member", "POST", "/creator/libraries", json={"name": "Repeated elsewhere"}).json()["id"]
+    assert not send(people, other)["already_present"]
+    convert_waiting()
+
+
+def test_two_simultaneous_uploads_make_one_item(people):
+    from concurrent.futures import ThreadPoolExecutor
+    library = people("member", "POST", "/creator/libraries", json={"name": "Impatient"}).json()["id"]
+    with ThreadPoolExecutor(4) as pool:
+        sent = list(pool.map(lambda _: send(people, library), range(4)))
+    assert len({one["item_id"] for one in sent}) == 1
+    assert sorted(one["already_present"] for one in sent) == [False, True, True, True]
+    convert_waiting()
+    assert len(stored(library)[0]) == 1
+
+
+def test_uploading_a_failed_document_again_retries_the_same_item(people, monkeypatch):
+    library = people("member", "POST", "/creator/libraries", json={"name": "Second try"}).json()["id"]
+    run = worker._run_plugin
+
+    async def broken(*_):
+        raise RuntimeError("synthetic")
+
+    monkeypatch.setattr(worker, "_run_plugin", broken)
+    first = send(people, library, title="First title")
+    convert_waiting()
+    base = f"/creator/libraries/{library}/items/{first['item_id']}"
+    assert people("member", "GET", base).json()["status"] == "failed"
+    monkeypatch.setattr(worker, "_run_plugin", run)
+    second = send(people, library)
+    assert second["item_id"] == first["item_id"] and second["job_id"] != first["job_id"]
+    assert not second["already_present"] and second["title"] == "First title"
+    convert_waiting()
+    detail = people("member", "GET", base).json()
+    assert detail["status"] == "ready" and not detail["error_message"]
+    assert people("member", "GET", detail["metadata"]["permalinks"]["full_markdown"]).text == TEXT
+
+
+def test_an_item_from_before_the_digest_is_recognised(people):
+    from lamb.library.database.connection import get_session_direct
+    from lamb.library.database.models import ContentItem
+    library, item, _ = imported(people, "Older")
+    with get_session_direct() as db:
+        db.get(ContentItem, item).content_sha256 = None
+        db.commit()
+    assert send(people, library)["item_id"] == item
+    with get_session_direct() as db:
+        assert len(db.get(ContentItem, item).content_sha256) == 64

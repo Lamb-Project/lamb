@@ -2104,6 +2104,7 @@
     "upload": "Subir",
     "uploading": "Subiendo...",
     "uploadSuccess": "Archivo subido. Procesando...",
+    "uploadPresent": "Este archivo ya estaba en la biblioteca con el título «{title}».",
     "statusInterrupted": "No se ha podido actualizar el estado de los archivos. Vuelve a intentarlo.",
     "fileTooLarge": "El archivo supera el límite de 500 MB.",
     "importContent": "Importar URL / YouTube",

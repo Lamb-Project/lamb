@@ -182,7 +182,7 @@ export async function toggleSharing(libraryId, isShared) {
  * @param {string} libraryId
  * @param {File} file
  * @param {{ pluginName?: string, title?: string }} [options]
- * @returns {Promise<{ item_id: string, job_id: string, status: string }>}
+ * @returns {Promise<{ item_id: string, job_id: string, status: string, title?: string, already_present?: boolean }>}
  */
 export async function uploadFile(libraryId, file, options = {}) {
     if (!browser) throw new Error('Browser only.');
