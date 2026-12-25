@@ -145,3 +145,9 @@ def test_the_system_administrator_can_and_an_organization_keeps_control_of_its_o
     assert sent and sent[0][0] == f"{DEPLOYMENT_URL}/config/embeddings"
     _, sent = embeddings_update("admin", ELSEWHERE)
     assert sent and sent[0] == (f"{ELSEWHERE}/config/embeddings", {"Authorization": f"Bearer {OWN_TOKEN}"})
+
+
+@pytest.mark.parametrize("url,logged", [("", False), (None, False), (ELSEWHERE, True)])
+def test_an_installation_without_the_old_server_logs_no_error(url, logged, caplog):
+    assert kb_destination.withhold_deployment_copy(url, DEPLOYMENT_TOKEN, "physics") is None
+    assert ("KB token withheld" in caplog.text) is logged

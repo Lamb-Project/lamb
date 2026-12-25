@@ -43,6 +43,15 @@ ASSISTANT_DETAIL_FIELDS = [
 ]
 
 
+SERVER_FIELDS = {"id": "assistant_id", "published": "publish_status", "RAG_Top_k": "rag_top_k",
+                 "RAG_collections": "rag_collection_names"}
+
+
+def _shown(row: dict) -> dict:
+    """The row with the names of the columns above. JSON output keeps the names of the server."""
+    return {**{ours: row[theirs] for theirs, ours in SERVER_FIELDS.items() if theirs in row}, **row}
+
+
 def _parse_metadata(data: dict) -> dict:
     """Extract metadata fields into top-level keys for display."""
     metadata_str = data.get("metadata") or data.get("api_callback") or ""
@@ -257,7 +266,7 @@ def list_assistants(
     with get_client() as client:
         resp = client.get("/creator/assistant/get_assistants", params={"limit": limit, "offset": offset})
     assistants = resp.get("assistants", [])
-    format_output(assistants, ASSISTANT_LIST_COLUMNS, fmt)
+    format_output(assistants if fmt == "json" else [_shown(row) for row in assistants], ASSISTANT_LIST_COLUMNS, fmt)
 
 
 @app.command("get")
@@ -270,7 +279,8 @@ def get_assistant(
     with get_client() as client:
         data = client.get(f"/creator/assistant/get_assistant/{assistant_id}")
     data = _parse_metadata(data)
-    format_output(data, ASSISTANT_LIST_COLUMNS, fmt, detail_fields=ASSISTANT_DETAIL_FIELDS)
+    format_output(data if fmt == "json" else _shown(data), ASSISTANT_LIST_COLUMNS, fmt,
+                  detail_fields=ASSISTANT_DETAIL_FIELDS)
 
 
 @app.command("create")

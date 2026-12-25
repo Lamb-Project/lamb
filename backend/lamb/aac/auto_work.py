@@ -84,6 +84,9 @@ def substitute(command, steps, *, preview=False, recovering=None):
         if source.get('status') != 'completed' and not (source.get('partial') and name == recovering):
             raise ValueError(f'Referenced step {name} has not completed')
         value = source.get('result')
+        if path == '.id' and isinstance(value, dict) and 'id' not in value:
+            # A new Knowledge Base or assistant comes back as kb_id or assistant_id. The model may ask for its id.
+            path = next((f'.{field}' for field in ('kb_id', 'assistant_id') if field in value), path)
         for field in path[1:].split('.'):
             try:
                 value = value[int(field)] if isinstance(value, list) else value[field]
