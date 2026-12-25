@@ -85,6 +85,12 @@
       "The administrator lists keys and selects a record to issue or revoke. The service log has separate school and site views.",
       "Use the current role and selected organization for school operations. Check site access separately and restrict returned key information to the operation."
     ],
+    "creator_interface.organizations.embeddings": [
+      "Embedding model",
+      "lib/components/admin/OrgEmbeddings.svelte",
+      "The administrator chooses one of the organization’s providers and a model for its new Knowledge Bases.",
+      "Resolve the selected organization and verify the administrator. Accept only a known provider, try the model with the organization’s own key and save it only if it answers."
+    ],
     "creator_interface.organizations.media": [
       "Organization media and library choices",
       "lib/services/mediaService.js",
