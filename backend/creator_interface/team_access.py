@@ -100,6 +100,7 @@ MEMBER = {
     "GET /libraries/{library_id}/import-config",
     "PUT /libraries/{library_id}/import-config",
     "GET /libraries/{library_id}/export",
+    "GET /docs/{org_id}/{library_id}/{item_id}/{subpath:path}",
     "GET /config/ingestion",
     "GET /me",
     "GET /files/list",

@@ -23,8 +23,8 @@ def queued(source_path, name="notes.txt"):
     library = str(uuid.uuid4())
     with get_session_direct() as db:
         create_library(db, library, "org-test", library)
-        item, job = queue_import(db, library, "org-test", "Notes", "simple_import", "file",
-                                 file_path=source_path, original_filename=name)
+        item, job, _ = queue_import(db, library, "org-test", "Notes", "simple_import", "file",
+                                    file_path=source_path, original_filename=name).values()
     return library, item, job
 
 

@@ -5,6 +5,7 @@ plugin layer (which does the actual conversion). It also writes the
 structured content to disk and updates database records.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -14,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from lamb.library.database.models import ContentImage, ContentItem, ImportJob
@@ -39,11 +40,14 @@ def queue_import(
     content_type: str | None = None,
     file_size: int | None = None,
     plugin_params: dict[str, Any] | None = None,
-) -> tuple[str, str]:
+    content_sha256: str | None = None,
+) -> dict[str, Any]:
     """Create a content item and queue its import job in one transaction.
 
     The job never holds provider keys. The worker reads them from the
-    organization when the job starts.
+    organization when the job starts. A file already in the Library with the
+    same import settings gives back its item. If that import failed, the new
+    upload tries it again under the same item.
 
     Args:
         source_type: ``file``, ``url`` or ``youtube``.
@@ -51,28 +55,44 @@ def queue_import(
         url: The address, for ``url`` and ``youtube``.
 
     Returns:
-        Tuple of (content_item_id, job_id).
+        The item ID, its job ID and whether the document was already there.
     """
-    item_id = str(uuid.uuid4())
-    job_id = str(uuid.uuid4())
     params = json.dumps(plugin_params) if plugin_params else None
     ensure_organization(db, organization_id)
-    db.add(ContentItem(
-        id=item_id,
-        library_id=library_id,
-        organization_id=organization_id,
-        title=title,
-        source_type=source_type,
-        source_url=url,
-        original_filename=original_filename,
-        content_type=content_type,
-        file_size=file_size,
-        base_path=str(CONTENT_DIR / organization_id / library_id / item_id),
-        permalink_base=f"{PERMALINK_PREFIX}/{organization_id}/{library_id}/{item_id}",
-        import_plugin=plugin_name,
-        import_params=params,
-        status="pending",
-    ))
+    db.commit()
+    # Two requests with the same file must not both find the Library without it.
+    db.execute(text("BEGIN IMMEDIATE"))
+    known = _same_document(db, library_id, plugin_name, params, original_filename, file_size, content_sha256)
+    if known is not None and known.status != "failed":
+        job_id = db.scalar(select(ImportJob.id).where(ImportJob.content_item_id == known.id)
+                           .order_by(ImportJob.created_at.desc()).limit(1))
+        item_id = known.id
+        db.commit()
+        return {"item_id": item_id, "job_id": job_id, "already_present": True}
+    item_id = known.id if known is not None else str(uuid.uuid4())
+    job_id = str(uuid.uuid4())
+    if known is not None:
+        title = known.title
+        known.status = "pending"
+        known.error_message = known.processing_stats = None
+    else:
+        db.add(ContentItem(
+            id=item_id,
+            library_id=library_id,
+            organization_id=organization_id,
+            title=title,
+            source_type=source_type,
+            source_url=url,
+            content_sha256=content_sha256,
+            original_filename=original_filename,
+            content_type=content_type,
+            file_size=file_size,
+            base_path=str(CONTENT_DIR / organization_id / library_id / item_id),
+            permalink_base=f"{PERMALINK_PREFIX}/{organization_id}/{library_id}/{item_id}",
+            import_plugin=plugin_name,
+            import_params=params,
+            status="pending",
+        ))
     db.add(ImportJob(
         id=job_id,
         content_item_id=item_id,
@@ -88,7 +108,38 @@ def queue_import(
     ))
     db.commit()
     logger.info("Queued %s import: item=%s, job=%s, plugin=%s", source_type, item_id, job_id, plugin_name)
-    return item_id, job_id
+    return {"item_id": item_id, "job_id": job_id, "already_present": False}
+
+
+def _same_document(db: Session, library_id: str, plugin_name: str, params: str | None, filename: str | None,
+                   size: int | None, digest: str | None) -> ContentItem | None:
+    """The newest usable item with these bytes, type and settings. A failed one only if there is no other."""
+    if digest is None:
+        return None
+    candidates = db.scalars(select(ContentItem).where(
+        ContentItem.library_id == library_id, ContentItem.source_type == "file",
+        (ContentItem.content_sha256 == digest) | (
+            ContentItem.content_sha256.is_(None) & (ContentItem.file_size == size)),
+    ).order_by(ContentItem.created_at.desc())).all()
+    suffix = Path(filename or "").suffix.lower()
+    same = []
+    for item in candidates:
+        if item.content_sha256 is None:
+            item.content_sha256 = _original_digest(item)
+        if (item.content_sha256, item.import_plugin, item.import_params or None,
+                Path(item.original_filename or "").suffix.lower()) == (digest, plugin_name, params, suffix):
+            same.append(item)
+    return next((item for item in same if item.status != "failed"), same[0] if same else None)
+
+
+def _original_digest(item: ContentItem) -> str | None:
+    folder = CONTENT_DIR / item.organization_id / item.library_id / item.id / "original"
+    try:
+        [original] = [path for path in folder.iterdir() if path.is_file() and not path.is_symlink()]
+        with original.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+    except (OSError, ValueError):
+        return None
 
 
 # ---------------------------------------------------------------------------

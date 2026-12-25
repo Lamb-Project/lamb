@@ -148,6 +148,7 @@ def upload_files(
             print_error(f"File not found: {fp}")
             raise typer.Exit(1)
 
+    present = 0
     with get_client(timeout=120.0) as client:
         with Progress(
             TextColumn("[progress.description]{task.description}"),
@@ -169,9 +170,12 @@ def upload_files(
                 )
                 item_id = resp.get("item_id", "?") if isinstance(resp, dict) else "?"
                 progress.update(task, advance=1)
-                print_success(f"  {os.path.basename(fp)} → item {item_id}")
+                already = isinstance(resp, dict) and resp.get("already_present")
+                present += bool(already)
+                print_success(f"  {os.path.basename(fp)} → item {item_id}"
+                              + (" (already in this library)" if already else ""))
 
-    count = len(files)
+    count = len(files) - present
     print_success(f"Uploaded {count} file{'s' if count != 1 else ''} to library {library_id}.")
 
 

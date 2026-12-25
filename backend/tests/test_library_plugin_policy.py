@@ -85,6 +85,7 @@ def test_enforce_same_policy_on_menu_and_every_default_import(library, route, po
     catalog = response.json()
     assert [p["name"] for p in catalog["plugins"]] == expected
     assert catalog["plugin_policy"] == policy
+    library.db.get_library_item.return_value = None
     library.request.reset_mock()
     name = PLUGINS[route]
     result = submit(library, route)

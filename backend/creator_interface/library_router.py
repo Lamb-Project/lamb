@@ -21,6 +21,7 @@ from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_
 from lamb.database_manager import LambDatabaseManager, LibraryStoreError
 
 from .library_service import LibraryService
+from .team_access import team_request
 
 logger = logging.getLogger(__name__)
 
@@ -359,7 +360,11 @@ async def upload_file(
     title: str = Form(None),
     auth: AuthContext = Depends(get_auth_context),
 ):
-    """Upload a file for import into the library."""
+    """Upload a file for import into the library.
+
+    A file already there with the same import settings returns its item with
+    ``already_present``. If its import failed, it is tried again.
+    """
     if file.size is not None and file.size > MAX_UPLOAD_SIZE:
         raise HTTPException(
             status_code=413,
@@ -383,12 +388,17 @@ async def upload_file(
     )
 
     item_id = result.get("item_id")
-    if item_id:
+    if item_id and _db.get_library_item(item_id):
+        # The same document again: the item keeps its ID, title and first uploader.
+        if not result.get("already_present"):
+            _db.update_library_item_status(item_id, "pending")
+            _audit(auth, "library.retry", "library_item", item_id, {"filename": file.filename})
+    elif item_id:
         _db.register_library_item(
             item_id=item_id,
             library_id=library_id,
             organization_id=entry["organization_id"],
-            title=file_title,
+            title=result.get("title") or file_title,
             source_type="file",
             import_plugin=plugin_name or "simple_import",
             uploader_user_id=auth.user.get("id"),
@@ -613,7 +623,8 @@ async def export_library(
 # Permalinks — mounted at /docs/ on the main app (not /creator/)
 # ======================================================================
 
-permalink_proxy_router = APIRouter()
+# Outside /creator, so it admits Team sessions itself.
+permalink_proxy_router = APIRouter(dependencies=[Depends(team_request)])
 
 
 @permalink_proxy_router.get("/docs/{org_id}/{library_id}/{item_id}/{subpath:path}")
