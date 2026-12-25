@@ -18,8 +18,7 @@ Automated browser tests for the LAMB platform.
 ### Libraries in Creator
 
 Use a disposable organization and a test Creator account with permission to
-create and share a library. Set `LAMB_LIBRARY_SERVER_ENABLE` on the backend, enable
-`features.enableLibraries` in the frontend configuration and allow
+create and share a library. The organization must allow
 `simple_import`. The test uses the normal global login and its saved session.
 It creates a uniquely named library, imports a text file, reads the metadata,
 downloads the original, checks validation, toggles sharing and removes its data.

@@ -14,7 +14,6 @@ from lamb import service_log
 from lamb.auth_context import AuthContext, allows_organization_shares, get_auth_context
 from lamb.knowledge import access, embeddings, operations, search
 from lamb.database_manager import LambDatabaseManager
-from lamb.library import settings as library_settings
 from lamb.logging_config import get_logger
 
 from . import legacy_knowledge as legacy
@@ -68,9 +67,7 @@ async def _entry(kb_id: str) -> dict:
 
 
 async def _run(action, *args):
-    """The engine has no storage while the Library is off or could not start."""
-    if not library_settings.ENABLED:
-        raise HTTPException(503, "Knowledge Bases need the Library, which is off in this installation")
+    """The engine has no storage when the Library could not start."""
     try:
         return await run_in_threadpool(action, *args)
     except RuntimeError as error:

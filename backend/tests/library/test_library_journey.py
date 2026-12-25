@@ -14,7 +14,6 @@ TEXT = "# Lliçó 3\n\nEl circuit RC es carrega en cinc constants de temps."
 
 @pytest.fixture
 def people(place, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(settings, "ENABLED", True)
     monkeypatch.setenv("LAMB_LIBRARY_IMPORTS_PER_USER_MINUTE", "1000")
     db, client = place["db"], place["client"]
     tag = place["slug"]

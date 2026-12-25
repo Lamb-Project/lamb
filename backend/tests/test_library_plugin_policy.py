@@ -11,7 +11,6 @@ import config
 from lamb.database_manager import LambDatabaseManager
 from creator_interface import library_router as routes
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
-from lamb.library import settings
 
 PLUGINS = {
     "upload": "simple_import",
@@ -44,7 +43,6 @@ def library(monkeypatch, tmp_path):
                            require_library_access=Mock())
     monkeypatch.setattr(routes, "_db", db)
     monkeypatch.setattr("lamb.completions.org_config_resolver.LambDatabaseManager", lambda: db)
-    monkeypatch.setattr(settings, "ENABLED", True)
 
     async def library_call(operation, *args, **kwargs):
         if operation == "list_plugins":

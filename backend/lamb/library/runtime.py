@@ -51,7 +51,7 @@ async def _run_jobs(stop: asyncio.Event) -> None:
 
 async def start() -> None:
     global _stop, _task
-    if not settings.ENABLED or _task is not None:
+    if _task is not None:
         return
     try:
         await asyncio.to_thread(_prepare)

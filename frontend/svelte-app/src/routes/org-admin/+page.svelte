@@ -32,7 +32,7 @@
     // import BulkUserImport from '$lib/components/admin/BulkUserImport.svelte';
     import * as adminService from '$lib/services/adminService';
     import { processListData } from '$lib/utils/listHelpers';
-    import { getConfig, getLambApiUrl } from '$lib/config';
+    import { getLambApiUrl } from '$lib/config';
     import LibraryPlugins from '$lib/components/admin/LibraryPlugins.svelte';
     import OrgEmbeddings from '$lib/components/admin/OrgEmbeddings.svelte';
     
@@ -3134,9 +3134,7 @@
                         <OrgApiAccessSettings orgSlug={targetOrgSlug} />
                         <OrgMediaSettings orgSlug={targetOrgSlug} />
                         <OrgAdminKeys orgSlug={targetOrgSlug} />
-                        {#if getConfig().features.enableLibraries}
-                            <LibraryPlugins orgSlug={targetOrgSlug} />
-                        {/if}
+                        <LibraryPlugins orgSlug={targetOrgSlug} />
                         {/if}
 
                         <!-- API Configuration Tab -->

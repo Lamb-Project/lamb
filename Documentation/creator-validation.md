@@ -300,20 +300,20 @@ Check access to the Knowledge Base and to the Library. Require that its owner ca
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE knowledgebases/kb/{kb_id}/documents/{item_id}` | `path kb_id string`<br>`path item_id string` | [`remove_document`](../backend/creator_interface/knowledge_router.py#L264) |
-| `DELETE knowledgebases/kb/{kb_id}/files/{file_id}` | `path kb_id string`<br>`path file_id string` | [`delete_file`](../backend/creator_interface/knowledge_router.py#L240)<br>`require_kb_access` |
-| `DELETE knowledgebases/kb/{kb_id}/rebuild` | `path kb_id string` | [`cancel_rebuild`](../backend/creator_interface/knowledge_router.py#L297) |
-| `DELETE knowledgebases/kb/{kb_id}` | `path kb_id string` | [`delete`](../backend/creator_interface/knowledge_router.py#L206)<br>`require_kb_access` |
-| `GET knowledgebases/kb/{kb_id}/documents/{item_id}/passages` | `path kb_id string`<br>`path item_id string`<br>`limit? integer >= 1 <= 200 = 50`<br>`offset? integer >= 0 = 0` | [`document_passages`](../backend/creator_interface/knowledge_router.py#L274) |
-| `GET knowledgebases/kb/{kb_id}` | `path kb_id string` | [`details`](../backend/creator_interface/knowledge_router.py#L157)<br>`require_kb_access` |
-| `GET knowledgebases/shared` | No declared inputs | [`shared_knowledge_bases`](../backend/creator_interface/knowledge_router.py#L126) |
-| `GET knowledgebases/user` | No declared inputs | [`owned_knowledge_bases`](../backend/creator_interface/knowledge_router.py#L118) |
-| `PATCH knowledgebases/kb/{kb_id}` | `path kb_id string`<br>JSON `KnowledgeBaseUpdate` | [`update`](../backend/creator_interface/knowledge_router.py#L173) |
-| `POST knowledgebases/kb/{kb_id}/documents` | `path kb_id string`<br>JSON `Documents` | [`add_documents`](../backend/creator_interface/knowledge_router.py#L251)<br>`require_library_access` |
-| `POST knowledgebases/kb/{kb_id}/query` | `path kb_id string`<br>JSON `KnowledgeBaseQuery` | [`query`](../backend/creator_interface/knowledge_router.py#L220)<br>`require_kb_access` |
-| `POST knowledgebases/kb/{kb_id}/rebuild` | `path kb_id string`<br>JSON `Rebuild` | [`rebuild`](../backend/creator_interface/knowledge_router.py#L282) |
-| `POST knowledgebases` | JSON `NewKnowledgeBase` | [`create`](../backend/creator_interface/knowledge_router.py#L135) |
-| `PUT knowledgebases/kb/{kb_id}/share` | `path kb_id string`<br>JSON `creator_interface__knowledge_router__Sharing` | [`share`](../backend/creator_interface/knowledge_router.py#L187)<br>`require_kb_access` |
+| `DELETE knowledgebases/kb/{kb_id}/documents/{item_id}` | `path kb_id string`<br>`path item_id string` | [`remove_document`](../backend/creator_interface/knowledge_router.py#L261) |
+| `DELETE knowledgebases/kb/{kb_id}/files/{file_id}` | `path kb_id string`<br>`path file_id string` | [`delete_file`](../backend/creator_interface/knowledge_router.py#L237)<br>`require_kb_access` |
+| `DELETE knowledgebases/kb/{kb_id}/rebuild` | `path kb_id string` | [`cancel_rebuild`](../backend/creator_interface/knowledge_router.py#L294) |
+| `DELETE knowledgebases/kb/{kb_id}` | `path kb_id string` | [`delete`](../backend/creator_interface/knowledge_router.py#L203)<br>`require_kb_access` |
+| `GET knowledgebases/kb/{kb_id}/documents/{item_id}/passages` | `path kb_id string`<br>`path item_id string`<br>`limit? integer >= 1 <= 200 = 50`<br>`offset? integer >= 0 = 0` | [`document_passages`](../backend/creator_interface/knowledge_router.py#L271) |
+| `GET knowledgebases/kb/{kb_id}` | `path kb_id string` | [`details`](../backend/creator_interface/knowledge_router.py#L154)<br>`require_kb_access` |
+| `GET knowledgebases/shared` | No declared inputs | [`shared_knowledge_bases`](../backend/creator_interface/knowledge_router.py#L123) |
+| `GET knowledgebases/user` | No declared inputs | [`owned_knowledge_bases`](../backend/creator_interface/knowledge_router.py#L115) |
+| `PATCH knowledgebases/kb/{kb_id}` | `path kb_id string`<br>JSON `KnowledgeBaseUpdate` | [`update`](../backend/creator_interface/knowledge_router.py#L170) |
+| `POST knowledgebases/kb/{kb_id}/documents` | `path kb_id string`<br>JSON `Documents` | [`add_documents`](../backend/creator_interface/knowledge_router.py#L248)<br>`require_library_access` |
+| `POST knowledgebases/kb/{kb_id}/query` | `path kb_id string`<br>JSON `KnowledgeBaseQuery` | [`query`](../backend/creator_interface/knowledge_router.py#L217)<br>`require_kb_access` |
+| `POST knowledgebases/kb/{kb_id}/rebuild` | `path kb_id string`<br>JSON `Rebuild` | [`rebuild`](../backend/creator_interface/knowledge_router.py#L279) |
+| `POST knowledgebases` | JSON `NewKnowledgeBase` | [`create`](../backend/creator_interface/knowledge_router.py#L132) |
+| `PUT knowledgebases/kb/{kb_id}/share` | `path kb_id string`<br>JSON `creator_interface__knowledge_router__Sharing` | [`share`](../backend/creator_interface/knowledge_router.py#L184)<br>`require_kb_access` |
 
 ## Knowledge base configuration
 

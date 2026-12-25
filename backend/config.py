@@ -76,10 +76,6 @@ LAMB_FRONTEND_BASE_URL = os.getenv('LAMB_FRONTEND_BASE_URL', '/creator')
 # None follows Creator's prefix. An explicit empty string selects the browser's origin.
 LAMB_FRONTEND_LAMB_SERVER = os.getenv('LAMB_FRONTEND_LAMB_SERVER')
 LAMB_ENABLE_DEBUG = _env_bool('LAMB_ENABLE_DEBUG', False)
-# Feature flag for Libraries, which run inside LAMB. Disabled by default since 0.9.
-# set LAMB_LIBRARY_SERVER_ENABLE=ENABLE to turn on.
-LAMB_ENABLE_LIBRARIES = os.getenv(
-    "LAMB_LIBRARY_SERVER_ENABLE", "DISABLE").upper().strip() != "DISABLE"
 
 # Database Configuration
 LAMB_DB_PATH = str(configured_root())

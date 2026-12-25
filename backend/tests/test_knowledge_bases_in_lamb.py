@@ -31,7 +31,6 @@ def vectors(texts):
 def school(place, monkeypatch):  # noqa: F811
     from creator_interface import legacy_knowledge
 
-    monkeypatch.setattr(settings, "ENABLED", True)
     settings.ensure_directories()
     init_db()
     place["db"].update_organization_config(place["orgs"]["home"], PROVIDERS)
@@ -197,11 +196,11 @@ def test_it_answers_only_from_libraries_its_owner_can_open(school):
     assert call(school, "member", "GET", f"/kb/{kb}").json()["documents"][0]["status"] == "withdrawn"
 
 
-def test_without_a_provider_or_a_library(school, monkeypatch):
+def test_without_a_provider_or_storage(school, monkeypatch):
     school["db"].update_organization_config(school["orgs"]["home"], {"setups": {"default": {"providers": {}}}})
     refused = call(school, "member", "POST", "", name="Rivers")
     assert refused.status_code == 409 and "administrator" in refused.json()["detail"]
-    monkeypatch.setattr(settings, "ENABLED", False)
+    monkeypatch.setattr("lamb.library.database.connection._SessionLocal", None)  # Its storage could not open.
     school["db"].update_organization_config(school["orgs"]["home"], PROVIDERS)
     assert call(school, "member", "POST", "", name="Rivers").status_code == 503
 

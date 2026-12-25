@@ -15,7 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.knowledge import operations as knowledge
-from lamb.library import operations, settings
+from lamb.library import operations
 
 logger = logging.getLogger(__name__)
 
@@ -27,19 +27,10 @@ class LibraryService:
 
     def _settings(self, creator_user: Dict[str, Any]) -> Dict[str, Any]:
         """The Library settings of the Creator's organization."""
-        self._require_enabled()
         email = (creator_user or {}).get("email")
         if not isinstance(email, str) or not email.strip():
             raise HTTPException(status_code=403, detail="A creator account is required for Libraries.")
         return OrganizationConfigResolver(email).get_library_config()
-
-    @staticmethod
-    def _require_enabled() -> None:
-        if not settings.ENABLED:
-            raise HTTPException(
-                status_code=503,
-                detail="Libraries are disabled (LAMB_LIBRARY_SERVER_ENABLE=DISABLE)",
-            )
 
     @staticmethod
     def _plugin_policy(config: Dict[str, Any]) -> tuple[str, frozenset[str] | None]:
@@ -68,7 +59,6 @@ class LibraryService:
 
     async def _call(self, operation: str, *args: Any, **kwargs: Any) -> Any:
         """Run one operation of ``lamb.library.operations`` in a thread."""
-        self._require_enabled()
         try:
             return await run_in_threadpool(getattr(operations, operation), *args, **kwargs)
         except HTTPException:
@@ -131,7 +121,6 @@ class LibraryService:
         return await self._call("delete_item", library_id, item_id)
 
     async def used_by(self, library_id: str, item_id: str | None) -> list[str]:
-        self._require_enabled()
         return await run_in_threadpool(knowledge.used_by, library_id, item_id)
 
     async def read(self, library_id: str, item_id: str, subpath: str) -> Any:
@@ -148,7 +137,6 @@ class LibraryService:
 
     async def get_admin_plugins(self, organization: Dict[str, Any]) -> Dict:
         """Show only effective names for an administrator's authorized target."""
-        self._require_enabled()
         try:
             config = OrganizationConfigResolver.library_setup(organization)
             catalog = await self._enabled_plugins(config)

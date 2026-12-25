@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from lamb.library import provider_keys, runtime, settings
+from lamb.library import provider_keys, runtime
 from lamb.library.database.connection import get_session_direct
 from lamb.library.database.models import ContentItem, ImportJob
 from lamb.library.services import uploads
@@ -39,18 +39,7 @@ async def status(item):
 
 
 @pytest.mark.asyncio
-async def test_disabled_library_opens_nothing(monkeypatch):
-    monkeypatch.setattr(settings, "ENABLED", False)
-    monkeypatch.setattr(runtime, "_prepare", lambda: pytest.fail("opened"))
-    await runtime.start()
-    assert runtime._task is None
-    await runtime.stop()
-
-
-@pytest.mark.asyncio
 async def test_broken_storage_does_not_stop_lamb(monkeypatch, caplog):
-    monkeypatch.setattr(settings, "ENABLED", True)
-
     def broken():
         raise RuntimeError("Unexpected Library Manager schema")
 
@@ -63,7 +52,6 @@ async def test_broken_storage_does_not_stop_lamb(monkeypatch, caplog):
 @pytest.mark.asyncio
 async def test_upgraded_installation_finishes_a_job_queued_by_the_old_container(monkeypatch):
     """The old service saved /app/data/tmp-uploads/... LAMB mounts the same volume elsewhere."""
-    monkeypatch.setattr(settings, "ENABLED", True)
     uploads.UPLOAD_DIR.mkdir(exist_ok=True)
     name = uuid.uuid4().hex + "_notes.txt"
     upload = uploads.UPLOAD_DIR / name
@@ -120,7 +108,7 @@ async def run():
     await runtime.stop()
 asyncio.run(run())
 """
-    env = {**os.environ, "LAMB_LIBRARY_PATH": str(tmp_path / "store"), "LAMB_LIBRARY_SERVER_ENABLE": "ENABLE",
+    env = {**os.environ, "LAMB_LIBRARY_PATH": str(tmp_path / "store"),
            "PYTHONPATH": str(BACKEND)}
     (tmp_path / "store").mkdir()
     pair = {name: subprocess.Popen([sys.executable, "-c", code, name, str(tmp_path)], env=env) for name in "ab"}
