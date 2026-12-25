@@ -362,6 +362,18 @@ lamb kb delete <kb-id> --confirm
 
 Assistants made before LAMB 1.0 may use knowledge bases on the old KB Server. `lamb kb list` marks them. You can see, query, share and delete them, and delete their files with `lamb kb delete-file`. They take no new documents.
 
+Such an assistant, or one that uses a single file, keeps answering. Its settings cannot be saved with that material. Copy the material first, then change the same assistant:
+
+```bash
+lamb assistant move <assistant-id>            # what it uses and what is missing
+lamb assistant move-prepare <assistant-id>    # copy to a library and a new knowledge base
+lamb kb query <new-kb-id> "What is Big-O notation?"
+lamb assistant move-switch <assistant-id>     # the assistant uses the new one
+lamb assistant move-back <assistant-id>       # return to the earlier material
+```
+
+Nothing changes for students until `move-switch`. The links and chats of the assistant stay. A knowledge base that belongs to a colleague is copied by its owner with `lamb kb move-prepare <kb-id>`, and shared again.
+
 ## 7. Output Formats
 
 Every list and detail command supports three output formats via `-o`:

@@ -5133,45 +5133,6 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def update_kb_registry_name(self, kb_id: str, kb_name: str) -> bool:
-        """
-        Update cached KB name.
-        Called when KB is renamed.
-
-        Args:
-            kb_id: KB UUID
-            kb_name: New KB name
-
-        Returns:
-            True if updated, False if not found
-        """
-        connection = self.get_connection()
-        if not connection:
-            return False
-
-        try:
-            with connection:
-                cursor = connection.cursor()
-                current_time = int(time.time())
-
-                cursor.execute(f"""
-                    UPDATE {self.table_prefix}kb_registry 
-                    SET kb_name = ?, updated_at = ?
-                    WHERE kb_id = ?
-                """, (kb_name, current_time, kb_id))
-
-                success = cursor.rowcount > 0
-                if success:
-                    logger.info(f"Updated KB {kb_id} name to '{kb_name}'")
-
-                return success
-
-        except sqlite3.Error as e:
-            logger.error(f"Database error updating KB registry name: {e}")
-            return False
-        finally:
-            connection.close()
-
     def get_kb_engines(self, kb_ids: List[str]) -> Dict[str, str]:
         """Where each registered Knowledge Base lives, in the given order. Unknown ones are left out."""
         connection = self.get_connection()

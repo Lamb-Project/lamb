@@ -227,6 +227,17 @@ def test_assistants_and_creator_files(school):
     assert sorted(entry["assistants"] for entry in files) == [0, 0, 1]
 
 
+def test_the_new_knowledge_bases_have_nothing_to_move(school):
+    with closing(sqlite3.connect(school / "lamb/lamb_v4.db")) as c, c:
+        c.execute("ALTER TABLE LAMB_kb_registry ADD COLUMN engine TEXT DEFAULT 'kb_server'")
+        c.execute("INSERT INTO LAMB_kb_registry VALUES (9, 'new-one', 'Biology', 7, 1, 0, 'lamb')")
+        c.execute("UPDATE LAMB_assistants SET RAG_collections='1,new-one' WHERE id=2")
+    _, objects = read(school)
+    assert objects["new_knowledge_base", "new-one"]["state"] == "ready"
+    assert ("knowledge_base", "new-one") not in objects
+    assert reasons(objects, "assistant", 2) == []
+
+
 def test_the_installations_own_kb_address_can_be_named(school):
     _, objects = read(school, kb_addresses=["https://KB.private-school.example:443/"])
     assert reasons(objects, "knowledge_base", 40) == ["missing_from_kb_server"]

@@ -30,8 +30,11 @@ services:
       - "80:80"
       - "443:443"
     depends_on:
-      - lamb
-      - kb
+      lamb:
+        condition: service_started
+      kb:
+        condition: service_started
+        required: false
 
 volumes:
   caddy-data:

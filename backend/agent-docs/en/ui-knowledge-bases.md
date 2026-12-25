@@ -1,61 +1,39 @@
 <a id="overview"></a>
 
-# Show me how to upload and ingest a file in the UI
+# Show me how to give an assistant my documents
 
-Screenshots show an English dev UI with synthetic examples, captured 13 September 2026 for the 0.7 tutorial. The old v0.6 header may still be visible. Names, IDs, available models and plugins vary by installation. The user performs these actions in their browser.
+The user performs these actions in their browser. Names, models and options vary by installation.
 
 <a id="create-or-open-a-knowledge-base"></a>
-## Create or open a knowledge base
+## Create or open a Knowledge Base
 
 1. Open **Sources of Knowledge**, then **Knowledge Bases**.
-2. For an existing KB, click **View** on its entry. Otherwise click **Create Knowledge Base**, enter a name and description, then submit the form with **Create Knowledge Base**.
-3. Wait for creation to finish. Use your KB's name; the example name/ID in the screenshot is not a target to copy.
+2. For an existing one, click its name. Otherwise click **Create Knowledge Base**, enter a name and description, and confirm.
 
-![Create Knowledge Base dialog with a name and description](/agent-docs/img/en/kb-create.png)
-
-[Open full-size screenshot](/agent-docs/img/en/kb-create.png)
+A Knowledge Base marked **Old KB Server** takes no new documents. Copy it to a new one with the button on its page.
 
 <a id="select-your-local-file"></a>
-## Select your local file
+## Import your file into a Library
 
-1. In the KB detail page, open **Ingest Content**. The **Files** tab lists files and their status; it is not the upload form.
-2. Under **Select File**, click **Choose File** (the native button label can vary by browser).
-3. Your computer opens its file picker. Select the intended document and confirm the selection. AAC cannot select a file on your computer. Canceling the picker does not ingest anything.
-4. Check that the correct filename appears. Choose another file if it is wrong.
-
-![Ingest Content tab with the file chooser highlighted](/agent-docs/img/en/kb-select-file.png)
-
-[Open full-size screenshot](/agent-docs/img/en/kb-select-file.png)
+1. Open **Sources of Knowledge**, then **Libraries**. Open one of yours or click **New Library**.
+2. Click **Upload file** and choose the document in the file picker of your computer. LEGATUS cannot select a file on your computer. For a web page or a video use **Import URL / YouTube**.
+3. Check the name and click **Upload**.
 
 <a id="start-ingestion"></a>
-## Start ingestion
+## Add it to the Knowledge Base
 
-1. Choose the appropriate **Ingestion Plugin** from those actually available. For plain text or Markdown use `simple_ingest`; for PDF/Office documents, `markitdown_ingest` converts the file when that plugin is available. Do not promise unsupported formats or plugins.
-2. Keep the default parameters unless there is a reason to change them. **Advanced** reveals more options.
-3. With the intended filename displayed, click **Upload File**. This starts upload and ingestion. **Run Ingestion** is the label used for non-file ingestion modes.
-4. Wait for the upload response. Do not click repeatedly or retry an uncertain timeout before inspecting saved status.
-
-![Selected course-notes.md and the Upload File button highlighted](/agent-docs/img/en/kb-ingest.png)
-
-[Open full-size screenshot](/agent-docs/img/en/kb-ingest.png)
+1. Go back to the Knowledge Base and click **Add documents**.
+2. Choose the Library. Select the documents, or **All of them**.
+3. Click **Add**. LAMB prepares the passages in the background.
 
 <a id="check-processing"></a>
-## Check processing
+## Check the documents
 
-Open **Files** and use **Refresh Status**. A row marked **processing** means the file is not yet ready; wait and refresh. The screenshot illustrates this intermediate state, not successful completion. If processing reports failure, inspect the error before retrying. A selected filename or successful upload alone does not prove completed ingestion.
-
-![Files tab with processing status and Refresh Status control](/agent-docs/img/en/kb-files.png)
-
-[Open full-size screenshot](/agent-docs/img/en/kb-files.png)
+Each document shows its status. Wait until it is ready. If it failed, the row gives the reason. Correct it before you choose **Retry**. An upload that ended does not prove that the document can be searched. Open **Passages** to read what an assistant can find.
 
 <a id="verify-retrieval"></a>
-## Verify retrieval
+## Try a question
 
-1. Open **Query**. Enter a question about a distinctive fact in your document.
-2. Click **Submit Query**.
-3. Inspect **Query Results**, source identity and returned content. The sample source says CORAL-19 and Tuesday; your query should use a fact in your own document.
-4. Empty results or errors are not success. Check ingestion status and the selected KB. Tell AAC what you see; it may inspect the KB with read tools when it knows which one you used.
-
-![Query results containing the actual sample source fact CORAL-19](/agent-docs/img/en/kb-query.png)
-
-[Open full-size screenshot](/agent-docs/img/en/kb-query.png)
+1. In the Knowledge Base, open **Try a question**.
+2. Ask about a fact that only your document contains, and click **Search**.
+3. Read the passages and the document they come from. No passages, or an error, is not success: check the status of the documents. Tell LEGATUS what you see. It can read the same Knowledge Base when it knows which one you used.

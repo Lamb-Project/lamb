@@ -13,7 +13,8 @@ services:
       PORT: "9099"
       LAMB_DB_PATH: /data/lamb
       LAMB_DB_PREFIX: ${LAMB_DB_PREFIX-LAMB_}
-      LAMB_KB_SERVER: ${LAMB_KB_SERVER:-http://kb:9090}
+      # The old KB Server. Setup leaves it empty in a new installation.
+      LAMB_KB_SERVER: ${LAMB_KB_SERVER-http://kb:9090}
       # Other addresses of that same KB server (its public address, for instance), comma-separated.
       # The deployment's KB token is sent only to LAMB_KB_SERVER and to these.
       LAMB_KB_SERVER_ALIASES: ${LAMB_KB_SERVER_ALIASES:-}
@@ -102,8 +103,12 @@ services:
     depends_on:
       kb:
         condition: service_started
+        required: false
 
+  # The old KB Server answers only for the assistants that still use it. LAMB 1.2 removes it.
+  # scripts/deploy-native.sh adds this profile when the installation has its volumes.
   kb:
+    profiles: ["old-kb"]
     image: ghcr.io/lamb-project/lamb-kb:${LAMB_IMAGE_TAG:-latest}
     build:
       context: ./lamb-kb-server-stable

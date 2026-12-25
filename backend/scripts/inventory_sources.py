@@ -149,7 +149,10 @@ class Inventory:
         creators = table.rows("Creator_users")
         self.creators = {row["id"]: row for row in creators}
         self.by_email = {(row["user_email"] or "").lower(): row["id"] for row in creators}
-        self.registry = {str(row["kb_id"]): row for row in table.rows("kb_registry")}
+        registry = {str(row["kb_id"]): row for row in table.rows("kb_registry")}
+        # The new Knowledge Bases live inside LAMB, so they have nothing to move.
+        self.inside = {key: row for key, row in registry.items() if row.get("engine") == "lamb"}
+        self.registry = {key: row for key, row in registry.items() if key not in self.inside}
         self.libraries = {row["id"]: row for row in table.rows("libraries")}
         self.library_items = {row["id"]: row for row in table.rows("library_items")}
         self.rubrics = {row["rubric_id"] for row in table.rows("rubrics")}
@@ -231,6 +234,9 @@ class Inventory:
                 reasons.append("on_another_kb_server" if self.own_kb_server(entry["organization_id"])
                                else "missing_from_kb_server")
                 self.add("knowledge_base", key, reasons, **place, shared=bool(entry["is_shared"]))
+        for key, entry in sorted(self.inside.items()):
+            place, reasons = self.workspace(entry["owner_user_id"], entry["organization_id"])
+            self.add("new_knowledge_base", key, reasons, **place, shared=bool(entry["is_shared"]))
         for key, rows in sorted(registered.items()):
             if key not in collections:
                 for file in rows:
@@ -458,7 +464,7 @@ class Inventory:
         if retrieval == "search":
             if not sources:
                 reasons.append("no_knowledge_base_chosen")
-            if any(key not in self.kb_ids for key in sources):
+            if any(key not in self.kb_ids and key not in self.inside for key in sources):
                 reasons.append("knowledge_base_missing")
         elif retrieval == "file":
             reference = settings.get("file_path")

@@ -126,6 +126,10 @@ lamb
     delete <id>            Delete an assistant (with confirmation)
     publish <id>           Publish an assistant
     unpublish <id>         Unpublish an assistant
+    move <id>              Show what still ties it to an earlier LAMB
+    move-prepare <id>      Copy that material to new knowledge bases
+    move-switch <id>       Make it use them (with confirmation)
+    move-back <id>         Return to the earlier material
     export <id>            Export assistant config as JSON
     config                 Show available connectors, models, processors
 
@@ -148,6 +152,8 @@ lamb
     rebuild <id>           Prepare every document again (--cancel, --wait)
     query <id> <text>      Show the passages closest to a question
     delete-file <id> <fid> Delete a file from one on the old KB Server
+    move <id>              Show how one on the old KB Server would be copied
+    move-prepare <id>      Copy it to a library and a new knowledge base
 
   org
     list                   List all organizations
@@ -403,53 +409,50 @@ Use a document session to keep source references scoped to your account and one 
 lamb moodle documents start
 lamb moodle page list 42 --session SESSION_ID
 lamb moodle book list 42 --session SESSION_ID
-lamb moodle import page SOURCE_REF --to kb 12 --session SESSION_ID
-lamb moodle import page SOURCE_REF --to kb 12 --session SESSION_ID --confirm REVIEW_ID
-lamb moodle import book SOURCE_REF --single-file --session SESSION_ID
+lamb moodle import page SOURCE_REF --library LIBRARY_ID --session SESSION_ID
+lamb moodle import page SOURCE_REF --library LIBRARY_ID --session SESSION_ID --confirm REVIEW_ID
 lamb moodle course get 42 --session SESSION_ID
 lamb moodle file list CONTEXT_ID --component mod_resource --filearea content --session SESSION_ID
-lamb moodle import file FILE_REF --to kb 12 --session SESSION_ID
+lamb moodle import file FILE_REF --library LIBRARY_ID --session SESSION_ID
 lamb moodle import list --session SESSION_ID
-lamb moodle import check IMPORT_ID --session SESSION_ID
+lamb moodle import status IMPORT_ID --session SESSION_ID
 lamb moodle import check IMPORT_ID --verify-content --session SESSION_ID
 lamb moodle import refresh IMPORT_ID --session SESSION_ID
-lamb moodle import refresh IMPORT_ID --session SESSION_ID --confirm REVIEW_ID
 ```
 
-The initial import/refresh returns a one-hour review handle. `--confirm REVIEW_ID` approves that exact source and destination; a changed source, connection or session invalidates it. Equivalent AAC commands omit `lamb`, `--session` and `--confirm`; the conversation supplies the session and the application asks for one approval.
+Documents go to a Library that you own. Afterwards add them to a knowledge base with `lamb kb add`.
 
-KB imports accept txt, md, json, pdf, docx, pptx, xlsx, html, csv and epub. The server selects the ingestion plugin. Single-file imports accept UTF-8 txt/md/json/html and converted Pages/Books. Source and converted documents are limited to 10 MiB. Office/EPUB archives are limited to 50 MiB expanded and 5,000 entries; encrypted archives, audio, general ZIP and XML are rejected.
+The first call of an import or refresh returns a review that lasts one hour. Repeat it with `--confirm REVIEW_ID` to approve that exact source and Library. A changed source, connection or session makes the review invalid. The same LEGATUS commands omit `lamb`, `--session` and `--confirm`. The conversation supplies the session and the application asks for one approval.
 
-Pages become Markdown. Books become one Markdown document in chapter order, skipping hidden chapters. Original HTML stays in private storage. Conversion retains headings, lists, links and simple tables, but omits images, media and image-based formulae; complex tables may flatten. No OCR or remote media fetching occurs.
+Files can be txt, md, json, pdf, docx, pptx, xlsx, html, csv or epub, up to 10 MiB. Office and EPUB files can expand to 50 MiB and 5,000 entries. Encrypted archives, audio, general ZIP and XML are rejected. The Library converts them to text.
 
-Single-file reviews show characters and estimated tokens (UTF-8 bytes divided by three, rounded up). Above 24,000 estimated tokens, use a KB unless you explicitly choose the full reference after considering your assistant model's context window. Documents are never silently truncated. This is a warning threshold, independent of AAC context requirements.
+Pages become Markdown. Books become one Markdown document in chapter order, without hidden chapters. Headings, lists, links and simple tables stay. Images, media and formulae in images are left out. Complex tables may flatten.
 
-Receipts record source links, identifiers, timestamps and hashes. A normal `check` compares metadata without downloading file bodies; equal metadata is not proof of equal content. `--verify-content` downloads and hashes explicitly. Re-import is always confirmed. Single-file references stay stable. KB replacements keep the old version until the new job succeeds. If ingestion remains in progress, run `lamb moodle import finish IMPORT_ID --session SESSION_ID`, then approve with `--confirm IMPORT_ID`. This resumes the recorded job without a second upload. Interrupted uploads without a returned job remain `outcome_unknown` and require destination inspection; automatic retries do not upload again.
+A normal `check` compares dates and names without downloading the files. Equal values do not prove equal content. `--verify-content` downloads and compares. `refresh` imports the current version after another approval, and the earlier one stays in the Library. If the conversion was still running, `lamb moodle import finish IMPORT_ID --session SESSION_ID` checks it without a second upload.
 
-Private originals, receipts and revisions use at most 256 MiB per creator. An administrator must archive older imports when this quota is reached. They are not published through `/static` and do not enter AAC conversation history. The KB file view and retrieval citations link to the source Moodle activity; opening it requires your Moodle browser login.
+The private record of your imports holds at most 256 MiB per creator. An administrator must archive older ones when it is full.
 
-
-### Moodle Folders and subfolders
-
-A folder import targets an existing owned KB with `--to kb ID`, or creates one with `--new-kb NAME [--description TEXT]`. One review covers KB creation and the selected files. The server inventories the entire subtree, prepares one exact review, then imports each supported file after approval. Source paths remain distinct even when basenames match. No local filesystem is involved.
+### Moodle Folders and whole courses
 
 ```sh
 lamb moodle documents start
 lamb moodle folder list 12 --session SESSION
 lamb moodle folder inspect FOLDER_REF --exclude /archive/ --session SESSION
-lamb moodle import folder FOLDER_REF --exclude /archive/ --to kb 34 --session SESSION
-# Or create a new KB and import with one review
-lamb moodle import folder FOLDER_REF --exclude /archive/ --new-kb "Teacher readings" --chunk-size 2000 --session SESSION
-# Read the review, then repeat with its returned REVIEW_ID.
-lamb moodle import folder FOLDER_REF --exclude /archive/ --to kb 34 --session SESSION --confirm REVIEW_ID
+lamb moodle import folder FOLDER_REF --exclude /archive/ --library LIBRARY_ID --session SESSION
+# Or create a Library and import with one review
+lamb moodle import folder FOLDER_REF --exclude /archive/ --new-library "Teacher readings" --session SESSION
+# Read the review, then repeat the same command with its REVIEW_ID
+lamb moodle import folder FOLDER_REF --exclude /archive/ --library LIBRARY_ID --session SESSION --confirm REVIEW_ID
 lamb moodle folder status BATCH_ID --session SESSION
+# Documents of several activities of a course
+lamb moodle import course 42 --module 101 --module 107 --library LIBRARY_ID --session SESSION
 ```
 
-`--path /Unit/` selects a subtree; repeat `--exclude` for absolute Moodle file paths or subfolders ending in `/`. An unknown exclusion is an error. The review lists unsupported, externally linked and oversized files as skipped. Batches accept 1-20 supported files, at most 20 MiB total and 10 MiB per file. Inspection accepts at most 100 files; select smaller subfolders when necessary. Conversion failures stop preparation before any KB upload. The source is rechecked before approval is executed.
+`--path /Unit/` selects a subfolder. Repeat `--exclude` for Moodle file paths, or for subfolders ending in `/`. An unknown exclusion is an error. The review lists the files it skips and why. A folder import takes 1 to 20 files and 20 MiB in total. A course import takes up to 30 documents and 30 MiB. If a conversion fails before the approval, nothing is uploaded.
 
-A partial result lists completed, processing, failed, unknown and not-started files. `lamb moodle folder finish BATCH_ID --session SESSION` continues the approved set after fresh checks. Completed files are not uploaded again; uncertain uploads require inspection. Use `lamb moodle folder stop BATCH_ID --session SESSION` to stop before the next file and `lamb moodle folder retry BATCH_ID --session SESSION` for safe failures before upload. After a restart use the saved batch ID and a fresh session to check status and finish the original selection. Running a new `import folder` creates a new batch, not an idempotent retry. Use individual returned import IDs with `import check`/`refresh` for later source updates; no automatic folder synchronization runs.
+A partial result lists the files that are completed, processing, failed, unknown or not started. `lamb moodle folder finish BATCH_ID` continues after fresh checks and does not upload completed files again. `folder stop` stops before the next file. `folder retry` tries again the ones that failed before their upload. After a restart, use the saved batch ID with a new session. Running `import folder` again creates a new batch. Folders do not synchronize by themselves.
 
-Individual nested-file inspection is also available through `lamb moodle file list CONTEXT_ID --component mod_folder --filepath '/Unit 1/' --itemid 0 --session SESSION`. Course/module context IDs come from `lamb moodle course contents COURSE_ID --session SESSION`.
+To see the files of a nested folder use `lamb moodle file list CONTEXT_ID --component mod_folder --filepath '/Unit 1/' --itemid 0 --session SESSION`. The context IDs come from `lamb moodle course contents COURSE_ID --session SESSION`.
 
 
 ### Random system-prompt values (LAMB 0.9)

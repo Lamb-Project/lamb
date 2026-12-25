@@ -31,15 +31,17 @@ python3 backend/scripts/snapshot_student_chat.py verify /backup/campus/snapshot
 python3 backend/scripts/snapshot_student_chat.py restore /backup/campus/snapshot /rehearsal/stores
 ```
 
-For a manual copy with all writers stopped, arrange the five directories under one private root using [the documented names](installation/native-09.md#update-a-native-installation). Create a separate snapshot with
+For a manual copy with all writers stopped, arrange the store directories under one private root using [the documented names](installation/native-09.md#update-a-native-installation). Create a separate snapshot with
 
 ```sh
 python3 backend/scripts/snapshot_student_chat.py backup --native-root /copy/stores /backup/campus/snapshot
 ```
 
+An installation that never had the old KB Server has no `kb-data` and `kb-static`. Add `--without-old-kb`.
+
 Allow extra temporary space beside the snapshot for the largest SQLite database and its transaction log. When the main database needs its write-ahead log or rollback journal, the tool copies them to a private working directory first. SQLite can then recover the last committed work without writing to the original volume. Keep all writers stopped throughout the copy.
 
-The restore command verifies and recreates directories. Provision five new volumes in a separate project, copy each directory to its corresponding volume and check ownership for each service. Keep the restored project off the live network. Use the recorded settings, credentials and database prefix. Start the previous revision first. Compare the last pre-cutoff message and file, counts, a teacher login, a course launch and the gradebook with the inventory. Then rehearse the intended revision on a second restored copy. Do not mount the original snapshot as a live volume.
+The restore command verifies and recreates directories. Provision one new volume for each directory in a separate project, copy each directory to its corresponding volume and check ownership for each service. Keep the restored project off the live network. Use the recorded settings, credentials and database prefix. Start the previous revision first. Compare the last pre-cutoff message and file, counts, a teacher login, a course launch and the gradebook with the inventory. Then rehearse the intended revision on a second restored copy. Do not mount the original snapshot as a live volume.
 
 The backend requires an explicit absolute `LAMB_DB_PATH` outside public static files. The supplied Compose file sets `/data/lamb`. When a populated file database needs migrations or a legacy version identity repair, startup also creates a private directory under `LAMB_DB_PATH/pre-migration/`. It holds a verified `lamb_v4.db` and a `manifest.json` with the checksum and planned versions. This copy covers SQLite only. Restoring it without matching files can leave a school inconsistent.
 
