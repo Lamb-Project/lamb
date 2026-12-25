@@ -9,6 +9,7 @@ import signal
 import stat
 import sys
 import tempfile
+import time
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -183,6 +184,31 @@ async def _run_plugin(request: dict, stage: Path) -> None:
         await proc.wait()
 
 
+async def _finish(work: asyncio.Task):
+    """Wait for work that cannot be interrupted. Pass a stop request on afterwards."""
+    stopped = None
+    while not work.done():
+        try:
+            await asyncio.shield(work)
+        except asyncio.CancelledError as request:
+            if work.cancelled():
+                raise
+            stopped = request
+        except Exception:
+            break
+    return work, stopped
+
+
+def _discard(stage: Path) -> None:
+    """Delete the document's working copy. A helper that is still ending can add a file meanwhile."""
+    for _ in range(50):
+        shutil.rmtree(stage, ignore_errors=True)
+        if not stage.exists():
+            return
+        time.sleep(0.1)
+    logger.warning("Could not remove the working folder %s", stage)
+
+
 def _publish(job_id: str, stage: Path, source: Path | None) -> None:
     _WORK.mkdir(mode=0o700, parents=True, exist_ok=True)
     # On the Library's own disk, so that the last step is a rename.
@@ -204,7 +230,10 @@ async def _process_job_async(job_id: str) -> None:
         source = uploads.locate(request["file"]) if request["file"] else None
         request["api_keys"] = await asyncio.to_thread(
             provider_keys.for_import, request["organization"], PluginRegistry.required_keys(request["plugin"]))
-        stage = await asyncio.to_thread(_stage, request, source)
+        staging, stopped = await _finish(asyncio.create_task(asyncio.to_thread(_stage, request, source)))
+        stage = staging.result()
+        if stopped:
+            raise stopped
         try:
             await _run_plugin(request, stage)
         except TimeoutError:
@@ -217,18 +246,17 @@ async def _process_job_async(job_id: str) -> None:
             return
         # Defer cancellation during the short final rename + database commit.
         # Only plugin execution runs in the killable subprocess.
-        publication = asyncio.create_task(asyncio.to_thread(_publish, job_id, stage, source))
-        try:
-            await asyncio.shield(publication)
-        except asyncio.CancelledError:
-            await publication
-            raise
+        publication, stopped = await _finish(
+            asyncio.create_task(asyncio.to_thread(_publish, job_id, stage, source)))
+        publication.result()
+        if stopped:
+            raise stopped
     except Exception as exc:
         logger.error("Job %s failed (%s)", job_id, type(exc).__name__)
         _fail(job_id, "Import failed. Check the source file and plugin settings.")
     finally:
         if stage:
-            await asyncio.to_thread(shutil.rmtree, stage, ignore_errors=True)
+            await _finish(asyncio.create_task(asyncio.to_thread(_discard, stage)))
 
 
 _dispatched: set[str] = set()
@@ -291,6 +319,11 @@ async def start_worker() -> None:
     if _WORK.is_dir():
         for stale in _WORK.glob("job-*"):
             if stale.is_dir() and not stale.is_symlink():
+                await asyncio.to_thread(shutil.rmtree, stale, ignore_errors=True)
+    if converter_id() is not None:
+        # Copies left by a crash. Only the queue owner in LAMB's own container gets here.
+        for stale in Path(tempfile.gettempdir()).glob("lamb-import-*"):
+            if not stale.is_symlink() and stale.lstat().st_uid in (0, converter_id()):
                 await asyncio.to_thread(shutil.rmtree, stale, ignore_errors=True)
     _semaphore = asyncio.Semaphore(MAX_CONCURRENT_IMPORTS)
     _running = True

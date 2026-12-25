@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import time
 import uuid
 from collections import namedtuple
@@ -208,6 +209,44 @@ async def test_delete_while_import_runs_cannot_restore_an_item(enqueue):
     after, absent = records(ids)
     assert absent is None and (after is None or after.status == "failed")
     assert not Path(item.base_path).exists()
+
+
+@pytest.mark.asyncio
+async def test_stopping_while_the_document_is_copied_leaves_no_copy(enqueue, monkeypatch):
+    copying, go_on, stage = threading.Event(), threading.Event(), worker._stage
+
+    def slow(*args):
+        folder = stage(*args)
+        copying.set()
+        go_on.wait(10)
+        return folder
+
+    monkeypatch.setattr(worker, "_stage", slow)
+    ids = enqueue("slow")
+    task = asyncio.create_task(worker._process_job_async(ids[0]))
+    await asyncio.to_thread(copying.wait, 10)
+    task.cancel()
+    await asyncio.sleep(0.05)
+    go_on.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not leftovers()
+
+
+def test_a_late_file_does_not_keep_the_working_copy(tmp_path, monkeypatch):
+    stage, remove, calls = tmp_path / "stage", worker.shutil.rmtree, []
+    stage.mkdir()
+
+    def helper_still_writing(path, **kwargs):
+        remove(path, **kwargs)
+        if not calls:
+            stage.mkdir()
+            (stage / "late").write_text("synthetic")
+        calls.append(path)
+
+    monkeypatch.setattr(worker.shutil, "rmtree", helper_still_writing)
+    worker._discard(stage)
+    assert len(calls) == 2 and not stage.exists()
 
 
 @pytest.mark.asyncio
