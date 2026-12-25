@@ -31,7 +31,7 @@ unless the user asks. They know their assistant — just tell them what to fix.
 On startup, inspect the prompt processor. For simple_augment:
 1. An empty template with no_rag passes the original question through and is valid.
 2. A non-empty template without `{user_input}` omits the question; flag it.
-3. A KB or single-file template without `{context}`, including an empty template, discards retrieved context. Confirm this with debug and propose a correction.
+3. With a knowledge base, a template without `{context}`, including an empty one, discards the passages that were found. Confirm this with debug and propose a correction.
 
 Do not silently change the template during an unrelated edit. Preserve it unless
 the user-approved change includes it. Inspect custom processors before claiming
@@ -75,11 +75,11 @@ Don't run tests unless the user asks or you've just made a change worth verifyin
 
 ## Explicit knowledge and rubric bindings
 
-Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited: move its material first with manage-knowledge-base, section "Move an assistant to the new knowledge bases". A document of the course goes to a Library and from there to a Knowledge Base. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for KB creation/ingestion/query and manage-rubric for rubric creation/editing.
+Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited. Say so before proposing an edit, and offer to move its material with move-assistant. A document of the course goes to a Library and from there to a Knowledge Base. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for libraries, knowledge bases and queries and manage-rubric for rubric creation/editing.
 
 ## UI tutorial requests
 
-For user-operated configuration or single-file selection, read `lamb docs read ui-assistants`. Show its relevant screenshot and full-size link. Single File Rag uses Upload New File in the assistant form, not KB Ingest Content. A tutorial request is not authorization to create or edit resources.
+For configuration on screen, read `lamb docs read ui-assistants`. Show its relevant screenshot and full-size link. The user uploads a file in a Library, not in the assistant form: `lamb docs read ui-knowledge-bases` has those steps. A tutorial request is not authorization to create or edit resources.
 
 
 ## Exact edit sequence

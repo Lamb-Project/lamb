@@ -11,7 +11,7 @@ def test_new_recipes_follow_the_organization_and_preserve_explicit_choices():
 
     create = skill("create-assistant")
     recipes = [line for line in create.splitlines() if line.startswith("lamb assistant create ")]
-    assert len(recipes) >= 5
+    assert len(recipes) >= 4
     assert all("--llm" not in recipe and "--connector" not in recipe for recipe in recipes)
     for name in ("create-assistant", "improve-assistant"):
         text = skill(name)

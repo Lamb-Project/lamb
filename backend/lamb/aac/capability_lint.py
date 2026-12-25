@@ -35,23 +35,6 @@ def processor_catalog(backend=BACKEND):
     return catalog
 
 
-def source_catalog(backend=BACKEND):
-    catalog = processor_catalog(backend)
-    plugin_dir = backend.parent/'lamb-kb-server-stable/backend/plugins'
-    if not plugin_dir.is_dir():
-        raise ValueError('Generating capability references requires the KB plugin source checkout')
-    catalog['ingestion_plugins'] = []
-    for path in sorted(plugin_dir.glob('*.py')):
-        for node in ast.parse(path.read_text()).body:
-            if not isinstance(node, ast.ClassDef) or 'PluginRegistry.register' not in [ast.unparse(d) for d in node.decorator_list]:
-                continue
-            fields = literal_assignments(node.body)
-            if not fields.get('name') or not fields.get('description'):
-                raise ValueError(f'Missing registered ingestion-plugin metadata: {path.name}')
-            catalog['ingestion_plugins'].append({'id':fields['name'], 'description':fields['description']})
-    return catalog
-
-
 def validate_capability_prose(pack, documentation_root, catalog=None):
     catalog = catalog if catalog is not None else pack.data('capability-catalog.json')
     known = {item['id'] for items in catalog.values() for item in items}

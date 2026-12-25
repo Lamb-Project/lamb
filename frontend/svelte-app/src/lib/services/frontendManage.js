@@ -57,7 +57,7 @@ export async function openReportTests(report) {
 export async function openTaskResult(target) {
     if (hasUnsavedChanges()) return {status: 'blocked', reason: 'Save your current edits before opening the result.'};
     /** @type {Record<string,string>} */
-    const paths = {assistant: '/assistant/get_assistant/', kb: '/knowledgebases/kb/', rubric: '/rubrics/',
+    const paths = {assistant: '/assistant/get_assistant/', kb: '/knowledgebases/kb/', library: '/libraries/', rubric: '/rubrics/',
         'learning-scenario': '/aac/learning-scenarios/', 'moodle-result': '/moodle/results/'};
     try {
         const url = destinationUrl(target);
@@ -72,6 +72,8 @@ export function destinationUrl(target) {
     if (target.resource === 'learning-scenarios' && target.id === '' && target.tab === '') return `${base}/learning-scenarios?view=list`;
     if (target.resource === 'learning-scenario' && ['view','edit'].includes(target.tab) && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(target.id)) return `${base}/learning-scenarios?id=${target.id}&aacTab=${target.tab}`;
 
+    if (target.resource === 'libraries' && target.id === '' && target.tab === '') return `${base}/libraries?view=list`;
+    if (target.resource === 'library' && target.tab === 'files' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(target.id)) return `${base}/libraries?view=detail&id=${target.id}&aacTab=files`;
     if (['assistants', 'assistant-create'].includes(target.resource) && target.id === '' && target.tab === '') return `${base}/assistants?view=${target.resource === 'assistants' ? 'list' : 'create'}`;
     if (target.resource === 'rubric' && target.tab === 'view' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(target.id)) return `${base}/evaluaitor/${target.id}?aacTab=view`;
     if (target.resource === 'rubric') throw new Error('Unsupported rubric destination');

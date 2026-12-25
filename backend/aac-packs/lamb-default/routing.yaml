@@ -21,6 +21,7 @@
     "learning-scenario.get",
     "learning-scenario.list",
     "learning-scenario.selected",
+    "library.list",
     "notebook.list",
     "notebook.read",
     "notebook.write",
@@ -51,7 +52,9 @@
       "assistant.create",
       "assistant.debug",
       "assistant.get",
-      "assistant.preview-filters"
+      "assistant.preview-filters",
+      "kb.documents",
+      "library.items"
     ],
     "publish-assistant": [
       "assistant.debug",
@@ -101,13 +104,27 @@
       "assistant.preview-filters"
     ],
     "manage-knowledge-base": [
+      "kb.add",
       "kb.create",
       "kb.delete",
       "kb.delete-file",
+      "kb.documents",
       "kb.get",
+      "kb.passages",
       "kb.query",
+      "kb.rebuild",
+      "kb.remove",
       "kb.share",
-      "kb.update"
+      "kb.update",
+      "library.create",
+      "library.delete",
+      "library.delete-item",
+      "library.get",
+      "library.import-url",
+      "library.import-youtube",
+      "library.item",
+      "library.items",
+      "library.share"
     ],
     "design-evaluator": [
       "assistant.create",
@@ -399,7 +416,10 @@
       "moodle.book.read",
       "moodle.read.summary",
       "moodle.read.ask",
-      "moodle.read.verbatim"
+      "moodle.read.verbatim",
+      "kb.add",
+      "kb.documents",
+      "library.items"
     ],
     "moodle-assessment-draft": [
       "moodle.assign.grade",
@@ -464,6 +484,25 @@
       "moodle.wiki.pages",
       "moodle.workshop.grades",
       "moodle.workshop.submissions"
+    ],
+    "move-assistant": [
+      "assistant.get",
+      "assistant.move",
+      "assistant.move-back",
+      "assistant.move-prepare",
+      "assistant.move-switch",
+      "kb.documents",
+      "kb.get",
+      "kb.move",
+      "kb.move-prepare",
+      "kb.query",
+      "library.items"
+    ],
+    "manage-notepads": [
+      "notepad.add-page",
+      "notepad.create",
+      "notepad.get",
+      "notepad.list"
     ]
   },
   "DEFAULT_SKILL": {
@@ -616,7 +655,31 @@
     "assistant.preview-filters": "explain-assistant",
     "analytics.analysis-context": "inspect-activity",
     "analytics.reports": "inspect-activity",
-    "analytics.report": "inspect-activity"
+    "analytics.report": "inspect-activity",
+    "kb.add": "manage-knowledge-base",
+    "kb.documents": "manage-knowledge-base",
+    "kb.passages": "manage-knowledge-base",
+    "kb.rebuild": "manage-knowledge-base",
+    "kb.remove": "manage-knowledge-base",
+    "library.create": "manage-knowledge-base",
+    "library.delete": "manage-knowledge-base",
+    "library.delete-item": "manage-knowledge-base",
+    "library.get": "manage-knowledge-base",
+    "library.import-url": "manage-knowledge-base",
+    "library.import-youtube": "manage-knowledge-base",
+    "library.item": "manage-knowledge-base",
+    "library.items": "manage-knowledge-base",
+    "library.share": "manage-knowledge-base",
+    "assistant.move": "move-assistant",
+    "assistant.move-back": "move-assistant",
+    "assistant.move-prepare": "move-assistant",
+    "assistant.move-switch": "move-assistant",
+    "kb.move": "move-assistant",
+    "kb.move-prepare": "move-assistant",
+    "notepad.add-page": "manage-notepads",
+    "notepad.create": "manage-notepads",
+    "notepad.get": "manage-notepads",
+    "notepad.list": "manage-notepads"
   },
   "USER_ROUTING": {
     "negative": "\\b(don't|do not|no|not|never|another|different|otro|otra|altre|altra|ez)\\b",
@@ -658,7 +721,12 @@
       },
       {
         "skill": "manage-knowledge-base",
-        "pattern": "\\b(?:(?:create|make|build|set up|need|want|delete|remove|rename|update|edit|share|unshare|query|search|inspect|check|verify|list|show|crea|crear|creame|haz|hazme|hacer|genera|generar|quiero|necesito|borra|borrar|elimina|eliminar|actualiza|actualizar|edita|editar|comparte|compartir|consulta|consultar|busca|buscar|revisa|revisar|comprueba|comprobar|lista|listar|muestra|mostrar|fes|fes-me|fer|vull|necessito|esborra|esborrar|actualitza|actualitzar|comparteix|cerca|cercar|comprova|comprovar|llista|llistar|mostra)\\s+(?:(?:me|us)\\s+)?(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:add|ingest|upload|import|anade|anadir|afegeix|afegir|sube|subir|puja|pujar|importa|importar)\\b[^.?!]{0,60}?\\b(?:to|into|in|a|al|en|dins)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:status|jobs?|ingestion|files?|documents?|estado|estat|ingesta|archivos|fitxers|documentos)\\s+(?:of|in|for|de|del|en)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:what(?:'s|’s|\\s+is)\\s+in|que\\s+hay\\s+en|que\\s+hi\\s+ha\\s+(?:a|en|dins))\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:ready|lista|llesta|preparada|a punt)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3})(?:knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement)\\b|\\b(?:knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement)(?:\\s+\\d+)?\\s+(?:(?:is|esta)\\s+)?(?:status|jobs?|ingestion|files?|documents?|estado|estat|ingesta|archivos|fitxers|documentos|ready|lista|llesta|preparada|a punt)\\b"
+        "pattern": "\\b(?:(?:create|make|build|set up|need|want|delete|remove|rename|update|edit|share|unshare|query|search|inspect|check|verify|list|show|crea|crear|creame|haz|hazme|hacer|genera|generar|quiero|necesito|borra|borrar|elimina|eliminar|actualiza|actualizar|edita|editar|comparte|compartir|consulta|consultar|busca|buscar|revisa|revisar|comprueba|comprobar|lista|listar|muestra|mostrar|fes|fes-me|fer|vull|necessito|esborra|esborrar|actualitza|actualitzar|comparteix|cerca|cercar|comprova|comprovar|llista|llistar|mostra)\\s+(?:(?:me|us)\\s+)?(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:add|ingest|upload|import|anade|anadir|afegeix|afegir|sube|subir|puja|pujar|importa|importar)\\b[^.?!]{0,60}?\\b(?:to|into|in|a|al|en|dins)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:status|jobs?|ingestion|files?|documents?|estado|estat|ingesta|archivos|fitxers|documentos)\\s+(?:of|in|for|de|del|en)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:what(?:'s|’s|\\s+is)\\s+in|que\\s+hay\\s+en|que\\s+hi\\s+ha\\s+(?:a|en|dins))\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3}|(?:ready|lista|llesta|preparada|a punt)\\s+(?:(?:a|an|the|my|this|that|our|your|all|new|un|una|el|la|las|les|los|mi|mis|tu|tus|meva|meves|meu|meus|nostra|nostre|nuestra|nuestro|nuestras|nuestros|nueva|nuevo|nova|nou|aquesta|aquest|esta|este|todas|todos|totes|tots)\\s+){0,3})(?:knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement|librar(?:y|ies)|bibliotecas?|biblioteques)\\b|\\b(?:knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement|librar(?:y|ies)|bibliotecas?|biblioteques)(?:\\s+\\d+)?\\s+(?:(?:is|esta)\\s+)?(?:status|jobs?|ingestion|files?|documents?|estado|estat|ingesta|archivos|fitxers|documentos|ready|lista|llesta|preparada|a punt)\\b|\\b(?:ezagutza[- ]?base|liburutegi)\\w*\\b[^.?!\\n]{0,60}\\b(?:sortu|igo|gehitu|ezabatu|partekatu|bilatu|erakutsi|prest)\\w*"
+      },
+      {
+        "skill": "move-assistant",
+        "pattern": "\\b(?:migrat(?:e|ing|ion)|migra(?:r|cion|cio)?)\\b[^.?!\\n]{0,80}\\b(?:assistants?|asistentes?|assistents?|knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement)\\b|\\b(?:move|moving|transfer|mueve|mover|pasa|pasar|traslada|trasladar|mou|moure|passa|passar|trasllada|traslladar)\\b[^.?!\\n]{0,80}\\b(?:(?:new|old) (?:knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement)|(?:knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement) (?:nuevas?|antiguas?|noves|nova|antigues|antiga|velles|vella)|(?:nuevas?|antiguas?|noves|nova|antigues|antiga) (?:knowledge bases?|kbs?|bases? de conocimiento|bases? de coneixement))\\b|\\b(?:old|legacy) kb server\\b|\\bkb server (?:antiguo|viejo|antic|vell|zahar\\w*)\\b|\\b(?:laguntzaile|ezagutza[- ]?base)\\w*\\b[^.?!\\n]{0,80}\\b(?:mugitu|migratu|eraman|pasatu)\\w*",
+        "priority": 1
       },
       {
         "skill": "inspect-activity",

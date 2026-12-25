@@ -28,7 +28,15 @@
     "rubrics.form.weight": "Pisua (%)",
     "rubrics.form.performanceLevels": "Errendimendu Mailak",
     "rubrics.form.addCriterion": "Gehitu Irizpidea",
-    "assistants.detail.analysisTab": "Jardueraren analisia"
+    "assistants.detail.analysisTab": "Jardueraren analisia",
+    "nav.sources": "Ezagutza Iturriak",
+    "libraries.title": "Liburutegiak",
+    "libraries.createNew": "Liburutegi Berria",
+    "libraries.uploadFile": "Fitxategia igo",
+    "libraries.importContent": "Inportatu URL / YouTube",
+    "knowledge.add": "Gehitu dokumentuak",
+    "knowledge.try": "Probatu galdera bat",
+    "knowledge.passages": "Pasarteak"
   },
   "terms": [
     {
@@ -49,6 +57,14 @@
             "ekin"
           ]
         }
+      ]
+    },
+    {
+      "english": "library",
+      "forms": [
+        "liburutegi",
+        "liburutegia",
+        "liburutegiak"
       ]
     },
     {

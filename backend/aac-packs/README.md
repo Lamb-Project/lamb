@@ -50,7 +50,7 @@ python -m lamb.aac.pack_build --promote stable   # the candidate becomes stable;
 
 Stable packs are numbered with two numbers (`2.0`, `2.1`), pre-releases as `2.0-beta.4` and
 `2.0-rc.1`. The stable pack changes with a LAMB release. `--write` needs the frontend locale
-files and the knowledge-base plugin sources of the repository checkout.
+files of the repository checkout.
 
 ## Guides that are missing
 

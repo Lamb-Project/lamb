@@ -36,12 +36,12 @@ CONTRACTS = {key: row[:3] for key, row in COMMANDS.items()}
 POLICY = {key: row[3] for key, row in COMMANDS.items()}
 DESCRIPTIONS = {
     "library.list": "List your libraries of documents and those shared with you.",
-    "library.get": "Read a library: library get LIBRARY.",
+    "library.get": "Read a library and which knowledge bases use it: library get LIBRARY.",
     "library.create": "Create a library: library create NAME [--description TEXT].",
     "library.share": "Change organization sharing: library share LIBRARY --enable|--disable.",
     "library.delete": "Delete a library and its documents. They stop answering in every knowledge base: library delete LIBRARY.",
     "library.items": "List the documents of a library and their import: library items LIBRARY [--status ready|failed] [--limit N] [--offset N].",
-    "library.item": "Read the details of a document, not its text: library item LIBRARY ITEM_ID. Read the text with document list library LIBRARY.",
+    "library.item": "Read the details of a document and which knowledge bases use it, not its text: library item LIBRARY ITEM_ID. Read the text with document list library LIBRARY.",
     "library.delete-item": "Delete a document. It stops answering in every knowledge base: library delete-item LIBRARY ITEM_ID.",
     "library.import-url": "Import a web page into a library: library import-url LIBRARY --url URL [--title TEXT] [--depth N].",
     "library.import-youtube": "Import a video transcript into a library: library import-youtube LIBRARY --url URL [--language en] [--title TEXT].",
@@ -71,11 +71,15 @@ def number(options, name, default=None):
     return int(value)
 
 
+def chosen(options, name):
+    return options.get(name) in (True, "true")
+
+
 def validate(key, args, options):
     """What can be refused before asking anybody."""
     if key.startswith("library.import-") and not str(options.get("url", "")).startswith(("http://", "https://")):
         raise ValueError("Provide --url with an http or https address")
-    if key == "kb.add" and ("all" in options) == (len(args) > 2):
+    if key == "kb.add" and chosen(options, "all") == (len(args) > 2):
         raise ValueError("Name the documents to add, or use --all")
     for name in NUMBERS:
         number(options, name)
@@ -90,12 +94,20 @@ async def _every_item(http, library):
             return found
 
 
+async def _used_by(http, root, **document):
+    """The knowledge bases that lose content if it is deleted. Only its owner can delete it, and see them."""
+    try:
+        return {"used_by": await http.get(root + "/uses", params=document)}
+    except ValueError:
+        return {}
+
+
 async def _move(http, root, kind, action, options):
     if action == "move":
         return await http.get(root + "/move")
     step = action.removeprefix("move-")
     if step == "switch":
-        return await http.post(root + "/move/switch", json={"accept_missing": "accept_missing" in options})
+        return await http.post(root + "/move/switch", json={"accept_missing": chosen(options, "accept_missing")})
     route = root + "/move" if kind == "kb" else f"{root}/move/{step}"
     found, until = await http.post(route, json={}), time.monotonic() + 60
     # Each call copies for a while. One approval covers the whole copy when it is not too long.
@@ -122,7 +134,7 @@ async def execute(ctx, key, args, options):
     if kind == "library":
         root = f"{LIBRARIES}/{target}"
         if action == "get":
-            return await http.get(root)
+            return {**await http.get(root), **await _used_by(http, root)}
         if action == "share":
             from .commands import _switch
             return await http.put(root + "/share", json={"is_shared": _switch(options)})
@@ -134,7 +146,7 @@ async def execute(ctx, key, args, options):
                 params["status"] = options["status"]
             return await http.get(root + "/items", params=params)
         if action == "item":
-            return await http.get(f"{root}/items/{item}")
+            return {**await http.get(f"{root}/items/{item}"), **await _used_by(http, root, item_id=args[1])}
         if action == "delete-item":
             return await http.delete(f"{root}/items/{item}")
         title = options.get("title", options["url"])
@@ -166,7 +178,7 @@ async def execute(ctx, key, args, options):
     if action == "passages":
         return await http.get(f"{root}/documents/{item}/passages", params={
             "limit": number(options, "limit", 20), "offset": number(options, "offset", 0)})
-    if "cancel" in options:
+    if chosen(options, "cancel"):
         return await http.delete(root + "/rebuild")
     size = number(options, "passage_bytes")
     return await http.post(root + "/rebuild", json={} if size is None else {"passage_bytes": size})

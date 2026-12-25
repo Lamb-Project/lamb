@@ -26,5 +26,13 @@
   "rubrics.form.weight",
   "rubrics.form.performanceLevels",
   "rubrics.form.addCriterion",
-  "assistants.detail.analysisTab"
+  "assistants.detail.analysisTab",
+  "nav.sources",
+  "libraries.title",
+  "libraries.createNew",
+  "libraries.uploadFile",
+  "libraries.importContent",
+  "knowledge.add",
+  "knowledge.try",
+  "knowledge.passages"
 ]

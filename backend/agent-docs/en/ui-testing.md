@@ -7,9 +7,9 @@ Screenshots show an English dev UI with synthetic examples. The test-case form a
 <a id="try-the-assistant-yourself"></a>
 ## Try the assistant yourself
 
-Open the assistant, then **Chat with [assistant name]**. Send your own questions there. That chat is with your learning assistant; the AAC Agent conversation is where you ask for authoring help. Try an ordinary question, a question grounded in your source, and a follow-up that depends on the conversation.
+Open the assistant, then **Chat with [assistant name]**. Send your own questions there. That chat is with your learning assistant; the LAMB LEGATUS conversation is where you ask for authoring help. Try an ordinary question, a question grounded in your source, and a follow-up that depends on the conversation.
 
-![Assistant chat tab, separate from AAC](/agent-docs/img/en/assistant-chat.png)
+![Assistant chat tab, separate from LAMB LEGATUS](/agent-docs/img/en/assistant-chat.png)
 
 [Open full-size screenshot](/agent-docs/img/en/assistant-chat.png)
 
@@ -34,9 +34,9 @@ Use **Run** on one test case or **Run All** for the saved set. These call the co
 <a id="evaluate-and-improve"></a>
 ## Evaluate and improve
 
-Open a saved run to read its response and compare it with the expected behavior. Use **Evaluate** to record your judgment and notes, then save. Tell AAC which behavior needs improvement. Review changes in **Edit**, save, and rerun the affected test cases. Passing one example does not establish all intended behavior.
+Open a saved run to read its response and compare it with the expected behavior. Use **Evaluate** to record your judgment and notes, then save. Tell LAMB LEGATUS which behavior needs improvement. Review changes in **Edit**, save, and rerun the affected test cases. Passing one example does not establish all intended behavior.
 
 <a id="inspect-activity"></a>
 ## Inspect activity
 
-Use **Activity** on the assistant to inspect available usage and conversations. Available detail depends on your permissions. Do not infer successful student use from an empty activity view. Ask AAC to explain actual recorded activity and distinguish missing evidence from zero usage.
+Use **Activity** on the assistant to inspect available usage and conversations. Available detail depends on your permissions. Do not infer successful student use from an empty activity view. Ask LAMB LEGATUS to explain actual recorded activity and distinguish missing evidence from zero usage.

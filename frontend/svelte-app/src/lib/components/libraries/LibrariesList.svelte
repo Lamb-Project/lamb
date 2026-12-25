@@ -198,6 +198,7 @@
 </script>
 
 <div class="bg-white shadow rounded-lg overflow-hidden">
+    <span hidden data-aac-resource="libraries" data-aac-id="" data-aac-tab=""></span>
     <div class="px-4 py-4 sm:px-6 flex items-center justify-between border-b border-gray-200">
         <div class="flex gap-4">
             <button
