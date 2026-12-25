@@ -54,7 +54,6 @@
         <button type="button" class="mt-2 text-brand underline" onclick={() => attempt++}>{$_('libraryDocument.retry')}</button>
     {:else if result}
         {@const item = result.item}
-        {@const unreadable = pagesWithoutText(item.metadata)}
         <dl class="grid gap-3 sm:grid-cols-3">
             {#if item.original_filename}
                 <div><dt class="font-medium">{$_('libraryDocument.file')}</dt><dd class="break-all">{item.original_filename}</dd></div>
@@ -70,8 +69,8 @@
                 <div><dt class="font-medium">{$_('libraryDocument.images')}</dt><dd>{item.image_count}</dd></div>
             {/if}
         </dl>
-        {#if unreadable.length}
-            <p class="mt-3">{$_('libraryDocument.pagesWithoutText', { values: { pages: unreadable.join(', ') } })}</p>
+        {#if pagesWithoutText(item.metadata).length}
+            <p class="mt-3">{$_('libraryDocument.pagesWithoutText', { values: { pages: pagesWithoutText(item.metadata).join(', ') } })}</p>
         {/if}
         <h4 class="mt-4 font-medium">{$_('libraryDocument.permalinks')}</h4>
         {#each result.links as link}
