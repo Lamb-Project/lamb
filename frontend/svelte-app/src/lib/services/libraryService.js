@@ -269,7 +269,7 @@ export async function getItem(libraryId, itemId) {
  * Get the import status for an item.
  * @param {string} libraryId
  * @param {string} itemId
- * @returns {Promise<{ item_id: string, status: string, error_message?: string }>}
+ * @returns {Promise<{ item_id: string, status: string, problem?: string | null, error_message?: string }>}
  */
 export async function getItemStatus(libraryId, itemId) {
     if (!browser) throw new Error('Browser only.');
