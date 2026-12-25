@@ -83,3 +83,16 @@ def test_older_connection_details_only_for_a_link_made_for_this_assistant(case, 
     assert view(c)["older_lti_link"] is True
     assert publish(c, False)["older_lti_link"] is True
     assert publish(c)["older_lti_link"] is True
+
+
+def test_saving_the_name_the_editor_shows_keeps_older_links_after_republishing(case):
+    c = case
+    before = publish(c)
+    shown = before["name"].split("_", 1)[1]
+    assert before["name"] == f"{c.teacher['id']}_{shown}"
+    assert update(c, {**before, "name": shown}, "Draft {user_input}").is_success
+    assert view(c)["name"] == before["name"]
+    publish(c, False)
+    assert publish(c)["oauth_consumer_name"] == before["oauth_consumer_name"]
+    assert update(c, {**before, "name": "renamed_tutor"}, "Draft {user_input}").is_success
+    assert view(c)["name"] == "renamed_tutor"

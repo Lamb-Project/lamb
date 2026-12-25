@@ -1285,6 +1285,9 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
         for key, default_val in merge_defaults.items():
             if key not in original_body:
                 original_body[key] = default_val
+        # The editor shows the name without its creator ID. Saving must not drop it: published links use the name.
+        if original_body["name"] == re.sub(r"^\d+_", "", current.name):
+            original_body["name"] = current.name
         for key in ("metadata", "api_callback"):
             if original_body.get(key) is not current_metadata_str:
                 original_body[key] = _merge_partial_metadata(current_metadata_str, original_body[key])
