@@ -46,6 +46,9 @@ async def _work(prepared, http, runtime, owner, bridge):
                 await client.close()
 
 
+REPLY_SECONDS = 15
+
+
 async def run_batch(prepared, http, runtime, owner, emit):
     """Await the final receipt for plans. A disconnected transport cannot cancel delivery."""
     async def progress(event):
@@ -65,10 +68,11 @@ async def run_batch(prepared, http, runtime, owner, emit):
     try:
         if getattr(runtime, 'document_endpoint', False):
             # Return a durable batch handle before the terminal HTTP timeout.
-            ready, _ = await asyncio.wait({task}, timeout=15)
+            ready, _ = await asyncio.wait({task}, timeout=REPLY_SECONDS)
             if not ready:
-                batch_id = prepared.ticket['review']['review_id']
-                return {'batch_id': batch_id, 'status': 'running',
+                review = prepared.ticket['review']
+                batch_id = review['review_id']
+                return {'batch_id': batch_id, 'status': 'running', 'source': review['source'],
                         'next_command': 'moodle folder status ' + batch_id}
         return await asyncio.shield(task)
     finally:
