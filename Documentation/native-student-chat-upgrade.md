@@ -45,6 +45,30 @@ The backend requires an explicit absolute `LAMB_DB_PATH` outside public static f
 
 A `prepared` receipt records the plan. Check `schema_version` on a copy if startup stopped or the receipt could not be updated. A `committed` receipt records a successful migration commit. Check any `conversation_adjustments` against the older snapshot, including alternate messages and attachments omitted from the selected conversation path. Investigate any count of enabled Creator accounts without a local password before reopening sign-in. Verify the affected accounts through the institution before restoring access.
 
+## List what the installation holds
+
+Before moving to 1.0, list the Knowledge Bases, Libraries, uploaded files and assistants of the installation, and what needs a person to look at it. Run this on a verified snapshot.
+
+```sh
+python3 backend/scripts/inventory_sources.py /backup/campus/snapshot --output /private/inventory.json
+```
+
+It needs only Python. It reads the snapshot and changes nothing in it. No service starts and no model is called. Two runs on the same snapshot give the same report. Add `--prefix` when the installation uses its own `LAMB_DB_PREFIX`. Add `--kb-address` when organizations reach the installation's KB server through another address.
+
+The screen shows the totals. The file lists every object by its ID, either `ready` or `review` with the reasons. Names, email addresses, course text, web addresses and credentials are left out. The IDs still point to real people and courses, so keep the file with the backup.
+
+| Reason | What to check |
+|---|---|
+| `not_registered_in_lamb` | A Knowledge Base or Library exists, but no LAMB account owns it. |
+| `on_another_kb_server` | The organization uses its own KB server. Take a copy of that server too. |
+| `original_missing`, `original_changed` | The uploaded file is gone, or its size is different from the recorded one. |
+| `original_replaced_by_preview` | An uploaded web page was overwritten by its own preview. Ask the teacher for the page. |
+| `passages_edited` | The Knowledge Base says something that the file does not. |
+| `passages_without_a_file` | Text exists only inside the Knowledge Base. |
+| `passage_count_differs` | The file has more or fewer passages than its import recorded. |
+| `knowledge_base_missing`, `file_missing` | An assistant points to a source that is not in this copy. |
+| `custom_retrieval`, `custom_importer`, `external_hook` | The installation has its own code here. It needs a decision. |
+
 ## Rehearse on a copy
 
 1. Record the deployed revision, LMS registration, publication keys, authorized direct users, upload storage and current activity totals. Keep the existing LTI URLs, signing credentials and registration records. Transfer the existing administrator settings to `LAMB_ADMIN_EMAIL`, `LAMB_ADMIN_NAME` and `LAMB_ADMIN_PASSWORD`. A server that still has only the `OWI_ADMIN_*` names does not start. In production the password must have 12 characters or more and must not be one of the defaults that earlier guides and scripts printed; the server refuses to start otherwise. Preserve the installation's existing startup override policy.
