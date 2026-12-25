@@ -1,6 +1,6 @@
 # Give an assistant one reference file
 
-Choose **Single File RAG** when creating the assistant. Use a prompt template with `{context}` for the source and `{user_input}` for the question. Select a file you own, save the assistant and verify a question against the source before publishing.
+Choose **Single File RAG** when creating the assistant, or later when editing it. Use a prompt template with `{context}` for the source and `{user_input}` for the question. Select a file you own, save the assistant and verify a question against the source before publishing.
 
 - For text, use TXT, Markdown or JSON. For a PDF, check that the text can be selected. A DOCX can also contain paragraphs and tables.
 - To use a diagram or other picture, enable image input for a model that supports it. Choose PNG, JPEG, GIF or WebP. The reference goes to the model as a picture with the question. A student can add another picture if the activity allows uploads.
