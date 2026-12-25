@@ -86,7 +86,7 @@ def counts(kb_ids: list[str]) -> dict[str, int]:
     return {kb_id: count for kb_id, count in rows}
 
 
-def add(kb_id: str, item_ids: list[str]) -> dict:
+def add(kb_id: str, item_ids: list[str], library_id: str | None = None) -> dict:
     """Queue documents. One already there stays as it is, and a failed one is tried again."""
     wanted = list(dict.fromkeys(item_ids))
     if not wanted or len(wanted) > MAX_DOCUMENTS:
@@ -95,8 +95,11 @@ def add(kb_id: str, item_ids: list[str]) -> dict:
         base = db.get(KnowledgeBase, kb_id)
         if base is None:
             raise _missing()
-        known = set(db.scalars(select(ContentItem.id).where(
-            ContentItem.id.in_(wanted), ContentItem.organization_id == base.organization_id)))
+        allowed = select(ContentItem.id).where(
+            ContentItem.id.in_(wanted), ContentItem.organization_id == base.organization_id)
+        if library_id is not None:
+            allowed = allowed.where(ContentItem.library_id == library_id)
+        known = set(db.scalars(allowed))
         if missing := [item for item in wanted if item not in known]:
             raise HTTPException(status_code=404, detail=f"Document not found: {missing[0]}")
         now = datetime.now(UTC)

@@ -4679,7 +4679,8 @@ class LambDatabaseManager:
     # ========== KB Registry Methods ==========
 
     def register_kb(self, kb_id: str, kb_name: str, owner_user_id: int, organization_id: int,
-                    is_shared: bool = False, metadata: Dict[str, Any] = None) -> Optional[int]:
+                    is_shared: bool = False, metadata: Dict[str, Any] = None,
+                    engine: str = 'kb_server') -> Optional[int]:
         """
         Register a KB in LAMB's registry.
         Called when KB is created or auto-registered on first access.
@@ -4691,6 +4692,7 @@ class LambDatabaseManager:
             organization_id: Organization ID
             is_shared: Whether KB is shared with org (default: False)
             metadata: Optional metadata dict
+            engine: 'lamb' for a Knowledge Base inside LAMB, 'kb_server' for one on the old KB Server
 
         Returns:
             Registry entry ID if successful, None otherwise
@@ -4708,9 +4710,9 @@ class LambDatabaseManager:
 
                 cursor.execute(f"""
                     INSERT INTO {self.table_prefix}kb_registry 
-                    (kb_id, kb_name, owner_user_id, organization_id, is_shared, metadata, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, (kb_id, kb_name, owner_user_id, organization_id, is_shared, metadata_json, current_time, current_time))
+                    (kb_id, kb_name, owner_user_id, organization_id, is_shared, metadata, created_at, updated_at, engine)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (kb_id, kb_name, owner_user_id, organization_id, is_shared, metadata_json, current_time, current_time, engine))
 
                 registry_id = cursor.lastrowid
                 logger.info(
@@ -4747,7 +4749,7 @@ class LambDatabaseManager:
                     SELECT 
                         kr.id, kr.kb_id, kr.kb_name, kr.owner_user_id, kr.organization_id,
                         kr.is_shared, kr.metadata, kr.created_at, kr.updated_at,
-                        cu.user_name as owner_name, cu.user_email as owner_email
+                        cu.user_name as owner_name, cu.user_email as owner_email, kr.engine
                     FROM {self.table_prefix}kb_registry kr
                     LEFT JOIN {self.table_prefix}Creator_users cu ON kr.owner_user_id = cu.id
                     WHERE kr.kb_id = ?
@@ -4768,7 +4770,8 @@ class LambDatabaseManager:
                     'created_at': row[7],
                     'updated_at': row[8],
                     'owner_name': row[9],
-                    'owner_email': row[10]
+                    'owner_email': row[10],
+                    'engine': row[11]
                 }
 
         except sqlite3.Error as e:
@@ -4799,7 +4802,7 @@ class LambDatabaseManager:
                     SELECT 
                         kr.id, kr.kb_id, kr.kb_name, kr.owner_user_id, kr.organization_id,
                         kr.is_shared, kr.metadata, kr.created_at, kr.updated_at,
-                        cu.user_name as owner_name, cu.user_email as owner_email
+                        cu.user_name as owner_name, cu.user_email as owner_email, kr.engine
                     FROM {self.table_prefix}kb_registry kr
                     LEFT JOIN {self.table_prefix}Creator_users cu ON kr.owner_user_id = cu.id
                     WHERE kr.organization_id = ? AND kr.owner_user_id = ?
@@ -4853,7 +4856,7 @@ class LambDatabaseManager:
                     SELECT 
                         kr.id, kr.kb_id, kr.kb_name, kr.owner_user_id, kr.organization_id,
                         kr.is_shared, kr.metadata, kr.created_at, kr.updated_at,
-                        cu.user_name as owner_name, cu.user_email as owner_email
+                        cu.user_name as owner_name, cu.user_email as owner_email, kr.engine
                     FROM {self.table_prefix}kb_registry kr
                     LEFT JOIN {self.table_prefix}Creator_users cu ON kr.owner_user_id = cu.id
                     WHERE kr.organization_id = ? 
@@ -4911,7 +4914,7 @@ class LambDatabaseManager:
                     SELECT 
                         kr.id, kr.kb_id, kr.kb_name, kr.owner_user_id, kr.organization_id,
                         kr.is_shared, kr.metadata, kr.created_at, kr.updated_at,
-                        cu.user_name as owner_name, cu.user_email as owner_email
+                        cu.user_name as owner_name, cu.user_email as owner_email, kr.engine
                     FROM {self.table_prefix}kb_registry kr
                     LEFT JOIN {self.table_prefix}Creator_users cu ON kr.owner_user_id = cu.id
                     WHERE kr.organization_id = ? 
@@ -5165,6 +5168,38 @@ class LambDatabaseManager:
 
         except sqlite3.Error as e:
             logger.error(f"Database error updating KB registry name: {e}")
+            return False
+        finally:
+            connection.close()
+
+    def get_kb_engines(self, kb_ids: List[str]) -> Dict[str, str]:
+        """Where each registered Knowledge Base lives, in the given order. Unknown ones are left out."""
+        connection = self.get_connection()
+        if not connection:
+            raise sqlite3.OperationalError("Database unavailable")
+        try:
+            found = dict(connection.execute(
+                f"SELECT kb_id, engine FROM {self.table_prefix}kb_registry "
+                f"WHERE kb_id IN ({','.join('?' for _ in kb_ids)})", list(kb_ids)).fetchall())
+            return {kb_id: found[kb_id] for kb_id in kb_ids if kb_id in found}
+        finally:
+            connection.close()
+
+    def describe_kb(self, kb_id: str, name: Optional[str], description: Optional[str]) -> bool:
+        """Change the name or description of a Knowledge Base inside LAMB. None keeps the current one."""
+        connection = self.get_connection()
+        if not connection:
+            return False
+        try:
+            with connection:
+                return connection.execute(f"""
+                    UPDATE {self.table_prefix}kb_registry SET kb_name=COALESCE(?, kb_name), updated_at=?,
+                        metadata=CASE WHEN ? IS NULL THEN metadata
+                                 ELSE json_set(COALESCE(metadata, '{{}}'), '$.description', ?) END
+                    WHERE kb_id=? AND engine='lamb'
+                """, (name, int(time.time()), description, description, kb_id)).rowcount == 1
+        except sqlite3.Error as e:
+            logger.error(f"Database error updating a Knowledge Base: {type(e).__name__}")
             return False
         finally:
             connection.close()

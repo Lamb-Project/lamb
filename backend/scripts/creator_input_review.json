@@ -37,6 +37,12 @@
       "The browser starts or ends a support session and acknowledges notices.",
       "Derive acting and represented accounts from the session. Preserve delegated restrictions when reading a resource or applying a change."
     ],
+    "creator_interface.knowledge_router": [
+      "Knowledge Bases",
+      "lib/services/knowledgeBaseService.js",
+      "The browser sends a name and description, a Library with the documents selected in it, a question or a passage size.",
+      "Check access to the Knowledge Base and to the Library. Require that its owner can open that Library. Take the embedding model from the organization, never from the request."
+    ],
     "creator_interface.knowledges_router": [
       "Knowledge bases",
       "lib/services/knowledgeBaseService.js",

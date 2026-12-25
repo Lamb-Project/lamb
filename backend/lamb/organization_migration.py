@@ -124,8 +124,14 @@ def restrictions(cursor, prefix, source, target):
         WHERE organization_id=? AND auth_provider='lti_creator'""", (source,)).fetchone()
     if accounts:
         blockers["lti_creator_accounts"] = accounts
+    # A Knowledge Base inside LAMB stays with the Libraries it was built from.
+    kbs, = cursor.execute(f"SELECT COUNT(*) FROM {prefix}kb_registry WHERE organization_id=? AND engine='lamb'",
+                          (source,)).fetchone()
+    if kbs:
+        blockers["knowledge_bases"] = kbs
     # A KB registry row contains a remote collection ID, not the documents.
-    kbs, = cursor.execute(f"SELECT COUNT(*) FROM {prefix}kb_registry WHERE organization_id=?", (source,)).fetchone()
+    kbs, = cursor.execute(f"SELECT COUNT(*) FROM {prefix}kb_registry WHERE organization_id=? AND engine='kb_server'",
+                          (source,)).fetchone()
     if kbs and not _same_kb_server(cursor, prefix, source, target):
         blockers["kb_server_mismatch"] = kbs
     result = {"retained_resources": retained, "blocking_resources": blockers, "can_migrate": not blockers}

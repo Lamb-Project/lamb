@@ -37,7 +37,7 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # Existing _migration_N docstrings supply names stored in schema_version.
 # Preserve their first lines, including punctuation, when editing documentation.
 # tests/test_migration_runner.py checks the recorded names and the numbering.
-LATEST_VERSION = 63
+LATEST_VERSION = 64
 
 # Numbers another line has applied to real databases; this line must never define them.
 RESERVED_ON_OTHER_LINES = {
@@ -1628,3 +1628,9 @@ class MigrationRunner:
         """Remember a change of instructor role on one LMS activity."""
         from lamb.lms_schema import instructor_status
         instructor_status(cursor, self.db.table_prefix)
+
+    def _migration_64(self, cursor):
+        """Tell the Knowledge Bases inside LAMB from those on the old KB Server (#661)."""
+        if self._table_exists(cursor, 'kb_registry') and not self._column_exists(cursor, 'kb_registry', 'engine'):
+            cursor.execute(f"ALTER TABLE {self.db.table_prefix}kb_registry "
+                           "ADD COLUMN engine TEXT NOT NULL DEFAULT 'kb_server'")

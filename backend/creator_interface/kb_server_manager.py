@@ -191,7 +191,8 @@ class KBServerManager:
                         logger.info(f"Updated created_at for KB {kb_id} to match KB server creation date")
         
         # Step 3: Get owned KB registry entries only
-        kb_registry_entries = db_manager.get_owned_kbs(user_id, org_id)
+        kb_registry_entries = [entry for entry in db_manager.get_owned_kbs(user_id, org_id)
+                               if entry['engine'] == 'kb_server']
         
         logger.info(f"Found {len(kb_registry_entries)} owned KB registry entries for user {user_id}")
         
@@ -291,7 +292,8 @@ class KBServerManager:
         org_id = creator_user.get('organization_id')
         
         # Get shared KB registry entries (excluding user's own)
-        kb_registry_entries = db_manager.get_shared_kbs(user_id, org_id)
+        kb_registry_entries = [entry for entry in db_manager.get_shared_kbs(user_id, org_id)
+                               if entry['engine'] == 'kb_server']
         
         logger.info(f"Found {len(kb_registry_entries)} shared KB registry entries for user {user_id}")
         

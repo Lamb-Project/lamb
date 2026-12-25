@@ -47,6 +47,7 @@ from lamb.database_manager import LambDatabaseManager
 from .assistant_router import router as assistant_router
 from .api_keys_router import router as api_keys_router
 from .takeover_router import router as takeover_router
+from .knowledge_router import router as knowledge_router
 from .knowledges_router import router as knowledges_router
 from creator_interface.request_data import (
     bulk_user_ids as bulk_user_ids,
@@ -241,6 +242,7 @@ router.include_router(api_keys_router, prefix="/api-keys")
 router.include_router(takeover_router)
 
 # Include the knowledges router
+router.include_router(knowledge_router, prefix="/knowledgebases")
 router.include_router(knowledges_router, prefix="/knowledgebases")
 
 # Include the organization management router

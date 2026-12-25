@@ -7,7 +7,7 @@ from creator_interface.openai_connect import OpenAIConnector
 from lamb.database_manager import LambDatabaseManager
 # Replaced HTTP endpoint imports with service layer
 from lamb.services.assistant_service import AssistantService
-from lamb.services.rag_collections import RagCollectionsError, resolve_for_user
+from lamb.services.rag_collections import RagCollectionsError, engine_errors, resolve_for_user
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.services.assistant_config_rules import config_errors, rule_inputs
 from lamb.attachment_rules import InvalidAttachmentLimit, validate_limit
@@ -759,6 +759,7 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
 
         # What this RAG configuration needs to work (#335)
         problems = config_errors(new_body["api_callback"], new_body.get("prompt_template"), new_body.get("RAG_collections"))
+        problems += engine_errors(new_body.get("RAG_collections"), rule_inputs(new_body["api_callback"], "", "")[1])
         if problems:
             raise HTTPException(status_code=400, detail=" ".join(problems))
 
@@ -1343,6 +1344,7 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
             problems = config_errors(new_body["api_callback"], new_body.get("prompt_template"), new_body.get("RAG_collections"),
                                      saved_template=(current.prompt_template or '') if rule_inputs(
                                          current.api_callback, current.prompt_template, current.RAG_collections)[1] == 'rubric_rag' else None)
+            problems += engine_errors(new_body.get("RAG_collections"), rule_inputs(new_body["api_callback"], "", "")[1])
             if problems:
                 raise HTTPException(status_code=400, detail=" ".join(problems))
 

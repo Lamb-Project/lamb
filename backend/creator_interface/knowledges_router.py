@@ -12,7 +12,7 @@ from .list_page import ListPage
 from lamb.logging_config import get_logger
 from .knowledgebase_classes import (
     KnowledgeBaseCreate, KnowledgeBaseUpdate,
-    KnowledgeBaseQuery, KnowledgeBaseListResponse
+    KnowledgeBaseQuery
 )
 from .kb_server_manager import KBServerManager
 
@@ -356,68 +356,6 @@ async def list_owned_knowledge_bases(
     return await owned_page(kb_server_manager, auth.user, limit, offset, search, sort_by, sort_order)
 
 
-@router.get(
-    "/user",
-    response_model=Union[KnowledgeBaseListResponse, KnowledgeBaseServerOfflineResponse],
-    tags=["Knowledge Base Management", "kb-server-connection"],
-    summary="Get User's Owned Knowledge Bases",
-    description="""Get all knowledge bases owned by the authenticated user.
-    Includes auto-registration of missing KBs and lazy cleanup of stale entries.
-    Returns only KBs owned by the user (not shared ones).
-    
-    If the KB server is unavailable, returns a status message instead of throwing an error.
-
-Example Request:
-```bash
-curl -X GET 'http://localhost:8000/creator/knowledgebases/user' \\
--H 'Authorization: Bearer <user_token>'
-```
-
-Example Success Response:
-```json
-{
-  "knowledge_bases": [
-    {
-      "id": "kb_uuid_1",
-      "name": "My KB",
-      "description": "My knowledge base",
-      "is_owner": true,
-      "is_shared": false,
-      "can_modify": true
-    }
-  ]
-}
-```
-
-Example Response (KB Server Offline):
-```json
-{
-  "status": "error",
-  "message": "Knowledge Base server offline",
-  "kb_server_available": false
-}
-```
-    """,
-    dependencies=[Depends(security)],
-    responses={
-        200: {"description": "Knowledge bases retrieved successfully or KB server status"},
-        401: {"model": ErrorResponseDetail, "description": "Authentication failed"},
-        500: {"model": ErrorResponseDetail, "description": "Internal server error or KB server communication failure"},
-        503: {"model": KnowledgeBaseServerOfflineResponse, "description": "Knowledge Base server is offline or not configured"}
-    },
-    openapi_extra={
-        "x-codeSamples": [
-            {
-                "lang": "curl",
-                "source": """
-curl -X GET 'http://localhost:8000/creator/knowledgebases/user' \\
--H 'Authorization: Bearer <user_token>'
-                """,
-                "description": "Example cURL request"
-            }
-        ]
-    }
-)
 async def get_user_knowledge_bases(request: Request):
     """
     Get user's OWNED knowledge bases only.
@@ -452,69 +390,6 @@ async def get_user_knowledge_bases(request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get(
-    "/shared",
-    response_model=Union[KnowledgeBaseListResponse, KnowledgeBaseServerOfflineResponse],
-    tags=["Knowledge Base Management", "kb-server-connection"],
-    summary="Get Organization Shared Knowledge Bases",
-    description="""Get all knowledge bases shared in the user's organization (excluding user's own).
-    Includes lazy cleanup of stale entries.
-    Returns only KBs shared by other users in the organization.
-    
-    If the KB server is unavailable, returns a status message instead of throwing an error.
-
-Example Request:
-```bash
-curl -X GET 'http://localhost:8000/creator/knowledgebases/shared' \\
--H 'Authorization: Bearer <user_token>'
-```
-
-Example Success Response:
-```json
-{
-  "knowledge_bases": [
-    {
-      "id": "kb_uuid_2",
-      "name": "Shared KB",
-      "description": "Shared knowledge base",
-      "is_owner": false,
-      "is_shared": true,
-      "can_modify": false,
-      "shared_by": "John Doe"
-    }
-  ]
-}
-```
-
-Example Response (KB Server Offline):
-```json
-{
-  "status": "error",
-  "message": "Knowledge Base server offline",
-  "kb_server_available": false
-}
-```
-    """,
-    dependencies=[Depends(security)],
-    responses={
-        200: {"description": "Shared knowledge bases retrieved successfully or KB server status"},
-        401: {"model": ErrorResponseDetail, "description": "Authentication failed"},
-        500: {"model": ErrorResponseDetail, "description": "Internal server error or KB server communication failure"},
-        503: {"model": KnowledgeBaseServerOfflineResponse, "description": "Knowledge Base server is offline or not configured"}
-    },
-    openapi_extra={
-        "x-codeSamples": [
-            {
-                "lang": "curl",
-                "source": """
-curl -X GET 'http://localhost:8000/creator/knowledgebases/shared' \\
--H 'Authorization: Bearer <user_token>'
-                """,
-                "description": "Example cURL request"
-            }
-        ]
-    }
-)
 async def get_shared_knowledge_bases(request: Request):
     """
     Get organization shared knowledge bases (excluding user's own).
@@ -551,74 +426,6 @@ async def get_shared_knowledge_bases(request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post(
-    "",
-    response_model=Union[KnowledgeBaseCreateResponse, KnowledgeBaseServerOfflineResponse],
-    tags=["Knowledge Base Management", "kb-server-connection"],
-    summary="Create Knowledge Base",
-    description="""Create a new knowledge base by connecting to the configured KB server.
-    Requires KB server to be available.
-
-Example Request Body:
-```json
-{
-  "name": "New Research KB",
-  "description": "Knowledge base for ongoing research project.",
-  "access_control": "private"
-}
-```
-
-Example Success Response:
-```json
-{
-  "kb_id": "kb_uuid_new",
-  "name": "New Research KB",
-  "status": "success",
-  "message": "Knowledge base created successfully"
-}
-```
-Example Response (KB Server Offline):
-```json
-{
-  "status": "error",
-  "message": "Knowledge Base server offline",
-  "kb_server_available": false
-}
-```
-Example Error Response (KB Server Failure):
-```json
-{
-  "detail": "Failed to create knowledge base on KB server: {'detail': 'Collection name already exists'}"
-}
-```
-    """,
-    dependencies=[Depends(security)],
-    openapi_extra={
-        "requestBody": {
-            "content": {
-                "application/json": {
-                    "schema": KnowledgeBaseCreate.schema()
-                }
-            }
-        },
-        "x-codeSamples": [
-            {
-                "lang": "curl",
-                "source": """
-curl -X POST 'http://localhost:8000/creator/knowledgebases' \\
--H 'Authorization: Bearer <user_token>' \\
--H 'Content-Type: application/json' \\
--d '{
-  "name": "New Research KB",
-  "description": "Knowledge base for ongoing research project.",
-  "access_control": "private"
-}'
-                """,
-                "description": "Example cURL request"
-            }
-        ]
-    }
-)
 async def create_knowledge_base(
     kb_data: KnowledgeBaseCreate,
     request: Request
@@ -676,72 +483,6 @@ async def create_knowledge_base(
         )
 
 
-@router.get(
-    "/kb/{kb_id}",
-    response_model=Union[KnowledgeBaseDetailsResponse, KnowledgeBaseServerOfflineResponse],
-    tags=["Knowledge Base Management", "kb-server-connection"],
-    summary="Get Knowledge Base Details",
-    description="""Get details of a specific knowledge base, including its files, by connecting to the KB server.
-    Requires KB server to be available.
-
-Example Request:
-```bash
-curl -X GET 'http://localhost:8000/creator/knowledgebases/kb/kb_uuid_1' \\
--H 'Authorization: Bearer <user_token>'
-```
-
-Example Success Response:
-```json
-{
-  "id": "kb_uuid_1",
-  "name": "CS101 Readings",
-  "description": "Required readings for the course.",
-  "files": [
-    {
-       "id": "file_abc",
-       "filename": "chapter1.pdf"
-       # ... other file details from KB server ...
-    }
-  ]
-}
-```
-
-Example Response (KB Server Offline):
-```json
-{
-  "status": "error",
-  "message": "Knowledge Base server offline",
-  "kb_server_available": false
-}
-```
-Example Error Response (Not Found):
-```json
-{
-  "detail": "Knowledge base kb_uuid_nonexistent not found on KB server"
-}
-```
-    """,
-    dependencies=[Depends(security)],
-    responses={
-        200: {"description": "Successfully retrieved knowledge base details or KB server status"},
-        401: {"model": ErrorResponseDetail, "description": "Authentication failed"},
-        404: {"model": ErrorResponseDetail, "description": "Knowledge Base not found"},
-        500: {"model": ErrorResponseDetail, "description": "Internal server error or KB server communication failure"},
-        503: {"model": KnowledgeBaseServerOfflineResponse, "description": "Knowledge Base server is offline or not configured"}
-    },
-    openapi_extra={
-        "x-codeSamples": [
-            {
-                "lang": "curl",
-                "source": """
-curl -X GET 'http://localhost:8000/creator/knowledgebases/kb/kb_uuid_1' \\
--H 'Authorization: Bearer <user_token>'
-                """,
-                "description": "Example cURL request"
-            }
-        ]
-    }
-)
 async def get_knowledge_base(kb_id: str, request: Request):
     """
     Get details of a specific knowledge base by connecting to the KB server.
@@ -804,79 +545,6 @@ async def get_knowledge_base(kb_id: str, request: Request):
         )
 
 
-@router.patch(
-    "/kb/{kb_id}",
-    response_model=Union[KnowledgeBaseUpdateResponse, KnowledgeBaseServerOfflineResponse],
-    tags=["Knowledge Base Management", "kb-server-connection"],
-    summary="Update Knowledge Base",
-    description="""Update properties of a knowledge base (name, description, etc.) by connecting to the KB server.
-    Requires KB server to be available.
-
-Example Request Body:
-```json
-{
-  "description": "Updated description for the research project KB.",
-  "access_control": "public"
-}
-```
-
-Example Success Response:
-```json
-{
-  "kb_id": "kb_uuid_new",
-  "status": "success",
-  "message": "Knowledge base updated successfully"
-}
-```
-
-Example Response (KB Server Offline):
-```json
-{
-  "status": "error",
-  "message": "Knowledge Base server offline",
-  "kb_server_available": false
-}
-```
-Example Error Response:
-```json
-{
-  "detail": "Failed to update knowledge base on KB server: {'detail': 'Update error...'}"
-}
-```
-    """,
-    dependencies=[Depends(security)],
-    responses={
-        200: {"description": "Knowledge base updated successfully or KB server status"},
-        401: {"model": ErrorResponseDetail, "description": "Authentication failed"},
-        404: {"model": ErrorResponseDetail, "description": "Knowledge Base not found"},
-        500: {"model": ErrorResponseDetail, "description": "Internal server error or KB server communication failure"},
-        503: {"model": KnowledgeBaseServerOfflineResponse, "description": "Knowledge Base server is offline or not configured"}
-    },
-    openapi_extra={
-        "requestBody": {
-            "content": {
-                "application/json": {
-                    "schema": KnowledgeBaseUpdate.schema()
-                }
-            }
-        },
-        "x-codeSamples": [
-            {
-                "lang": "curl",
-                "source": """
-curl -X PATCH 'http://localhost:8000/creator/knowledgebases/kb/kb_uuid_new' \\
--H 'Authorization: Bearer <user_token>' \\
--H 'Content-Type: application/json' \\
--d '{
-  "description": "Updated description for the research project KB.",
-  "access_control": "public"
-}'
-                """,
-                "description": "Example cURL request"
-            }
-        ]
-    }
-)
 async def update_knowledge_base(
     kb_id: str,
     kb_data: KnowledgeBaseUpdate,
@@ -937,24 +605,6 @@ async def update_knowledge_base(
         )
 
 
-@router.put(
-    "/kb/{kb_id}/share",
-    response_model=KBShareToggleResponse,
-    tags=["Knowledge Base Management"],
-    summary="Toggle KB Sharing",
-    description="""Toggle knowledge base sharing within organization.
-    Only the KB owner can change sharing settings.
-    
-    Example Request:
-```bash
-    curl -X PUT 'http://localhost:9099/creator/knowledgebases/kb/kb_uuid_1/share' \\
-    -H 'Authorization: Bearer <user_token>' \\
-    -H 'Content-Type: application/json' \\
-    -d '{"is_shared": true}'
-```
-    """,
-    dependencies=[Depends(security)]
-)
 async def toggle_kb_sharing(
     kb_id: str,
     share_data: KBShareToggle,
@@ -1037,65 +687,6 @@ async def toggle_kb_sharing(
         raise HTTPException(status_code=500, detail=f"Error toggling sharing: {str(e)}")
 
 
-@router.delete(
-    "/kb/{kb_id}",
-    response_model=Union[KnowledgeBaseDeleteResponse, KnowledgeBaseServerOfflineResponse],
-    tags=["Knowledge Base Management", "kb-server-connection"],
-    summary="Delete Knowledge Base",
-    description="""Delete a knowledge base and its associated data by connecting to the KB server.
-    Requires KB server to be available.
-
-Example Request:
-```bash
-curl -X DELETE 'http://localhost:8000/creator/knowledgebases/kb/kb_uuid_new' \\
--H 'Authorization: Bearer <user_token>'
-```
-
-Example Success Response:
-```json
-{
-  "kb_id": "kb_uuid_new",
-  "status": "success",
-  "message": "Knowledge base deleted successfully"
-}
-```
-
-Example Response (KB Server Offline):
-```json
-{
-  "status": "error",
-  "message": "Knowledge Base server offline",
-  "kb_server_available": false
-}
-```
-Example Error Response (Not Found):
-```json
-{
-  "detail": "Knowledge base kb_uuid_nonexistent not found on KB server"
-}
-```
-    """,
-    dependencies=[Depends(security)],
-    responses={
-        200: {"description": "Knowledge base deleted successfully or KB server status"},
-        401: {"model": ErrorResponseDetail, "description": "Authentication failed"},
-        404: {"model": ErrorResponseDetail, "description": "Knowledge Base not found"},
-        500: {"model": ErrorResponseDetail, "description": "Internal server error or KB server communication failure"},
-        503: {"model": KnowledgeBaseServerOfflineResponse, "description": "Knowledge Base server is offline or not configured"}
-    },
-    openapi_extra={
-        "x-codeSamples": [
-            {
-                "lang": "curl",
-                "source": """
-curl -X DELETE 'http://localhost:8000/creator/knowledgebases/kb/kb_uuid_new' \\
--H 'Authorization: Bearer <user_token>'
-                """,
-                "description": "Example cURL request"
-            }
-        ]
-    }
-)
 async def delete_knowledge_base(kb_id: str, request: Request):
     """
     Delete a knowledge base by connecting to the KB server
@@ -1149,97 +740,6 @@ async def delete_knowledge_base(kb_id: str, request: Request):
         )
 
 
-@router.post(
-    "/kb/{kb_id}/query",
-    response_model=Union[KnowledgeBaseQueryResponse, KnowledgeBaseServerOfflineResponse],
-    tags=["Knowledge Base Management", "kb-server-connection"],
-    summary="Query Knowledge Base",
-    description="""Query a specific knowledge base using the configured KB server.
-    Requires KB server to be available.
-
-Example Request Body:
-```json
-{
-  "query_text": "What were the main findings?",
-  "plugin_name": "simple_query",
-  "plugin_params": {
-    "top_k": 5,
-    "threshold": 0.6
-  }
-}
-```
-
-Example Success Response:
-```json
-{
-  "results": [
-    {
-      "document_id": "doc1",
-      "text": "The main finding was...",
-      "score": 0.85
-    },
-    {
-      "document_id": "doc2",
-      "text": "Further analysis showed...",
-      "score": 0.72
-    }
-  ],
-  "status": "success"
-}
-```
-
-Example Response (KB Server Offline):
-```json
-{
-  "status": "error",
-  "message": "Knowledge Base server offline",
-  "kb_server_available": false
-}
-```
-Example Error Response:
-```json
-{
-  "detail": "Error querying KB server: {'detail': 'Invalid plugin parameters'}"
-}
-```
-    """,
-    dependencies=[Depends(security)],
-    responses={
-        200: {"description": "Query executed successfully or KB server status"},
-        401: {"model": ErrorResponseDetail, "description": "Authentication failed"},
-        404: {"model": ErrorResponseDetail, "description": "Knowledge Base not found"},
-        500: {"model": ErrorResponseDetail, "description": "Internal server error or KB server communication failure"},
-        503: {"model": KnowledgeBaseServerOfflineResponse, "description": "Knowledge Base server is offline or not configured"}
-    },
-    openapi_extra={
-        "requestBody": {
-            "content": {
-                "application/json": {
-                    "schema": KnowledgeBaseQuery.schema()
-                }
-            }
-        },
-        "x-codeSamples": [
-            {
-                "lang": "curl",
-                "source": """
-curl -X POST 'http://localhost:8000/creator/knowledgebases/kb/kb_uuid_1/query' \\
--H 'Authorization: Bearer <user_token>' \\
--H 'Content-Type: application/json' \\
--d '{
-  "query_text": "What were the main findings?",
-  "plugin_name": "simple_query",
-  "plugin_params": {
-    "top_k": 5,
-    "threshold": 0.6
-  }
-}'
-                """,
-                "description": "Example cURL request"
-            }
-        ]
-    }
-)
 async def query_knowledge_base(
     kb_id: str,
     query_data: KnowledgeBaseQuery,

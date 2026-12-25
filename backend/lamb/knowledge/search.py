@@ -33,6 +33,12 @@ class Hit:
     source_url: str | None
     filename: str | None
 
+    def metadata(self) -> dict:
+        """Where the passage is, for a teacher or a citation."""
+        return {name: getattr(self, name) for name in (
+            "title", "filename", "library_id", "item_id", "headings", "first_page", "last_page", "position",
+            "permalink", "source_url")}
+
 
 @dataclass
 class Found:
