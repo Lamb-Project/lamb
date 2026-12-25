@@ -37,7 +37,6 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # Existing _migration_N docstrings supply names stored in schema_version.
 # Preserve their first lines, including punctuation, when editing documentation.
 # tests/test_migration_runner.py checks the recorded names and the numbering.
-# Migration 61 is reserved for the image cleanup in #772.
 LATEST_VERSION = 63
 
 # Numbers another line has applied to real databases; this line must never define them.
@@ -1579,6 +1578,36 @@ class MigrationRunner:
         cursor.execute(f"""CREATE TABLE IF NOT EXISTS {p}rubric_drafts (
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, rubric TEXT, explanation TEXT,
             expires_at INTEGER NOT NULL)""")
+
+    def _migration_61(self, cursor):
+        """Remove retired image generation assistants (#737)."""
+        from lamb.access_keys import DELETED_OWNER
+
+        if not self._column_exists(cursor, "assistants", "api_callback"):
+            return
+        p = self.db.table_prefix
+        retired = cursor.execute(f"""SELECT id FROM {p}assistants
+            WHERE CASE WHEN json_valid(api_callback) THEN json_extract(api_callback, '$.connector') END
+                  = 'banana_img'""").fetchall()
+        for (aid,) in retired:
+            # Withdraw access, including for assistants whose history must survive.
+            # Keep chat_publications so old publication sessions still check the withdrawn link.
+            for table in ("assistant_publish", "assistant_shares", "lti_activity_assistants",
+                          "access_key_assistants", "assistant_chat_grants"):
+                if self._table_exists(cursor, table):
+                    cursor.execute(f"DELETE FROM {p}{table} WHERE assistant_id=?", (aid,))
+
+            # A hard delete would cascade to Creator chats or break the conversation and usage FKs.
+            history = ("lamb_chats", "conversations", "conversation_assistants",
+                       "usage_logs", "assistant_usage_totals", "call_log")
+            if any(self._column_exists(cursor, table, "assistant_id") and
+                   cursor.execute(f"SELECT 1 FROM {p}{table} WHERE assistant_id=? LIMIT 1", (aid,)).fetchone()
+                   for table in history):
+                cursor.execute(f"""UPDATE {p}assistants SET enabled=0, owner=?,
+                    name=CASE WHEN owner=? THEN name ELSE name || '_deleted_image_' || id END
+                    WHERE id=?""", (DELETED_OWNER, DELETED_OWNER, aid))
+            else:
+                cursor.execute(f"DELETE FROM {p}assistants WHERE id=?", (aid,))
 
     def _migration_62(self, cursor):
         """Supply missing student interval and total safety limits (#765)."""
