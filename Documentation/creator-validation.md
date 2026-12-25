@@ -128,21 +128,21 @@ Resolve defaults for the owner, check assistant access and sanitize new names. M
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE assistant/delete_assistant/{assistant_id}` | `path assistant_id integer` | [`delete_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1385)<br>`require_assistant_access` |
-| `GET assistant/capabilities` | No declared inputs | [`get_assistant_capabilities`](../backend/creator_interface/assistant_router.py#L361) |
-| `GET assistant/defaults` | No declared inputs | [`get_assistant_defaults_for_current_user`](../backend/creator_interface/assistant_router.py#L1706) |
-| `GET assistant/export/{assistant_id}` | `path assistant_id integer` | [`export_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1476)<br>`require_assistant_access`, `sanitize_filename` |
-| `GET assistant/get_assistant/{assistant_id}` | `path assistant_id integer` | [`get_assistant_proxy`](../backend/creator_interface/assistant_router.py#L835) |
-| `GET assistant/get_assistants` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`status? published / unpublished or null`<br>`sort_by? name / created_at / updated_at / id = "id"`<br>`sort_order? asc / desc = "desc"`<br>`owner? string length >= 1 length <= 320 or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`page_info? boolean = false` | [`get_assistants_proxy`](../backend/creator_interface/assistant_router.py#L1039) |
-| `GET assistant/{assistant_id}/usage` | `path assistant_id integer` | [`get_assistant_usage`](../backend/creator_interface/assistant_router.py#L985) |
-| `PATCH assistant/{assistant_id}/enabled` | `path assistant_id integer`<br>`enabled? boolean or null`<br>Optional JSON `AvailabilityChange or null` | [`change_availability`](../backend/creator_interface/assistant_router.py#L335)<br>`require_assistant_access` |
-| `POST assistant/create_assistant` | JSON with name. Optional description, system_prompt or instructions, prompt_template, metadata or api_callback, RAG_Top_k and RAG_collections. Metadata accepts an object or JSON text.<br>Fall back to the organization model for omitted settings. Check the source, template and file binding before saving. | [`create_assistant_directly`](../backend/creator_interface/assistant_router.py#L616)<br>`assistant_input`, `check_notepads`, `config_errors`, `invalid`, `resolve_for_user`, `sanitize_assistant_name_with_prefix`, `validate_file_binding` |
-| `POST assistant/generate_assistant_description` | JSON assistant description request. The generator uses name, instructions and prompt_template. | [`generate_assistant_description`](../backend/creator_interface/assistant_router.py#L1146)<br>`read_object` |
-| `POST assistant/prompt-filters/preview` | JSON `object`<br>Fields include system_prompt, metadata and validate_only. Check the filter definition against the supplied text. | [`preview_prompt_filters`](../backend/creator_interface/assistant_router.py#L169)<br>`validated_items` |
-| `POST assistant/upload_files` | Retired. Returns HTTP 410 and directs clients to KB ingestion. | [`upload_files`](../backend/creator_interface/assistant_router.py#L1471) |
-| `PUT assistant/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults, directly or under assistant_defaults. Text settings and rag_placeholders are checked. | [`update_organization_assistant_defaults`](../backend/creator_interface/assistant_router.py#L1735)<br>`read_defaults`, `require_defaults_admin` |
-| `PUT assistant/publish/{assistant_id}` | `path assistant_id integer`<br>JSON `PublishRequest` | [`publish_assistant`](../backend/creator_interface/assistant_router.py#L1572)<br>`require_assistant_access` |
-| `PUT assistant/update_assistant/{assistant_id}` | `path assistant_id integer`<br>Partial assistant JSON. Omitted fields survive. Complete plugin metadata replaces the prior configuration. A partial object merges with it.<br>Validate changed retrieval settings against the owner's accessible data. Do not force reconfiguration for a description-only edit. | [`update_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1201)<br>`assistant_input`, `check_notepads`, `config_errors`, `require_assistant_access`, `resolve_for_user`, `validate_file_binding`, `validate_update_plugin_metadata` |
+| `DELETE assistant/delete_assistant/{assistant_id}` | `path assistant_id integer` | [`delete_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1397)<br>`require_assistant_access` |
+| `GET assistant/capabilities` | No declared inputs | [`get_assistant_capabilities`](../backend/creator_interface/assistant_router.py#L362) |
+| `GET assistant/defaults` | No declared inputs | [`get_assistant_defaults_for_current_user`](../backend/creator_interface/assistant_router.py#L1719) |
+| `GET assistant/export/{assistant_id}` | `path assistant_id integer` | [`export_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1488)<br>`require_assistant_access`, `sanitize_filename` |
+| `GET assistant/get_assistant/{assistant_id}` | `path assistant_id integer` | [`get_assistant_proxy`](../backend/creator_interface/assistant_router.py#L843) |
+| `GET assistant/get_assistants` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`status? published / unpublished or null`<br>`sort_by? name / created_at / updated_at / id = "id"`<br>`sort_order? asc / desc = "desc"`<br>`owner? string length >= 1 length <= 320 or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`page_info? boolean = false` | [`get_assistants_proxy`](../backend/creator_interface/assistant_router.py#L1048) |
+| `GET assistant/{assistant_id}/usage` | `path assistant_id integer` | [`get_assistant_usage`](../backend/creator_interface/assistant_router.py#L994) |
+| `PATCH assistant/{assistant_id}/enabled` | `path assistant_id integer`<br>`enabled? boolean or null`<br>Optional JSON `AvailabilityChange or null` | [`change_availability`](../backend/creator_interface/assistant_router.py#L336)<br>`require_assistant_access` |
+| `POST assistant/create_assistant` | JSON with name. Optional description, system_prompt or instructions, prompt_template, metadata or api_callback, RAG_Top_k and RAG_collections. Metadata accepts an object or JSON text.<br>Fall back to the organization model for omitted settings. Check the source, template and file binding before saving. | [`create_assistant_directly`](../backend/creator_interface/assistant_router.py#L624)<br>`assistant_input`, `check_notepads`, `config_errors`, `invalid`, `resolve_for_user`, `sanitize_assistant_name_with_prefix`, `validate_file_binding` |
+| `POST assistant/generate_assistant_description` | JSON assistant description request. The generator uses name, instructions and prompt_template. | [`generate_assistant_description`](../backend/creator_interface/assistant_router.py#L1155)<br>`read_object` |
+| `POST assistant/prompt-filters/preview` | JSON `object`<br>Fields include system_prompt, metadata and validate_only. Check the filter definition against the supplied text. | [`preview_prompt_filters`](../backend/creator_interface/assistant_router.py#L170)<br>`validated_items` |
+| `POST assistant/upload_files` | Retired. Returns HTTP 410 and directs clients to KB ingestion. | [`upload_files`](../backend/creator_interface/assistant_router.py#L1483) |
+| `PUT assistant/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults, directly or under assistant_defaults. Text settings and rag_placeholders are checked. | [`update_organization_assistant_defaults`](../backend/creator_interface/assistant_router.py#L1748)<br>`read_defaults`, `require_defaults_admin` |
+| `PUT assistant/publish/{assistant_id}` | `path assistant_id integer`<br>JSON `PublishRequest` | [`publish_assistant`](../backend/creator_interface/assistant_router.py#L1584)<br>`require_assistant_access` |
+| `PUT assistant/update_assistant/{assistant_id}` | `path assistant_id integer`<br>Partial assistant JSON. Omitted fields survive. Complete plugin metadata replaces the prior configuration. A partial object merges with it.<br>Validate changed retrieval settings against the owner's accessible data. Do not force reconfiguration for a description-only edit. | [`update_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1210)<br>`assistant_input`, `check_notepads`, `config_errors`, `require_assistant_access`, `resolve_for_user`, `validate_file_binding`, `validate_update_plugin_metadata` |
 
 ## Creator API keys
 
@@ -236,8 +236,8 @@ Resolve the account from the verified sign-in. Check the target against the LTI 
 | --- | --- | --- |
 | `GET me` | No declared inputs | [`get_current_profile`](../backend/creator_interface/accounts/auth.py#L89) |
 | `POST login` | Form `email string`, `password string` | [`login`](../backend/creator_interface/accounts/auth.py#L16)<br>`verify_user` |
-| `POST lti/switch-organization` | JSON creator_user_id. Select a positive ID from the same signed LMS identity. | [`switch_lti_organization`](../backend/creator_interface/accounts/auth.py#L134)<br>`positive_id`, `read_object` |
-| `POST signup` | Form `email string`, `name string`, `password string`, `secret_key string` | [`signup`](../backend/creator_interface/accounts/auth.py#L149) |
+| `POST lti/switch-organization` | JSON creator_user_id. Select a positive ID from the same signed LMS identity. | [`switch_lti_organization`](../backend/creator_interface/accounts/auth.py#L133)<br>`positive_id`, `read_object` |
+| `POST signup` | Form `email string`, `name string`, `password string`, `secret_key string` | [`signup`](../backend/creator_interface/accounts/auth.py#L148) |
 
 ## Creator test chat
 
@@ -469,25 +469,25 @@ Check library access, allowed import types and the item-to-library association. 
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`delete_item`](../backend/creator_interface/library_router.py#L579)<br>`require_library_access` |
-| `DELETE libraries/{library_id}` | `path library_id string` | [`delete_library`](../backend/creator_interface/library_router.py#L328)<br>`require_library_access` |
-| `GET libraries/cleanup/{receipt}` | `path receipt integer <= 9223372036854775807 > 0` | [`cleanup_status`](../backend/creator_interface/library_router.py#L307) |
-| `GET libraries/plugins` | No declared inputs | [`list_plugins`](../backend/creator_interface/library_router.py#L112) |
-| `GET libraries/{library_id}/export` | `path library_id string` | [`export_library`](../backend/creator_interface/library_router.py#L625)<br>`require_library_access` |
-| `GET libraries/{library_id}/import-config` | `path library_id string` | [`get_import_config`](../backend/creator_interface/library_router.py#L597)<br>`require_library_access` |
-| `GET libraries/{library_id}/items/{item_id}/status` | `path library_id string`<br>`path item_id string` | [`get_item_status`](../backend/creator_interface/library_router.py#L561)<br>`require_library_access` |
-| `GET libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`get_item`](../backend/creator_interface/library_router.py#L543)<br>`require_library_access` |
-| `GET libraries/{library_id}/items` | `path library_id string`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 = 0`<br>`status? string or null` | [`list_items`](../backend/creator_interface/library_router.py#L527)<br>`require_library_access` |
-| `GET libraries/{library_id}` | `path library_id string` | [`get_library`](../backend/creator_interface/library_router.py#L208)<br>`require_library_access` |
-| `GET libraries` | No declared inputs | [`list_libraries`](../backend/creator_interface/library_router.py#L196) |
-| `POST libraries/import` | Multipart `file string binary` | [`import_library`](../backend/creator_interface/library_router.py#L120) |
-| `POST libraries/{library_id}/import-url` | `path library_id string`<br>JSON `URLImportRequest` | [`import_url`](../backend/creator_interface/library_router.py#L434)<br>`require_library_access` |
-| `POST libraries/{library_id}/import-youtube` | `path library_id string`<br>JSON `YouTubeImportRequest` | [`import_youtube`](../backend/creator_interface/library_router.py#L478)<br>`require_library_access` |
-| `POST libraries/{library_id}/upload` | `path library_id string`<br>Multipart `file string binary`, `plugin_name? string`, `title? string` | [`upload_file`](../backend/creator_interface/library_router.py#L380)<br>`require_library_access` |
-| `POST libraries` | JSON `LibraryCreate` | [`create_library`](../backend/creator_interface/library_router.py#L150) |
-| `PUT libraries/{library_id}/import-config` | `path library_id string`<br>JSON `object`<br>Plugin-dependent settings. Validate access locally and let the library service validate plugin-specific values. | [`update_import_config`](../backend/creator_interface/library_router.py#L607)<br>`require_library_access` |
-| `PUT libraries/{library_id}/share` | `path library_id string`<br>JSON `LibraryShareToggle` | [`toggle_sharing`](../backend/creator_interface/library_router.py#L360)<br>`require_library_access` |
-| `PUT libraries/{library_id}` | `path library_id string`<br>JSON `LibraryUpdate` | [`update_library`](../backend/creator_interface/library_router.py#L237)<br>`require_library_access` |
+| `DELETE libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`delete_item`](../backend/creator_interface/library_router.py#L547)<br>`require_library_access` |
+| `DELETE libraries/{library_id}` | `path library_id string` | [`delete_library`](../backend/creator_interface/library_router.py#L307)<br>`require_library_access` |
+| `GET libraries/cleanup/{receipt}` | `path receipt integer <= 9223372036854775807 > 0` | [`cleanup_status`](../backend/creator_interface/library_router.py#L289) |
+| `GET libraries/plugins` | No declared inputs | [`list_plugins`](../backend/creator_interface/library_router.py#L101) |
+| `GET libraries/{library_id}/export` | `path library_id string` | [`export_library`](../backend/creator_interface/library_router.py#L593)<br>`require_library_access` |
+| `GET libraries/{library_id}/import-config` | `path library_id string` | [`get_import_config`](../backend/creator_interface/library_router.py#L565)<br>`require_library_access` |
+| `GET libraries/{library_id}/items/{item_id}/status` | `path library_id string`<br>`path item_id string` | [`get_item_status`](../backend/creator_interface/library_router.py#L529)<br>`require_library_access` |
+| `GET libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`get_item`](../backend/creator_interface/library_router.py#L511)<br>`require_library_access` |
+| `GET libraries/{library_id}/items` | `path library_id string`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 = 0`<br>`status? string or null` | [`list_items`](../backend/creator_interface/library_router.py#L495)<br>`require_library_access` |
+| `GET libraries/{library_id}` | `path library_id string` | [`get_library`](../backend/creator_interface/library_router.py#L195)<br>`require_library_access` |
+| `GET libraries` | No declared inputs | [`list_libraries`](../backend/creator_interface/library_router.py#L183) |
+| `POST libraries/import` | Multipart `file string binary` | [`import_library`](../backend/creator_interface/library_router.py#L109) |
+| `POST libraries/{library_id}/import-url` | `path library_id string`<br>JSON `URLImportRequest` | [`import_url`](../backend/creator_interface/library_router.py#L406)<br>`require_library_access` |
+| `POST libraries/{library_id}/import-youtube` | `path library_id string`<br>JSON `YouTubeImportRequest` | [`import_youtube`](../backend/creator_interface/library_router.py#L448)<br>`require_library_access` |
+| `POST libraries/{library_id}/upload` | `path library_id string`<br>Multipart `file string binary`, `plugin_name? string`, `title? string` | [`upload_file`](../backend/creator_interface/library_router.py#L354)<br>`require_library_access` |
+| `POST libraries` | JSON `LibraryCreate` | [`create_library`](../backend/creator_interface/library_router.py#L137) |
+| `PUT libraries/{library_id}/import-config` | `path library_id string`<br>JSON `object`<br>Plugin-dependent settings. Validate access locally and let the library service validate plugin-specific values. | [`update_import_config`](../backend/creator_interface/library_router.py#L575)<br>`require_library_access` |
+| `PUT libraries/{library_id}/share` | `path library_id string`<br>JSON `LibraryShareToggle` | [`toggle_sharing`](../backend/creator_interface/library_router.py#L334)<br>`require_library_access` |
+| `PUT libraries/{library_id}` | `path library_id string`<br>JSON `LibraryUpdate` | [`update_library`](../backend/creator_interface/library_router.py#L219)<br>`require_library_access` |
 
 ## Model selection and providers
 
@@ -498,7 +498,7 @@ Resolve the destination school and verify the administrator. Distinguish an omit
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
 | `GET admin/org-admin/settings/api` | `org? string or null` | [`get_api_settings`](../backend/creator_interface/organizations/settings_api.py#L13)<br>`check_organization_api_status`, `verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/api` | `org? string or null`<br>JSON `OrgAdminApiSettings` | [`update_api_settings`](../backend/creator_interface/organizations/settings_api.py#L190)<br>`verify_organization_admin_access` |
+| `PUT admin/org-admin/settings/api` | `org? string or null`<br>JSON `OrgAdminApiSettings` | [`update_api_settings`](../backend/creator_interface/organizations/settings_api.py#L189)<br>`verify_organization_admin_access` |
 
 ## Moodle
 

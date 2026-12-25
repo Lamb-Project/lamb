@@ -233,7 +233,7 @@ def isolated_report(*, links=True):
             "HOME": tmp,
         }
         for var in ("LAMB_BEARER_TOKEN", "LAMB_JWT_SECRET", "SIGNUP_SECRET_KEY", "LAMB_ADMIN_PASSWORD",
-                    "LAMB_KB_SERVER_TOKEN", "LAMB_LIBRARY_TOKEN", "OPENAI_API_KEY"):
+                    "LAMB_KB_SERVER_TOKEN", "OPENAI_API_KEY"):
             env[var] = secrets.token_hex(32)
         with (patch.dict(os.environ, env, clear=True), patch("dotenv.load_dotenv", return_value=False),
               contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):

@@ -76,8 +76,7 @@ LAMB_FRONTEND_BASE_URL = os.getenv('LAMB_FRONTEND_BASE_URL', '/creator')
 # None follows Creator's prefix. An explicit empty string selects the browser's origin.
 LAMB_FRONTEND_LAMB_SERVER = os.getenv('LAMB_FRONTEND_LAMB_SERVER')
 LAMB_ENABLE_DEBUG = _env_bool('LAMB_ENABLE_DEBUG', False)
-# Feature flag for the Library Manager microservice.
-# Disabled by default since 0.9 (no 0.7+ feature uses it; production runs it off);
+# Feature flag for Libraries, which run inside LAMB. Disabled by default since 0.9.
 # set LAMB_LIBRARY_SERVER_ENABLE=ENABLE to turn on.
 LAMB_ENABLE_LIBRARIES = os.getenv(
     "LAMB_LIBRARY_SERVER_ENABLE", "DISABLE").upper().strip() != "DISABLE"
@@ -116,7 +115,7 @@ if LAMB_ENVIRONMENT == "production":
             "Production requires a strong LAMB_JWT_SECRET. Generate one with openssl rand -hex 32."
         )
     for name in ("WEBUI_SECRET_KEY", "WEBUI_JWT_SECRET_KEY", "LAMB_KB_SERVER_TOKEN",
-                 "LAMB_API_KEY", "LAMB_LIBRARY_TOKEN", "SIGNUP_SECRET_KEY", "LTI_SECRET",
+                 "LAMB_API_KEY", "SIGNUP_SECRET_KEY", "LTI_SECRET",
                  "LTI_GLOBAL_SECRET"):
         if LAMB_JWT_SECRET == os.getenv(name):
             raise ValueError(f"LAMB_JWT_SECRET must differ from {name}")
@@ -132,7 +131,6 @@ if LAMB_ENVIRONMENT == "production":
         ("LTI_SECRET", os.getenv("LTI_SECRET")),
         ("LTI_GLOBAL_SECRET", os.getenv("LTI_GLOBAL_SECRET")),
         ("LAMB_KB_SERVER_TOKEN", os.getenv("LAMB_KB_SERVER_TOKEN")),
-        ("LAMB_LIBRARY_TOKEN", os.getenv("LAMB_LIBRARY_TOKEN")),
     ):
         if value and value.strip().lower() in PUBLIC_EXAMPLE_SECRETS:
             raise ValueError(

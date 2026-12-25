@@ -2182,7 +2182,7 @@
     "blocked": "The organization has disabled all import plugins.",
     "invalid": "Imports are blocked. Check the allowed_import_plugins setting.",
     "empty": "No enabled plugins are available to this organization.",
-    "unavailable": "Could not check the plugins. Check the Library Manager connection and try again.",
+    "unavailable": "Could not check the plugins. Try again in a moment.",
     "denied": "Your organization has disabled {plugin}. Ask an administrator to check the Library import settings."
   },
   "legatusPanel": {

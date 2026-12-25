@@ -64,12 +64,12 @@ class Client:
         raise self.error
 
 
-def test_library_detail_is_503_when_the_library_manager_is_down_and_null_count_otherwise(monkeypatch, tmp_path):
+def test_library_detail_is_503_when_the_storage_is_down_and_null_count_otherwise(monkeypatch, tmp_path):
     db = manager(tmp_path / 'e.db')
     db.create_library('a', 'Readings', 1, 7)
     db.get_library = lambda lid: {'id': lid, 'owner_user_id': 1}
     monkeypatch.setattr(library_router, '_db', db)
-    monkeypatch.setattr(library_router, '_client', Client(HTTPException(status_code=503, detail='Unable to connect to Library Manager')))
+    monkeypatch.setattr(library_router, '_client', Client(HTTPException(status_code=503, detail='The Library storage is not available.')))
     with pytest.raises(HTTPException) as e:
         asyncio.run(library_router.get_library('a', Auth()))
     assert e.value.status_code == 503 and e.value.headers == {'Retry-After': '30'}

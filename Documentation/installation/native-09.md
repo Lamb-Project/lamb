@@ -61,7 +61,7 @@ bash scripts/deploy-native.sh --production --existing -p campus \
 
 The `--existing` check requires the previous LAMB container to exist, including a stopped container. It guards against a mistaken project name. If the project was taken down and only volumes remain, stop and confirm all five volume names and the restore plan. The normal deployment command also detects existing volumes.
 
-The deploy script builds the images before interrupting the school. It checks the configured and installed storage paths, then stops the application, KB and Library services. A temporary offline container reads the five stores through read-only volume mounts. It checks the main SQLite copy, verifies file checksums and prints the host directory. The default parent is `~/.local/state/lamb/backups`. Preserve the printed copy even after verification succeeds.
+The deploy script builds the images before interrupting the school. It checks the configured and installed storage paths, then stops the application and KB services. When upgrading from a release with a separate `library-manager` container, it stops that container too. LAMB takes over its volume and the old container stays stopped. A temporary offline container reads the five stores through read-only volume mounts. It checks the main SQLite copy, verifies file checksums and prints the host directory. The default parent is `~/.local/state/lamb/backups`. Preserve the printed copy even after verification succeeds.
 
 | Snapshot directory | Contents |
 |---|---|
@@ -69,7 +69,7 @@ The deploy script builds the images before interrupting the school. It checks th
 | `lamb-static` | LAMB static files |
 | `kb-data` | KB server data |
 | `kb-static` | KB static files |
-| `library-manager-data` | Library service data |
+| `library-manager-data` | Library database and imported documents, used by LAMB at `/data/library` |
 
 A bind mount, a volume subdirectory, an extra nested mount, a changed data location or a partial set of volumes requires a separate offline backup and rehearsal. Include separately hosted storage. For a custom deployment, use its own deployment procedure. Calling Compose directly skips the deployment script’s backup.
 

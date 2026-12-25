@@ -66,9 +66,11 @@ class Installation(unittest.TestCase):
         self.assertEqual(services["lamb"]["ports"][0]["published"], "7099")
         self.assertEqual(services["lamb"]["ports"][0]["host_ip"], "127.0.0.1")
         self.assertEqual(env["LAMB_KB_SERVER_TOKEN"], services["kb"]["environment"]["LAMB_API_KEY"])
-        self.assertEqual(env["LAMB_LIBRARY_TOKEN"], services["library-manager"]["environment"]["LAMB_API_TOKEN"])
+        self.assertNotIn("library-manager", services)
+        self.assertEqual([v["target"] for v in services["lamb"]["volumes"] if v["source"] == "library-manager-data"],
+                         [env["LAMB_LIBRARY_PATH"]])
         self.assertEqual(len(base64.urlsafe_b64decode(env["LAMB_MOODLE_ENCRYPTION_KEY"])), 32)
-        keys = ["LAMB_ADMIN_PASSWORD", "LAMB_JWT_SECRET", "LAMB_BEARER_TOKEN", "LAMB_LIBRARY_TOKEN",
+        keys = ["LAMB_ADMIN_PASSWORD", "LAMB_JWT_SECRET", "LAMB_BEARER_TOKEN",
                 "SIGNUP_SECRET_KEY", "LAMB_KB_SERVER_TOKEN", "LAMB_MOODLE_ENCRYPTION_KEY"]
         self.assertEqual(len(set(env[k] for k in keys)), len(keys))
         self.assertTrue(all(env[k] and env[k] not in first.stdout + first.stderr for k in keys))
@@ -181,8 +183,10 @@ class RecoveryCopy(unittest.TestCase):
         self.school = backup.layout(self.config)
         self.names = list(self.school.volumes.values())
 
-    def discover(self, names, containers=False):
+    def discover(self, names, containers=False, before_the_move=False, library_volume="custom-library-manager-data"):
         def read(*cmd):
+            if any("service=library-manager" in part for part in cmd):
+                return "library-manager" if before_the_move else ""
             if "config" in cmd:
                 return json.dumps(self.config)
             if "volume" in cmd:
@@ -190,8 +194,11 @@ class RecoveryCopy(unittest.TestCase):
             if "{{json .Config.Env}}" in cmd:
                 return "[]"
             if "inspect" in cmd:
+                if cmd[-1] == "library-manager":
+                    return json.dumps([{"Destination": "/app/data", "Type": "volume", "Name": library_volume}])
                 return json.dumps([{"Destination": target, "Type": "volume", "Name": "custom-" + label}
-                                   for target, label in backup.STORES[cmd[-1]].items()])
+                                   for target, label in backup.STORES[cmd[-1]].items()
+                                   if not (before_the_move and target == "/data/library")])
             return cmd[-1] if containers else ""
         with patch.object(backup, "read", side_effect=read):
             return backup.existing_school(self.command)
@@ -205,6 +212,32 @@ class RecoveryCopy(unittest.TestCase):
         self.config["volumes"]["store-lamb"]["name"] = "other-project"
         with self.assertRaisesRegex(ValueError, "mounts differ"):
             self.discover(self.names + ["other-project"], containers=True)
+
+    def test_a_school_with_the_separate_library_service_is_recognised(self):
+        self.assertEqual(self.discover(self.names, containers=True, before_the_move=True), self.school)
+        with self.assertRaisesRegex(ValueError, "mounts differ"):
+            self.discover(self.names, containers=True, before_the_move=True, library_volume="another-school")
+
+    def test_the_separate_library_service_stops_for_the_copy_and_returns_only_after_a_failure(self):
+        for failed in (False, True):
+            with self.subTest(failed=failed), tempfile.TemporaryDirectory() as root, \
+                    patch.object(backup, "read", side_effect=["old-lamb\nold-kb", "old-library"] + [""] * 5), \
+                    patch.object(backup, "run") as run:
+                def simulate(*args):
+                    if args[:2] == ("docker", "run"):
+                        if failed:
+                            raise subprocess.CalledProcessError(1, ["backup"])
+                        work, = Path(root).iterdir()
+                        (work / "snapshot").mkdir()
+                run.side_effect = simulate
+                if failed:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        backup.preserve(self.command, self.school, Path(root))
+                    self.assertEqual(run.call_args.args, ("docker", "start", "old-lamb", "old-kb", "old-library"))
+                else:
+                    backup.preserve(self.command, self.school, Path(root))
+                    self.assertNotIn("start", [part for call in run.call_args_list for part in call.args])
+                self.assertEqual(run.call_args_list[1].args, ("docker", "stop", "old-library"))
 
     def test_check_the_configuration_even_with_no_running_school(self):
         for prefix in ("", "T_", "school2_"):
@@ -225,7 +258,7 @@ class RecoveryCopy(unittest.TestCase):
 
     def test_only_stopped_stores_are_copied_with_a_private_offline_container(self):
         with tempfile.TemporaryDirectory() as root, patch.object(backup, "read", side_effect=[
-                "old-lamb\nold-kb", "", "", "", "", ""]), patch.object(backup, "run") as run:
+                "old-lamb\nold-kb", "", "", "", "", "", ""]), patch.object(backup, "run") as run:
             def simulate(*args):
                 if args[:2] == ("docker", "run"):
                     work, = Path(root).iterdir()
@@ -245,7 +278,7 @@ class RecoveryCopy(unittest.TestCase):
     def test_copy_failure_or_a_second_writer_resumes_only_the_previous_containers(self):
         for external in (True, False):
             with self.subTest(external=external), tempfile.TemporaryDirectory() as root, \
-                    patch.object(backup, "read", side_effect=["old-lamb\nold-kb"] + ["other" if external else ""] * 5), \
+                    patch.object(backup, "read", side_effect=["old-lamb\nold-kb", ""] + ["other" if external else ""] * 5), \
                     patch.object(backup, "run") as run:
                 if not external:
                     run.side_effect = [None, subprocess.CalledProcessError(1, ["backup"]), None]
@@ -256,14 +289,14 @@ class RecoveryCopy(unittest.TestCase):
 
     def test_an_extra_mount_or_changed_storage_root_cannot_be_ignored(self):
         for service, path in (("lamb", "/data/lamb/uploads"), ("kb", "/app/backend/data/collections"),
-                              ("library-manager", "/app/data/courses")):
+                              ("lamb", "/data/library/courses")):
             config = json.loads(json.dumps(self.config))
             config["services"][service]["volumes"].append(
                 {"type": "volume", "target": path, "source": "store-lamb"})
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, "nested"):
                 backup.layout(config)
         for service, variable in (("lamb", "LAMB_DB_PATH"), ("kb", "KB_CONFIG_PATH"),
-                                  ("library-manager", "DATA_DIR")):
+                                  ("lamb", "LAMB_LIBRARY_PATH")):
             config = json.loads(json.dumps(self.config))
             config["services"][service]["environment"] = {variable: "/outside"}
             with self.subTest(service=service), self.assertRaisesRegex(ValueError, variable):
@@ -274,14 +307,14 @@ class RecoveryCopy(unittest.TestCase):
 
     def test_missing_local_backup_reopens_old_school(self):
         with tempfile.TemporaryDirectory() as root, patch.object(backup, "read", side_effect=[
-                "old-lamb", "", "", "", "", ""]), patch.object(backup, "run") as run:
+                "old-lamb", "", "", "", "", "", ""]), patch.object(backup, "run") as run:
             with self.assertRaisesRegex(ValueError, "backup directory"):
                 backup.preserve(self.command, self.school, Path(root))
             self.assertEqual(run.call_args.args, ("docker", "start", "old-lamb"))
 
     def test_restart_failure_includes_the_copy_failure_and_lists_containers(self):
         with tempfile.TemporaryDirectory() as root, patch.object(backup, "read", side_effect=[
-                "old-lamb\nold-library", "", "", "", "", ""]), patch.object(backup, "run") as run:
+                "old-lamb", "old-library", "", "", "", "", ""]), patch.object(backup, "run") as run:
             run.side_effect = [None, OSError("no space"), subprocess.CalledProcessError(1, ["start"])]
             with self.assertRaisesRegex(ValueError, "old-lamb old-library") as failed:
                 backup.preserve(self.command, self.school, Path(root))
@@ -322,7 +355,7 @@ class Verification(unittest.TestCase):
             return revision
 
         with patch.object(stack, "output", side_effect=output):
-            self.assertEqual(len(stack.inspect_services(command, revision)), 3)
+            self.assertEqual(len(stack.inspect_services(command, revision)), 2)
             with self.assertRaisesRegex(ValueError, "revision"):
                 stack.inspect_services(command, "a" * 40)
 

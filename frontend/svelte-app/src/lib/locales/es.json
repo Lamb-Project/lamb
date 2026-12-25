@@ -2182,7 +2182,7 @@
     "blocked": "La organización ha desactivado todos los complementos de importación.",
     "invalid": "Las importaciones están bloqueadas. Revisa la configuración de allowed_import_plugins.",
     "empty": "No hay complementos habilitados disponibles para esta organización.",
-    "unavailable": "No se han podido consultar los complementos. Comprueba la conexión con Library Manager y vuelve a intentarlo.",
+    "unavailable": "No se han podido consultar los complementos. Vuelve a intentarlo dentro de un momento.",
     "denied": "Tu organización ha desactivado {plugin}. Pide a un administrador que revise los ajustes de importación de bibliotecas."
   },
   "legatusPanel": {

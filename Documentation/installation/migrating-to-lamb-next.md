@@ -45,8 +45,8 @@ change model settings already stored in organisations.
 
 The base Compose file pins `LAMB_DB_PATH=/data/lamb` and `OWI_PATH=/data/openwebui`.
 The development overlay inherits these settings, keeping source bind mounts/hot reload
-while persistent data stays on volumes. Open WebUI `DATA_DIR`, Library Manager
-`DATA_DIR` and KB configuration are pinned to their mounted stores. KB database and
+while persistent data stays on volumes. Open WebUI `DATA_DIR`,
+`LAMB_LIBRARY_PATH` and KB configuration are pinned to their mounted stores. KB database and
 static paths are derived from its backend directory; nested named volumes cover them.
 If your old LAMB tables have no `LAMB_` prefix, explicitly set `LAMB_DB_PREFIX=` in `.env`.
 
@@ -62,20 +62,16 @@ helper first if needed: `docker pull python:3.12-slim`. It runs without network 
 SQLite verification uses disposable copies under the helper's `/tmp` tmpfs, so provide
 enough Docker memory for the largest database and its sidecars.
 
-Pull the intended Library Manager image and inspect its user with
-`docker run --rm --entrypoint id ghcr.io/lamb-project/lamb-library-manager:latest`.
-Use the reported numeric UID:GID for `--library-owner` below; do not assume host user
-IDs match container IDs. Prefer your approved release image digest over `latest`.
-The script assigns that ownership to Library Manager's destination; other services
-use their base images' root user. Custom non-root images require an ownership review.
+The script assigns the copied files to the root user, which the LAMB and KB images use.
+LAMB now runs the Library itself. Pass `--library-owner UID:GID` only for a custom image
+that runs as another user.
 
-From the new checkout (replace LIBRARY_UID:LIBRARY_GID with those numbers):
+From the new checkout:
 
 ```bash
 python3 scripts/migrate_06_to_07.py \
   --source-root /absolute/path/to/old-lamb \
   --legacy-project OLD_PROJECT \
-  --library-owner LIBRARY_UID:LIBRARY_GID \
   --project-name lamb-next \
   --manifest /absolute/private/backup/migration-0.7.json
 ```
