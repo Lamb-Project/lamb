@@ -7,6 +7,7 @@
     import { deleteOldFile, getOldKnowledgeBase } from '$lib/services/knowledgeDocuments';
     import { knowledgeBaseFileUrl } from '$lib/services/knowledgeBaseFileUrl';
     import AskKnowledge from './AskKnowledge.svelte';
+    import MoveFromOld from './MoveFromOld.svelte';
 
     /** @type {{ kbId: string, tab?: string }} */
     let { kbId, tab = 'files' } = $props();
@@ -87,6 +88,7 @@
                 {/each}
             </ul>
         </section>
+        {#if mine && base.files.length}<MoveFromOld kind="kb" id={kbId} />{/if}
         <AskKnowledge {kbId} />
     </div>
 {/if}

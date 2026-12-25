@@ -37,7 +37,7 @@ logger = get_logger(__name__, component="MIGRATIONS")
 # Existing _migration_N docstrings supply names stored in schema_version.
 # Preserve their first lines, including punctuation, when editing documentation.
 # tests/test_migration_runner.py checks the recorded names and the numbering.
-LATEST_VERSION = 64
+LATEST_VERSION = 65
 
 # Numbers another line has applied to real databases; this line must never define them.
 RESERVED_ON_OTHER_LINES = {
@@ -1634,3 +1634,8 @@ class MigrationRunner:
         if self._table_exists(cursor, 'kb_registry') and not self._column_exists(cursor, 'kb_registry', 'engine'):
             cursor.execute(f"ALTER TABLE {self.db.table_prefix}kb_registry "
                            "ADD COLUMN engine TEXT NOT NULL DEFAULT 'kb_server'")
+
+    def _migration_65(self, cursor):
+        """Remember which new Knowledge Base replaces an old source (#665)."""
+        from lamb.legacy_moves import migrate
+        migrate(cursor, self.db.table_prefix)

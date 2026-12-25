@@ -16,6 +16,7 @@ class Server:
 
     def __init__(self):
         self.bases, self.files, self.asked, self.fail = {}, {}, [], None
+        self.public, self.texts = {}, {}
 
     def add(self, owner, **more):
         number = 10_000_000 + uuid4().int % 1_000_000_000
@@ -34,6 +35,12 @@ class Server:
             raise self.fail
         if self.fail:
             return httpx.Response(self.fail, json={"detail": SECRET})
+        if request.url.path.startswith("/static/"):
+            content = self.public.get(request.url.path[len("/static/"):])
+            return httpx.Response(200, content=content) if content else httpx.Response(404)
+        if request.url.path.startswith("/files/"):
+            text = self.texts.get(int(request.url.path.split("/")[2]))
+            return httpx.Response(200, json={"content": text}) if text else httpx.Response(404)
         parts = request.url.path.strip("/").split("/")[1:]
         if not parts:
             query = request.url.params

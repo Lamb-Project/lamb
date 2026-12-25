@@ -48,6 +48,7 @@ from .assistant_router import router as assistant_router
 from .api_keys_router import router as api_keys_router
 from .takeover_router import router as takeover_router
 from .knowledge_router import router as knowledge_router
+from .legacy_move_router import router as legacy_move_router
 from creator_interface.request_data import (
     bulk_user_ids as bulk_user_ids,
     positive_id as positive_id,
@@ -242,6 +243,7 @@ router.include_router(takeover_router)
 
 # Knowledge Bases
 router.include_router(knowledge_router, prefix="/knowledgebases")
+router.include_router(legacy_move_router)
 
 # Include the organization management router
 router.include_router(organization_router, prefix="/admin")

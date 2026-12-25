@@ -7,7 +7,8 @@ The registry in LAMB says whose they are. An installation without a KB Server ha
 """
 import asyncio
 import datetime
-from typing import Any
+from typing import Any, BinaryIO
+from urllib.parse import quote
 
 import httpx
 from fastapi import HTTPException
@@ -187,3 +188,69 @@ async def delete(kb_id: str, user: dict[str, Any]) -> None:
 async def delete_file(kb_id: str, file_id: str, user: dict[str, Any]) -> None:
     await _collection(user, kb_id, "owner")
     await _ask(user, "DELETE", f"/collections/{_number(kb_id)}/files/{_number(file_id)}")
+
+
+async def files(kb_id: str, user: dict[str, Any]) -> list[dict[str, Any]]:
+    """Its files as the server keeps them, to copy them. Never send these rows to a browser."""
+    await _collection(user, kb_id, "owner")
+    found = await _ask(user, "GET", f"/collections/{_number(kb_id)}/files")
+    if not isinstance(found, list):
+        raise HTTPException(502, "The old KB Server could not answer")
+    return [row for row in found if isinstance(row, dict) and type(row.get("id")) is int]
+
+
+async def original(row: dict[str, Any], user: dict[str, Any], target: BinaryIO, limit: int) -> bool:
+    """Write the uploaded file to ``target``. False when the server does not have it."""
+    # The path below its public folder. The address in ``file_url`` can be of another host.
+    _, public, name = str(row.get("file_path") or "").replace("\\", "/").partition("/static/")
+    if not public or ".." in name.split("/"):
+        return False
+    server = await run_in_threadpool(connection, user)
+    if server is None:
+        raise HTTPException(503, "The old KB Server is not configured for your organization")
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client, client.stream(
+                "GET", f"{server['url']}/static/{quote(name)}",
+                headers={"Authorization": "Bearer " + server["token"]}) as response:
+            if response.status_code == 404:
+                return False
+            if not response.is_success:
+                raise HTTPException(502, "The old KB Server could not answer")
+            async for part in response.aiter_bytes():
+                if target.tell() + len(part) > limit:
+                    raise HTTPException(413, "The file is too large for a Library")
+                await run_in_threadpool(target.write, part)
+    except httpx.TimeoutException:
+        raise HTTPException(504, "The old KB Server took too long to answer") from None
+    except httpx.HTTPError:
+        raise HTTPException(503, "The old KB Server does not answer") from None
+    return True
+
+
+async def saved_text(row: dict[str, Any], user: dict[str, Any]) -> str:
+    """The text of its passages, for a web page, a video or a lost original."""
+    try:
+        found = await _ask(user, "GET", f"/files/{row['id']}/content")
+    except HTTPException as error:
+        if error.status_code == 404:
+            return ""
+        raise
+    text = found.get("content") if isinstance(found, dict) else None
+    return await run_in_threadpool(without_overlap, text) if isinstance(text, str) else ""
+
+
+def without_overlap(text: str) -> str:
+    """The server joins passages with a line break, and each one can repeat the end of the one before."""
+    kept, start = [], 0
+    end = text.find("\n")
+    while end != -1:
+        # Fewer letters than these can be a real repetition.
+        opening = text[end + 1:end + 21]
+        place = text.find(opening, max(start, end - 4000), end) if len(opening) == 20 else -1
+        while place != -1 and not text.startswith(text[place:end], end + 1):
+            place = text.find(opening, place + 1, end)
+        if place != -1:
+            kept.append(text[start:end])
+            start = 2 * end + 1 - place
+        end = text.find("\n", max(end + 1, start))
+    return "".join(kept) + text[start:]

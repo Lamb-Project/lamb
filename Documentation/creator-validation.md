@@ -1,6 +1,6 @@
 # Creator input validation
 
-This checkout registers **297 operations** at **233 paths**. FastAPI declares request bodies for 93 operations. The review accounts for 44 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
+This checkout registers **303 operations** at **238 paths**. FastAPI declares request bodies for 94 operations. The review accounts for 47 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
 
 Use the operation row to find its handler. Plain field names are query parameters unless marked as path or header inputs. A question mark means the field may be omitted. An equals sign introduces the declared default. The body model table below expands JSON model names. The table excludes response models, authentication credentials and example data.
 
@@ -50,6 +50,7 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Libraries](#libraries) (20)
 - [Model selection and providers](#model-selection-and-providers) (2)
 - [Moodle](#moodle) (17)
+- [Move from the old KB Server](#move-from-the-old-kb-server) (6)
 - [Notepads](#notepads) (6)
 - [Organization assistant list and defaults](#organization-assistant-list-and-defaults) (3)
 - [Organization configuration and export](#organization-configuration-and-export) (5)
@@ -462,24 +463,24 @@ Check library access, allowed import types and the item-to-library association. 
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`delete_item`](../backend/creator_interface/library_router.py#L577)<br>`require_library_access` |
+| `DELETE libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`delete_item`](../backend/creator_interface/library_router.py#L582)<br>`require_library_access` |
 | `DELETE libraries/{library_id}` | `path library_id string` | [`delete_library`](../backend/creator_interface/library_router.py#L324)<br>`require_library_access` |
 | `GET libraries/cleanup/{receipt}` | `path receipt integer <= 9223372036854775807 > 0` | [`cleanup_status`](../backend/creator_interface/library_router.py#L290) |
 | `GET libraries/plugins` | No declared inputs | [`list_plugins`](../backend/creator_interface/library_router.py#L102) |
-| `GET libraries/{library_id}/export` | `path library_id string` | [`export_library`](../backend/creator_interface/library_router.py#L623)<br>`require_library_access` |
-| `GET libraries/{library_id}/import-config` | `path library_id string` | [`get_import_config`](../backend/creator_interface/library_router.py#L595)<br>`require_library_access` |
-| `GET libraries/{library_id}/items/{item_id}/status` | `path library_id string`<br>`path item_id string` | [`get_item_status`](../backend/creator_interface/library_router.py#L559)<br>`require_library_access` |
-| `GET libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`get_item`](../backend/creator_interface/library_router.py#L541)<br>`require_library_access` |
-| `GET libraries/{library_id}/items` | `path library_id string`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 = 0`<br>`status? string or null` | [`list_items`](../backend/creator_interface/library_router.py#L525)<br>`require_library_access` |
+| `GET libraries/{library_id}/export` | `path library_id string` | [`export_library`](../backend/creator_interface/library_router.py#L628)<br>`require_library_access` |
+| `GET libraries/{library_id}/import-config` | `path library_id string` | [`get_import_config`](../backend/creator_interface/library_router.py#L600)<br>`require_library_access` |
+| `GET libraries/{library_id}/items/{item_id}/status` | `path library_id string`<br>`path item_id string` | [`get_item_status`](../backend/creator_interface/library_router.py#L564)<br>`require_library_access` |
+| `GET libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`get_item`](../backend/creator_interface/library_router.py#L546)<br>`require_library_access` |
+| `GET libraries/{library_id}/items` | `path library_id string`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 = 0`<br>`status? string or null` | [`list_items`](../backend/creator_interface/library_router.py#L530)<br>`require_library_access` |
 | `GET libraries/{library_id}/uses` | `path library_id string`<br>`item_id? string length <= 64 or null` | [`library_uses`](../backend/creator_interface/library_router.py#L308)<br>`require_library_access` |
 | `GET libraries/{library_id}` | `path library_id string` | [`get_library`](../backend/creator_interface/library_router.py#L196)<br>`require_library_access` |
 | `GET libraries` | No declared inputs | [`list_libraries`](../backend/creator_interface/library_router.py#L184) |
 | `POST libraries/import` | Multipart `file string binary` | [`import_library`](../backend/creator_interface/library_router.py#L110) |
-| `POST libraries/{library_id}/import-url` | `path library_id string`<br>JSON `URLImportRequest` | [`import_url`](../backend/creator_interface/library_router.py#L436)<br>`require_library_access` |
-| `POST libraries/{library_id}/import-youtube` | `path library_id string`<br>JSON `YouTubeImportRequest` | [`import_youtube`](../backend/creator_interface/library_router.py#L478)<br>`require_library_access` |
+| `POST libraries/{library_id}/import-url` | `path library_id string`<br>JSON `URLImportRequest` | [`import_url`](../backend/creator_interface/library_router.py#L441)<br>`require_library_access` |
+| `POST libraries/{library_id}/import-youtube` | `path library_id string`<br>JSON `YouTubeImportRequest` | [`import_youtube`](../backend/creator_interface/library_router.py#L483)<br>`require_library_access` |
 | `POST libraries/{library_id}/upload` | `path library_id string`<br>Multipart `file string binary`, `plugin_name? string`, `title? string`, `source_url? string length <= 2048 matches ^https?://\S+$ or null` | [`upload_file`](../backend/creator_interface/library_router.py#L371)<br>`require_library_access` |
 | `POST libraries` | JSON `LibraryCreate` | [`create_library`](../backend/creator_interface/library_router.py#L138) |
-| `PUT libraries/{library_id}/import-config` | `path library_id string`<br>JSON `object`<br>Plugin-dependent settings. Validate access locally and let the library service validate plugin-specific values. | [`update_import_config`](../backend/creator_interface/library_router.py#L605)<br>`require_library_access` |
+| `PUT libraries/{library_id}/import-config` | `path library_id string`<br>JSON `object`<br>Plugin-dependent settings. Validate access locally and let the library service validate plugin-specific values. | [`update_import_config`](../backend/creator_interface/library_router.py#L610)<br>`require_library_access` |
 | `PUT libraries/{library_id}/share` | `path library_id string`<br>JSON `LibraryShareToggle` | [`toggle_sharing`](../backend/creator_interface/library_router.py#L351)<br>`require_library_access` |
 | `PUT libraries/{library_id}` | `path library_id string`<br>JSON `LibraryUpdate` | [`update_library`](../backend/creator_interface/library_router.py#L220)<br>`require_library_access` |
 
@@ -519,6 +520,21 @@ Validate configuration and current Moodle identity. Use the command's own argume
 | `POST moodle/tasks` | JSON `TaskBody` | [`run_task`](../backend/lamb/moodle/router.py#L201) |
 | `PUT moodle/approval-preferences` | JSON `ApprovalPreferencesBody` | [`approval_preferences`](../backend/lamb/moodle/router.py#L53) |
 | `PUT moodle/settings` | JSON `SettingsBody` | [`configure`](../backend/lamb/moodle/router.py#L140) |
+
+## Move from the old KB Server
+
+[`lib/services/legacyMove.js`](../frontend/svelte-app/src/lib/services/legacyMove.js) is a starting point for the client flow. The browser sends only the ID of the assistant or of the Knowledge Base, and whether the teacher accepts to continue without the files that failed.
+
+Only the owner of the assistant moves it, and only the owner of a Knowledge Base copies its files. Read the old source from the saved assistant, never from the request. Check again that each new Knowledge Base is ready and open to the owner before switching.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET assistant/{assistant_id}/move` | `path assistant_id integer` | [`assistant_move`](../backend/creator_interface/legacy_move_router.py#L317) |
+| `GET knowledgebases/kb/{kb_id}/move` | `path kb_id string` | [`base_move`](../backend/creator_interface/legacy_move_router.py#L210) |
+| `POST assistant/{assistant_id}/move/back` | `path assistant_id integer`<br>No body | [`back`](../backend/creator_interface/legacy_move_router.py#L364) |
+| `POST assistant/{assistant_id}/move/prepare` | `path assistant_id integer`<br>No body | [`prepare`](../backend/creator_interface/legacy_move_router.py#L323) |
+| `POST assistant/{assistant_id}/move/switch` | `path assistant_id integer`<br>JSON `Switch` | [`switch`](../backend/creator_interface/legacy_move_router.py#L342) |
+| `POST knowledgebases/kb/{kb_id}/move` | `path kb_id string`<br>No body | [`move_base`](../backend/creator_interface/legacy_move_router.py#L216) |
 
 ## Notepads
 
@@ -838,6 +854,7 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `SettingsBody` | `enabled? boolean = false`, `base_url? string = "configured"`, `mode? string = "readonly"`, `write_groups? [string] = []`, `allow_grade_write? boolean = false`, extra fields refused |
 | `SiteMediaSettings` | `max_upload_bytes? integer >= 1.0 <= 52428800.0 or null`, `sites [string]`, `upload_limit_bytes? integer >= 1.0 <= 52428800.0 = 2097152` |
 | `SourceRequest` | `kind submission / moodle / library / kb / assistant / upload`, `id? integer > 0.0 or string uuid or null`, `course? integer > 0.0 or null`, `user? integer > 0.0 or null`, `offset? integer >= 0.0 = 0`, extra fields refused |
+| `Switch` | `accept_missing? boolean = false` |
 | `TaskBody` | `command string`, extra fields refused |
 | `URLImportRequest` | `url string`, `plugin_name? string = "url_import"`, `title? string or null`, `plugin_params? object or null` |
 | `Update` | `revision integer`, `title? string or null`, `content? string or null`, `links? object or null` |

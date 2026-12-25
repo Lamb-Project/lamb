@@ -7,6 +7,7 @@ from typing import Optional
 
 import typer
 
+from lamb_cli import moves
 from lamb_cli.client import get_client
 from lamb_cli.config import get_output_format
 from lamb_cli.output import format_output, print_error, print_success
@@ -353,3 +354,26 @@ def delete_file(
         data = client.delete(f"/creator/knowledgebases/kb/{kb_id}/files/{file_id}")
     msg = data.get("message", "File deleted.") if isinstance(data, dict) else "File deleted."
     print_success(msg)
+
+
+@app.command("move")
+def show_move(
+    kb_id: str = typer.Argument(..., help="ID of a knowledge base on the old KB Server."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
+) -> None:
+    """Show its files and the state of their copies in a new knowledge base."""
+    with get_client() as client:
+        moves.show(client.get(f"/creator/knowledgebases/kb/{kb_id}/move"), output or get_output_format())
+
+
+@app.command("move-prepare")
+def prepare_move(
+    kb_id: str = typer.Argument(..., help="ID of a knowledge base on the old KB Server."),
+    wait: bool = typer.Option(False, "--wait", help="Wait until the new one is ready."),
+    timeout: float = typer.Option(600, "--timeout", help="Seconds to copy and wait."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
+) -> None:
+    """Copy its files to a library and build a new knowledge base. The old one stays."""
+    route = f"/creator/knowledgebases/kb/{kb_id}/move"
+    with get_client(timeout=180.0) as client:
+        moves.show(moves.prepare(client, route, route, wait, timeout), output or get_output_format())

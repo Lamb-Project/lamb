@@ -2466,7 +2466,7 @@
     "cancelRebuild": "Aturar i conservar els fragments actuals",
     "failed": "Alguna cosa ha fallat. Torna-ho a provar.",
     "legacy": "KB Server antic",
-    "legacyHelp": "Aquesta base de coneixement és al KB Server antic. Els assistents que la fan servir continuen funcionant. Pots consultar-la, provar preguntes i eliminar fitxers. Per canviar-ne el contingut, crea una base de coneixement nova amb documents de les teves biblioteques.",
+    "legacyHelp": "Aquesta base de coneixement és al KB Server antic. Els assistents que la fan servir continuen funcionant. Pots consultar-la, provar preguntes i eliminar fitxers. Per canviar-ne el contingut, copia-la a una base de coneixement nova.",
     "oneKind": "Un assistent fa servir bases de coneixement noves o del KB Server antic, mai totes dues.",
     "needsContextAware": "Per fer servir les bases de coneixement noves, tria context_aware_rag com a processador RAG.",
     "status": {
@@ -2502,6 +2502,32 @@
       "none": "Configura abans OpenAI o Ollama a la configuració d’API."
     },
     "files": "Fitxers",
-    "confirmDeleteFile": "Vols eliminar «{title}» i els seus fragments? Els assistents deixen de fer-lo servir de seguida. Aquesta acció no es pot desfer."
+    "confirmDeleteFile": "Vols eliminar «{title}» i els seus fragments? Els assistents deixen de fer-lo servir de seguida. Aquesta acció no es pot desfer.",
+    "move": {
+      "title": "Passar a les bases de coneixement noves",
+      "help": "Aquest assistent fa servir material d’un LAMB anterior. Continua funcionant. Pots copiar aquest material a una biblioteca i a una base de coneixement nova, provar-la i després canviar aquest mateix assistent. Els seus enllaços i els seus xats es mantenen.",
+      "kbHelp": "Pots copiar aquests fitxers a una biblioteca i a una base de coneixement nova. Aquesta es manté, i els assistents que la fan servir no canvien.",
+      "open": "Obrir i provar la nova",
+      "prepare": "Copiar a una base de coneixement nova",
+      "again": "Copiar el que falta",
+      "copying": "S’està copiant…",
+      "waiting": "LAMB està preparant els documents.",
+      "leftOut": "No inclòs",
+      "switch": "Fer servir les bases de coneixement noves",
+      "back": "Tornar al material antic",
+      "moved": "Aquest assistent es va passar a les bases de coneixement noves.",
+      "confirmSwitch": "Aquest assistent buscarà a les bases de coneixement noves a partir d’ara, també per als seus estudiants. Pots tornar enrere.",
+      "confirmMissing": "Alguns fitxers no s’han pogut copiar. Aquest assistent respondrà sense ells a partir d’ara, també per als seus estudiants. Pots tornar enrere.",
+      "confirmBack": "Aquest assistent tornarà a fer servir el seu material antic, també per als seus estudiants. Les bases de coneixement noves es mantenen.",
+      "note": {
+        "saved_text": "LAMB ha copiat el text dels seus fragments, no l’original.",
+        "citation": "La seva atribució no es copia."
+      },
+      "problem": {
+        "missing": "Ja no existeix o ja no la pots obrir.",
+        "picture": "No es pot buscar en una imatge. Aquest assistent la continua fent servir.",
+        "colleague": "És de {name}, que l’ha de copiar abans i compartir la nova."
+      }
+    }
   }
 }

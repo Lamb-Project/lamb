@@ -58,5 +58,6 @@
   "61": "Remove retired image generation assistants (#737).",
   "62": "Supply missing student interval and total safety limits (#765).",
   "63": "Remember a change of instructor role on one LMS activity.",
-  "64": "Tell the Knowledge Bases inside LAMB from those on the old KB Server (#661)."
+  "64": "Tell the Knowledge Bases inside LAMB from those on the old KB Server (#661).",
+  "65": "Remember which new Knowledge Base replaces an old source (#665)."
 }

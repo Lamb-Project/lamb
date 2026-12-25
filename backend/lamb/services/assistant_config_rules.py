@@ -13,7 +13,7 @@ NAMES = {'simple_rag': 'Simple RAG', 'context_aware_rag': 'Context-aware RAG', '
          'single_file_rag': 'Single file RAG', 'rubric_rag': 'Rubric RAG'}
 
 
-def _metadata(raw):
+def parsed_metadata(raw):
     if isinstance(raw, dict):
         return raw
     try:
@@ -25,7 +25,7 @@ def _metadata(raw):
 
 def rule_inputs(metadata, prompt_template, rag_collections):
     """The values the rules depend on; an update is checked only when these change."""
-    meta = _metadata(metadata)
+    meta = parsed_metadata(metadata)
     return (meta.get('prompt_processor') or 'simple_augment', meta.get('rag_processor') or 'no_rag', prompt_template or '',
             (rag_collections or '').strip(), meta.get('file_path') or '', str(meta.get('rubric_id') or ''))
 

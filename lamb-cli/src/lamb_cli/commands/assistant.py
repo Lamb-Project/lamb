@@ -9,6 +9,7 @@ from typing import Optional
 
 import typer
 
+from lamb_cli import moves
 from lamb_cli.prompt_filters import apply_prompt_filter_options
 from lamb_cli.client import get_client
 from lamb_cli.errors import AuthenticationError
@@ -619,3 +620,58 @@ def preview_filters(
     if isinstance(data, dict) and data.get("assigned_pages"):
         fields.append(("assigned_pages", "Assigned pages"))
     format_output(data, [], output or get_output_format(), detail_fields=fields)
+
+
+@app.command("move")
+def show_move(
+    assistant_id: str = typer.Argument(..., help="Assistant ID."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
+) -> None:
+    """Show what it uses from the old KB Server or as a single file, and the state of the copies."""
+    fmt = output or get_output_format()
+    with get_client() as client:
+        data = client.get(f"/creator/assistant/{assistant_id}/move")
+    if fmt != "json" and not data["legacy"]:
+        print_success("Nothing to move." + (" It can go back to its old material." if data["can_go_back"] else ""))
+        return
+    moves.show(data, fmt)
+
+
+@app.command("move-prepare")
+def prepare_move(
+    assistant_id: str = typer.Argument(..., help="Assistant ID."),
+    wait: bool = typer.Option(False, "--wait", help="Wait until the new knowledge bases are ready."),
+    timeout: float = typer.Option(600, "--timeout", help="Seconds to copy and wait."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
+) -> None:
+    """Copy its material to a library and build new knowledge bases. Nothing changes for its students."""
+    route = f"/creator/assistant/{assistant_id}/move"
+    with get_client(timeout=180.0) as client:
+        moves.show(moves.prepare(client, route + "/prepare", route, wait, timeout), output or get_output_format())
+
+
+@app.command("move-switch")
+def switch_move(
+    assistant_id: str = typer.Argument(..., help="Assistant ID."),
+    accept_missing: bool = typer.Option(False, "--accept-missing", help="Leave out the files that could not be moved."),
+    confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation prompt."),
+) -> None:
+    """The same assistant searches the new knowledge bases from now on."""
+    if not confirm:
+        typer.confirm(f"Change assistant {assistant_id} to its new knowledge bases, also for its students?", abort=True)
+    with get_client() as client:
+        client.post(f"/creator/assistant/{assistant_id}/move/switch", json={"accept_missing": accept_missing})
+    print_success(f"Assistant {assistant_id} uses its new knowledge bases. 'move-back' undoes this.")
+
+
+@app.command("move-back")
+def undo_move(
+    assistant_id: str = typer.Argument(..., help="Assistant ID."),
+    confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation prompt."),
+) -> None:
+    """Use its old material again."""
+    if not confirm:
+        typer.confirm(f"Change assistant {assistant_id} back to its old material?", abort=True)
+    with get_client() as client:
+        client.post(f"/creator/assistant/{assistant_id}/move/back", json={})
+    print_success(f"Assistant {assistant_id} uses its old material again.")

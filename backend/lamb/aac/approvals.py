@@ -200,6 +200,7 @@ def card_of_a_test(action, key, args, values, language, labels, steps=None):
 LIBRARY_LABELS = {
     'en': ({'kb.create': 'Create a knowledge base', 'kb.update': 'Change a knowledge base', 'kb.delete': 'Delete a knowledge base',
             'kb.delete-file': 'Delete a file', 'kb.share': 'Change sharing',
+            'kb.move-prepare': 'Move a knowledge base out of the old KB Server',
             'kb.add': 'Add documents to a knowledge base', 'kb.remove': 'Remove a document from a knowledge base',
             'kb.rebuild': 'Prepare a knowledge base again', 'library.create': 'Create a library', 'library.share': 'Change sharing',
             'library.delete': 'Delete a library and its documents', 'library.delete-item': 'Delete a document',
@@ -208,6 +209,7 @@ LIBRARY_LABELS = {
     'es': ({'kb.create': 'Crear una base de conocimiento', 'kb.update': 'Cambiar una base de conocimiento',
             'kb.delete': 'Eliminar una base de conocimiento', 'kb.delete-file': 'Eliminar un archivo',
             'kb.share': 'Cambiar acceso compartido',
+            'kb.move-prepare': 'Pasar una base de conocimiento fuera del KB Server antiguo',
             'kb.add': 'Añadir documentos a una base de conocimiento', 'kb.remove': 'Quitar un documento de una base de conocimiento',
             'kb.rebuild': 'Volver a preparar una base de conocimiento', 'library.create': 'Crear una biblioteca',
             'library.share': 'Cambiar acceso compartido', 'library.delete': 'Eliminar una biblioteca y sus documentos',
@@ -217,6 +219,7 @@ LIBRARY_LABELS = {
     'ca': ({'kb.create': 'Crear una base de coneixement', 'kb.update': 'Canviar una base de coneixement',
             'kb.delete': 'Eliminar una base de coneixement', 'kb.delete-file': 'Eliminar un fitxer',
             'kb.share': 'Canviar accés compartit',
+            'kb.move-prepare': 'Passar una base de coneixement fora del KB Server antic',
             'kb.add': 'Afegir documents a una base de coneixement', 'kb.remove': 'Treure un document d’una base de coneixement',
             'kb.rebuild': 'Tornar a preparar una base de coneixement', 'library.create': 'Crear una biblioteca',
             'library.share': 'Canviar accés compartit', 'library.delete': 'Eliminar una biblioteca i els seus documents',
@@ -225,6 +228,7 @@ LIBRARY_LABELS = {
            'Biblioteca', 'Base de coneixement', 'Document', 'Tots', 'El resultat del pas {n}'),
     'eu': ({'kb.create': 'Ezagutza-base bat sortu', 'kb.update': 'Ezagutza-base bat aldatu', 'kb.delete': 'Ezagutza-base bat ezabatu',
             'kb.delete-file': 'Fitxategi bat ezabatu', 'kb.share': 'Partekatzea aldatu',
+            'kb.move-prepare': 'Ezagutza-base bat KB Server zaharretik atera',
             'kb.add': 'Ezagutza-base bati dokumentuak gehitu', 'kb.remove': 'Ezagutza-base batetik dokumentu bat kendu',
             'kb.rebuild': 'Ezagutza-base bat berriro prestatu', 'library.create': 'Liburutegi bat sortu',
             'library.share': 'Partekatzea aldatu', 'library.delete': 'Liburutegi bat eta bere dokumentuak ezabatu',
@@ -270,10 +274,14 @@ def basic_values(action, language):
         return card_of_a_library(key, args, values, action.get('names') or {}, language)
     if key.startswith('assistant.'):
         verbs = {
-            'en': {'create':'Create', 'update':'Update', 'delete':'Delete', 'publish':'Publish', 'unpublish':'Unpublish', 'share':'Change sharing'},
-            'es': {'create':'Crear', 'update':'Actualizar', 'delete':'Eliminar', 'publish':'Publicar', 'unpublish':'Retirar publicación', 'share':'Cambiar acceso compartido'},
-            'ca': {'create':'Crear', 'update':'Actualitzar', 'delete':'Eliminar', 'publish':'Publicar', 'unpublish':'Retirar publicació', 'share':'Canviar accés compartit'},
-            'eu': {'create':'Sortu', 'update':'Eguneratu', 'delete':'Ezabatu', 'publish':'Argitaratu', 'unpublish':'Argitalpena kendu', 'share':'Partekatzea aldatu'},
+            'en': {'create':'Create', 'update':'Update', 'delete':'Delete', 'publish':'Publish', 'unpublish':'Unpublish', 'share':'Change sharing',
+                   'move-prepare':'Prepare its new knowledge bases', 'move-switch':'Use the new knowledge bases', 'move-back':'Go back to the old material'},
+            'es': {'create':'Crear', 'update':'Actualizar', 'delete':'Eliminar', 'publish':'Publicar', 'unpublish':'Retirar publicación', 'share':'Cambiar acceso compartido',
+                   'move-prepare':'Preparar sus bases de conocimiento nuevas', 'move-switch':'Usar las bases de conocimiento nuevas', 'move-back':'Volver al material antiguo'},
+            'ca': {'create':'Crear', 'update':'Actualitzar', 'delete':'Eliminar', 'publish':'Publicar', 'unpublish':'Retirar publicació', 'share':'Canviar accés compartit',
+                   'move-prepare':'Preparar les seves bases de coneixement noves', 'move-switch':'Fer servir les bases de coneixement noves', 'move-back':'Tornar al material antic'},
+            'eu': {'create':'Sortu', 'update':'Eguneratu', 'delete':'Ezabatu', 'publish':'Argitaratu', 'unpublish':'Argitalpena kendu', 'share':'Partekatzea aldatu',
+                   'move-prepare':'Haren ezagutza-base berriak prestatu', 'move-switch':'Ezagutza-base berriak erabili', 'move-back':'Material zaharrera itzuli'},
         }
         operation = key.split('.')[-1]
         heading = verbs.get(language, verbs['en']).get(operation, operation)

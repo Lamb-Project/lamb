@@ -2466,7 +2466,7 @@
     "cancelRebuild": "Gelditu eta gorde uneko pasarteak",
     "failed": "Zerbaitek huts egin du. Saiatu berriro.",
     "legacy": "KB Server zaharra",
-    "legacyHelp": "Ezagutza-base hau KB Server zaharrean dago. Erabiltzen duten laguntzaileek funtzionatzen jarraitzen dute. Kontsultatu, galderak probatu eta fitxategiak ezabatu ditzakezu. Edukia aldatzeko, sortu ezagutza-base berri bat zure liburutegietako dokumentuekin.",
+    "legacyHelp": "Ezagutza-base hau KB Server zaharrean dago. Erabiltzen duten laguntzaileek funtzionatzen jarraitzen dute. Kontsultatu, galderak probatu eta fitxategiak ezabatu ditzakezu. Edukia aldatzeko, kopiatu ezagutza-base berri batera.",
     "oneKind": "Laguntzaile batek ezagutza-base berriak edo KB Server zaharrekoak erabiltzen ditu, inoiz ez biak.",
     "needsContextAware": "Ezagutza-base berriak erabiltzeko, aukeratu context_aware_rag RAG prozesadore gisa.",
     "status": {
@@ -2502,6 +2502,32 @@
       "none": "Konfiguratu lehenik OpenAI edo Ollama API ezarpenetan."
     },
     "files": "Fitxategiak",
-    "confirmDeleteFile": "«{title}» eta haren zatiak ezabatu? Laguntzaileek berehala utziko diote erabiltzeari. Ekintza hau ezin da desegin."
+    "confirmDeleteFile": "«{title}» eta haren zatiak ezabatu? Laguntzaileek berehala utziko diote erabiltzeari. Ekintza hau ezin da desegin.",
+    "move": {
+      "title": "Ezagutza-base berrietara pasatu",
+      "help": "Laguntzaile honek aurreko LAMB baten materiala erabiltzen du. Funtzionatzen jarraitzen du. Material hori liburutegi batera eta ezagutza-base berri batera kopia dezakezu, probatu, eta gero laguntzaile hau bera aldatu. Estekak eta txatak mantentzen dira.",
+      "kbHelp": "Fitxategi hauek liburutegi batera eta ezagutza-base berri batera kopia ditzakezu. Hau mantentzen da, eta erabiltzen duten laguntzaileak ez dira aldatzen.",
+      "open": "Berria ireki eta probatu",
+      "prepare": "Ezagutza-base berri batera kopiatu",
+      "again": "Falta dena kopiatu",
+      "copying": "Kopiatzen…",
+      "waiting": "LAMB dokumentuak prestatzen ari da.",
+      "leftOut": "Ez dago sartuta",
+      "switch": "Ezagutza-base berriak erabili",
+      "back": "Material zaharrera itzuli",
+      "moved": "Laguntzaile hau ezagutza-base berrietara pasatu zen.",
+      "confirmSwitch": "Laguntzaile honek ezagutza-base berrietan bilatuko du hemendik aurrera, baita ikasleentzat ere. Atzera egin dezakezu.",
+      "confirmMissing": "Fitxategi batzuk ezin izan dira kopiatu. Laguntzaile honek haiek gabe erantzungo du hemendik aurrera, baita ikasleentzat ere. Atzera egin dezakezu.",
+      "confirmBack": "Laguntzaile honek bere material zaharra erabiliko du berriro, baita ikasleentzat ere. Ezagutza-base berriak mantentzen dira.",
+      "note": {
+        "saved_text": "LAMBek zatien testua kopiatu du, ez jatorrizkoa.",
+        "citation": "Haren aitortza ez da kopiatzen."
+      },
+      "problem": {
+        "missing": "Ez da existitzen edo ezin duzu ireki.",
+        "picture": "Ezin da irudi batean bilatu. Laguntzaile honek erabiltzen jarraitzen du.",
+        "colleague": "{name} da jabea. Berak kopiatu behar du lehenago, eta berria partekatu."
+      }
+    }
   }
 }

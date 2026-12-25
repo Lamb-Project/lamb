@@ -43,6 +43,12 @@
       "The browser sends a name and description, a Library with the documents selected in it, a question or a passage size.",
       "Check access to the Knowledge Base and to the Library. Require that its owner can open that Library. Take the embedding model from the organization, never from the request."
     ],
+    "creator_interface.legacy_move_router": [
+      "Move from the old KB Server",
+      "lib/services/legacyMove.js",
+      "The browser sends only the ID of the assistant or of the Knowledge Base, and whether the teacher accepts to continue without the files that failed.",
+      "Only the owner of the assistant moves it, and only the owner of a Knowledge Base copies its files. Read the old source from the saved assistant, never from the request. Check again that each new Knowledge Base is ready and open to the owner before switching."
+    ],
     "creator_interface.organizations.orgs": [
       "Organization directory",
       "routes/admin/+page.svelte",
@@ -337,6 +343,9 @@
     "POST moodle/connection/qr-image": "Raw QR image. Reject input larger than 5 MiB. Check the passport before connecting.",
     "POST moodle/connection/qr-command": "Raw QR image, 5 MiB limit. Decode for the requested platform without connecting.",
     "POST moodle/documents/sessions": "",
+    "POST knowledgebases/kb/{kb_id}/move": "",
+    "POST assistant/{assistant_id}/move/prepare": "",
+    "POST assistant/{assistant_id}/move/back": "",
     "POST moodle/batches/{batch_id}/stop": "",
     "POST private-storage/cleanup": "",
     "POST transcription/{provider_id}": "Raw audio bytes and the provider revision header. Check content type, size and current provider.",

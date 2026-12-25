@@ -3,6 +3,7 @@
 They call the same Creator routes as lamb-cli, with the user's own access.
 """
 import re
+import time
 from urllib.parse import quote
 
 LIBRARIES, BASES = "/creator/libraries", "/creator/knowledgebases/kb"
@@ -24,6 +25,12 @@ COMMANDS = {
     "kb.remove": (2, 2, "", "ask"),
     "kb.passages": (2, 2, "limit offset", "auto"),
     "kb.rebuild": (1, 1, "passage_bytes cancel", "ask"),
+    "kb.move": (1, 1, "", "auto"),
+    "kb.move-prepare": (1, 1, "", "ask"),
+    "assistant.move": (1, 1, "", "auto"),
+    "assistant.move-prepare": (1, 1, "", "ask"),
+    "assistant.move-switch": (1, 1, "accept_missing", "ask"),
+    "assistant.move-back": (1, 1, "", "ask"),
 }
 CONTRACTS = {key: row[:3] for key, row in COMMANDS.items()}
 POLICY = {key: row[3] for key, row in COMMANDS.items()}
@@ -43,6 +50,12 @@ DESCRIPTIONS = {
     "kb.remove": "Remove a document from a knowledge base. It stays in its library: kb remove KB_ID ITEM_ID.",
     "kb.passages": "Show how a document was cut into passages: kb passages KB_ID ITEM_ID [--limit N] [--offset N].",
     "kb.rebuild": "Prepare a knowledge base again with the organization's current embedding model: kb rebuild KB_ID [--passage-bytes N]. It answers as before until that ends. --cancel stops it.",
+    "kb.move": "See the files of a knowledge base of the old KB Server and the state of their copies: kb move KB_ID.",
+    "kb.move-prepare": "Copy those files to a library and build a new knowledge base from them: kb move-prepare KB_ID. The old one stays.",
+    "assistant.move": "See what an assistant uses from the old KB Server or as a single file, and whether its new knowledge bases are ready: assistant move ASSISTANT_ID.",
+    "assistant.move-prepare": "Copy that material to a library and build the new knowledge bases: assistant move-prepare ASSISTANT_ID. Nothing changes for the students. Run it again while to_copy is above zero.",
+    "assistant.move-switch": "The same assistant searches the new knowledge bases from now on, also for its students: assistant move-switch ASSISTANT_ID. --accept-missing leaves out the files that could not be moved.",
+    "assistant.move-back": "Use the old material again: assistant move-back ASSISTANT_ID.",
 }
 
 
@@ -77,6 +90,20 @@ async def _every_item(http, library):
             return found
 
 
+async def _move(http, root, kind, action, options):
+    if action == "move":
+        return await http.get(root + "/move")
+    step = action.removeprefix("move-")
+    if step == "switch":
+        return await http.post(root + "/move/switch", json={"accept_missing": "accept_missing" in options})
+    route = root + "/move" if kind == "kb" else f"{root}/move/{step}"
+    found, until = await http.post(route, json={}), time.monotonic() + 60
+    # Each call copies for a while. One approval covers the whole copy when it is not too long.
+    while found.get("to_copy") and time.monotonic() < until:
+        found = await http.post(route, json={})
+    return found
+
+
 async def execute(ctx, key, args, options):
     from lamb.aac.resource_names import resolve
 
@@ -88,6 +115,8 @@ async def execute(ctx, key, args, options):
         return await http.post(LIBRARIES, json={
             "name": args[0], "description": options.get("description", "")})
     target = quote(await resolve(http, kind, args[0]), safe="")
+    if action.startswith("move"):
+        return await _move(http, f"{BASES}/{target}" if kind == "kb" else f"/creator/assistant/{target}", kind, action, options)
     item = quote(args[1], safe="") if len(args) > 1 else ""
 
     if kind == "library":

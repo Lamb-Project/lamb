@@ -2466,7 +2466,7 @@
     "cancelRebuild": "Stop and keep the current passages",
     "failed": "Something went wrong. Try again.",
     "legacy": "Old KB Server",
-    "legacyHelp": "This knowledge base is on the old KB Server. The assistants that use it keep working. You can read it, try questions and delete files. To change its content, create a new knowledge base from documents of your libraries.",
+    "legacyHelp": "This knowledge base is on the old KB Server. The assistants that use it keep working. You can read it, try questions and delete files. To change its content, copy it to a new knowledge base.",
     "oneKind": "An assistant uses either new knowledge bases or those of the old KB Server, never both.",
     "needsContextAware": "To use the new knowledge bases, choose context_aware_rag as the RAG processor.",
     "status": {
@@ -2502,6 +2502,32 @@
       "none": "Configure OpenAI or Ollama in the API settings first."
     },
     "files": "Files",
-    "confirmDeleteFile": "Delete “{title}” and its passages? Assistants stop using it at once. This cannot be undone."
+    "confirmDeleteFile": "Delete “{title}” and its passages? Assistants stop using it at once. This cannot be undone.",
+    "move": {
+      "title": "Move to the new knowledge bases",
+      "help": "This assistant uses material of an earlier LAMB. It keeps working. You can copy that material to a library and a new knowledge base, try it, and then change this same assistant. Its links and its chats stay.",
+      "kbHelp": "You can copy these files to a library and a new knowledge base. This one stays, and the assistants that use it do not change.",
+      "open": "Open and try the new one",
+      "prepare": "Copy to a new knowledge base",
+      "again": "Copy what is missing",
+      "copying": "Copying…",
+      "waiting": "LAMB is preparing the documents.",
+      "leftOut": "Not included",
+      "switch": "Use the new knowledge bases",
+      "back": "Go back to the old material",
+      "moved": "This assistant was moved to the new knowledge bases.",
+      "confirmSwitch": "This assistant will search the new knowledge bases from now on, also for its students. You can go back.",
+      "confirmMissing": "Some files could not be moved. This assistant will answer without them from now on, also for its students. You can go back.",
+      "confirmBack": "This assistant will use its old material again, also for its students. The new knowledge bases stay.",
+      "note": {
+        "saved_text": "LAMB copied the text of its passages, not the original.",
+        "citation": "Its attribution is not copied."
+      },
+      "problem": {
+        "missing": "It no longer exists, or you can no longer open it.",
+        "picture": "A picture cannot be searched. This assistant keeps using it.",
+        "colleague": "It belongs to {name}, who has to copy it first and share the new one."
+      }
+    }
   }
 }

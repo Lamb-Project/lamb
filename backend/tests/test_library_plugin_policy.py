@@ -37,7 +37,7 @@ def library(monkeypatch, tmp_path):
     user = {"email": "creator@example.invalid", "id": 5, "organization_id": org["id"]}
     db = Mock(table_prefix=local.table_prefix)
     db.get_connection.side_effect = local.get_connection
-    db.get_library.return_value = {"organization_id": org["id"]}
+    db.get_library.return_value = {"id": "library", "organization_id": org["id"]}
     db.get_creator_user_by_email.return_value = user
     db.get_organization_by_id.return_value = org
     auth = SimpleNamespace(organization=org, user=user, is_system_admin=False,

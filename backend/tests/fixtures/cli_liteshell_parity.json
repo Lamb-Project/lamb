@@ -3528,6 +3528,169 @@
         }
       ]
     },
+    "assistant.move": {
+      "params": [
+        {
+          "name": "assistant_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "assistant_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "-o",
+            "--output"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "assistant.move-prepare": {
+      "params": [
+        {
+          "name": "assistant_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "assistant_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "wait",
+          "kind": "TyperOption",
+          "opts": [
+            "--wait"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "False",
+          "type": "BOOL",
+          "nargs": 1,
+          "is_flag": true
+        },
+        {
+          "name": "timeout",
+          "kind": "TyperOption",
+          "opts": [
+            "--timeout"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "600",
+          "type": "FLOAT",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "-o",
+            "--output"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "assistant.move-switch": {
+      "params": [
+        {
+          "name": "assistant_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "assistant_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "accept_missing",
+          "kind": "TyperOption",
+          "opts": [
+            "--accept-missing"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "False",
+          "type": "BOOL",
+          "nargs": 1,
+          "is_flag": true
+        },
+        {
+          "name": "confirm",
+          "kind": "TyperOption",
+          "opts": [
+            "--confirm",
+            "-y"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "False",
+          "type": "BOOL",
+          "nargs": 1,
+          "is_flag": true
+        }
+      ]
+    },
+    "assistant.move-back": {
+      "params": [
+        {
+          "name": "assistant_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "assistant_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "confirm",
+          "kind": "TyperOption",
+          "opts": [
+            "--confirm",
+            "-y"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "False",
+          "type": "BOOL",
+          "nargs": 1,
+          "is_flag": true
+        }
+      ]
+    },
     "model.list": {
       "params": [
         {
@@ -4261,6 +4424,94 @@
           "type": "BOOL",
           "nargs": 1,
           "is_flag": true
+        }
+      ]
+    },
+    "kb.move": {
+      "params": [
+        {
+          "name": "kb_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "kb_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "-o",
+            "--output"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "kb.move-prepare": {
+      "params": [
+        {
+          "name": "kb_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "kb_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "wait",
+          "kind": "TyperOption",
+          "opts": [
+            "--wait"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "False",
+          "type": "BOOL",
+          "nargs": 1,
+          "is_flag": true
+        },
+        {
+          "name": "timeout",
+          "kind": "TyperOption",
+          "opts": [
+            "--timeout"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "600",
+          "type": "FLOAT",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "-o",
+            "--output"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
         }
       ]
     },
@@ -8139,6 +8390,36 @@
       1,
       "passage_bytes cancel"
     ],
+    "kb.move": [
+      1,
+      1,
+      ""
+    ],
+    "kb.move-prepare": [
+      1,
+      1,
+      ""
+    ],
+    "assistant.move": [
+      1,
+      1,
+      ""
+    ],
+    "assistant.move-prepare": [
+      1,
+      1,
+      ""
+    ],
+    "assistant.move-switch": [
+      1,
+      1,
+      "accept_missing"
+    ],
+    "assistant.move-back": [
+      1,
+      1,
+      ""
+    ],
     "plan.prepare": [
       0,
       0,
@@ -8699,6 +8980,10 @@
     "assistant.export": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "assistant.get": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "assistant.list": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "assistant.move": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "assistant.move-back": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "assistant.move-prepare": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "assistant.move-switch": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "assistant.preview-filters": "supported: authenticated sample only; no model, conversation or persisted realization",
     "assistant.publish": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "assistant.unpublish": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
@@ -8712,6 +8997,8 @@
     "kb.get": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "kb.list": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "kb.list-shared": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "kb.move": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "kb.move-prepare": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "kb.passages": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "kb.query": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "kb.rebuild": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",

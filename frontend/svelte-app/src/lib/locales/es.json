@@ -2466,7 +2466,7 @@
     "cancelRebuild": "Parar y conservar los fragmentos actuales",
     "failed": "Algo ha fallado. Inténtalo de nuevo.",
     "legacy": "KB Server antiguo",
-    "legacyHelp": "Esta base de conocimiento está en el KB Server antiguo. Los asistentes que la usan siguen funcionando. Puedes consultarla, probar preguntas y eliminar archivos. Para cambiar su contenido, crea una base de conocimiento nueva con documentos de tus bibliotecas.",
+    "legacyHelp": "Esta base de conocimiento está en el KB Server antiguo. Los asistentes que la usan siguen funcionando. Puedes consultarla, probar preguntas y eliminar archivos. Para cambiar su contenido, cópiala a una base de conocimiento nueva.",
     "oneKind": "Un asistente usa bases de conocimiento nuevas o del KB Server antiguo, nunca ambas.",
     "needsContextAware": "Para usar las bases de conocimiento nuevas, elige context_aware_rag como procesador RAG.",
     "status": {
@@ -2502,6 +2502,32 @@
       "none": "Configura antes OpenAI u Ollama en los ajustes de API."
     },
     "files": "Archivos",
-    "confirmDeleteFile": "¿Eliminar «{title}» y sus fragmentos? Los asistentes dejan de usarlo enseguida. Esta acción no se puede deshacer."
+    "confirmDeleteFile": "¿Eliminar «{title}» y sus fragmentos? Los asistentes dejan de usarlo enseguida. Esta acción no se puede deshacer.",
+    "move": {
+      "title": "Pasar a las bases de conocimiento nuevas",
+      "help": "Este asistente usa material de un LAMB anterior. Sigue funcionando. Puedes copiar ese material a una biblioteca y a una base de conocimiento nueva, probarla y después cambiar este mismo asistente. Sus enlaces y sus chats se mantienen.",
+      "kbHelp": "Puedes copiar estos archivos a una biblioteca y a una base de conocimiento nueva. Esta se mantiene, y los asistentes que la usan no cambian.",
+      "open": "Abrir y probar la nueva",
+      "prepare": "Copiar a una base de conocimiento nueva",
+      "again": "Copiar lo que falta",
+      "copying": "Copiando…",
+      "waiting": "LAMB está preparando los documentos.",
+      "leftOut": "No incluido",
+      "switch": "Usar las bases de conocimiento nuevas",
+      "back": "Volver al material antiguo",
+      "moved": "Este asistente se pasó a las bases de conocimiento nuevas.",
+      "confirmSwitch": "Este asistente buscará en las bases de conocimiento nuevas a partir de ahora, también para sus estudiantes. Puedes volver atrás.",
+      "confirmMissing": "Algunos archivos no se han podido copiar. Este asistente responderá sin ellos a partir de ahora, también para sus estudiantes. Puedes volver atrás.",
+      "confirmBack": "Este asistente volverá a usar su material antiguo, también para sus estudiantes. Las bases de conocimiento nuevas se mantienen.",
+      "note": {
+        "saved_text": "LAMB ha copiado el texto de sus fragmentos, no el original.",
+        "citation": "Su atribución no se copia."
+      },
+      "problem": {
+        "missing": "Ya no existe o ya no puedes abrirla.",
+        "picture": "No se puede buscar en una imagen. Este asistente la sigue usando.",
+        "colleague": "Es de {name}, que tiene que copiarla antes y compartir la nueva."
+      }
+    }
   }
 }

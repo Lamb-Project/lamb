@@ -21,7 +21,20 @@ Do not substitute a placeholder or a retyped summary for the user's file. Do not
 
 Find the ID with `lamb kb list` or `lamb kb list-shared` and never guess it. `lamb kb get KB_ID` returns the details, `lamb kb documents KB_ID` the documents and `lamb kb passages KB_ID ITEM_ID` how one was cut. These are reads and need no approval. An empty answer to a query does not prove that there are no documents.
 
-A knowledge base with `legacy` true is on the old KB Server. The assistants that use it keep working. It can be read, asked, shared and deleted, and `lamb kb delete-file KB_ID FILE_ID` deletes one of its files. Nothing can be added to it. To change its content, make a new knowledge base from documents of a Library.
+A knowledge base with `legacy` true is on the old KB Server. The assistants that use it keep working. It can be read, asked, shared and deleted, and `lamb kb delete-file KB_ID FILE_ID` deletes one of its files. Nothing can be added to it. To change its content, move it.
+
+## Move an assistant to the new knowledge bases
+
+An assistant with a legacy knowledge base or a single file keeps working. Offer the move, and never start it by surprise.
+
+1. `lamb assistant move ASSISTANT_ID` shows what it uses and the state of each file.
+2. `lamb assistant move-prepare ASSISTANT_ID` copies the files to a Library and builds the new knowledge bases. Nothing changes for the students. Run it again while to_copy is above zero.
+3. Check `lamb assistant move ASSISTANT_ID` until nothing is waiting. Name every file that failed. A note `saved_text` means that LAMB copied the text of its passages, because the original was a web page or a video or is lost. A note `citation` means that the attribution written by the teacher is not copied.
+4. Ask the same question to the old and to the new one with `lamb kb query KB_ID "question"`, and show the user both answers.
+5. `lamb assistant move-switch ASSISTANT_ID` changes the same assistant, also for its students. Its links and its chats stay. Use --accept-missing only when the user has accepted to lose the files that failed.
+6. `lamb assistant move-back ASSISTANT_ID` undoes the change.
+
+The problem `colleague` means that a knowledge base belongs to somebody else. Its owner moves it with `lamb kb move-prepare KB_ID`, and then the assistant can switch. The problem `picture` means that a single file is a picture, which cannot be searched.
 
 ## Change it
 
