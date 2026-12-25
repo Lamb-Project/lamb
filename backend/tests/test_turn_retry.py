@@ -148,3 +148,22 @@ def test_internal_failure_never_echoes_a_private_diagnostic(local, stream, monke
     data = json.loads(response.text.removeprefix("data: "))
     assert data["error"]["type"] == "internal_server_error"
     assert "[DONE]" not in response.text
+
+
+def test_a_refused_question_stays_a_draft_and_leaves_no_title(uploads, monkeypatch):
+    from starlette.responses import Response
+    api = files.enter(uploads, "refused")
+    cid = files.new_chat(uploads, api, "blind")
+    token = files.attach(uploads, api, cid, "proof.txt", b"Worksheet 42").json()["id"]
+
+    async def refuse(*_, **__):
+        return Response(status_code=429)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "run_lamb_assistant", refuse)
+        response, _ = files.send(uploads, api, cid, "First try", [token])
+    assert response.status_code == 502
+    chat = uploads["client"].get(f"{api}/chats/{cid}").json()
+    assert chat["messages"] == [] and not chat["answer_pending"]
+    assert chat["attachments"][0]["message_id"] == ""
+    assert "First try" not in uploads["client"].get(f"{api}/history").text
