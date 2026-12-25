@@ -2106,6 +2106,13 @@
     "uploadSuccess": "File uploaded. Processing...",
     "uploadPresent": "This file was already in the library as “{title}”.",
     "statusInterrupted": "Could not update file status. Retry to check again.",
+    "problem": {
+      "password": "This document is protected with a password. Upload a copy without one.",
+      "no_text": "This PDF has no text that can be read. It may be a scan. Upload a version with real text.",
+      "damaged": "This document is damaged or is not of the type its name says.",
+      "timeout": "The import took too long and was stopped.",
+      "other": "The import failed. Check the document and try again."
+    },
     "fileTooLarge": "File exceeds 500 MB limit.",
     "importContent": "Import URL / YouTube",
     "importSuccess": "Import started.",
@@ -2339,6 +2346,7 @@
     "plugin": "Import plugin",
     "pages": "Pages",
     "images": "Images",
+    "pagesWithoutText": "No text could be read on these pages, which may be scans: {pages}.",
     "permalinks": "Permanent links",
     "original": "Download original",
     "markdown": "Download Markdown",

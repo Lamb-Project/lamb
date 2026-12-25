@@ -40,6 +40,7 @@ import { importResponse } from '$lib/utils/libraryPluginError';
  * @property {number} [file_size]
  * @property {string} import_plugin
  * @property {string} status
+ * @property {string|null} [problem] Why the import failed
  * @property {number} [page_count]
  * @property {number} [image_count]
  * @property {string} [permalink_base]

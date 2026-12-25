@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from lamb.library import provider_keys
 from lamb.library.database.connection import get_session_direct
 from lamb.library.database.models import ContentItem, ImportJob
-from lamb.library.plugins.base import PluginRegistry
+from lamb.library.plugins.base import SOURCE_PROBLEMS, PluginRegistry, SourceProblem
 from lamb.library.services import uploads
 from lamb.library.services.import_service import publish_import
 from lamb.library.services.item_writer import sanitize_filename
@@ -83,7 +83,7 @@ def _claim(job_id: str) -> dict | None:
         }
 
 
-def _fail(job_id: str, message: str, *, timed_out: bool = False) -> None:
+def _fail(job_id: str, message: str, *, timed_out: bool = False, problem: str | None = None) -> None:
     with _get_db() as db:
         job = db.get(ImportJob, job_id)
         if not job or job.status != "processing":
@@ -102,6 +102,8 @@ def _fail(job_id: str, message: str, *, timed_out: bool = False) -> None:
                         "timeout_seconds": IMPORT_TASK_TIMEOUT_SECONDS,
                     }
                 )
+            elif problem:
+                item.processing_stats = json.dumps({"problem": problem})
         db.commit()
 
 
@@ -173,6 +175,9 @@ async def _run_plugin(request: dict, stage: Path) -> None:
     )
     try:
         await asyncio.wait_for(proc.communicate(payload), timeout=IMPORT_TASK_TIMEOUT_SECONDS)
+        problem = next((code for code, (number, _) in SOURCE_PROBLEMS.items() if number == proc.returncode), None)
+        if problem:
+            raise SourceProblem(problem)
         if proc.returncode:
             raise RuntimeError("Plugin process failed")
     finally:
@@ -243,6 +248,9 @@ async def _process_job_async(job_id: str) -> None:
                 f"Import timed out after {IMPORT_TASK_TIMEOUT_SECONDS} seconds.",
                 timed_out=True,
             )
+            return
+        except SourceProblem as problem:
+            _fail(job_id, str(problem), problem=problem.code)
             return
         # Defer cancellation during the short final rename + database commit.
         # Only plugin execution runs in the killable subprocess.

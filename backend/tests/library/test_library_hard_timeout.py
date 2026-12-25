@@ -284,6 +284,7 @@ async def test_status_endpoint_includes_the_timeout(enqueue, client, monkeypatch
         "item_id": item.id,
         "error_message": job.error_message,
         "processing_stats": {"timed_out": True, "timeout_seconds": 1},
+        "problem": "timeout",
     }
 
 

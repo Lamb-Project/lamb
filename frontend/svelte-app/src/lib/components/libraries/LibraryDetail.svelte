@@ -141,6 +141,7 @@
                     throw new Error('Unexpected status');
                 }
                 item.status = result.status;
+                item.problem = result.problem;
             } catch (e) {
                 if (!isMounted || load !== currentLoadId) return;
                 if (e instanceof Error && e.message.startsWith('Session expired')) return;
@@ -478,6 +479,9 @@
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium {statusBadge(item.status)}">
                                             {item.status}
                                         </span>
+                                        {#if item.status === 'failed' && item.problem}
+                                            <p class="mt-1 text-xs text-red-700">{$_('libraries.problem.' + item.problem, { default: $_('libraries.problem.other') })}</p>
+                                        {/if}
                                     </td>
                                     <td class="px-4 py-3 text-sm text-gray-500">{formatDate(item.created_at)}</td>
                                     {#if isOwner}

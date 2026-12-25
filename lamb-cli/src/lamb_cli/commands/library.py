@@ -51,6 +51,7 @@ ITEM_DETAIL_FIELDS = [
     ("file_size", "Size"),
     ("import_plugin", "Plugin"),
     ("status", "Status"),
+    ("error_message", "Error"),
     ("page_count", "Pages"),
     ("image_count", "Images"),
     ("permalink_base", "Permalink"),

@@ -162,7 +162,7 @@ def list_pages(
     )
     if not pages_dir.is_dir():
         return []
-    return sorted(f.name for f in pages_dir.iterdir() if f.suffix == ".md")
+    return sorted((f.name for f in pages_dir.iterdir() if f.suffix == ".md"), key=lambda name: (len(name), name))
 
 
 def list_images(
@@ -183,7 +183,7 @@ def list_images(
     )
     if not images_dir.is_dir():
         return []
-    return sorted(f.name for f in images_dir.iterdir() if f.is_file())
+    return sorted((f.name for f in images_dir.iterdir() if f.is_file()), key=lambda name: (len(name), name))
 
 
 def get_image_path(
