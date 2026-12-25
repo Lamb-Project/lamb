@@ -1,13 +1,13 @@
 """A teacher's Notepad and the LEGATUS session notebook serve different purposes."""
 import pytest
-from lamb.aac.pack_loader import WORKSPACE, allowed_skills, load_pack, packs_root, read_pack
+from lamb.aac.pack_loader import allowed_skills, load_pack
 from lamb.aac.skill_loader import load_skill
 from lamb.aac.skill_routing import select_workflow
 
 
 @pytest.fixture
 def pack():
-    return read_pack(packs_root() / WORKSPACE)
+    return load_pack()
 
 
 def workflow(text, pack):
@@ -35,9 +35,8 @@ def test_keep_other_notes_separate(pack, text):
     assert workflow(text, pack) != "manage-notepads"
 
 
-def test_beta_guide_checks_capabilities_and_explains_draws(pack):
+def test_current_guide_checks_capabilities_and_explains_draws(pack):
     assert "manage-notepads" in allowed_skills(pack, ["creator"], integrations=())
-    assert "manage-notepads" not in allowed_skills(load_pack(), ["creator"], integrations=())
     prompt = load_skill("manage-notepads", {"language": "English"}, pack.skills_dir)["prompt"]
     for phrase in ("installed command reference", "system prompt only", "notepad add-page", "--revision",
                    "{{PAGE:lab:Light}}", "{{PAGE:lab:{{RANDOM:1-4}}}}", "--notepad lab=ID",

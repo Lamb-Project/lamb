@@ -17,12 +17,22 @@ class OrganizationPolicy(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn('ollama', response.json()['models'])
 
+    async def test_new_and_upgraded_organizations_get_the_same_guides(self):
+        from lamb.aac.pack_loader import load_pack
+        for old in ({}, {'pack_line': 'legacy-1', 'pack_dev_mode': True}, {'pack_channel': 'stable', 'pack_version': '2.0'}):
+            auth, db, req = self.fixture(True)
+            auth.organization['config']['setups']['default']['aac'] = {**old, 'language_fallbacks': {'eu': 'es'}}
+            with patch.object(r, '_build_auth_context', return_value=auth), patch.object(r, 'db_manager', db):
+                found = await r.get_agent_settings(req)
+            self.assertEqual(found['pack']['version'], load_pack().version)
+            self.assertEqual((found['settings'], found['warnings']), ({'language_fallbacks': {'eu': 'es'}}, []))
+
     async def test_malformed_stored_settings_remain_repairable_by_admin(self):
         auth, db, req = self.fixture(True)
         auth.organization['config']['setups']['default']['aac'] = ['invalid stored data']
         with patch.object(r, '_build_auth_context', return_value=auth), patch.object(r, 'db_manager', db):
             result = await r.get_agent_settings(req)
-            self.assertEqual(result['settings'], {'pack_line': 'stable', 'pack_dev_mode': False})
+            self.assertEqual(result['settings'], {})
             self.assertTrue(result['warnings'])
             self.assertIn('ollama', result['models'])
             repaired = await r.update_agent_settings(req, {'provider':'ollama', 'model':'fixture'})
@@ -49,7 +59,7 @@ class OrganizationPolicy(unittest.IsolatedAsyncioTestCase):
     async def test_admin_writes_only_target_and_preserves_other_config(self):
         auth,db,req=self.fixture(True)
         with patch.object(r,'_build_auth_context',return_value=auth),patch.object(r,'db_manager',db):
-            result=await r.update_agent_settings(req,{'provider':'ollama','model':'fixture','language_fallbacks':{'eu':'es'},'pack_line':'stable'},'own')
+            result=await r.update_agent_settings(req,{'provider':'ollama','model':'fixture','language_fallbacks':{'eu':'es'}},'own')
         org_id,saved=db.update_organization_config.call_args.args
         self.assertEqual(org_id,7);self.assertEqual(saved['untouched'],auth.organization['config']['untouched'])
         self.assertEqual(result['settings']['language_fallbacks'],{'eu':'es'})

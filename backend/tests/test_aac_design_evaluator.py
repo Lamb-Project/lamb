@@ -8,7 +8,7 @@ import pytest
 
 from lamb.aac.authorization import ActionAuthorizer
 from lamb.aac.liteshell.shell import LiteShell
-from lamb.aac.pack_loader import WORKSPACE, allowed_skills, load_pack, packs_root, read_pack
+from lamb.aac.pack_loader import allowed_skills, load_pack
 from lamb.aac.skill_loader import load_skill
 from lamb.aac.skill_routing import select_workflow
 from lamb.modules.file_evaluation.evaluator_client import EvaluatorClient
@@ -17,7 +17,7 @@ from tests.test_rubric_in_system_prompt import RUBRIC, assembled, assistant
 
 @pytest.fixture
 def pack():
-    return read_pack(packs_root() / WORKSPACE)
+    return load_pack()
 
 
 def route(message, pack):
@@ -59,7 +59,6 @@ def test_read_grade_and_generic_requests_do_not_select_the_design_recipe(message
 
 def test_design_works_offline_and_never_grants_authority(pack):
     assert 'design-evaluator' in allowed_skills(pack, ['creator'], integrations=())
-    assert load_pack({'pack_line': 'beta', 'pack_dev_mode': False}).version == load_pack().version
     routing = pack.data('routing.yaml')
     capabilities = routing['CAPABILITIES']['design-evaluator']
     assert routing['DEFAULT_SKILL']['moodle.assign.statement'] == 'design-evaluator'

@@ -361,7 +361,7 @@
     "PUT assistant/{assistant_id}/tests/scenarios/{scenario_id}": "Check ownership of both assistant and scenario before modifying it.",
     "POST admin/users/disable-bulk": "The operation refuses a selection that contains only the administrator.",
     "POST assistant/prompt-filters/preview": "Fields include system_prompt, metadata and validate_only. Check the filter definition against the supplied text.",
-    "PUT admin/org-admin/settings/aac": "The agent preferences validator checks provider, model, language_fallbacks, pack_line, pack_dev_mode, utility_provider and utility_model against the configured choices.",
+    "PUT admin/org-admin/settings/aac": "The agent preferences validator checks provider, model, language_fallbacks, utility_provider and utility_model against the configured choices.",
     "PUT libraries/{library_id}/import-config": "Plugin-dependent settings. Validate access locally and let the library service validate plugin-specific values.",
     "PUT admin/organizations/{slug}/config": "Site-level full organization configuration. This operation replaces the document. Use the narrower settings routes to change one section.",
     "POST assistant/{assistant_id}/chat/completions": "On builds with temporary uploads, the chat attachment policy and multipart parser also apply."

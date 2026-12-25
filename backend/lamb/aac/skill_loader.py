@@ -25,7 +25,7 @@ from lamb.logging_config import get_logger
 logger = get_logger(__name__, component="AAC")
 
 from lamb.aac.pack_loader import load_pack
-SKILLS_DIR = load_pack().skills_dir  # the stable pack, as for the default routing
+SKILLS_DIR = load_pack().skills_dir
 
 # Language directive appended to every skill prompt
 LANGUAGE_DIRECTIVE = """

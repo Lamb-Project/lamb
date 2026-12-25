@@ -4,9 +4,9 @@ summary: Libraries and the new Knowledge Bases. LEGATUS imports documents, build
 
 ## What this version is for
 
-This is the pack being prepared to follow 2.0, the pack that ships with LAMB 0.9. It keeps everything 2.0 does and corrects guidance that JAP acceptance tests showed LEGATUS following wrongly.
+These are the LEGATUS guides of LAMB 1.0. Every organization uses them. They keep what the guides of LAMB 0.9 (pack 2.0) did and correct guidance that JAP acceptance tests showed LEGATUS following wrongly.
 
-It changes without notice while it is a beta. Use it in an organization where you try things out.
+While the version says beta, they can change with each update of LAMB.
 
 ## What changed
 
