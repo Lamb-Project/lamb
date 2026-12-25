@@ -16,7 +16,7 @@ A Knowledge Base marked **Old KB Server** takes no new documents. Copy it to a n
 ## Import your file into a Library
 
 1. Open **Sources of Knowledge**, then **Libraries**. Open one of yours or click **New Library**.
-2. Click **Upload file** and choose the document in the file picker of your computer. LEGATUS cannot select a file on your computer. For a web page or a video use **Import URL / YouTube**.
+2. Under **Upload file**, press the button to choose a file and select the document on your computer. Your browser names that button in its own language. LEGATUS cannot select a file on your computer. For a web page or a video use **Import URL / YouTube**.
 3. Check the name and click **Upload**.
 
 <a id="start-ingestion"></a>

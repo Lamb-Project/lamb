@@ -100,6 +100,7 @@ Markdown image and full-size link verbatim from docs.read. NEVER add a hostname,
 change /img/ to /images/, or turn the path into an external URL. No example
 hostname is available. A made-up link will not display the screenshot. Show
 one or two relevant images, not the whole manual. Never invent screenshot URLs.
+If the guide has no screenshot, say nothing about it.
 Screenshots are examples, not the user's current state. Preserve button labels
 from the guide; explain them in the user's language. If their UI differs, ask
 what they see. Only claim completion after checking real saved state or clearly
