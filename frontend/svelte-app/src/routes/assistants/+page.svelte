@@ -6,6 +6,7 @@
     import AssistantsList from '$lib/components/AssistantsList.svelte';
     import AssistantAvailability from '$lib/components/AssistantAvailability.svelte';
     import AssistantForm from '$lib/components/assistants/AssistantForm.svelte'; 
+    import MoodleStep from '$lib/components/assistants/MoodleStep.svelte';
     import AssistantSharingModal from '$lib/components/assistants/AssistantSharingModal.svelte';
     import ChatInterface from '$lib/components/ChatInterface.svelte';
     import ActivityAnalysis from '$lib/components/analytics/ActivityAnalysis.svelte';
@@ -1234,38 +1235,10 @@
                 <!-- Right Column: LTI and Configuration -->
                 {#if selectedAssistantData}
                     <div class="md:w-1/3 mt-6 md:mt-0 space-y-4"> 
-                        <!-- LTI Publish Details (Conditional) -->
                         {#if !workspace?.support && !teamMember && selectedAssistantData.published}
-                            <div class="p-4 border border-blue-200 rounded bg-blue-50">
-                                <h3 class="text-lg font-semibold text-blue-800 mb-2">
-                                    {currentLocale ? $_('assistants.detail.ltiTitle', { default: 'LTI Publish Details' }) : 'LTI Publish Details'}
-                                </h3>
-                                {console.log('Checking selectedAssistantData for LTI box:', selectedAssistantData)}
-                                <div class="space-y-1 text-sm text-blue-700 break-words">
-                                    <div>
-                                        <span class="font-medium">{currentLocale ? $_('assistants.detail.ltiAssistantName', { default: 'Assistant Name' }) : 'Assistant Name'}:</span> 
-                                        <code class="ml-1 bg-blue-100 px-1 rounded">{selectedAssistantData.name}</code>
-                                    </div>
-                                    <div>
-                                        <span class="font-medium">{currentLocale ? $_('assistants.detail.ltiModelId', { default: 'Model ID' }) : 'Model ID'}:</span> 
-                                        <code class="ml-1 bg-blue-100 px-1 rounded">{selectedAssistantData.id}</code>
-                                    </div>
-                                    <div>
-                                        <span class="font-medium">{currentLocale ? $_('assistants.detail.ltiToolUrl', { default: 'Tool URL' }) : 'Tool URL'}:</span> 
-                                        <code class="ml-1 bg-blue-100 px-1 rounded">{lambServerUrl}/lamb/v1/lti_users/lti</code>
-                                    </div>
-                                    <div>
-                                        <span class="font-medium">{currentLocale ? $_('assistants.detail.ltiConsumerKey', { default: 'Consumer Key' }) : 'Consumer Key'}:</span> 
-                                        <code class="ml-1 bg-blue-100 px-1 rounded">{selectedAssistantData.oauth_consumer_name || (currentLocale ? $_('common.notAvailable', { default: 'N/A' }) : 'N/A')}</code>
-                                    </div>
-                                    <div>
-                                        <span class="font-medium">{currentLocale ? $_('assistants.detail.ltiSecret', { default: 'Secret' }) : 'Secret'}:</span> 
-                                        <code class="ml-1 bg-blue-100 px-1 rounded">ASK ADMIN FOR THE SECRET</code>
-                                    </div>
-                                </div>
-                            </div>
+                            <MoodleStep assistant={selectedAssistantData} serverUrl={lambServerUrl} />
                         {/if}
-                        
+
                         <!-- Configuration Section -->
                         <div class="p-4 border border-gray-200 rounded bg-gray-50">
                             <h3 class="text-lg font-semibold text-gray-800 mb-2">

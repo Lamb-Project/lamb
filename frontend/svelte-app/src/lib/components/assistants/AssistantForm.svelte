@@ -1,9 +1,9 @@
 <!-- src/lib/components/assistants/AssistantForm.svelte -->
 <script>
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { clearWorkspaceDirty } from '$lib/services/frontendManage';
 	import { _, locale } from '$lib/i18n';
-	import { promptStarter, followsPluginDefault } from './logic/promptStarters.js';
+	import { promptStarter, followsPluginDefault, isStarter, lacksContext } from './logic/promptStarters.js';
 	import { assistantConfigStore } from '$lib/stores/assistantConfigStore';
 	import { get } from 'svelte/store';
 	import { createAssistant, updateAssistant, validatePromptFilters, UnconfirmedAssistantSave } from '$lib/services/assistantService';
@@ -11,7 +11,7 @@
 	import { extractModelsFromConnectorData } from './logic/assistantFormUtils.svelte.js';
 	import { isKbBasedRag, isSingleFileRag, isRubricRag } from '$lib/utils/ragProcessorHelpers.js';
 	import { validateImportedAssistant } from './logic/importAssistantValidator.js';
-	import { createAssistantFormState, resetFormFieldsToDefaults, populateFormFields, revertToInitial, clearRagDependentState, handleFieldChange } from './logic/assistantFormState.svelte.js';
+	import { createAssistantFormState, resetFormFieldsToDefaults, populateFormFields, revertToInitial, restoreSavedSource, clearRagDependentState, handleFieldChange } from './logic/assistantFormState.svelte.js';
 	import { fetchKnowledgeBases, fetchRubricsList, fetchUserFiles } from './logic/assistantFormFetchers.js';
 	import { validateSubmission, buildAssistantPayload } from './logic/assistantFormSubmit.js';
 	import AssistantFormHeader from './components/AssistantFormHeader.svelte';
@@ -74,6 +74,30 @@
 		form.selectedPromptProcessor, form.selectedRagProcessor, $locale
 	));
 
+	// An edited assistant keeps its template until the teacher chooses another source.
+	let savedSource = $state(/** @type {string | null} */ (null));
+	/** @type {string | null} */
+	let lastSource = null;
+
+	function showSaved() {
+		populateFormFields(form, form.initialAssistantData, () => availableModels);
+		savedSource = lastSource = form.configInitialized ? form.selectedRagProcessor : null;
+	}
+
+	function followSource() {
+		const source = form.selectedRagProcessor;
+		if (savedSource === null || source === lastSource) return;
+		lastSource = source;
+		const starters = $assistantConfigStore.systemCapabilities?.rag_prompt_starters;
+		const untouched = form.selectedPromptProcessor === 'simple_augment' && isStarter(starters, form.prompt_template);
+		if (source === savedSource) {
+			restoreSavedSource(form);
+			if (untouched) form.prompt_template = form.initialAssistantData.prompt_template || '';
+		} else if (untouched) {
+			form.prompt_template = suggestion;
+		}
+	}
+
 	function startNewDraft() {
 		resetFormFieldsToDefaults(form, () => availableModels);
 		beforeRubric = null;
@@ -101,6 +125,7 @@
 		if (form.formState === 'create' && followStarter && suggestion) {
 			form.prompt_template = suggestion;
 		}
+		if (form.formState === 'edit' && form.selectedRagProcessor) untrack(followSource);
 	});
 
 	// --- Fetcher wrappers ---
@@ -160,7 +185,7 @@
 				// Reset dirty state when loading a different assistant
 				form.formDirty = false;
 
-				populateFormFields(form, assistant, () => availableModels);
+				showSaved();
 				form.formError = '';
 				form.successMessage = '';
 			} else {
@@ -201,7 +226,7 @@
 			if (form.formState === 'create') {
 				startNewDraft();
 			} else {
-				populateFormFields(form, form.initialAssistantData, () => availableModels);
+				showSaved();
 			}
 		}
 	});
@@ -294,7 +319,7 @@
 					...assistantDataPayload,
 					metadata: JSON.parse(assistantDataPayload.metadata)
 				};
-				populateFormFields(form, form.initialAssistantData, () => availableModels);
+				showSaved();
 				onFormSuccess({ assistantId: form.initialAssistantData.id });
 			} else if (form.formState === 'create') {
 				const createResponse = await createAssistant(assistantDataPayload);
@@ -499,7 +524,8 @@
 					bind:systemPrompt={form.system_prompt}
 					bind:promptTemplate={form.prompt_template}
 					templateFixed={rubricTemplateFixed}
-					suggestedTemplate={form.formState === 'create' ? suggestion : ''}
+					suggestedTemplate={form.formState === 'create' || form.selectedRagProcessor !== savedSource ? suggestion : ''}
+					missingContext={lacksContext(form.selectedPromptProcessor, form.selectedRagProcessor, form.prompt_template)}
 					onTemplateEdited={keepTemplate}
 					onUseSuggestion={() => {
 						followStarter = true;
