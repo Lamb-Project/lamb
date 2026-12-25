@@ -12,7 +12,7 @@ import time
 import native_backup
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVICES = ("lamb", "kb", "library-manager")
+SERVICES = ("lamb", "kb")
 REVISION_LABEL = '{{index .Config.Labels "org.opencontainers.image.revision"}}'
 PROBE = """
 import json
@@ -41,7 +41,6 @@ if not config or config != (root / 'config.js').read_bytes():
 if any(key in config.lower() for key in (b'enableopenwebui', b'openwebuiserver')):
     raise SystemExit('Obsolete chat settings found in the served configuration')
 get('http://kb:9090/health')
-get('http://library-manager:9091/health')
 """
 
 
@@ -69,7 +68,7 @@ def checkout_revision(expected):
     if not re.fullmatch(r"[a-f0-9]{40}", head) or (expected and head != expected):
         raise ValueError("The selected revision differs from this checkout.")
     dirty = output("git", "status", "--porcelain", "--untracked-files=normal", "--",
-                   "backend", "frontend", "library-manager", "lamb-kb-server-stable",
+                   "backend", "frontend", "lamb-kb-server-stable",
                    "docker-compose.next*.yaml", ".dockerignore", "scripts")
     if dirty:
         raise ValueError("The build sources differ from the selected commit. Review git status first.")
@@ -112,7 +111,7 @@ def verify(command, expected, wait):
     for service, image, revision in running.values():
         shown = revision if re.fullmatch("[a-f0-9]{40}", revision) else "unrecorded"
         print(f"{service}  {image}  revision {shown}")
-    print("LAMB status, Creator, student chat, assessment, KB and Library passed inside the project.")
+    print("LAMB status, Creator, student chat, assessment and KB passed inside the project.")
     if not expected:
         print("No expected revision supplied. Check the revision above before any import.")
 

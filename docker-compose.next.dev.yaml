@@ -54,27 +54,6 @@ services:
       - --reload-dir
       - /app/backend
 
-  library-manager:
-    environment:
-      GLOBAL_LOG_LEVEL: ${GLOBAL_LOG_LEVEL:-INFO}
-      LM_LOG_LEVEL: ${LM_LOG_LEVEL:-INFO}
-      PYTHONDONTWRITEBYTECODE: "1"
-      WATCHFILES_FORCE_POLLING: "true"
-    volumes:
-      - type: bind
-        source: ./library-manager/backend
-        target: /app
-    command:
-      - uvicorn
-      - main:app
-      - --host
-      - 0.0.0.0
-      - --port
-      - "9091"
-      - --reload
-      - --reload-dir
-      - /app
-
   frontend-dev:
     image: node:20-alpine
     working_dir: /frontend/svelte-app

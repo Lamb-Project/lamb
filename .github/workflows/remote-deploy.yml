@@ -95,7 +95,7 @@ jobs:
             # temporarily exclude known-flaky / environment-disabled tests using grep-invert.
             # patterns should match the test names (case‑sensitive).  Remove the
             # `--grep-invert` flag when the tests are fixed so they run again.
-            # - Library Manager: disabled in test env (LAMB_LIBRARY_SERVER_ENABLE=DISABLE)
+            # - Libraries: disabled in test env (LAMB_LIBRARY_SERVER_ENABLE=DISABLE)
             # - YouTube video titles: requires a pre-existing seeded KB with an
             #   Edit button; not present in the ephemeral test env.
             # - Disable test users (#14): pre-existing clickability issue in the

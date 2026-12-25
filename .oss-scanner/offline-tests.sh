@@ -19,7 +19,6 @@ run_suite() {
 run_suite backend /src/backend /opt/venvs/backend/bin/python -m pytest tests -q
 run_suite cli /src/lamb-cli /opt/venvs/backend/bin/python -m pytest tests -q
 run_suite frontend /src/frontend/svelte-app npm run test:unit -- --run
-run_suite library /src/library-manager /opt/venvs/library/bin/python -m pytest tests -q
 run_suite kb /src/lamb-kb-server-stable/backend /opt/venvs/kb/bin/python -m pytest \
     tests/test_collection_updates.py tests/test_embeddings_key_rotation.py \
     tests/test_query_discovery.py tests/test_static_file_display.py -q

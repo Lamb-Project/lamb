@@ -167,7 +167,8 @@ def main():
     parser.add_argument('--legacy-project', required=True)
     parser.add_argument('--project-name', required=True)
     parser.add_argument('--manifest', type=Path, required=True)
-    parser.add_argument('--library-owner', required=True, help='Numeric UID:GID of appuser in the target Library Manager image')
+    parser.add_argument('--library-owner', default='0:0',
+                        help='Numeric UID:GID of the target process. Only the retired Library Manager image needs its own')
     parser.add_argument('--helper-image', default='python:3.12-slim')
     args = parser.parse_args()
     if not re.fullmatch(r'\d+:\d+', args.library_owner):

@@ -36,8 +36,7 @@ def library(tmp_path, monkeypatch):
                            require_library_access=Mock())
     manager = AsyncMock(return_value={"cleanup_status": "pending", "cleanup_id": TICKET})
     monkeypatch.setattr(routes, "_db", db)
-    monkeypatch.setattr(routes._client, "_request", manager)
-    monkeypatch.setattr(routes._client, "_get_library_config", Mock(return_value={}))
+    monkeypatch.setattr(routes._client, "_call", manager)
     app = FastAPI()
     app.include_router(routes.router, prefix="/libraries")
     app.dependency_overrides[routes.get_auth_context] = lambda: auth
@@ -63,7 +62,7 @@ def test_follow_own_deletion_after_library_or_item_has_gone(library, target, tab
         library.manager.return_value = {"status": status, "private": "do not reveal"}
         result = library.api.get("/libraries/cleanup/1")
         assert result.status_code == 200 and result.json() == {"status": status}
-        assert library.manager.await_args.args[:2] == ("GET", f"/libraries/cleanup/{TICKET}")
+        assert library.manager.await_args.args == ("cleanup_status", TICKET)
 
 
 @pytest.mark.parametrize("field", ["user", "organization"])
@@ -105,11 +104,8 @@ def test_missing_receipt_never_claims_disk_cleanup_is_complete(library, monkeypa
     assert "cleanup_receipt" not in response.json() and TICKET not in response.text
 
 
-def test_unknown_manager_reply_does_not_claim_completion(library):
+def test_expired_ticket_does_not_claim_completion(library):
     library.api.delete("/libraries/science")
-    library.manager.return_value = {"status": "unexpected", "private": "internal trace"}
-    result = library.api.get("/libraries/cleanup/1")
-    assert result.status_code == 502 and "internal trace" not in result.text
     library.manager.side_effect = HTTPException(404, "private details")
     result = library.api.get("/libraries/cleanup/1")
     assert result.status_code == 404 and "private details" not in result.text
@@ -118,7 +114,7 @@ def test_unknown_manager_reply_does_not_claim_completion(library):
 def test_failed_delete_keeps_the_library_and_has_no_receipt(library):
     library.manager.side_effect = HTTPException(503)
     response = library.api.delete("/libraries/science")
-    assert response.status_code == 502
+    assert response.status_code == 503
     with closing(library.db.get_connection()) as db:
         assert db.execute("SELECT COUNT(*) FROM campus_libraries").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM campus_audit_log").fetchone()[0] == 0

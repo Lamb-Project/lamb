@@ -118,12 +118,13 @@ class OrganizationConfigResolver:
         return result if legacy or current else {}
 
     def get_library_config(self) -> Dict[str, Any]:
-        """Get Library Manager configuration for this organization.
+        """Get the Library settings of this organization.
 
         Resolves from ``setups[setup_name].library`` in org config.
-        Startup seeds missing system-organization connection settings.
+        The Library runs inside LAMB, so an address or token saved for the old
+        separate service is ignored.
 
-        A missing ``allowed_import_plugins`` inherits the manager's enabled
+        A missing ``allowed_import_plugins`` inherits the installation's enabled
         plugins. An empty list disables all plugin imports. A nonempty list
         restricts imports to those exact plugin names. Preserve omission and
         invalid explicit values distinctly so the client can fail closed.
@@ -139,8 +140,6 @@ class OrganizationConfigResolver:
 
         if lib_config:
             result = {
-                "server_url": lib_config.get("server_url", lib_config.get("url")),
-                "api_token": lib_config.get("api_token", lib_config.get("token")),
                 "external_service_keys": lib_config.get("external_service_keys", {}),
             }
             if "allowed_import_plugins" in lib_config:

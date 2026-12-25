@@ -46,12 +46,6 @@ RUN --mount=type=cache,target=/root/.npm \
          --fetch-retries=1 --fetch-timeout=60000 \
     && npx playwright install --with-deps chromium
 
-COPY library-manager/ /src/library-manager/
-RUN python -m venv /opt/venvs/library \
-    && /opt/venvs/library/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/venvs/library/bin/pip install --no-cache-dir -e './library-manager[all,dev]' \
-    && /opt/venvs/library/bin/pip check
-
 COPY lamb-kb-server-stable/backend/requirements.txt /src/lamb-kb-server-stable/backend/requirements.txt
 RUN python -m venv /opt/venvs/kb \
     && /opt/venvs/kb/bin/pip install --no-cache-dir --upgrade pip \

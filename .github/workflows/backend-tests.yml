@@ -29,7 +29,6 @@ jobs:
       LAMB_ADMIN_PASSWORD: test-admin-password-0123
       LAMB_KB_SERVER: http://localhost:3
       LAMB_KB_SERVER_TOKEN: test-kb-token-not-a-default-0123
-      LAMB_LIBRARY_TOKEN: test-library-token-0123456789
       OPENAI_BASE_URL: http://localhost:1/v1
       OPENAI_MODEL: gpt-4o-mini
       OPENAI_API_KEY: sk-test
@@ -83,9 +82,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - service: library
-            path: library-manager
-            dependencies: library-manager/pyproject.toml
           - service: knowledge-base
             path: lamb-kb-server-stable/backend
             dependencies: lamb-kb-server-stable/backend/requirements.txt
@@ -108,16 +104,8 @@ jobs:
             ${{ matrix.dependencies }}
       - name: Install test dependencies and the service
         run: |
-          if [ "${{ matrix.service }}" = library ]; then
-            python -m pip install -r "$GITHUB_WORKSPACE/backend/requirements-test.txt" '.[all,dev]'
-          else
-            python -m pip install -r "$GITHUB_WORKSPACE/backend/requirements-test.txt" -r requirements.txt
-            python -c "import tiktoken; tiktoken.get_encoding('gpt2')"
-          fi
-      - name: Library imports, timeouts, recovery and cleanup
-        if: matrix.service == 'library'
-        # The external download has its own live test. Include the local slow cases here.
-        run: python -m pytest -q -rs tests --deselect=tests/test_import_plugins.py::test_youtube_import
+          python -m pip install -r "$GITHUB_WORKSPACE/backend/requirements-test.txt" -r requirements.txt
+          python -c "import tiktoken; tiktoken.get_encoding('gpt2')"
       - name: Knowledge base unit tests including file edits
         if: matrix.service == 'knowledge-base'
         # The e2e subdirectory expects a separate running installation.
