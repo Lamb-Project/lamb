@@ -208,7 +208,6 @@ These MUST be set. The compose file uses `${VAR?error message}` syntax, so missi
 | `OPENAI_BASE_URL` | lamb | `https://api.openai.com/v1` |
 | `OPENAI_MODEL` | lamb | `gpt-4o-mini` (or user's custom model) |
 | `SIGNUP_SECRET_KEY` | lamb | Strong random string |
-| `LAMB_LIBRARY_TOKEN` | lamb, library-manager | Independently generated token |
 | `OWI_ADMIN_NAME` | lamb | `Admin User` |
 | `OWI_ADMIN_EMAIL` | lamb | `admin@example.com` |
 | `OWI_ADMIN_PASSWORD` | lamb | Strong password |
@@ -489,7 +488,7 @@ cd /opt/lamb && docker compose -f docker-compose.next.yaml -f docker-compose.nex
 
 ### Update on a GPU host (CUDA hosts only)
 ```bash
-cd /opt/lamb && git pull && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml -f docker-compose.next.gpu.yaml pull lamb kb library-manager && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml -f docker-compose.next.gpu.yaml up -d --build openwebui && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml -f docker-compose.next.gpu.yaml up -d
+cd /opt/lamb && git pull && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml -f docker-compose.next.gpu.yaml pull lamb kb && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml -f docker-compose.next.gpu.yaml up -d --build openwebui && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml -f docker-compose.next.gpu.yaml up -d
 ```
 Do not `pull` the `openwebui` image on a GPU host: it would replace the locally built CUDA image with the published CPU-only one. If that happens, run the command above again to rebuild it.
 
@@ -535,7 +534,6 @@ LAMB_WEB_HOST=https://lamb.example.com
 LAMB_BACKEND_HOST=http://lamb:9099
 LAMB_BEARER_TOKEN=<random-lamb-api-bearer>
 LAMB_JWT_SECRET=<random-lamb-session-secret>
-LAMB_LIBRARY_TOKEN=<random-library-token>
 WEBUI_SECRET_KEY=<random-openwebui-session-secret>
 LAMB_KB_SERVER_TOKEN=<random-kb-token>
 LAMB_API_KEY=<same-random-kb-token>
@@ -643,8 +641,8 @@ The agent should follow this sequence and check off each step:
 ## Library import permissions
 
 Review `setups.default.library.allowed_import_plugins` in each organization's
-configuration before upgrading. An omitted key inherits the plugins enabled by
-Library Manager. An empty list disables all plugin imports. A list of names
+configuration before upgrading. An omitted key inherits the plugins enabled on
+the server. An empty list disables all plugin imports. A list of names
 limits imports to those enabled names. Invalid values block plugin imports.
 See the [organization settings and verification steps](../projects/lamb-library-integration.md).
 
@@ -659,7 +657,7 @@ The Moodle connector is disabled by default. To enable it (encryption key, organ
   `LAMB_BEARER_TOKEN` and the KB token. Generate values independently for each
   deployment with `openssl rand -hex 32`. The two KB variables,
   `LAMB_KB_SERVER_TOKEN` and `LAMB_API_KEY`, carry the same KB token in one
-  deployment. Generate a separate value for `LAMB_LIBRARY_TOKEN`.
+  deployment.
 - An existing strong explicit `LAMB_JWT_SECRET` can be carried forward if it
   is separate from the other credentials and has no known exposure. If LAMB
   previously inherited an OpenWebUI key or used the historical default, set a
@@ -715,7 +713,7 @@ other named setups and existing assistants are unchanged.
 | `ADMIN` | `OWI_ADMIN_EMAIL` identifies the recovery account; `OWI_ADMIN_PASSWORD` resets both LAMB and Open WebUI passwords. `OWI_ADMIN_NAME` is used only when creating a missing account. |
 | `PROVIDER_CONNECTIONS` | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OLLAMA_BASE_URL` |
 | `MODELS` | `OPENAI_ENABLED`, `OPENAI_MODELS`, `OPENAI_MODEL`; `OLLAMA_ENABLED`, `OLLAMA_MODEL` (comma-separated catalog), `OLLAMA_DEFAULT_MODEL`; `LLM_ENABLED`, `LLM_MODELS`, `LLM_DEFAULT_MODEL`; the `GLOBAL_DEFAULT_MODEL_PROVIDER`/`GLOBAL_DEFAULT_MODEL_NAME` and `SMALL_FAST_MODEL_PROVIDER`/`SMALL_FAST_MODEL_NAME` pairs. |
-| `KNOWLEDGE_CONNECTIONS` | `LAMB_KB_SERVER`, `LAMB_KB_SERVER_TOKEN`, `LAMB_LIBRARY_SERVER`, `LAMB_LIBRARY_TOKEN`. Embedding models, collection defaults, import plugins and external service keys are preserved. |
+| `KNOWLEDGE_CONNECTIONS` | `LAMB_KB_SERVER`, `LAMB_KB_SERVER_TOKEN`. Embedding models, collection defaults, import plugins and external service keys are preserved. |
 | `FEATURES` | `SIGNUP_ENABLED`, `SIGNUP_SECRET_KEY`, `API_ACCESS_ENABLED`. |
 | `ASSISTANT_DEFAULTS` | `LAMB_ASSISTANT_DEFAULT_` followed by `CONNECTOR`, `LLM`, `PROMPT_PROCESSOR`, `RAG_PROCESSOR`, `SYSTEM_PROMPT`, `PROMPT_TEMPLATE`, `RAG_PLACEHOLDERS`, `LAMB_HELPER_ASSISTANT`, `SURFER_SYSTEM_PROMPT` or `SURFER_PROMPT_TEMPLATE`. |
 | `LTI_CREDENTIALS` | `LTI_GLOBAL_CONSUMER_KEY` and `LTI_GLOBAL_SECRET`, supplied together and nonempty. Existing LMS installations must use the same new credentials. LTI 1.3 registrations and signing keys are unaffected. |

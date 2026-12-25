@@ -189,7 +189,6 @@ The application runs in Docker containers. For testing and refactoring, ensure t
 |---------|------|-------------|
 | `lamb` | **9099** | LAMB backend API (FastAPI); also serves the built frontend |
 | `kb` | 9090 | Knowledge Base server |
-| `library-manager` | 9091 | Document repository (optional) |
 | `ollama` | 11434 | Local LLM inference (opt-in via `--profile ollama`) |
 
 The Vite dev server (port **5173**) is provided by `docker-compose.next.dev.yaml`. The overlay also bind-mounts each Python service separately and enables Uvicorn reload without changing the production-like base stack.

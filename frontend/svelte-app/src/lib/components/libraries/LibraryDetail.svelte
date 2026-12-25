@@ -108,7 +108,7 @@
             // Session-expired errors are already redirecting elsewhere.
             if (err instanceof Error && err.message.startsWith('Session expired')) return;
             refreshFailed = true;
-            // Prefer the server's reason, e.g. 'Unable to connect to Library Manager' on a 503 (#350).
+            // Prefer the server's reason, e.g. when the Library is unavailable (503) (#350).
             const detail = /** @type {any} */ (err)?.response?.data?.detail;
             error = typeof detail === 'string' ? detail : err instanceof Error ? err.message : 'Failed to load library';
         } finally {

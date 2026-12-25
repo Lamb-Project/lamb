@@ -29,10 +29,6 @@ cd frontend/svelte-app && npm run dev -- --host 0.0.0.0
 
 # KB Server (port 9090)
 cd lamb-kb-server-stable/backend && uvicorn main:app --host 0.0.0.0 --port 9090 --reload
-
-# Library Manager (port 9091)
-cd library-manager && source .venv/bin/activate
-cd backend && LAMB_API_TOKEN=your-token uvicorn main:app --host 0.0.0.0 --port 9091 --reload
 ```
 
 ### Frontend (from `frontend/svelte-app/`)
@@ -62,17 +58,11 @@ pytest test_*.py               # isolated service tests
 pytest -m "not slow"           # skip slow tests
 ```
 
-### Library Manager tests (from `library-manager/`)
+### Library tests (from `backend/`)
 ```bash
-# Setup (first time only)
-python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[all,dev]"
-
-# Run tests
-pytest tests/ -v --deselect=tests/test_import_plugins.py::test_youtube_import
-pytest tests/ --cov=backend    # with coverage report
-ruff check backend/ tests/ --select E,F,W,I,UP,SIM --target-version py311  # lint
+pytest tests/library                    # imports, timeouts, recovery, cleanup
+LAMB_LIVE_TESTS=1 pytest tests/library  # also downloads a real YouTube transcript
 ```
-The YouTube transcript test may contact an external service. The offline command skips it.
 
 ### Applying backend env changes in Docker
 
@@ -95,7 +85,6 @@ The backend (FastAPI) auto-generates an OpenAPI spec at `http://localhost:9099/o
 | Backend (FastAPI) | 9099 | Main API server, also serves built frontend SPA in production |
 | Native chat and assessment | 9099 | Browser applications served by LAMB at `/m/chat` and `/m/file-eval` |
 | KB Server | 9090 | Knowledge base document ingestion, embedding, vector search |
-| Library Manager | 9091 | Document repository — imports files into structured markdown with permalinks |
 
 ### Completion Pipeline (plugin system)
 Completions flow through a plugin pipeline in `backend/lamb/completions/`:
@@ -108,28 +97,25 @@ Plugin hooks: `before_completion` → `run_completion` → `after_completion`
 ### Multi-Tenancy
 Organizations are the tenant boundary. Each org isolates users, assistants, KBs, and config. Roles: `owner`, `admin`, `member`. Creators sign in to LAMB. Learners enter through their LTI activity.
 
-### Library Manager (`library-manager/`)
+### Library (`backend/lamb/library/`)
 
-A separate microservice (FastAPI, port 9091) that serves as a **document repository**. It imports documents into a structured, permalinkable markdown format. It does NOT chunk, embed, or interact with vector databases — that is the KB Server's responsibility.
+The document repository. It imports documents into a structured markdown format with permalinks. It does not chunk, embed or use a vector database. That belongs to the KB Server. See its [developer guide](backend/lamb/library/README.md).
 
-**Terminology:** Libraries **IMPORT** content (document repository). Knowledge Bases **INGEST** content (chunking + embedding). These terms are used consistently throughout the codebase and must not be confused.
+**Terminology:** Libraries **IMPORT** content (document repository). Knowledge Bases **INGEST** content (chunking + embedding). Keep the two words apart.
 
-**Key decisions:**
-- LAMB is the only caller. Single bearer token auth, no user-level ACL (LAMB handles that).
-- Imports are processed asynchronously via a persistent SQLite-backed job queue with semaphore-controlled concurrency.
-- API keys are sent per-request and held in memory only — never persisted to disk.
-- Every imported document is stored in a common structured format: `metadata.json` + `source_ref.json` + `original/` + `content/full.md` + `content/pages/` + `content/images/`.
-- Five import plugins (simple, markitdown, markitdown_plus, url, youtube), each governed by a tri-state env var (`DISABLE|SIMPLIFIED|ADVANCED`).
-- Internal service: no CORS, no published ports, non-root Docker container, single-instance file lock.
-- 52 tests, 80% coverage. Full README at `library-manager/README.md`.
-
-**LAMB integration:** Creator Interface endpoints (`/creator/libraries/...`) validate ACL and proxy to the Library Manager. The `lamb-cli` commands (`lamb library ...`) are in `lamb-cli/src/lamb_cli/commands/library.py`. Svelte frontend at `/libraries` route with components in `frontend/svelte-app/src/lib/components/libraries/`.
+- It runs inside LAMB, with its own SQLite file and folder under `LAMB_LIBRARY_PATH`. `LAMB_LIBRARY_SERVER_ENABLE` turns it on.
+- `backend/creator_interface/library_router.py` checks access. `operations.py` trusts its caller.
+- One LAMB worker owns the persistent import queue. Each conversion runs in a short-lived process under an unprivileged user with a time limit.
+- Provider keys are read from the organization when a job starts. Only keys declared by the plugin reach the converter. They are never stored with the job.
+- Every document is stored as `metadata.json` + `source_ref.json` + `original/` + `content/full.md` + `content/pages/` + `content/images/`.
+- Five import plugins (simple, markitdown, markitdown_plus, url, youtube), each governed by `PLUGIN_<NAME>=DISABLE|SIMPLIFIED|ADVANCED`.
+- Commands are in `lamb-cli/src/lamb_cli/commands/library.py`. The Creator pages are in `frontend/svelte-app/src/lib/components/libraries/`.
 
 ### Database
 - **LAMB DB** stores accounts and conversations in `lamb_v4.db` under `LAMB_DB_PATH`. See `backend/lamb/database_manager.py`, `backend/lamb/migrations.py` and `backend/lamb/conversations.py`. LAMB handles authentication and sessions. Older installations can import historical Open WebUI data offline.
 - **Migration compatibility.** The first docstring line of each numbered migration supplies its stored name. Preserve that line. To clarify a shipped migration, edit the following lines or use a comment. Add each new identity to `backend/tests/fixtures/schema_version_names.json` and run `tests/test_migration_runner.py` from `backend/`. Keep the old names so the test represents existing schools.
 - **ChromaDB** — vector store for KB embeddings, collections scoped per org+user.
-- **Library Manager DB** — SQLite with WAL mode (`library-manager/data/library-manager.db`). Schema in `library-manager/backend/database/models.py`. Managed by SQLAlchemy `create_all` (no Alembic migrations yet).
+- **Library DB** is SQLite in WAL mode (`library-manager.db` under `LAMB_LIBRARY_PATH`). Models are in `backend/lamb/library/database/models.py`. Alembic upgrades it at startup.
 
 ### Frontend
 Svelte 5 + SvelteKit + Vite + TailwindCSS 4. The frontend contains JavaScript with JSDoc and TypeScript. I18n via `svelte-i18n` with locales in `frontend/svelte-app/src/lib/locales/` (en, es, ca, eu). API services in `frontend/svelte-app/src/lib/services/`. Reactive state in `frontend/svelte-app/src/lib/stores/`.
@@ -146,7 +132,6 @@ Svelte 5 + SvelteKit + Vite + TailwindCSS 4. The frontend contains JavaScript wi
 - Docker Compose uses the root `.env`. The following paths apply to individual development servers.
 - Backend env: `backend/.env` (copy from `backend/.env.example`)
 - KB Server env: `lamb-kb-server-stable/backend/.env` (copy from `.env.example`)
-- Library Manager env: `library-manager/backend/.env` (copy from `.env.example`) — requires `LAMB_API_TOKEN`
 - Playwright env: `testing/playwright/.env` (copy from `.env.sample`)
 - Frontend runtime config: `frontend/svelte-app/static/config.js` (copy from `config.js.sample`)
 - Docker orchestration: `docker-compose.next.yaml` (+ `.gpu` / `.prod` overrides). See the [native installation guide](Documentation/installation/native-09.md#development) for the root `.env` and hot reload.
@@ -155,8 +140,6 @@ Svelte 5 + SvelteKit + Vite + TailwindCSS 4. The frontend contains JavaScript wi
 ## Vendored Dependencies — Do Not Modify
 
 Keep changes to the `lamb-kb-server-stable/` snapshot in its upstream repository. The native stack runs without an Open WebUI service. Treat `frontend/build/` as generated output.
-
-Note: `library-manager/` is NOT vendored — it is developed in-tree as part of this repository. Edit freely.
 
 ## Version Bumping
 

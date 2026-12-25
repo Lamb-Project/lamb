@@ -3,17 +3,17 @@
 An administrator decides which import plugins the organization's creators may
 use by setting `setups.default.library.allowed_import_plugins`. The setting
 applies to uploads, URL imports and YouTube transcripts in Creator and the CLI.
-Keep the Library Manager connection and service keys in the existing library setup.
+Libraries run inside LAMB. There is no separate service address or token to configure.
 
 | Setting | Plugins available to creators | Policy in the API |
 | --- | --- | --- |
-| Key omitted | Every plugin enabled on this organization's Library Manager | `inherited` |
+| Key omitted | Every plugin enabled on the server | `inherited` |
 | `[]` | None | `blocked` |
-| `["simple_import", "url_import"]` | These exact names, only when enabled on the manager | `restricted` |
+| `["simple_import", "url_import"]` | These exact names, only when enabled on the server | `restricted` |
 | `null`, a string, or a list containing a malformed entry | None until the setting is corrected | `invalid` |
 
 Use whole, case-sensitive plugin names. Each entry must be a nonempty printable
-string without surrounding spaces. A name missing from the manager does not
+string without surrounding spaces. A name missing from the server does not
 grant access to other plugins. A plugin still needs its supported source type
 and any required service credentials.
 
@@ -40,12 +40,11 @@ returns the effective `plugins` and `plugin_policy`. With only
 administrator. Repeat the request after a policy change to see the new result.
 
 Creator resolves the policy again on every submission, including default
-plugin choices. It rejects a disallowed import before forwarding content
-or service credentials to Library Manager. Changes affect subsequent requests.
+plugin choices. It rejects a disallowed import before storing the file
+or reading provider keys. Changes affect subsequent requests.
 Jobs already accepted continue running. Restoring a library archive copies
 previously imported items without running an import plugin. Reading existing
 items, sharing and archive restore keep their separate permissions.
 
-Restrict access to the Library Manager service token to trusted services.
-The manager enforces its [server plugin settings](../../library-manager/README.md#configuration).
-Creator enforces the organization policy for requests from its clients.
+The server settings are described in the
+[Library developer guide](../../backend/lamb/library/README.md#configuration).

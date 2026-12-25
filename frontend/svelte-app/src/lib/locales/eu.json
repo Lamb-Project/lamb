@@ -2182,7 +2182,7 @@
     "blocked": "Erakundeak inportatzeko plugin guztiak desgaitu ditu.",
     "invalid": "Inportazioak blokeatuta daude. Egiaztatu allowed_import_plugins ezarpena.",
     "empty": "Erakunde honek ez du pluginik erabilgarri.",
-    "unavailable": "Ezin izan dira pluginak egiaztatu. Egiaztatu Library Managerrekiko konexioa eta saiatu berriro.",
+    "unavailable": "Ezin izan dira pluginak egiaztatu. Saiatu berriro une bat barru.",
     "denied": "Zure erakundeak {plugin} desgaitu du. Eskatu administratzaile bati liburutegietako inportazio-ezarpenak berrikusteko."
   },
   "legatusPanel": {

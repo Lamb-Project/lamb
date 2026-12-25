@@ -19,7 +19,7 @@ Protect user and organization records, student conversations and evaluations, pr
 - **Browser boundaries:** `frontend/svelte-app/src/`, rendered Markdown/HTML, resource URLs, charts, downloads and authentication handling. Report executable content in a realistic victim context and identify the source and sink.
 - **Persistence:** database queries and migrations, export/import, session and document caches. Check SQL injection, tenant separation, stale authorization, credential leakage and unsafe deserialization.
 
-Library Manager uses a service bearer token and trusts its authenticated caller. The public LAMB layer is responsible for user and organization authorization. Do not treat possession of a deliberately trusted service credential as an unauthenticated attack; do investigate ways an untrusted client can obtain it or cause an authorized service to act across a boundary. Likewise, intentional actions by a fully privileged server operator are not privilege escalation.
+The KB server uses a service bearer token and trusts its authenticated caller. The Library runs inside LAMB, and each conversion runs in a short-lived process under an unprivileged user without provider keys, except those the chosen plugin needs. That user must not read LAMB's data. The public LAMB layer is responsible for user and organization authorization. Do not treat possession of a deliberately trusted service credential as an unauthenticated attack; do investigate ways an untrusted client can obtain it or cause an authorized service to act across a boundary. Likewise, intentional actions by a fully privileged server operator are not privilege escalation.
 
 ## Offline audit environment
 
@@ -47,7 +47,7 @@ To start the backend for a local reproduction, use `cd /src/backend && python -m
 
 The vendored `open-webui/` source is available for tracing LAMB's integration boundary, but its independent application environment is not installed. Prioritize LAMB-specific code and integration flaws. For an upstream dependency issue, show reachable impact through LAMB and identify the upstream component; dependency version matches alone are not proof of exploitability. Features absent from the checked-out `dev` branch are outside this scan.
 
-Expected offline skips: the five Windows QR-command cases require PowerShell, which this Linux image does not install. The Library Manager YouTube-import case can skip when the external transcript service is unavailable. These skips do not establish that those integrations work.
+Expected offline skips: the five Windows QR-command cases require PowerShell, which this Linux image does not install. The Library case that downloads a YouTube transcript runs only with `LAMB_LIVE_TESTS`. These skips do not establish that those integrations work.
 
 ## Reproducers, severity and reports
 

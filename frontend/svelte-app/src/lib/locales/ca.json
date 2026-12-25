@@ -2182,7 +2182,7 @@
     "blocked": "L’organització ha desactivat tots els connectors d’importació.",
     "invalid": "Les importacions estan bloquejades. Revisa la configuració d’allowed_import_plugins.",
     "empty": "No hi ha cap connector habilitat disponible per a aquesta organització.",
-    "unavailable": "No s’han pogut consultar els connectors. Comprova la connexió amb Library Manager i torna-ho a provar.",
+    "unavailable": "No s’han pogut consultar els connectors. Torna-ho a provar d’aquí a un moment.",
     "denied": "La teva organització ha desactivat {plugin}. Demana a un administrador que revisi la configuració d’importació de les biblioteques."
   },
   "legatusPanel": {
