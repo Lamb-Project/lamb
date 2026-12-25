@@ -288,3 +288,22 @@ async def test_a_teacher_learns_why_a_pdf_failed(client: AsyncClient, library: d
     listed = (await client.get(f"/libraries/{library['id']}/items")).json()["items"]
     assert [entry["problem"] for entry in listed] == [kind]
     assert status["error_message"] == str(SourceProblem(kind))
+
+
+@pytest.mark.parametrize("lead", [12, 16])
+def test_the_note_right_under_a_table_stays(tmp_path, lead):
+    document = pymupdf.open()
+    page = document.new_page()
+    for line in range(5):
+        page.draw_line((72, 100 + line * lead), (400, 100 + line * lead))
+    for x in (72, 200, 400):
+        page.draw_line((x, 100), (x, 100 + 4 * lead))
+    for line, cells in enumerate([("Station", "Flow"), ("North", "15"), ("Mill", "42"), ("Lake", "7")], 1):
+        for x, cell in zip((76, 204), cells, strict=True):
+            page.insert_text((x, 97 + line * lead), cell)
+    page.insert_text((76, 97 + 5 * lead), "Lake was dry in August")
+    assert len(page.get_text("blocks")) == 1  # The file gives the table and its note as one block.
+    content = pdf.read_pdf(saved(tmp_path, document))
+    assert content.tables == 1
+    assert content.full_text == ("| Station | Flow |\n| --- | --- |\n| North | 15 |\n| Mill | 42 |\n| Lake | 7 |\n\n"
+                                 "Lake was dry in August")

@@ -7,6 +7,7 @@ This module handles:
 
 import json
 import logging
+import re
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -165,6 +166,12 @@ def list_pages(
     return sorted((f.name for f in pages_dir.iterdir() if f.suffix == ".md"), key=lambda name: (len(name), name))
 
 
+def _number(name: str) -> tuple[int, str]:
+    """The converters number the images. Compare the numbers, whatever the extension."""
+    digits = re.search(r"\d+", name)
+    return (int(digits[0]) if digits else 0, name)
+
+
 def list_images(
     organization_id: str, library_id: str, item_id: str
 ) -> list[str]:
@@ -183,7 +190,7 @@ def list_images(
     )
     if not images_dir.is_dir():
         return []
-    return sorted((f.name for f in images_dir.iterdir() if f.is_file()), key=lambda name: (len(name), name))
+    return sorted((f.name for f in images_dir.iterdir() if f.is_file()), key=_number)
 
 
 def get_image_path(

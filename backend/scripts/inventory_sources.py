@@ -205,11 +205,12 @@ class Inventory:
                 entry["organization_id"] if entry else None)
             if entry is None:
                 reasons.append("not_registered_in_lamb")
-            elif str(entry["owner_user_id"]) != owner:
-                reasons.append("owners_differ")
-            elif self.own_kb_server(entry["organization_id"]):
-                # The same number can exist on both servers.
-                reasons.append("organization_uses_another_kb_server")
+            else:
+                if str(entry["owner_user_id"]) != owner:
+                    reasons.append("owners_differ")
+                if self.own_kb_server(entry["organization_id"]):
+                    # The same number can exist on both servers.
+                    reasons.append("organization_uses_another_kb_server")
             uuid = row.get("chromadb_uuid")
             found = passages.pop(uuid, None)
             if found is None:

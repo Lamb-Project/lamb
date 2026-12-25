@@ -83,6 +83,8 @@ These variables are the default connection of every organization. The system adm
 
 ## 3. Start
 
+These commands are for a new installation. On an existing one, run `scripts/deploy-native.sh --existing` with a `-f` option for each token dealer file. It backs up the school first and keeps the old KB Server if there is one.
+
 ```bash
 docker compose -f docker-compose.next.yaml -f docker-compose.token-dealer.yaml up -d
 ```

@@ -481,16 +481,15 @@ docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml exec
 cd /opt/lamb && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml down
 ```
 
-### Update images and restart
+### Update
+
+Use the deploy script. It stops the school, backs up its data, stops the retired `library-manager` container and keeps the old KB Server where assistants still need it. `docker compose pull` followed by `up -d` does none of this: the retired container keeps running and takes the new imports. Read the [upgrade procedure](../native-student-chat-upgrade.md) first.
+
 ```bash
-cd /opt/lamb && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml pull && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml up -d
+cd /opt/lamb && git pull && bash scripts/deploy-native.sh --production --existing --expected-revision "$(git rev-parse HEAD)"
 ```
 
-### Update on a GPU host (CUDA hosts only)
-```bash
-cd /opt/lamb && git pull && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml -f docker-compose.next.gpu.yaml pull lamb kb && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml -f docker-compose.next.gpu.yaml up -d --build openwebui && docker compose -f docker-compose.next.yaml -f docker-compose.next.prod.yaml -f docker-compose.next.gpu.yaml up -d
-```
-Do not `pull` the `openwebui` image on a GPU host: it would replace the locally built CUDA image with the published CPU-only one. If that happens, run the command above again to rebuild it.
+Add `--gpu` on a GPU host, and the `-p` and `-f` options of the installation.
 
 ### View logs
 ```bash
