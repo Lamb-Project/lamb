@@ -2139,12 +2139,12 @@
     },
     "deleteModal": {
       "title": "Delete Library",
-      "message": "Are you sure? All content will be permanently removed.",
+      "message": "Delete “{name}” and all its documents? This cannot be undone.",
       "confirm": "Delete"
     },
     "deleteItemModal": {
       "title": "Delete Item",
-      "message": "Are you sure you want to delete this item?",
+      "message": "Delete “{title}”? This cannot be undone.",
       "confirm": "Delete"
     },
     "importModal": {
@@ -2165,6 +2165,11 @@
       "zipRequired": "A ZIP file is required.",
       "zipTooLarge": "ZIP file exceeds 500 MB limit.",
       "importFailed": "Import failed. Please try again."
+    },
+    "uses": {
+      "mine": "These knowledge bases use it and will lose its content: {names}.",
+      "others": "{count, plural, one {A colleague’s knowledge base also uses it.} other {# knowledge bases of colleagues also use it.}}",
+      "unknown": "LAMB could not check which knowledge bases use it."
     }
   },
   "libraryCleanup": {
@@ -2621,6 +2626,16 @@
       "bad_answer": "The provider returned an answer that LAMB cannot use.",
       "other": "This document could not be prepared. Try again."
     },
-    "oldServerDown": "The old KB Server does not answer. Its knowledge bases are missing from this list."
+    "oldServerDown": "The old KB Server does not answer. Its knowledge bases are missing from this list.",
+    "setting": {
+      "title": "Embedding model for Knowledge Bases",
+      "help": "LAMB uses this model to prepare documents and to search in them. A change affects new knowledge bases. Each existing one keeps its model until its owner prepares it again.",
+      "provider": "Provider",
+      "model": "Model",
+      "save": "Save",
+      "trying": "LAMB is trying the model…",
+      "saved": "Saved.",
+      "none": "Configure OpenAI or Ollama in the API settings first."
+    }
   }
 }

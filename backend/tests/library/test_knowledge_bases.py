@@ -136,7 +136,7 @@ async def test_removing_a_document_removes_its_passages(queue, library, provider
     for base in (kb, other):
         operations.add(base, [rivers, birds])
         await settled(base)
-    assert operations.used_by([rivers]) == {rivers: sorted([kb, other])}
+    assert operations.used_by(library["id"], rivers) == operations.used_by(library["id"]) == sorted([kb, other])
 
     assert operations.remove(kb, birds)
     assert "Africa" not in " ".join(hit.text for hit in (await search([kb], "swallow Africa", 5)).hits)

@@ -309,6 +309,39 @@ def test_creator_can_explain_every_problem():
     root = Path(__file__).resolve().parents[2]
     texts = json.loads((root / "frontend/svelte-app/src/lib/locales/en.json").read_text())["knowledge"]["problem"]
     code = "".join((root / "backend/lamb/knowledge" / name).read_text() for name in ("worker.py", "embeddings.py"))
-    used = set(re.findall(r'(?:EmbeddingError\(|_fail, job, |"failed", |problem=)"(\w+)"', code))
+    used = set(re.findall(r'(?:EmbeddingError\(|_fail, job, |= "failed", |problem=)"(\w+)"', code))
     assert {"no_text", "import_failed", "no_access", "unavailable"} <= used
     assert used <= set(texts)
+
+
+def test_the_organization_chooses_a_model_that_answers(school):
+    route, admin = "/creator/admin/org-admin/settings/embeddings", school["people"]["orgadmin"][1]
+    client = school["client"]
+    assert client.get(route, headers=school["people"]["member"][1]).status_code == 403
+    assert client.get(route, headers=admin).json() == {
+        "chosen": {"provider": "openai", "model": "text-embedding-3-small"}, "providers": {"openai": "text-embedding-3-small"}}
+    before = base(school)
+    # One that the organization has not configured, and one that does not answer.
+    refused = client.put(route, headers=admin, json={"provider": "ollama"})
+    assert (refused.status_code, refused.json()["detail"]) == (422, "not_configured")
+    school["down"] = True
+    assert client.put(route, headers=admin, json={"provider": "openai", "model": "large"}).json()["detail"] == "unavailable"
+    school["down"] = False
+    saved = client.put(route, headers=admin, json={"provider": "openai", "model": " large "})
+    assert saved.json()["chosen"] == {"provider": "openai", "model": "large"}
+    kept, new = (call(school, "member", "GET", f"/kb/{kb}").json()["settings"]["embedding"]["model"]
+                 for kb in (before, base(school)))
+    assert (kept, new) == ("text-embedding-3-small", "large")
+
+
+def test_the_teacher_sees_what_a_removal_would_affect(school):
+    lib, (item, unused) = library(school, "member", MILLS, BIRDS, shared=True)
+    for who in ("member", "colleague"):
+        call(school, who, "POST", f"/kb/{base(school, who)}/documents", library_id=lib, item_ids=[item])
+
+    def uses(who, query=""):
+        return school["client"].get(f"/creator/libraries/{lib}/uses{query}", headers=school["people"][who][1])
+
+    assert uses("member").json() == uses("member", f"?item_id={item}").json() == {"knowledge_bases": ["Rivers"], "others": 1}
+    assert uses("member", f"?item_id={unused}").json() == {"knowledge_bases": [], "others": 0}
+    assert uses("colleague").status_code == 403

@@ -14,6 +14,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.exc import SQLAlchemyError
 
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
+from lamb.knowledge import operations as knowledge
 from lamb.library import operations, settings
 
 logger = logging.getLogger(__name__)
@@ -128,6 +129,10 @@ class LibraryService:
 
     async def delete_item(self, library_id: str, item_id: str) -> Dict:
         return await self._call("delete_item", library_id, item_id)
+
+    async def used_by(self, library_id: str, item_id: str | None) -> list[str]:
+        self._require_enabled()
+        return await run_in_threadpool(knowledge.used_by, library_id, item_id)
 
     async def read(self, library_id: str, item_id: str, subpath: str) -> Any:
         """The content a permalink names: a response with a file, or a plain dict."""

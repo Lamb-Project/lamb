@@ -305,6 +305,22 @@ async def cleanup_status(
     return {"status": result["status"]}
 
 
+@router.get("/{library_id}/uses")
+async def library_uses(library_id: str, item_id: Optional[str] = Query(None, max_length=64),
+                       auth: AuthContext = Depends(get_auth_context)):
+    """The Knowledge Bases that lose content if this Library, or one of its documents, is deleted."""
+    auth.require_library_access(library_id, level="owner")
+    used = await _client.used_by(library_id, item_id)
+
+    def named():
+        visible = [kb_id for kb_id in used if auth.can_access_kb(kb_id) != "none"]
+        return [_db.get_kb_registry_entry(kb_id)["kb_name"] for kb_id in visible]
+
+    names = await asyncio.to_thread(named)
+    # A colleague's own Knowledge Base stays unnamed.
+    return {"knowledge_bases": sorted(names), "others": len(used) - len(names)}
+
+
 @router.delete("/{library_id}")
 async def delete_library(
     library_id: str,

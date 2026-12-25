@@ -48,18 +48,26 @@ def _provider(organization: dict, name: str) -> dict | None:
     return saved if saved.get("base_url") else None
 
 
+def providers(organization: dict) -> dict[str, str]:
+    """Those that the organization can use now, with their usual model."""
+    return {name: model for name, model in DEFAULT_MODELS.items() if _provider(organization, name)}
+
+
+def profile(provider: str, model: str) -> dict:
+    found = {"provider": provider, "model": model}
+    if model.split("/")[-1].startswith("nomic-embed-text"):
+        # This model expects to be told what each text is for.
+        found.update(document_prefix="search_document: ", query_prefix="search_query: ")
+    return found
+
+
 def choose(organization: dict) -> dict:
     """The model for a new Knowledge Base: the organization's choice, or the first provider it can use."""
     chosen = _setup(organization).get("embeddings") or {}
     names = [chosen["provider"]] if chosen.get("provider") else list(DEFAULT_MODELS)
     for name in names:
         if name in DEFAULT_MODELS and _provider(organization, name):
-            model = chosen.get("model") or DEFAULT_MODELS[name]
-            found = {"provider": name, "model": model}
-            if model.split("/")[-1].startswith("nomic-embed-text"):
-                # This model expects to be told what each text is for.
-                found.update(document_prefix="search_document: ", query_prefix="search_query: ")
-            return found
+            return profile(name, chosen.get("model") or DEFAULT_MODELS[name])
     raise EmbeddingError("not_configured")
 
 

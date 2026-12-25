@@ -2139,12 +2139,12 @@
     },
     "deleteModal": {
       "title": "Eliminar Biblioteca",
-      "message": "¿Estás seguro? Todo el contenido se eliminará permanentemente.",
+      "message": "¿Eliminar «{name}» y todos sus documentos? No se puede deshacer.",
       "confirm": "Eliminar"
     },
     "deleteItemModal": {
       "title": "Eliminar Elemento",
-      "message": "¿Estás seguro de que quieres eliminar este elemento?",
+      "message": "¿Eliminar «{title}»? No se puede deshacer.",
       "confirm": "Eliminar"
     },
     "importModal": {
@@ -2165,6 +2165,11 @@
       "zipRequired": "Se requiere un archivo ZIP.",
       "zipTooLarge": "El archivo ZIP supera el límite de 500 MB.",
       "importFailed": "La importación ha fallado. Inténtalo de nuevo."
+    },
+    "uses": {
+      "mine": "Estas bases de conocimiento lo usan y perderán su contenido: {names}.",
+      "others": "{count, plural, one {También lo usa una base de conocimiento de otro docente.} other {También lo usan # bases de conocimiento de otros docentes.}}",
+      "unknown": "LAMB no ha podido comprobar qué bases de conocimiento lo usan."
     }
   },
   "libraryCleanup": {
@@ -2621,6 +2626,16 @@
       "bad_answer": "El proveedor ha devuelto una respuesta que LAMB no puede usar.",
       "other": "No se ha podido preparar este documento. Inténtalo de nuevo."
     },
-    "oldServerDown": "El KB Server antiguo no responde. Sus bases de conocimiento faltan en esta lista."
+    "oldServerDown": "El KB Server antiguo no responde. Sus bases de conocimiento faltan en esta lista.",
+    "setting": {
+      "title": "Modelo de embeddings para las bases de conocimiento",
+      "help": "LAMB usa este modelo para preparar los documentos y buscar en ellos. Un cambio afecta a las bases de conocimiento nuevas. Cada una de las que ya existen conserva su modelo hasta que se vuelva a preparar.",
+      "provider": "Proveedor",
+      "model": "Modelo",
+      "save": "Guardar",
+      "trying": "LAMB está probando el modelo…",
+      "saved": "Guardado.",
+      "none": "Configura antes OpenAI u Ollama en los ajustes de API."
+    }
   }
 }

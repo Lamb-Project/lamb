@@ -2139,12 +2139,12 @@
     },
     "deleteModal": {
       "title": "Liburutegia Ezabatu",
-      "message": "Ziur zaude? Eduki guztia betirako ezabatuko da.",
+      "message": "“{name}” eta bere dokumentu guztiak ezabatu nahi dituzu? Ezin da desegin.",
       "confirm": "Ezabatu"
     },
     "deleteItemModal": {
       "title": "Elementua Ezabatu",
-      "message": "Ziur zaude elementu hau ezabatu nahi duzula?",
+      "message": "“{title}” ezabatu nahi duzu? Ezin da desegin.",
       "confirm": "Ezabatu"
     },
     "importModal": {
@@ -2165,6 +2165,11 @@
       "zipRequired": "ZIP fitxategi bat behar da.",
       "zipTooLarge": "ZIP fitxategiak 500 MB-ko muga gainditzen du.",
       "importFailed": "Inportazioak huts egin du. Saiatu berriro."
+    },
+    "uses": {
+      "mine": "Ezagutza-base hauek erabiltzen dute, eta edukia galduko dute: {names}.",
+      "others": "{count, plural, one {Beste irakasle baten ezagutza-base batek ere erabiltzen du.} other {Beste irakasleen # ezagutza-basek ere erabiltzen dute.}}",
+      "unknown": "LAMBek ezin izan du egiaztatu zein ezagutza-basek erabiltzen duten."
     }
   },
   "libraryCleanup": {
@@ -2621,6 +2626,16 @@
       "bad_answer": "Hornitzaileak LAMBek erabili ezin duen erantzuna itzuli du.",
       "other": "Ezin izan da dokumentu hau prestatu. Saiatu berriro."
     },
-    "oldServerDown": "KB Server zaharrak ez du erantzuten. Haren ezagutza-baseak falta dira zerrenda honetan."
+    "oldServerDown": "KB Server zaharrak ez du erantzuten. Haren ezagutza-baseak falta dira zerrenda honetan.",
+    "setting": {
+      "title": "Ezagutza-baseetarako embedding eredua",
+      "help": "LAMBek eredu hau erabiltzen du dokumentuak prestatzeko eta haietan bilatzeko. Aldaketak ezagutza-base berriei eragiten die. Lehendik daudenek beren eredua gordetzen dute berriro prestatu arte.",
+      "provider": "Hornitzailea",
+      "model": "Eredua",
+      "save": "Gorde",
+      "trying": "LAMB eredua probatzen ari da…",
+      "saved": "Gordeta.",
+      "none": "Konfiguratu lehenik OpenAI edo Ollama API ezarpenetan."
+    }
   }
 }

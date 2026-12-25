@@ -170,16 +170,16 @@ def settle(db, kb_id: str) -> None:
     db.execute(update(KnowledgeBuild).where(KnowledgeBuild.id == coming.id).values(active=True))
 
 
-def used_by(item_ids: list[str]) -> dict[str, list[str]]:
-    """The Knowledge Bases that use each document."""
+def used_by(library_id: str, item_id: str | None = None) -> list[str]:
+    """The Knowledge Bases that hold this document, or any of the Library."""
+    query = (select(KnowledgeBuild.knowledge_base_id).distinct()
+             .join(KnowledgeSource, KnowledgeSource.build_id == KnowledgeBuild.id)
+             .join(ContentItem, ContentItem.id == KnowledgeSource.item_id)
+             .where(ContentItem.library_id == library_id).order_by(KnowledgeBuild.knowledge_base_id))
+    if item_id is not None:
+        query = query.where(ContentItem.id == item_id)
     with get_session_direct() as db:
-        rows = db.execute(select(KnowledgeSource.item_id, KnowledgeBuild.knowledge_base_id).distinct()
-                          .join(KnowledgeBuild).where(KnowledgeSource.item_id.in_(item_ids))
-                          .order_by(KnowledgeBuild.knowledge_base_id)).all()
-    found: dict[str, list[str]] = {}
-    for item, kb_id in rows:
-        found.setdefault(item, []).append(kb_id)
-    return found
+        return list(db.scalars(query))
 
 
 def passages(kb_id: str, item_id: str, limit: int = 50, offset: int = 0) -> dict:
