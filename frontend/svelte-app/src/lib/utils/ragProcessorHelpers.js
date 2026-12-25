@@ -42,6 +42,17 @@ export function isSingleFileRag(processor) {
 }
 
 /**
+ * Returns true for material of an earlier LAMB. The server refuses to save it (#665).
+ * @param {string} processor
+ * @param {string[]} [knowledgeBases]
+ * @returns {boolean}
+ */
+export function usesOldMaterial(processor, knowledgeBases = []) {
+	return ['simple_rag', 'hierarchical_rag', 'single_file_rag'].includes(processor) ||
+		(processor === 'context_aware_rag' && knowledgeBases.some((id) => /^\d+$/.test(String(id).trim())));
+}
+
+/**
  * Returns true if the processor uses rubrics.
  * @param {string} processor
  * @returns {boolean}

@@ -28,7 +28,7 @@ def test_missed_retrieval_is_fixed_by_reach_not_by_another_processor():
     improve = text(BETA, 'skills/improve_assistant.md')
     assert 'the fix is retrieval reach, not another processor' in improve
     assert 'lamb kb query KB_ID "the same question" --top-k 10' in improve
-    assert 'Do not switch to context_aware_rag for this' in improve
+    assert 'context_aware_rag rewrites only follow-up questions' in improve
     assert 'different RAG strategy' not in text(BETA, 'skills/test_and_evaluate.md')
     grounding = text(BETA, 'methodology/design-grounding.md')
     assert 'More top-k is an experiment' not in grounding

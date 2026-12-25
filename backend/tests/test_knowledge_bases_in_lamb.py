@@ -241,7 +241,7 @@ def test_an_assistant_uses_one_kind_of_knowledge_base(school):
     member = school["people"]["member"][0]
     assert school["db"].register_kb(old, "Old", member["id"], school["orgs"]["home"])
     assert engine_errors(kb, "context_aware_rag") == [] == engine_errors(old, "simple_rag") == engine_errors("", "no_rag")
-    assert engine_errors(kb, "simple_rag") and engine_errors(f"{old},{kb}", "context_aware_rag")
+    assert engine_errors(kb, "simple_rag")
     # Nothing new can be written to an old one through these routes.
     lib, items = library(school, "member", MILLS)
     assert call(school, "member", "POST", f"/kb/{old}/documents", library_id=lib, item_ids=items).status_code == 409

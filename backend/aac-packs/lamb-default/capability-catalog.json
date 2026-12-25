@@ -2,11 +2,11 @@
   "rag_processors": [
     {
       "id": "context_aware_rag",
-      "description": "Uses conversation context and a model to reformulate the retrieval query."
+      "description": "Queries the selected knowledge bases. A model rewrites follow-up questions using the conversation."
     },
     {
       "id": "hierarchical_rag",
-      "description": "Retrieves hierarchical knowledge-base chunks using a model-generated query."
+      "description": "Only for assistants of an earlier LAMB. Retrieves hierarchical knowledge-base chunks using a model-generated query."
     },
     {
       "id": "no_rag",
@@ -18,11 +18,11 @@
     },
     {
       "id": "simple_rag",
-      "description": "Queries selected knowledge bases using the last user message."
+      "description": "Only for assistants of an earlier LAMB. Queries selected knowledge bases using the last user message."
     },
     {
       "id": "single_file_rag",
-      "description": "Loads the assistant owner’s selected single file as grounding context."
+      "description": "Only for assistants of an earlier LAMB. Loads the assistant owner’s selected single file as grounding context."
     }
   ],
   "prompt_processors": [

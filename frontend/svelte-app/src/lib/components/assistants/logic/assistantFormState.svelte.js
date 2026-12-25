@@ -16,7 +16,7 @@
 
 import { get } from 'svelte/store';
 import { assistantConfigStore } from '$lib/stores/assistantConfigStore';
-import { isKbBasedRag, isSingleFileRag, isRubricRag, normalizeRagProcessor } from '$lib/utils/ragProcessorHelpers.js';
+import { isKbBasedRag, isRubricRag, normalizeRagProcessor } from '$lib/utils/ragProcessorHelpers.js';
 import { loadRagPlaceholders } from './assistantFormUtils.svelte.js';
 import { roleChoice, savedChoice } from './modelChoice.js';
 import { getAssistantMetadataObject } from '$lib/utils/assistantData';
@@ -77,11 +77,6 @@ export function createAssistantFormState() {
 
 		// --- File state ---
 		/** @type {Array<{name: string, path: string}>} */
-		userFiles: [],
-		selectedFilePath: '',
-		loadingFiles: false,
-		fileError: '',
-		filesFetchAttempted: false,
 
 		// --- Rubric state ---
 		/** @type {Array<{rubric_id: string, title: string, description: string, is_mine: boolean, is_showcase: boolean, is_public: boolean}>} */
@@ -142,7 +137,6 @@ export function resetFormFieldsToDefaults(form, getAvailableModels) {
 	form.ragPlaceholders = loadRagPlaceholders(defaults);
 
 	form.selectedKnowledgeBases = [];
-	form.selectedFilePath = '';
 	form.visionEnabled = false;
 }
 
@@ -228,7 +222,7 @@ export function revertToInitial(form, getAvailableModels) {
 }
 
 /**
- * Bring back the saved document, Knowledge Bases or rubric after trying another source.
+ * Bring back the saved Knowledge Bases or rubric after trying another source.
  * @param {ReturnType<typeof createAssistantFormState>} form
  */
 export function restoreSavedSource(form) {
@@ -236,8 +230,6 @@ export function restoreSavedSource(form) {
 	const metadata = getAssistantMetadataObject(saved);
 	if (isKbBasedRag(form.selectedRagProcessor) && !form.selectedKnowledgeBases.length) {
 		form.pendingKBSelections = saved.RAG_collections?.split(',').filter(Boolean) || [];
-	} else if (isSingleFileRag(form.selectedRagProcessor) && !form.selectedFilePath) {
-		form.selectedFilePath = metadata.file_path || '';
 	} else if (isRubricRag(form.selectedRagProcessor) && !form.selectedRubricId) {
 		form.selectedRubricId = metadata.rubric_id || '';
 		form.rubricFormat = metadata.rubric_format || 'markdown';
@@ -255,10 +247,6 @@ export function clearRagDependentState(form) {
 		form.selectedKnowledgeBases = [];
 		form.knowledgeBaseError = '';
 		form.kbFetchAttempted = false;
-	}
-
-	if (!isSingleFileRag(form.selectedRagProcessor) && (form.selectedFilePath || form.userFiles.length > 0)) {
-		form.selectedFilePath = '';
 	}
 
 	if (!isRubricRag(form.selectedRagProcessor) && (form.selectedRubricId || form.accessibleRubrics.length > 0)) {

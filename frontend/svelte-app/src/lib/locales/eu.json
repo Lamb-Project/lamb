@@ -503,22 +503,7 @@
         "shared": "{shared_by}(e)k partekatua"
       },
       "singleFile": {
-        "formats": "Hautatu TXT, JSON, Markdown, testu hautagarria duen PDF edo DOCX fitxategi bat. Ikusmena aktibatuta, PNG, JPEG, GIF edo WebP ere erabil ditzakezu. Laguntzaileak iturria eredura bidaltzen du galdera bakoitzean.",
-        "needVision": "Irudi bat hautatzeko, erabili irudiak onartzen dituen eredu bat eta aktibatu ikusmena.",
-        "duplicate": "Izen horretako iturri bat badago. Aldatu fitxategiaren izena.",
-        "tooLarge": "Egiaztatu erakundearen tamaina muga. Dokumentuek gehienez 100.000 karaktere izan ditzakete.",
-        "invalid": "Fitxategi mota edo irudia ez da baliozkoa. Egiaztatu jatorrizkoa.",
-        "readerBusy": "Dokumentu-irakurgailua lanpetuta dago. Saiatu berriro hemendik pixka batera.",
-        "noText": "Ezin izan da testua irakurri. Erabili testu hautagarria duen PDF edo DOCX fitxategi bat.",
-        "failed": "Ezin izan da iturria gorde. Saiatu berriro.",
-        "label": "Fitxategia Hautatu",
-        "selectedLabel": "Hautatutako Fitxategia",
-        "upload": "Fitxategi Berria Igo",
-        "uploading": "Igotzen...",
-        "loading": "Fitxategiak kargatzen...",
-        "error": "Errorea fitxategiak kargatzean:",
-        "noneFound": "Ez da fitxategirik aurkitu. Mesedez igo fitxategi bat.",
-        "required": "Mesedez hautatu fitxategi bat"
+        "selectedLabel": "Hautatutako Fitxategia"
       }
     },
     "searchPlaceholder": "Bilatu laguntzaileak izenaren edo deskribapenaren arabera",
@@ -2467,7 +2452,6 @@
     "failed": "Zerbaitek huts egin du. Saiatu berriro.",
     "legacy": "KB Server zaharra",
     "legacyHelp": "Ezagutza-base hau KB Server zaharrean dago. Erabiltzen duten laguntzaileek funtzionatzen jarraitzen dute. Kontsultatu, galderak probatu eta fitxategiak ezabatu ditzakezu. Edukia aldatzeko, kopiatu ezagutza-base berri batera.",
-    "oneKind": "Laguntzaile batek ezagutza-base berriak edo KB Server zaharrekoak erabiltzen ditu, inoiz ez biak.",
     "needsContextAware": "Ezagutza-base berriak erabiltzeko, aukeratu context_aware_rag RAG prozesadore gisa.",
     "status": {
       "importing": "Inportatzen",
@@ -2528,6 +2512,7 @@
         "picture": "Ezin da irudi batean bilatu. Laguntzaile honek erabiltzen jarraitzen du.",
         "colleague": "{name} da jabea. Berak kopiatu behar du lehenago, eta berria partekatu."
       }
-    }
+    },
+    "oldMaterial": "Laguntzaile honek aurreko LAMB baten materiala erabiltzen du. Erantzuten jarraitzen du, baina ezin dituzu aldaketak gorde material horrekin. Propietateak atalean ezagutza-base berri batera kopia dezakezu. Hemen ezagutza-base berriak ere aukera ditzakezu, context_aware_rag erabiliz."
   }
 }

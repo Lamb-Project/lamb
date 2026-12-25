@@ -62,11 +62,6 @@ def kbs_inside_lamb(raw: str) -> List[str]:
 
 def engine_errors(raw: str, rag_processor: str) -> List[str]:
     """context_aware_rag is the only processor of the Knowledge Bases inside LAMB (#763)."""
-    engines = set(_engines(raw).values())
-    if 'lamb' not in engines:
-        return []
-    if engines != {'lamb'}:
-        return ["An assistant cannot mix Knowledge Bases inside LAMB with those of the old KB Server."]
-    if rag_processor != 'context_aware_rag':
+    if kbs_inside_lamb(raw) and rag_processor != 'context_aware_rag':
         return ["These Knowledge Bases need the context_aware_rag processor."]
     return []

@@ -163,7 +163,7 @@ describe('AssistantForm.svelte — baseline contract tests', () => {
 			const component = await import('./components/ConfigurationPanel.svelte');
 			const { container, rerender } = render(component.default, { props: {
 				formState: 'create', selectedConnector: 'openai', selectedLlm: 'gpt-4',
-				onchange: vi.fn(), onFilesChanged: vi.fn(),
+				onchange: vi.fn(),
 				connectorsList: ['openai', 'bypass'], availableModels: ['gpt-4', 'o3']
 			} });
 			const control = () => container.querySelector('input[name="temperature"]:checked');

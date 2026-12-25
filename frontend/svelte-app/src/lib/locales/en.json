@@ -503,22 +503,7 @@
         "shared": "Shared by {shared_by}"
       },
       "singleFile": {
-        "formats": "Choose TXT, JSON, Markdown, PDF with selectable text or DOCX. With vision enabled, you can also use PNG, JPEG, GIF or WebP. The assistant sends its source to the model on every question.",
-        "needVision": "Use a model with image input and enable vision to select a picture.",
-        "duplicate": "A source with this name exists. Choose a new filename.",
-        "tooLarge": "Check the organization’s file size limit. Documents may contain up to 100,000 characters.",
-        "invalid": "The file type or picture is invalid. Check the original file.",
-        "readerBusy": "The document reader is busy. Please try again in a moment.",
-        "noText": "No text could be read. Use a PDF with selectable text or a DOCX document.",
-        "failed": "Could not save this source. Please try again.",
-        "label": "Select File",
-        "selectedLabel": "Selected File",
-        "upload": "Upload New File",
-        "uploading": "Uploading...",
-        "loading": "Loading files...",
-        "error": "Error loading files:",
-        "noneFound": "No files found. Please upload a file.",
-        "required": "Please select a file"
+        "selectedLabel": "Selected File"
       }
     },
     "searchPlaceholder": "Search assistants by name or description",
@@ -2467,7 +2452,6 @@
     "failed": "Something went wrong. Try again.",
     "legacy": "Old KB Server",
     "legacyHelp": "This knowledge base is on the old KB Server. The assistants that use it keep working. You can read it, try questions and delete files. To change its content, copy it to a new knowledge base.",
-    "oneKind": "An assistant uses either new knowledge bases or those of the old KB Server, never both.",
     "needsContextAware": "To use the new knowledge bases, choose context_aware_rag as the RAG processor.",
     "status": {
       "importing": "Being imported",
@@ -2528,6 +2512,7 @@
         "picture": "A picture cannot be searched. This assistant keeps using it.",
         "colleague": "It belongs to {name}, who has to copy it first and share the new one."
       }
-    }
+    },
+    "oldMaterial": "This assistant uses material of an earlier LAMB. It keeps answering, but you cannot save changes with that material. In Properties you can copy it to a new knowledge base. You can also choose new knowledge bases here with context_aware_rag."
   }
 }

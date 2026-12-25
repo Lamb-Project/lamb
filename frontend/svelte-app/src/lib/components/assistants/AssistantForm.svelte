@@ -9,10 +9,11 @@
 	import { createAssistant, updateAssistant, validatePromptFilters, UnconfirmedAssistantSave } from '$lib/services/assistantService';
 	import { modelChoices, providerChoices, savedChoice } from './logic/modelChoice.js';
 	import { extractModelsFromConnectorData } from './logic/assistantFormUtils.svelte.js';
-	import { isKbBasedRag, isSingleFileRag, isRubricRag } from '$lib/utils/ragProcessorHelpers.js';
+	import { isKbBasedRag, isRubricRag, usesOldMaterial } from '$lib/utils/ragProcessorHelpers.js';
 	import { validateImportedAssistant } from './logic/importAssistantValidator.js';
 	import { createAssistantFormState, resetFormFieldsToDefaults, populateFormFields, revertToInitial, restoreSavedSource, clearRagDependentState, handleFieldChange } from './logic/assistantFormState.svelte.js';
-	import { fetchKnowledgeBases, fetchRubricsList, fetchUserFiles } from './logic/assistantFormFetchers.js';
+	import { fetchKnowledgeBases, fetchRubricsList } from './logic/assistantFormFetchers.js';
+	import { isLegacy } from '$lib/services/knowledgeDocuments';
 	import { validateSubmission, buildAssistantPayload } from './logic/assistantFormSubmit.js';
 	import AssistantFormHeader from './components/AssistantFormHeader.svelte';
 	import AssistantNameField from './components/AssistantNameField.svelte';
@@ -133,10 +134,6 @@
 		await fetchKnowledgeBases(form, editor.signal);
 	}
 
-	async function doFetchUserFiles(force = false) {
-		await fetchUserFiles(form, { force, assistant, signal: editor.signal });
-	}
-
 	/** @param {Parameters<typeof fetchRubricsList>[1]} page */
 	async function doFetchRubricsList(page) {
 		if (editor.signal.aborted || page?.signal?.aborted) return;
@@ -236,24 +233,21 @@
 		// Apply pending selections AFTER fetch completes (not just when arrays have items)
 		// This handles cases where user has no KBs or KBs were deleted
 		if (form.pendingKBSelections !== null && form.kbFetchAttempted && !form.loadingKnowledgeBases) {
-			form.selectedKnowledgeBases = form.pendingKBSelections;
+			// One of the old KB Server that no longer exists could not be taken out by hand.
+			const known = [...form.ownedKnowledgeBases, ...form.sharedKnowledgeBases].map((kb) => String(kb.id));
+			form.selectedKnowledgeBases = form.pendingKBSelections.filter((id) => !isLegacy(id) || known.includes(id));
 			form.pendingKBSelections = null; // Clear pending state
 		}
 	});
 
-	// Effect to fetch KBs/Files when RAG processor changes
+	// Effect to fetch KBs when RAG processor changes
 	$effect(() => {
 		if ((isKbBasedRag(form.selectedRagProcessor)) && form.configInitialized) {
-			// Trigger fetch only if we land on simple_rag, context_aware_rag, or hierarchical_rag and haven't attempted the fetch yet
+			// Trigger fetch only if we land on a processor that uses them and haven't attempted the fetch yet
 			if (!form.kbFetchAttempted && !form.loadingKnowledgeBases) { // Check attempted flag, ignore error here
 				doFetchKnowledgeBases();
 			} else {
 				// Already attempted or loading
-			}
-		} else if (isSingleFileRag(form.selectedRagProcessor) && form.configInitialized) {
-			// Fetch files when switching to single_file_rag
-			if (!form.filesFetchAttempted && !form.loadingFiles) {
-				doFetchUserFiles();
 			}
 		} else if (!isRubricRag(form.selectedRagProcessor)) {
 			// Clear KB state AND reset attempted flag if RAG processor changes away
@@ -299,7 +293,8 @@
 
 		try {
 			const validationError = form.modelRole === 'named' && (!form.selectedConnector || !form.selectedLlm)
-				? $_('modelChoice.select') : validateSubmission(form);
+				? $_('modelChoice.select') : usesOldMaterial(form.selectedRagProcessor, form.selectedKnowledgeBases)
+				? $_('knowledge.oldMaterial') : validateSubmission(form);
 			if (validationError) {
 				form.formError = validationError;
 				return;
@@ -409,7 +404,6 @@
 						// Populate RAG specific fields
 						// FIX FOR ISSUE #96: Apply Load-Then-Select pattern for imports too
 						if (isKbBasedRag(form.selectedRagProcessor)) {
-							form.selectedFilePath = ''; // Clear file path if switching to simple RAG, context_aware_rag, or hierarchical_rag
 							// Fetch KBs BEFORE setting selections
 							if (!form.kbFetchAttempted) {
 								await doFetchKnowledgeBases();
@@ -417,18 +411,8 @@
 							}
 							// NOW set selections when KB list is ready
 							form.selectedKnowledgeBases = parsedData.RAG_collections?.split(',').filter(Boolean) || [];
-						} else if (isSingleFileRag(form.selectedRagProcessor)) {
-							form.selectedKnowledgeBases = []; // Clear KBs if switching to single file RAG
-							// Fetch files BEFORE setting selection
-							if (!form.filesFetchAttempted) {
-								await doFetchUserFiles();
-								if (editor.signal.aborted) return;
-							}
-							// NOW set selection when file list is ready
-							form.selectedFilePath = callbackData.file_path || '';
 						} else { // No RAG
 							form.selectedKnowledgeBases = [];
-							form.selectedFilePath = '';
 						}
 							validationLog.push('✅ Form fields populated successfully.');
 							form.importError = ''; // Clear any previous error
@@ -578,11 +562,6 @@
 					bind:selectedKnowledgeBases={form.selectedKnowledgeBases}
 					loadingKnowledgeBases={form.loadingKnowledgeBases}
 					knowledgeBaseError={form.knowledgeBaseError}
-					userFiles={form.userFiles}
-					bind:selectedFilePath={form.selectedFilePath}
-					loadingFiles={form.loadingFiles}
-					fileError={form.fileError}
-					onFilesChanged={() => doFetchUserFiles(true)}
 					onchange={() => handleFieldChange(form)}
 				/>
 			</div>

@@ -5,6 +5,7 @@ from contextlib import closing
 import pytest
 
 from lamb.lti_activity_manager import LtiActivityManager
+from tests.older_files import store
 from tests.test_admin_keys import place
 from tests.test_scenario_completion_pipeline import MESSAGES, case
 
@@ -27,30 +28,34 @@ def update(c, before, template, **metadata):
         "prompt_template": template, "metadata": json.dumps({**json.loads(before["metadata"]), **metadata})})
 
 
-def test_document_added_later_reaches_the_model_and_keeps_the_assistant(case):
+def test_material_of_an_earlier_lamb_keeps_answering_and_is_never_saved_again(case):
     c = case
     before = publish(c)
     activity = LtiActivityManager().configure_activity(
         f"course-{c.aid}", c.teacher["organization_id"], [c.aid], c.teacher["email"], activity_name="Course")
-    upload = c.client.post("/creator/files/upload", headers=c.headers,
-                           files={"file": (f"notes-{c.aid}.md", b"A loop repeats a set of instructions.")})
-    assert upload.is_success, upload.text[:200]
-    path = upload.json()["path"]
+    path = store(c.teacher["id"], f"notes-{c.aid}.md", b"A loop repeats a set of instructions.")
     template = "Reference {context} Submission {user_input}"
-
-    refused = update(c, before, before["prompt_template"], rag_processor="single_file_rag", file_path=path)
-    assert refused.status_code == 400 and "{context}" in refused.text
+    for old in (dict(rag_processor="single_file_rag", file_path=path), dict(rag_processor="simple_rag")):
+        refused = update(c, before, template, **old)
+        assert refused.status_code == 409 and "earlier LAMB" in refused.text
+        created = c.client.post("/creator/assistant/create_assistant", headers=c.headers, json={
+            "name": "another", "prompt_template": template, "metadata": json.dumps(old)})
+        assert created.status_code == 400 and "earlier LAMB" in created.text
     assert json.loads(view(c)["metadata"])["rag_processor"] == "no_rag"
 
-    saved = update(c, before, template, rag_processor="single_file_rag", file_path=path)
-    assert saved.is_success, saved.text[:200]
+    with closing(c.db.get_connection()) as db, db:
+        db.execute(f"UPDATE {c.db.table_prefix}assistants SET prompt_template=?, api_callback=? WHERE id=?", (template, json.dumps(
+            {**json.loads(before["metadata"]), "rag_processor": "single_file_rag", "file_path": path}), c.aid))
     after = view(c)
+    assert update(c, after, template).status_code == 409
+    publish(c, False)
+    after = publish(c)
     for key in ("id", "name", "owner", "published", "oauth_consumer_name", "group_id"):
         assert after[key] == before[key], key
-    assert json.loads(after["metadata"])["file_path"] == path
     with closing(c.db.get_connection()) as db:
         assert db.execute(f"SELECT assistant_id FROM {c.db.table_prefix}lti_activity_assistants WHERE activity_id=?",
                           (activity["id"],)).fetchall() == [(c.aid,)]
+    after = view(c)
 
     answer = c.client.post(f"/creator/assistant/{c.aid}/chat/completions", headers=c.headers,
                            json={"messages": MESSAGES, "stream": False})

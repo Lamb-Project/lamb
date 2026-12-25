@@ -328,22 +328,7 @@
         "shared": "Compartida per {shared_by}"
       },
       "singleFile": {
-        "formats": "Tria TXT, JSON, Markdown, PDF amb text seleccionable o DOCX. Amb la visió activada, també pots fer servir PNG, JPEG, GIF o WebP. L’assistent envia la font al model amb cada pregunta.",
-        "needVision": "Per seleccionar una imatge, fes servir un model compatible i activa la visió.",
-        "duplicate": "Ja hi ha una font amb aquest nom. Canvia el nom del fitxer.",
-        "tooLarge": "Comprova el límit de mida de l’organització. Els documents admeten fins a 100.000 caràcters.",
-        "invalid": "El tipus de fitxer o la imatge no és vàlid. Revisa l’original.",
-        "readerBusy": "El lector de documents està ocupat. Torna-ho a provar d’aquí a uns instants.",
-        "noText": "No s’ha pogut llegir el text. Fes servir un PDF amb text seleccionable o un DOCX.",
-        "failed": "No s’ha pogut desar la font. Torna-ho a provar.",
-        "label": "Seleccionar Arxiu",
-        "selectedLabel": "Arxiu Seleccionat",
-        "upload": "Pujar Nou Arxiu",
-        "uploading": "Pujant...",
-        "loading": "Carregant arxius...",
-        "error": "Error en carregar arxius:",
-        "noneFound": "No s'han trobat arxius. Si us plau puja un arxiu.",
-        "required": "Si us plau selecciona un arxiu"
+        "selectedLabel": "Arxiu Seleccionat"
       }
     },
     "showing": "Mostrant",
@@ -2467,7 +2452,6 @@
     "failed": "Alguna cosa ha fallat. Torna-ho a provar.",
     "legacy": "KB Server antic",
     "legacyHelp": "Aquesta base de coneixement és al KB Server antic. Els assistents que la fan servir continuen funcionant. Pots consultar-la, provar preguntes i eliminar fitxers. Per canviar-ne el contingut, copia-la a una base de coneixement nova.",
-    "oneKind": "Un assistent fa servir bases de coneixement noves o del KB Server antic, mai totes dues.",
     "needsContextAware": "Per fer servir les bases de coneixement noves, tria context_aware_rag com a processador RAG.",
     "status": {
       "importing": "S’està important",
@@ -2528,6 +2512,7 @@
         "picture": "No es pot buscar en una imatge. Aquest assistent la continua fent servir.",
         "colleague": "És de {name}, que l’ha de copiar abans i compartir la nova."
       }
-    }
+    },
+    "oldMaterial": "Aquest assistent fa servir material d’un LAMB anterior. Continua responent, però no pots desar canvis amb aquest material. A Propietats el pots copiar a una base de coneixement nova. També pots triar aquí bases de coneixement noves amb context_aware_rag."
   }
 }

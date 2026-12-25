@@ -289,7 +289,7 @@ def basic_values(action, language):
         if args:
             fields[labels[0] if key.endswith('.create') else labels[2]] = args[0]
         for names, label in [(('name', 'n'), labels[0]), (('description', 'd'), labels[1]),
-                             (('rag_collections',), labels[3]), (('file_reference',), labels[4]), (('rubric_id',), labels[5])]:
+                             (('rag_collections',), labels[3]), (('rubric_id',), labels[5])]:
             for name in names:
                 if name in values:
                     fields[label] = values[name]
@@ -298,7 +298,7 @@ def basic_values(action, language):
         # explicit. Only implementation configuration is hidden in basic mode.
         hidden = {'system_prompt', 's', 'prompt_template', 'connector', 'llm', 'prompt_processor',
                   'rag_processor', 'rag_top_k', 'rubric_format', 'name', 'n', 'description', 'd',
-                  'rag_collections', 'file_reference', 'rubric_id'}
+                  'rag_collections', 'rubric_id'}
         fields.update({k: v for k, v in values.items() if k not in hidden})
         if len(args) > 1: fields[labels[4]] = args[1:]
         lines = [f'**{plain(heading)}**', *human_values(fields)]

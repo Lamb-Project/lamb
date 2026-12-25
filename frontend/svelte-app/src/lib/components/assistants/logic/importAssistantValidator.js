@@ -1,7 +1,7 @@
 // importAssistantValidator.js — Pure validation for assistant import JSON
 // Extracted from AssistantForm.svelte handleFileSelect (Task Extra: SRP)
 
-import { isKbBasedRag, isSingleFileRag } from '$lib/utils/ragProcessorHelpers.js';
+import { isKbBasedRag } from '$lib/utils/ragProcessorHelpers.js';
 
 /**
  * @typedef {Object} ImportValidationResult
@@ -102,11 +102,6 @@ export function validateImportedAssistant(jsonContent, capabilities, modelExtrac
             }
             if (callbackData.rag_processor && !capabilities.rag_processors?.includes(callbackData.rag_processor)) {
                 validationLog.push(`⚠️ Invalid rag_processor: ${callbackData.rag_processor}. Available: ${capabilities.rag_processors?.join(', ')}`);
-            }
-
-            // Specific checks based on rag_processor
-            if (isSingleFileRag(callbackData.rag_processor) && !callbackData.file_path) {
-                validationLog.push('❌ Missing file_path in metadata for single_file_rag processor.');
             }
         } catch (callbackError) {
             validationLog.push(`❌ Error parsing metadata JSON: ${callbackError instanceof Error ? callbackError.message : 'Unknown error'}`);

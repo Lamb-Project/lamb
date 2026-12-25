@@ -29,7 +29,7 @@ vi.mock('$lib/utils/assistantData', () => ({
 	}
 }));
 
-import { fetchKnowledgeBases, fetchRubricsList, fetchUserFiles } from './logic/assistantFormFetchers.js';
+import { fetchKnowledgeBases, fetchRubricsList } from './logic/assistantFormFetchers.js';
 import { getUserKnowledgeBases, getSharedKnowledgeBases } from '$lib/services/knowledgeBaseService';
 import { fetchAccessibleRubrics } from '$lib/services/rubricService';
 import { apiJson } from '$lib/services/apiClient';
@@ -46,11 +46,6 @@ function createMockForm(overrides = {}) {
 		rubricsFetchAttempted: false,
 		rubricError: '',
 		accessibleRubrics: [],
-		loadingFiles: false,
-		filesFetchAttempted: false,
-		fileError: '',
-		userFiles: [],
-		selectedFilePath: '',
 		...overrides
 	};
 }
@@ -146,55 +141,5 @@ describe('fetchRubricsList', () => {
 		expect(result.selected.rubric_id).toBe('saved');
 		expect(form.rubricError).toBe('');
 		expect(form.accessibleRubrics).toEqual([]);
-	});
-});
-
-describe('fetchUserFiles', () => {
-	beforeEach(() => { vi.clearAllMocks(); });
-
-	test('fetches files', async () => {
-		apiJson.mockResolvedValue([{ name: 'a.pdf', path: '/a.pdf' }]);
-		const form = createMockForm({ selectedRagProcessor: 'single_file_rag' });
-
-		await fetchUserFiles(form, {});
-
-		expect(form.userFiles).toEqual([{ name: 'a.pdf', path: '/a.pdf' }]);
-		expect(form.filesFetchAttempted).toBe(true);
-	});
-
-	test('uses a saved reference only when first opening an assistant', async () => {
-		const assistant = { metadata: { file_path: '/old.txt' } };
-		vi.mocked(apiJson).mockResolvedValue([
-			{ name: 'old.txt', path: '/old.txt' }, { name: 'chosen.txt', path: '/chosen.txt' }
-		]);
-		const form = createMockForm({ selectedRagProcessor: 'single_file_rag' });
-		await fetchUserFiles(form, { assistant });
-		expect(form.selectedFilePath).toBe('/old.txt');
-
-		form.selectedFilePath = '/chosen.txt';
-		await fetchUserFiles(form, { assistant, force: true });
-		expect(form.selectedFilePath).toBe('/chosen.txt');
-	});
-
-	test.each(['success', 'failure'])('ignores a late file list %s after the editor closes', async status => {
-		const controller = new AbortController();
-		if (status === 'failure') vi.mocked(apiJson).mockRejectedValueOnce(new Error('Offline'));
-		else vi.mocked(apiJson).mockResolvedValueOnce([]);
-		const form = createMockForm({ userFiles: [{ name: 'Existing' }] });
-		const result = fetchUserFiles(form, { signal: controller.signal });
-		expect(form.loadingFiles).toBe(true);
-		const snapshot = structuredClone(form);
-		controller.abort();
-		await result;
-		expect(form).toEqual(snapshot);
-	});
-
-	test('force flag bypasses filesFetchAttempted guard', async () => {
-		apiJson.mockResolvedValue([]);
-		const form = createMockForm({ filesFetchAttempted: true });
-
-		await fetchUserFiles(form, { force: true });
-
-		expect(apiJson).toHaveBeenCalled();
 	});
 });

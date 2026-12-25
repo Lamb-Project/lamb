@@ -94,15 +94,14 @@ it('shows a rebuild while the current passages stay in use', async () => {
     await waitFor(() => expect(sent('delete', 'kb-1/rebuild')).toHaveLength(1));
 });
 
-it('never mixes the two kinds in one assistant', async () => {
-    const ownedKnowledgeBases = [{ id: '7', name: 'Old', legacy: true }, { id: 'kb-1', name: 'New', legacy: false }];
-    const view = render(KnowledgeBaseSelector, { selectedRagProcessor: 'context_aware_rag', ownedKnowledgeBases });
-    const old = () => screen.getByRole('checkbox', { name: /Old/ });
+it('offers the new ones, and an old one only to take it out', async () => {
+    const ownedKnowledgeBases = [{ id: '7', name: 'Old', legacy: true }, { id: '8', name: 'Another', legacy: true }, { id: 'kb-1', name: 'New', legacy: false }];
+    const view = render(KnowledgeBaseSelector, { selectedRagProcessor: 'context_aware_rag', ownedKnowledgeBases, selectedKnowledgeBases: ['7'] });
     const recent = () => screen.getByRole('checkbox', { name: 'New' });
-    await fireEvent.click(recent());
-    expect(old()).toBeDisabled();
-    await fireEvent.click(recent());
-    expect(old()).toBeEnabled();
+    expect(screen.queryByRole('checkbox', { name: /Another/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('checkbox', { name: /Old/ }));
+    expect(screen.queryByRole('checkbox', { name: /Old/ })).toBeNull();
+    expect(recent()).toBeEnabled();
     await view.rerender({ selectedRagProcessor: 'simple_rag' });
     expect(recent()).toBeDisabled();
     expect(screen.getByText(text.needsContextAware)).toBeInTheDocument();

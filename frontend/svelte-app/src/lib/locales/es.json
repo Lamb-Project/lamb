@@ -328,22 +328,7 @@
         "shared": "Compartida por {shared_by}"
       },
       "singleFile": {
-        "formats": "Elige TXT, JSON, Markdown, PDF con texto seleccionable o DOCX. Con visión activada, también puedes usar PNG, JPEG, GIF o WebP. El asistente envía la fuente al modelo en cada pregunta.",
-        "needVision": "Para seleccionar una imagen, usa un modelo compatible y activa la visión.",
-        "duplicate": "Ya existe una fuente con este nombre. Usa otro nombre de archivo.",
-        "tooLarge": "Revisa el límite de tamaño de la organización. Los documentos admiten hasta 100.000 caracteres.",
-        "invalid": "El tipo de archivo o la imagen no es válido. Revisa el original.",
-        "readerBusy": "El lector de documentos está ocupado. Vuelve a intentarlo en unos instantes.",
-        "noText": "No se ha podido leer el texto. Usa un PDF con texto seleccionable o un DOCX.",
-        "failed": "No se ha podido guardar la fuente. Vuelve a intentarlo.",
-        "label": "Seleccionar Archivo",
-        "selectedLabel": "Archivo Seleccionado",
-        "upload": "Subir Nuevo Archivo",
-        "uploading": "Subiendo...",
-        "loading": "Cargando archivos...",
-        "error": "Error al cargar archivos:",
-        "noneFound": "No se encontraron archivos. Por favor sube un archivo.",
-        "required": "Por favor selecciona un archivo"
+        "selectedLabel": "Archivo Seleccionado"
       }
     },
     "showing": "Mostrando",
@@ -2467,7 +2452,6 @@
     "failed": "Algo ha fallado. Inténtalo de nuevo.",
     "legacy": "KB Server antiguo",
     "legacyHelp": "Esta base de conocimiento está en el KB Server antiguo. Los asistentes que la usan siguen funcionando. Puedes consultarla, probar preguntas y eliminar archivos. Para cambiar su contenido, cópiala a una base de conocimiento nueva.",
-    "oneKind": "Un asistente usa bases de conocimiento nuevas o del KB Server antiguo, nunca ambas.",
     "needsContextAware": "Para usar las bases de conocimiento nuevas, elige context_aware_rag como procesador RAG.",
     "status": {
       "importing": "Importándose",
@@ -2528,6 +2512,7 @@
         "picture": "No se puede buscar en una imagen. Este asistente la sigue usando.",
         "colleague": "Es de {name}, que tiene que copiarla antes y compartir la nueva."
       }
-    }
+    },
+    "oldMaterial": "Este asistente usa material de un LAMB anterior. Sigue respondiendo, pero no puedes guardar cambios con ese material. En Propiedades puedes copiarlo a una base de conocimiento nueva. También puedes elegir aquí bases de conocimiento nuevas con context_aware_rag."
   }
 }

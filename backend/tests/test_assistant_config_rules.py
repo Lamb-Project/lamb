@@ -1,7 +1,7 @@
 """Each RAG configuration states what it needs (#335)."""
 import json
 
-from lamb.services.assistant_config_rules import config_errors, rule_inputs
+from lamb.services.assistant_config_rules import config_errors, old_material, rule_inputs
 
 FULL = 'Context: {context}\n\nUser: {user_input}'
 
@@ -26,8 +26,6 @@ def test_knowledge_base_rags_need_both_placeholders_and_a_knowledge_base():
 
 
 def test_single_file_and_rubric_rags_need_their_source():
-    assert config_errors(meta('single_file_rag', file_path='u/1/notes.md'), FULL, '') == []
-    assert config_errors(meta('single_file_rag'), FULL, '') == ['Single file RAG needs a file.']
     assert config_errors(meta('rubric_rag'), '{user_input}', '') == ['Rubric RAG needs a rubric.']
 
 
@@ -55,3 +53,12 @@ def test_legacy_metadata_defaults_do_not_count_as_a_configuration_change():
     filled = meta('simple_rag')
     assert rule_inputs(legacy, '', '') == rule_inputs(filled, '', '')
     assert rule_inputs(filled, '', '') != rule_inputs(filled, 'User: {user_input}', '')
+
+
+def test_material_of_an_earlier_lamb_is_recognized():
+    for rag, collections in (('simple_rag', '3'), ('hierarchical_rag', ''), ('single_file_rag', ''),
+                             ('context_aware_rag', 'a1b2, 3')):
+        assert old_material(meta(rag), collections), rag
+    for rag, collections in (('no_rag', ''), ('no_rag', '3'), ('rubric_rag', ''), ('context_aware_rag', ''),
+                             ('context_aware_rag', '3f2b8c1e-0000-4000-8000-000000000000')):
+        assert not old_material(meta(rag), collections), rag

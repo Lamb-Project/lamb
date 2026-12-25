@@ -2891,20 +2891,6 @@
           "is_flag": false
         },
         {
-          "name": "file_path",
-          "kind": "TyperOption",
-          "opts": [
-            "--file-reference",
-            "--file-path"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
           "name": "rubric_id",
           "kind": "TyperOption",
           "opts": [
@@ -3182,20 +3168,6 @@
           "kind": "TyperOption",
           "opts": [
             "--rag-processor"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "file_path",
-          "kind": "TyperOption",
-          "opts": [
-            "--file-reference",
-            "--file-path"
           ],
           "secondary_opts": [],
           "required": false,
@@ -8778,12 +8750,12 @@
     "assistant.create": [
       1,
       1,
-      "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"
+      "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"
     ],
     "assistant.update": [
       1,
       1,
-      "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"
+      "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"
     ],
     "assistant.publish": [
       1,

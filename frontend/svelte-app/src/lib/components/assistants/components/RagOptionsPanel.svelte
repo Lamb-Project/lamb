@@ -1,9 +1,8 @@
 <!-- src/lib/components/assistants/RagOptionsPanel.svelte -->
 <script>
 	import { _ } from '$lib/i18n';
-	import { isKbBasedRag, isSingleFileRag, isRubricRag } from '$lib/utils/ragProcessorHelpers.js';
+	import { isKbBasedRag, isRubricRag, usesOldMaterial } from '$lib/utils/ragProcessorHelpers.js';
 	import KnowledgeBaseSelector from './KnowledgeBaseSelector.svelte';
-	import SingleFileSelector from './SingleFileSelector.svelte';
 
 	let {
 		selectedRagProcessor = '',
@@ -12,18 +11,10 @@
 		sharedKnowledgeBases = [],
 		selectedKnowledgeBases = $bindable([]),
 		loadingKnowledgeBases = false,
-		knowledgeBaseError = '',
-		userFiles = [],
-		visionEnabled = false,
-		selectedFilePath = $bindable(''),
-		loadingFiles = false,
-		fileError = '',
-		formState,
-		onFilesChanged
+		knowledgeBaseError = ''
 	} = $props();
 
 	let showKbSelector = $derived(isKbBasedRag(selectedRagProcessor));
-	let showFileSelector = $derived(isSingleFileRag(selectedRagProcessor));
 	let showTopK = $derived(isKbBasedRag(selectedRagProcessor));
 </script>
 
@@ -31,6 +22,9 @@
 	<h4 class="text-md font-medium text-gray-700">
 		{$_('assistants.form.ragOptions.title', { default: 'RAG Options' })}
 	</h4>
+	{#if usesOldMaterial(selectedRagProcessor, selectedKnowledgeBases)}
+		<p class="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{$_('knowledge.oldMaterial')}</p>
+	{/if}
 	{#if isRubricRag(selectedRagProcessor)}
 		<div class="p-3 bg-blue-50 border border-blue-200 rounded-md">
 			<p class="text-sm text-blue-800">
@@ -56,17 +50,6 @@
 			bind:selectedKnowledgeBases
 			loading={loadingKnowledgeBases}
 			error={knowledgeBaseError}
-		/>
-	{/if}
-	{#if showFileSelector}
-		<SingleFileSelector
-			{userFiles}
-			{visionEnabled}
-			bind:selectedFilePath
-			loading={loadingFiles}
-			error={fileError}
-			{formState}
-			{onFilesChanged}
 		/>
 	{/if}
 </div>

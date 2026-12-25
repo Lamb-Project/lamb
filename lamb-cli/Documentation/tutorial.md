@@ -127,8 +127,8 @@ Choose [simple_augment]:
 
 Select a RAG processor:
   1. no_rag (default)
-  2. simple_rag
-  3. context_aware_rag
+  2. context_aware_rag
+  3. rubric_rag
 Choose [no_rag]:
 
 Enable vision? [y/N]:

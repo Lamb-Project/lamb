@@ -74,9 +74,6 @@ from .accounts.schemas import (
     CreateUserAdminResponse as CreateUserAdminResponse,
     UpdatePasswordAdminRequest as UpdatePasswordAdminRequest,
     UpdatePasswordAdminResponse as UpdatePasswordAdminResponse,
-    FileInfo as FileInfo,
-    ListFilesResponse as ListFilesResponse,
-    UploadFileResponse as UploadFileResponse,
     DeleteFileResponse as DeleteFileResponse,
     LambHelperRequest as LambHelperRequest,
     LambHelperResponse as LambHelperResponse,
@@ -143,8 +140,6 @@ from .accounts.access import (
 )
 from .accounts.files import (
     router as _files_router,
-    list_user_files as list_user_files,
-    upload_file as upload_file,
     delete_file as delete_file,
 )
 from .accounts.profile_sharing import (

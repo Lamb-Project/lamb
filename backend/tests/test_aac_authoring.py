@@ -5,7 +5,7 @@ from types import SimpleNamespace as N
 from unittest.mock import AsyncMock,patch
 from fastapi import UploadFile,HTTPException
 from lamb.aac import files
-from lamb.aac.router import attach_file,validate_file
+from lamb.aac.router import attach_file
 from lamb.aac.liteshell.shell import LiteShell
 from lamb.aac.authorization import ActionAuthorizer
 
@@ -79,7 +79,6 @@ class Authoring(unittest.IsolatedAsyncioTestCase):
             auth=N(user={'id':7})
             result=await attach_file(UploadFile(io.BytesIO('Sí source'.encode()),filename='../../source.md'),auth)
             self.assertEqual(files.owned_file(result['path'],7).read_text(),'Sí source')
-            await validate_file(result['path'],auth)
             for reference,uid in [(result['path'],8),('../secret',7),('/etc/passwd',7),('7/../../secret',7),('7/missing',7)]:
                 with self.assertRaises(ValueError):files.owned_file(reference,uid)
             for name,body,status in [('a.exe',b'x',400),('a.txt',b'',413),('a.txt',b'\xff',400)]:

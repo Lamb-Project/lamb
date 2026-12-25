@@ -287,7 +287,6 @@ def create_assistant(
     temperature: Optional[str] = typer.Option(None, "--temperature", callback=_temperature, help="Sampling preset: lowest, standard or high."),
     prompt_processor: Optional[str] = typer.Option(None, "--prompt-processor", help="Prompt processor plugin."),
     rag_processor: Optional[str] = typer.Option(None, "--rag-processor", help="RAG processor plugin."),
-    file_path: Optional[str] = typer.Option(None, "--file-reference", "--file-path", help="Existing owned uploaded-file reference for single-file RAG, never a local filesystem path."),
     rubric_id: Optional[str] = typer.Option(None, "--rubric-id", help="Accessible rubric ID."),
     rubric_format: Optional[str] = typer.Option(None, "--rubric-format", help="Rubric rendering format."),
     vision: bool = typer.Option(False, "--vision/--no-vision", help="Enable vision capability."),
@@ -323,12 +322,10 @@ def create_assistant(
     if rag_collections:
         body["RAG_collections"] = rag_collections
 
-    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, file_path, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
+    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
     is_tty = hasattr(sys.stdin, "isatty") and sys.stdin.isatty()
 
     with get_client() as client:
-        if file_path:
-            client.get("/creator/aac/files/validate", params={"reference":file_path})
         if rubric_id:
             client.get(f"/creator/rubrics/{rubric_id}")
         if has_config_flags or model_role or vision:
@@ -355,9 +352,9 @@ def create_assistant(
             body["metadata"] = _build_metadata(**config)
         # else: no metadata — server will use its defaults
 
-        if any(v is not None for v in [file_path, rubric_id, rubric_format, temperature]):
+        if any(v is not None for v in [rubric_id, rubric_format, temperature]):
             md = json.loads(body.get("metadata", "{}"))
-            md.update({k:v for k,v in {"file_path":file_path,"rubric_id":rubric_id,"rubric_format":rubric_format,"temperature":temperature}.items() if v is not None})
+            md.update({k:v for k,v in {"rubric_id":rubric_id,"rubric_format":rubric_format,"temperature":temperature}.items() if v is not None})
             body["metadata"] = json.dumps(md)
         if random_filter is not None or prompt_filters is not None or notepad is not None:
             try:
@@ -382,7 +379,6 @@ def update_assistant(
     temperature: Optional[str] = typer.Option(None, "--temperature", callback=_temperature, help="Sampling preset: lowest, standard or high."),
     prompt_processor: Optional[str] = typer.Option(None, "--prompt-processor", help="Prompt processor plugin."),
     rag_processor: Optional[str] = typer.Option(None, "--rag-processor", help="RAG processor plugin."),
-    file_path: Optional[str] = typer.Option(None, "--file-reference", "--file-path", help="Existing owned uploaded-file reference for single-file RAG, never a local filesystem path."),
     rubric_id: Optional[str] = typer.Option(None, "--rubric-id", help="Accessible rubric ID."),
     rubric_format: Optional[str] = typer.Option(None, "--rubric-format", help="Rubric rendering format."),
     vision: Optional[bool] = typer.Option(None, "--vision/--no-vision", help="Enable/disable vision."),
@@ -418,11 +414,9 @@ def update_assistant(
     if rag_collections is not None:
         body["RAG_collections"] = rag_collections
 
-    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, vision, file_path, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
+    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, vision, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
 
     with get_client() as client:
-        if file_path:
-            client.get("/creator/aac/files/validate", params={"reference":file_path})
         if rubric_id:
             client.get(f"/creator/rubrics/{rubric_id}")
         current = None
@@ -442,9 +436,9 @@ def update_assistant(
                     }.items() if value is not None}
             body["metadata"] = json.dumps(_merge_configuration(current_md, changes))
 
-        if any(v is not None for v in [file_path, rubric_id, rubric_format, temperature]):
+        if any(v is not None for v in [rubric_id, rubric_format, temperature]):
             md = json.loads(body.get("metadata", "{}"))
-            md.update({k:v for k,v in {"file_path":file_path,"rubric_id":rubric_id,"rubric_format":rubric_format,"temperature":temperature}.items() if v is not None})
+            md.update({k:v for k,v in {"rubric_id":rubric_id,"rubric_format":rubric_format,"temperature":temperature}.items() if v is not None})
             body["metadata"] = json.dumps(md)
 
         if not body:

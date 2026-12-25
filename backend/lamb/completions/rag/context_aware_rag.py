@@ -409,7 +409,7 @@ PROMPT_TEMPLATES = {
     "eu": "Elkarrizketa honetarako pasarte esanguratsuak\n{context}\n\nGaldera\n{user_input}",
 }
 
-AAC_DESCRIPTION = 'Uses conversation context and a model to reformulate the retrieval query.'
+AAC_DESCRIPTION = 'Queries the selected knowledge bases. A model rewrites follow-up questions using the conversation.'
 
 
 def aac_organization_note(small_fast_model, provider_ready):

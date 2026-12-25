@@ -100,8 +100,6 @@ MEMBER = {
     "GET /libraries/{library_id}/export",
     "GET /docs/{org_id}/{library_id}/{item_id}/{subpath:path}",
     "GET /me",
-    "GET /files/list",
-    "POST /files/upload",
     "DELETE /files/delete/{path:path}",
     "GET /user/current",
     "GET /lamb/assistant-sharing/shared-with-me",

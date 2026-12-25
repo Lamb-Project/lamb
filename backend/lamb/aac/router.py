@@ -71,19 +71,6 @@ async def attach_file(file: UploadFile = File(...), auth: AuthContext = Depends(
     return {"path": str(path.relative_to(ROOT)), "name": Path(file.filename).name, "size": len(content)}
 
 
-@router.get("/files/validate")
-async def validate_file(reference: str, auth: AuthContext = Depends(get_auth_context)):
-    from lamb.aac.files import owned_file
-    try:
-        path = owned_file(reference, auth.user["id"])
-        if path.suffix.lower() not in {".txt", ".md", ".json"}:
-            raise ValueError("Single-file RAG requires a UTF-8 text file; ingest PDFs into a KB")
-        path.read_text(encoding="utf-8")
-    except (ValueError, UnicodeError) as e:
-        raise HTTPException(400, str(e))
-    return {"path": reference, "valid": True}
-
-
 @router.post("/sessions")
 async def create_session(
     request: Request,

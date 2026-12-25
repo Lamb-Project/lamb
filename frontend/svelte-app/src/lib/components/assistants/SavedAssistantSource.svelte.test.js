@@ -3,7 +3,6 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { assistantConfigStore } from '$lib/stores/assistantConfigStore';
 import { createAssistant, updateAssistant } from '$lib/services/assistantService';
-import { apiJson } from '$lib/services/apiClient';
 import { getUserKnowledgeBases } from '$lib/services/knowledgeBaseService';
 import AssistantForm from './AssistantForm.svelte';
 
@@ -33,10 +32,8 @@ vi.mock('$lib/services/rubricService', () => ({
 vi.mock('$lib/services/apiClient', () => ({ apiFetch: vi.fn(), apiJson: vi.fn() }));
 
 const input = '{user_input}';
-const fileTemplate = 'File contents\n{context}\n\nQuestion\n{user_input}';
 const passages = 'Passages\n{context}\n\nQuestion\n{user_input}';
-const notes = { name: 'notes.md', path: '7/notes.md' };
-const templates = { no_rag: input, single_file_rag: fileTemplate, context_aware_rag: passages, rubric_rag: input };
+const templates = { no_rag: input, context_aware_rag: passages, rubric_rag: input };
 const starters = Object.fromEntries(
 	Object.entries(templates).map(([keyword, en]) => [keyword, { keyword, templates: { en } }])
 );
@@ -48,7 +45,6 @@ beforeEach(() => {
 	window.LAMB_CONFIG = { api: { baseUrl: 'http://localhost:19099/creator' } };
 	localStorage.setItem('userToken', 'synthetic-test-token');
 	localStorage.setItem('userEmail', 'teacher@example.test');
-	vi.mocked(apiJson).mockResolvedValue([notes]);
 	vi.mocked(getUserKnowledgeBases).mockResolvedValue(/** @type {any} */ ([{ id: 'kb1', name: 'Course' }]));
 	getConfig.mockImplementation(async (/** @type {string} */ url) => ({
 		data: url.endsWith('/assistant/capabilities')
@@ -88,17 +84,20 @@ async function edit({ template = input, source = 'no_rag', collections = '', ext
 	await waitFor(() => expect(field('rag-processor')).toHaveValue(source));
 }
 
-it('adds a document to the same assistant and saves a template that uses it', async () => {
+it('adds a Knowledge Base to the same assistant and saves a template that uses it', async () => {
 	await edit();
 	expect(field('rag-processor')).toBeEnabled();
-	await choose('single_file_rag');
-	expect(field('prompt_template')).toHaveValue(fileTemplate);
-	await fireEvent.click(await screen.findByLabelText('notes.md'));
+	await choose('context_aware_rag');
+	expect(field('prompt_template')).toHaveValue(passages);
+	await save();
+	expect(updateAssistant).not.toHaveBeenCalled();
+	expect(screen.getByRole('alert')).toHaveTextContent('at least one knowledge base');
+	await fireEvent.click(await screen.findByRole('checkbox', { name: /Course/ }));
 	await save();
 	await waitFor(() => expect(updateAssistant).toHaveBeenCalledOnce());
 	expect(saved()).toMatchObject({
-		id: 42, name: 'tutor', system_prompt: 'Teach in short steps.', prompt_template: fileTemplate,
-		metadata: { rag_processor: 'single_file_rag', file_path: notes.path }
+		id: 42, name: 'tutor', system_prompt: 'Teach in short steps.', prompt_template: passages, RAG_collections: 'kb1',
+		metadata: { rag_processor: 'context_aware_rag' }
 	});
 	expect(createAssistant).not.toHaveBeenCalled();
 });
@@ -107,9 +106,9 @@ it('keeps the teacher\'s own template and offers the missing place in one click'
 	const own = 'Answer in Catalan: {user_input}';
 	await edit({ template: own });
 	expect(screen.queryByTestId('missing-context')).toBeNull();
-	await choose('single_file_rag');
+	await choose('context_aware_rag');
 	expect(field('prompt_template')).toHaveValue(own);
-	await fireEvent.click(await screen.findByLabelText('notes.md'));
+	await fireEvent.click(await screen.findByRole('checkbox', { name: /Course/ }));
 	await save();
 	expect(updateAssistant).not.toHaveBeenCalled();
 	await fireEvent.click(screen.getByText('Add {slot} to the template'));
@@ -118,27 +117,6 @@ it('keeps the teacher\'s own template and offers the missing place in one click'
 	await save();
 	await waitFor(() => expect(updateAssistant).toHaveBeenCalledOnce());
 	expect(saved().prompt_template).toBe('{context}\n\n' + own);
-});
-
-it('refuses to save a document source without a document', async () => {
-	await edit();
-	await choose('single_file_rag');
-	await screen.findByLabelText('notes.md');
-	await save();
-	expect(updateAssistant).not.toHaveBeenCalled();
-	expect(screen.getByRole('alert')).toHaveTextContent('Single file RAG needs a file.');
-});
-
-it('brings back the saved document and template after trying other sources', async () => {
-	await edit({ template: fileTemplate, source: 'single_file_rag', extra: { file_path: notes.path } });
-	await waitFor(() => expect(screen.getByLabelText('notes.md')).toBeChecked());
-	for (const [source, expected] of [['no_rag', input], ['rubric_rag', input], ['context_aware_rag', passages]]) {
-		await choose(source);
-		expect(field('prompt_template')).toHaveValue(expected);
-	}
-	await choose('single_file_rag');
-	expect(field('prompt_template')).toHaveValue(fileTemplate);
-	await waitFor(() => expect(screen.getByLabelText('notes.md')).toBeChecked());
 });
 
 it('brings back the saved Knowledge Bases after trying no source', async () => {
@@ -152,12 +130,22 @@ it('brings back the saved Knowledge Bases after trying no source', async () => {
 	expect(saved()).toMatchObject({ RAG_collections: 'kb1', prompt_template: passages });
 });
 
-it('shows and keeps a saved source that this server no longer offers', async () => {
-	await edit({ template: passages, source: 'hierarchical_rag', collections: 'kb1' });
-	expect(/** @type {any} */ (field('rag-processor')).selectedOptions[0].textContent).toContain('hierarchical_rag');
-	await fireEvent.input(field('system-prompt'), { target: { value: 'Teach with examples.' } });
-	await waitFor(() => expect(screen.getByRole('checkbox', { name: /Course/ })).toBeChecked());
-	await save();
-	await waitFor(() => expect(updateAssistant).toHaveBeenCalledOnce());
-	expect(saved()).toMatchObject({ RAG_collections: 'kb1', metadata: { rag_processor: 'hierarchical_rag' } });
-});
+it.each([['hierarchical_rag', '7'], ['context_aware_rag', '7'], ['single_file_rag', '']])(
+	'shows the older material of %s, and saves only after it is taken out', async (source, collections) => {
+		vi.mocked(getUserKnowledgeBases).mockResolvedValue(/** @type {any} */ ([{ id: 'kb1', name: 'Course' }, { id: '7', name: 'Earlier', legacy: true },
+			{ id: '8', name: 'Another', legacy: true }]));
+		await edit({ template: passages, source, collections, extra: { file_path: '7/notes.md' } });
+		expect(/** @type {any} */ (field('rag-processor')).selectedOptions[0].textContent.toLowerCase().replaceAll(' ', '_')).toContain(source);
+		if (collections) await waitFor(() => expect(screen.getByRole('checkbox', { name: /Earlier/ })).toBeChecked());
+		await fireEvent.input(field('system-prompt'), { target: { value: 'Teach with examples.' } });
+		await save();
+		expect(updateAssistant).not.toHaveBeenCalled();
+		expect(screen.getByRole('alert')).toHaveTextContent('knowledge.oldMaterial');
+		await choose('context_aware_rag');
+		if (collections) await fireEvent.click(screen.getByRole('checkbox', { name: /Earlier/ }));
+		await fireEvent.click(await screen.findByRole('checkbox', { name: /Course/ }));
+		expect(screen.queryByRole('checkbox', { name: /Another/ })).toBeNull();
+		await save();
+		await waitFor(() => expect(updateAssistant).toHaveBeenCalledOnce());
+		expect(saved()).toMatchObject({ system_prompt: 'Teach with examples.', RAG_collections: 'kb1', metadata: { rag_processor: 'context_aware_rag', file_path: '' } });
+	});
