@@ -14,6 +14,7 @@
 		selectedPromptProcessor = '',
 		templateFixed = false,
 		suggestedTemplate = '',
+		missingContext = false,
 		onTemplateEdited = () => {},
 		onUseSuggestion = () => {},
 		formState,
@@ -131,6 +132,25 @@
 		class="mt-1 block w-full shadow-sm sm:text-sm border border-gray-300 rounded-md text-gray-900 {templateFixed ? 'bg-gray-100' : 'bg-white'}"
 		placeholder={$_('assistants.form.promptTemplate.placeholder', { default: 'e.g. Use the {context} to answer the question: {user_input}' })}
 	></textarea>
+	{#if missingContext}
+		<div class="mt-2 text-sm text-amber-900" role="status" data-testid="missing-context">
+			<p>{$_('assistants.form.promptTemplate.missingContext', {
+				default: 'LAMB puts the document or the Knowledge Base passages where the template says {slot}. This template does not say it yet.',
+				values: { slot: '{context}' }
+			})}</p>
+			<button
+				type="button"
+				class="mt-1 rounded border border-gray-300 px-2 py-1 text-sm text-gray-800 hover:bg-gray-100"
+				onclick={() => {
+					onTemplateEdited();
+					promptTemplate = '{context}\n\n' + promptTemplate;
+					onTemplateApplied?.();
+				}}
+			>
+				{$_('assistants.form.promptTemplate.addContext', { default: 'Add {slot} to the template', values: { slot: '{context}' } })}
+			</button>
+		</div>
+	{/if}
 	{#if !templateFixed && suggestedTemplate && suggestedTemplate !== promptTemplate}
 		<details class="mt-2 text-sm" data-testid="prompt-starter">
 			<summary class="cursor-pointer text-brand">

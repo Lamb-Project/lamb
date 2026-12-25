@@ -228,6 +228,23 @@ export function revertToInitial(form, getAvailableModels) {
 }
 
 /**
+ * Bring back the saved document, Knowledge Bases or rubric after trying another source.
+ * @param {ReturnType<typeof createAssistantFormState>} form
+ */
+export function restoreSavedSource(form) {
+	const saved = form.initialAssistantData;
+	const metadata = getAssistantMetadataObject(saved);
+	if (isKbBasedRag(form.selectedRagProcessor) && !form.selectedKnowledgeBases.length) {
+		form.pendingKBSelections = saved.RAG_collections?.split(',').filter(Boolean) || [];
+	} else if (isSingleFileRag(form.selectedRagProcessor) && !form.selectedFilePath) {
+		form.selectedFilePath = metadata.file_path || '';
+	} else if (isRubricRag(form.selectedRagProcessor) && !form.selectedRubricId) {
+		form.selectedRubricId = metadata.rubric_id || '';
+		form.rubricFormat = metadata.rubric_format || 'markdown';
+	}
+}
+
+/**
  * Clear RAG-dependent state when switching away from a RAG processor type.
  * @param {ReturnType<typeof createAssistantFormState>} form
  */
