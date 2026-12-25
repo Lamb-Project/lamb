@@ -332,3 +332,49 @@ def test_one_move_rescans_and_a_second_marks_coverage_partial(moves):
     assert sorted(row['id'] for row in result['posts']) == [1000, 1010]
     if moves == 2:
         assert result['courses'][0]['forums'][0]['reason'] == 'discussion_paging_changed'
+
+
+def listed_forum(pages):
+    raw = Fixture()
+    raw.courses = [1]
+    normal = raw.call
+
+    def listing(fn, **kw):
+        if fn != 'mod_forum_get_forum_discussions':
+            return normal(fn, **kw)
+        return {'discussions': [{'id': n * 10, 'discussion': n, 'pinned': False, **row}
+                                for n, row in (pages[kw['page']] if kw['page'] < len(pages) else {}).items()]}
+    raw.call = listing
+    return raw
+
+
+OLD = STAMP - 90 * 86400
+
+
+@pytest.mark.parametrize('first', [
+    {'created': OLD, 'timemodified': OLD, 'timestart': STAMP + 90 * 86400},  # scheduled for later
+    {'created': OLD, 'timemodified': OLD, 'timestart': STAMP},               # opened inside the window
+])
+def test_a_scheduled_discussion_does_not_hide_newer_activity(first):
+    result = run(listed_forum([{100: first}, {101: {'created': OLD, 'timemodified': STAMP, 'timestart': 0}}]))
+    assert result['coverage']['complete']
+    assert [row['id'] for row in result['posts']] == [1010]
+
+
+def test_a_page_with_an_undated_discussion_does_not_end_the_search():
+    old = {'created': OLD, 'timemodified': OLD}
+    result = run(listed_forum([{100: old, 101: {}}, {102: {'created': OLD, 'timemodified': STAMP}}]))
+    assert [row['id'] for row in result['posts']] == [1010, 1020]
+
+
+def test_a_rescan_keeps_the_cutoff_of_the_forums_already_read(monkeypatch):
+    from datetime import datetime, timezone
+    from lamb.moodle import forum_traversal
+    state = forum_traversal.initial_state({**PARAMS, 'month': datetime.now(timezone.utc).strftime('%Y-%m')})
+    before = state['snapshot']['window']['observed_before']
+    state['cursor'] = {}
+    monkeypatch.setattr(forum_traversal.time, 'time', lambda: datetime.now(timezone.utc).timestamp() + 60)
+    entry = {'status': 'running', 'discussions_checked': 3}
+    forum_traversal.moved(state, entry, True)
+    assert state['cursor']['rescan'] and entry == {'status': 'running', 'discussions_checked': 0}
+    assert state['snapshot']['window']['observed_before'] == before
