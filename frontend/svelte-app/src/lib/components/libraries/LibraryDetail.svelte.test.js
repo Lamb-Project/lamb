@@ -21,6 +21,8 @@ it('tells the teacher why a document failed, and only then', async () => {
     expect(await screen.findByText(en.libraries.problem.no_text)).toBeInTheDocument();
     expect(screen.getAllByText(en.libraries.problem.other)).toHaveLength(1);
     expect(screen.queryByText(en.libraries.problem.damaged)).toBeNull();
+    // LEGATUS says that a page is open only when it finds this.
+    expect(document.querySelector('[data-aac-resource="library"][data-aac-id="lib"][data-aac-tab="files"]')).not.toBeNull();
 });
 
 it('says which knowledge bases lose the document before it is deleted', async () => {

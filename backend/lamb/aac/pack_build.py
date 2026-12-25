@@ -20,7 +20,7 @@ from lamb.aac.pack_loader import (packs_root, docs_root, load_pack, read_pack, i
                                   ABOUT, WORKSPACE, SUMMARY_LIMIT)
 from lamb.aac.contract import validate_skill_contracts
 from lamb.aac.documentation import validate_docs, content_metadata
-from lamb.aac.capability_lint import source_catalog, processor_catalog, validate_capability_prose
+from lamb.aac.capability_lint import processor_catalog, validate_capability_prose
 
 
 def generate_ui_glossaries(path, locale_root):
@@ -430,7 +430,7 @@ def build(write=False, root=None):
     path=root/WORKSPACE
     if write:
         generate_ui_glossaries(path, packs_root().parent.parent/'frontend/svelte-app/src/lib/locales')
-        (path/'capability-catalog.json').write_text(json.dumps(source_catalog(), ensure_ascii=False, indent=2)+'\n')
+        (path/'capability-catalog.json').write_text(json.dumps(processor_catalog(), ensure_ascii=False, indent=2)+'\n')
         rehash(root)
         doc_manifest_path = docs_root()/'manifest.json'
         doc_manifest = json.loads(doc_manifest_path.read_text())

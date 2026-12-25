@@ -42,7 +42,7 @@ Import the file into a Library, add it to a Knowledge Base and select that Knowl
 <a id="view-and-explain-saved-properties"></a>
 ## View and explain saved properties
 
-Open the assistant's **Properties** tab. Review its description, model, prompts and connected knowledge. Ask AAC to explain those saved settings; it should distinguish actual settings from suggestions.
+Open the assistant's **Properties** tab. Review its description, model, prompts and connected knowledge. Ask LAMB LEGATUS to explain those saved settings; it should distinguish actual settings from suggestions.
 
 ![Saved assistant Properties tab](/agent-docs/img/en/assistant-properties.png)
 

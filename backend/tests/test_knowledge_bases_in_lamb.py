@@ -282,6 +282,14 @@ def test_legatus_works_with_names(school):
     prepare()
     assert [row["status"] for row in run('kb documents "river course"')["documents"]] == ["ready", "ready"]
     assert run(f'library items "{name}" --status ready')["total"] == 2
+    # Before a document is deleted, LEGATUS and the approval card say who loses it.
+    gone = f"library delete-item {lib} {items[0]}"
+    card = basic_values({"command": "lamb " + gone,
+                         "names": asyncio.run(shell.resource_names("library.delete-item", [lib, items[0]]))}, "ca")
+    assert "Bases de coneixement que en perden el contingut:** River course" in card and "Mills" in card
+    assert "LAMB could not check it" in basic_values({"command": "lamb " + gone}, "en")
+    assert run(f'library item "{name}" {items[0]}')["used_by"] == {"knowledge_bases": ["River course"], "others": 0}
+    assert run(f'library get "{name}"')["used_by"]["knowledge_bases"] == ["River course"]
     assert run(f"kb query {kb} swallow --top-k 1")["results"][0]["metadata"]["title"] == "Birds"
 
     command = f"lamb kb remove {kb} {items[0]}"
@@ -292,7 +300,7 @@ def test_legatus_works_with_names(school):
     unread = basic_values({"command": command}, "en")
     assert items[0].replace("-", "") in unread.replace("\\", "").replace("-", "")
 
-    for refused in (f"kb add {kb} {lib}", f"kb add {kb} {lib} {items[0]} --all", f"library import-url {lib}",
+    for refused in (f"kb add {kb} {lib}", f"kb add {kb} {lib} --all false", f"kb add {kb} {lib} {items[0]} --all", f"library import-url {lib}",
                     f"library import-url {lib} --url file:///etc/passwd", f"kb rebuild {kb} --passage-bytes many"):
         assert not asyncio.run(shell.execute("lamb " + refused)).success
 

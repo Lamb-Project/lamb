@@ -26,6 +26,32 @@ def action_values(action):
         return {'action': action.get('action_key', 'unavailable')}
 
 
+# What happens on approval, where a sentence written by the small model could mislead: it does not
+# know what "move-switch 2" means.
+SENTENCES = {
+    'assistant.move-prepare': {
+        'en': 'LAMB will copy what this assistant uses to a library and build new knowledge bases. Nothing changes for its students.',
+        'es': 'LAMB copiará lo que usa este asistente a una biblioteca y creará bases de conocimiento nuevas. Nada cambia para sus estudiantes.',
+        'ca': 'LAMB copiarà el que fa servir aquest assistent a una biblioteca i crearà bases de coneixement noves. Res no canvia per als seus estudiants.',
+        'eu': 'LAMBek laguntzaile honek erabiltzen duena liburutegi batera kopiatuko du, eta ezagutza-base berriak sortuko ditu. Ikasleentzat ez da ezer aldatuko.'},
+    'assistant.move-switch': {
+        'en': 'This assistant will use the new knowledge bases from now on, also for its students. Its links and chats stay, and you can go back.',
+        'es': 'Este asistente usará a partir de ahora las bases de conocimiento nuevas, también para sus estudiantes. Sus enlaces y chats se conservan, y puedes volver atrás.',
+        'ca': 'Aquest assistent farà servir a partir d’ara les bases de coneixement noves, també per als seus estudiants. Els seus enllaços i xats es conserven, i pots tornar enrere.',
+        'eu': 'Laguntzaile honek ezagutza-base berriak erabiliko ditu hemendik aurrera, baita bere ikasleentzat ere. Estekak eta txatak gordeko dira, eta atzera egin dezakezu.'},
+    'assistant.move-back': {
+        'en': 'This assistant will use its old material again, also for its students. The new knowledge bases stay.',
+        'es': 'Este asistente volverá a usar su material antiguo, también para sus estudiantes. Las bases de conocimiento nuevas se conservan.',
+        'ca': 'Aquest assistent tornarà a fer servir el seu material antic, també per als seus estudiants. Les bases de coneixement noves es conserven.',
+        'eu': 'Laguntzaile honek bere material zaharra erabiliko du berriro, baita bere ikasleentzat ere. Ezagutza-base berriak gordeko dira.'},
+    'kb.move-prepare': {
+        'en': 'LAMB will copy its files to a library and build a new knowledge base from them. The old one stays, and the assistants that use it do not change.',
+        'es': 'LAMB copiará sus archivos a una biblioteca y creará con ellos una base de conocimiento nueva. La antigua se conserva, y los asistentes que la usan no cambian.',
+        'ca': 'LAMB copiarà els seus fitxers a una biblioteca i en crearà una base de coneixement nova. L’antiga es conserva, i els assistents que la fan servir no canvien.',
+        'eu': 'LAMBek bere fitxategiak liburutegi batera kopiatuko ditu, eta haiekin ezagutza-base berri bat sortuko du. Zaharra gordeko da, eta hura erabiltzen duten laguntzaileak ez dira aldatuko.'},
+}
+
+
 async def small_model_sentence(owner, language, facts):
     from openai import AsyncOpenAI
     from lamb.aac.helper_model import small_fast_target, request_options
@@ -57,6 +83,10 @@ async def explain_pending_action(agent):
     language = response_language(agent)
     fingerprint = hashlib.sha256(json.dumps(['review-v2', action['command'], action.get('moodle_review'), language], sort_keys=True).encode()).hexdigest()
     if (action.get('explanation') or {}).get('fingerprint') == fingerprint:
+        return
+    written = SENTENCES.get(action.get('action_key') or action_values(action)['action'])
+    if written:
+        action['explanation'] = {'fingerprint': fingerprint, 'status': 'generated', 'text': written.get(language, written['en'])}
         return
     # Cache failure too; repeated confirmation questions must not trigger more calls.
     action['explanation'] = {'fingerprint': fingerprint, 'status': 'fallback'}
@@ -238,6 +268,26 @@ LIBRARY_LABELS = {
 }
 
 
+# Who loses the content of what is deleted: the user's own by name, those of colleagues by their number.
+USES = {
+    'en': ('Knowledge bases that lose its content', 'Of colleagues', 'None', 'LAMB could not check it'),
+    'es': ('Bases de conocimiento que pierden su contenido', 'De otros docentes', 'Ninguna', 'LAMB no ha podido comprobarlo'),
+    'ca': ('Bases de coneixement que en perden el contingut', 'D’altres docents', 'Cap', 'LAMB no ho ha pogut comprovar'),
+    'eu': ('Edukia galduko duten ezagutza-baseak', 'Beste irakasleenak', 'Bat ere ez', 'LAMBek ezin izan du egiaztatu'),
+}
+
+
+def lost_by(uses, language):
+    title, colleagues, none, unknown = USES.get(language, USES['en'])
+    if not isinstance(uses, dict):
+        return {title: unknown}
+    named, others = uses.get('knowledge_bases') or [], uses.get('others') or 0
+    shown = {title: ', '.join(named) or (None if others else none)}
+    if others:
+        shown[f'{title} ({colleagues.lower()})'] = others
+    return shown
+
+
 def card_of_a_library(key, args, values, names, language, steps=None):
     """Names instead of identifiers. One that could not be read stays as it is: nothing is approved unseen."""
     verbs, library, base, document, every, earlier = LIBRARY_LABELS.get(language, LIBRARY_LABELS['en'])
@@ -260,6 +310,8 @@ def card_of_a_library(key, args, values, names, language, steps=None):
     for name, label in (('name', labels[0]), ('n', labels[0]), ('description', labels[1]), ('d', labels[1])):
         if name in values:
             fields[label] = values.pop(name)
+    if key in ('library.delete', 'library.delete-item') and args:
+        fields.update(lost_by(names.get(f'uses {args[-1]}'), language))
     fields.update(values)
     return '\n'.join([f'**{plain(verbs.get(key, key))}**', *human_values(fields)])
 
@@ -283,11 +335,14 @@ def basic_values(action, language):
             'eu': {'create':'Sortu', 'update':'Eguneratu', 'delete':'Ezabatu', 'publish':'Argitaratu', 'unpublish':'Argitalpena kendu', 'share':'Partekatzea aldatu',
                    'move-prepare':'Haren ezagutza-base berriak prestatu', 'move-switch':'Ezagutza-base berriak erabili', 'move-back':'Material zaharrera itzuli'},
         }
+        for code, text in (('en', 'See what it uses'), ('es', 'Ver qué usa'), ('ca', 'Veure què fa servir'), ('eu', 'Zer erabiltzen duen ikusi')):
+            verbs[code]['move'] = text
         operation = key.split('.')[-1]
         heading = verbs.get(language, verbs['en']).get(operation, operation)
         fields = {}
         if args:
-            fields[labels[0] if key.endswith('.create') else labels[2]] = args[0]
+            known = (action.get('subject') or {}).get('assistant') or (action.get('subjects') or {}).get(str(args[0]))
+            fields[labels[0] if key.endswith('.create') else labels[2]] = known or args[0]
         for names, label in [(('name', 'n'), labels[0]), (('description', 'd'), labels[1]),
                              (('rag_collections',), labels[3]), (('rubric_id',), labels[5])]:
             for name in names:
@@ -347,6 +402,9 @@ def render_details(action, language, advanced):
             elif str(key.get('action', '')).startswith(('kb.', 'library.')) and not advanced:
                 rows.append(card_of_a_library(key['action'], key.get('arguments', []), key.get('values', {}),
                                               action.get('names') or {}, language, numbers))
+            elif str(key.get('action', '')).startswith('assistant.move') and not advanced:
+                rows.append(basic_values({'command': step['command'], 'subjects': action.get('subjects')}, language))
+                rows.extend(plain(SENTENCES[name].get(language, SENTENCES[name]['en'])) for name in [key['action']] if name in SENTENCES)
             else:
                 rows.extend(human_values({'action': key.get('action'), 'arguments': key.get('arguments'), 'values': key.get('values')}))
             if step.get('after'):
@@ -386,6 +444,8 @@ def render_details(action, language, advanced):
         fields = {'action': values['action'], 'identifier': one_or_all(values.get('arguments')), **values.get('values', {})}
         if (action.get('subject') or {}).get('assistant'):
             fields = {'assistant': action['subject']['assistant'], **fields}
+        if action_values(action)['action'] in ('library.delete', 'library.delete-item'):
+            fields |= lost_by((action.get('names') or {}).get(f"uses {action_values(action)['arguments'][-1]}"), language)
         parts.append('\n'.join(human_values(fields)))
     else:
         parts.append(basic_values(action, language))

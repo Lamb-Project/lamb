@@ -312,6 +312,7 @@
     </div>
 {:else if library}
     <div class="space-y-6">
+        <span hidden data-aac-resource="library" data-aac-id={libraryId} data-aac-tab="files"></span>
         <!-- Success banner -->
         {#each cleanups as entry (entry)}
             <LibraryCleanup {...entry} dismiss={() => { cleanups = cleanups.filter(row => row !== entry); }} />

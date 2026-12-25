@@ -699,12 +699,9 @@ class AutoWork:
                     if missing:
                         raise ValueError('Evaluate the actual remaining runs before finishing: ' + ', '.join(missing))
             if kwargs:
-                from lamb.aac.frontend import destination
+                from lamb.aac.frontend import READS, destination
                 target = destination([kwargs.get('resource', ''), kwargs.get('id', '')], {'tab': kwargs['tab']} if 'tab' in kwargs else {})
-                paths = {'assistant': '/creator/assistant/get_assistant/', 'kb': '/creator/knowledgebases/kb/',
-                         'rubric': '/creator/rubrics/', 'learning-scenario': '/creator/aac/learning-scenarios/',
-                         'moodle-result': '/creator/moodle/results/'}
-                await self.agent.shell._get_http().get(paths[target['resource']] + target['id'])
+                await self.agent.shell._get_http().get(READS[target['resource']] + target['id'])
                 self.task['result'] = {'title': plan['title'] if plan else '', 'destination': target}
             if plan:
                 plan['status'] = 'completed'

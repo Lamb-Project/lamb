@@ -658,7 +658,7 @@ class CommandContext:
 
 
 BOOLEAN_OPTIONS = {'random_filter', 'no_random_filter', 'debug', 'bypass', 'b', 'persist', 'enable', 'disable', 'vision', 'no_vision',
-                   'shared', 'help', 'h', 'all', 'cancel'}
+                   'shared', 'help', 'h', 'all', 'cancel', 'accept_missing'}
 
 
 def _parse_args(tokens: list[str]) -> tuple[list[str], dict[str, Any]]:

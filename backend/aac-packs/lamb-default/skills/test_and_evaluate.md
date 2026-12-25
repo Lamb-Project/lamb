@@ -44,7 +44,7 @@ and distinguish a saved edit from an improvement shown in the answers.
 2. **Check prompt_template for simple_augment:**
    - Empty with no_rag passes the original question through and is valid.
    - A non-empty template without `{user_input}` omits the question; flag it.
-   - KB or single-file retrieval without `{context}`, including an empty template, discards retrieved context. Check this with debug.
+   - With a knowledge base, a template without `{context}`, including an empty one, discards the passages that were found. Check this with debug.
    - New rubric_rag evaluators use exactly `{user_input}`. Look for the rubric and score instruction at the end of the system prompt. A legacy binding can place the rubric in the user message. Preserve it.
    - Propose a correction before testing when needed; preserve fields outside the approved change.
    - Inspect custom prompt processors before assuming these semantics.
@@ -134,7 +134,7 @@ When running them is already requested, include their verified IDs in the plan a
 For RAG assistants running a full test suite, suggest debug mode first:
 1. Run `lamb test run {assistant_id} --debug` to check the pipeline (`--bypass` is the earlier name of the option)
 2. Read each saved debug run with `lamb test run-detail RUN_ID --assistant {assistant_id}` and analyze it:
-   - For a KB or file, is `{context}` populated with actual content? If empty, report that observation; investigate retrieval, filtering and prompt assembly before attributing a cause
+   - With a knowledge base, is `{context}` populated with actual content? If empty, report that observation; investigate retrieval, filtering and prompt assembly before attributing a cause
    - Are the retrieved chunks relevant text or just formatting/metadata?
    - Is the prompt template correctly structured?
 3. If pipeline issues found → report them, suggest fixes

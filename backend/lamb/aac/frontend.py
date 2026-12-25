@@ -6,8 +6,12 @@ import uuid
 from contextlib import closing, suppress
 from functools import lru_cache
 
-TABS = {'assistant': ('properties', 'tests', 'chat', 'activity', 'analysis', 'edit'), 'kb': ('files', 'query'), 'rubric': ('view',), 'learning-scenario': ('view', 'edit'), 'moodle-result': ('view',)}
-PAGES = {'assistants', 'assistant-create', 'learning-scenarios'}
+TABS = {'assistant': ('properties', 'tests', 'chat', 'activity', 'analysis', 'edit'), 'kb': ('files', 'query'), 'library': ('files',), 'rubric': ('view',), 'learning-scenario': ('view', 'edit'), 'moodle-result': ('view',)}
+PAGES = {'assistants', 'assistant-create', 'libraries', 'learning-scenarios'}
+# Read before a page is offered, so that the caller's own access decides.
+READS = {'assistant': '/creator/assistant/get_assistant/', 'kb': '/creator/knowledgebases/kb/',
+         'library': '/creator/libraries/', 'rubric': '/creator/rubrics/',
+         'learning-scenario': '/creator/aac/learning-scenarios/', 'moodle-result': '/creator/moodle/results/'}
 
 
 def destination(args, kwargs):
@@ -16,13 +20,13 @@ def destination(args, kwargs):
             raise ValueError('List and creation destinations do not accept --tab')
         return {'resource': args[0], 'id': '', 'tab': ''}
     if len(args) != 2 or args[0] not in TABS:
-        raise ValueError('Use frontend-manage open assistants|assistant-create, or assistant|kb|rubric ID [--tab TAB]')
+        raise ValueError('Use frontend-manage open assistants|assistant-create|libraries, or assistant|kb|library|rubric ID [--tab TAB]')
     kind, resource_id = args
-    if kind in ('rubric', 'learning-scenario', 'moodle-result'):
+    if kind in ('library', 'rubric', 'learning-scenario', 'moodle-result'):
         try:
             resource_id = str(uuid.UUID(resource_id))
         except ValueError:
-            raise ValueError('Rubric ID must be a UUID') from None
+            raise ValueError(f'{kind.capitalize()} ID must be a UUID') from None
     elif kind == 'kb' and '-' in resource_id:
         try:
             resource_id = str(uuid.UUID(resource_id))

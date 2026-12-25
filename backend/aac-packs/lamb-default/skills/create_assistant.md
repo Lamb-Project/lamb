@@ -15,26 +15,26 @@ Help the educator create an assistant. Be brief and direct.
 Use context already given. Ask only for missing choices, briefly (not a checklist):
 - What topic/subject?
 - Who uses it? (level)
-- Should it use a knowledge base or rubric?
+- Should it answer from documents (a knowledge base) or assess with a rubric?
 
 ## Prompt Template — CRITICAL
 
-For simple_augment, use an explicit template as shown below. A new KB or single-file assistant also receives a context-bearing default if you omit the template. Inspect the saved configuration.
+For simple_augment, use an explicit template as shown below. A new assistant with a knowledge base also receives a context-bearing default if you omit the template. Inspect the saved configuration.
 
 **Non-RAG assistant** (no knowledge base):
 ```
 --prompt-template "{user_input}"
 ```
 
-**KB or single-file assistant**
+**Assistant with a knowledge base**
 ```
 --prompt-template "Context:\n{context}\n\nStudent question: {user_input}\n\nAnswer using the provided context."
 ```
 
 - In a non-empty template, `{user_input}` inserts the student's message.
-- `{context}` = where KB content goes. Required for KB and single-file content.
+- `{context}` = where KB content goes. Required with a knowledge base.
 - A non-empty template without `{user_input}` omits the question; an empty template passes the original message through.
-- Without `{context}` on a KB or single-file assistant, the retrieved content is discarded.
+- Without `{context}`, the passages that were found are discarded.
 
 For Supervised Assessment use design-evaluator. New rubric_rag assistants
 use only `{user_input}`. The plugin appends the rubric and the score
@@ -70,26 +70,24 @@ On a server without role support, use the installed command reference and verifi
 
 ## Explicit knowledge and rubric bindings
 
-Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited: move its material first with manage-knowledge-base, section "Move an assistant to the new knowledge bases". A document of the course goes to a Library and from there to a Knowledge Base. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for KB creation/ingestion/query and manage-rubric for rubric creation/editing.
+Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited. Say so before proposing an edit, and offer to move its material with move-assistant. A document of the course goes to a Library and from there to a Knowledge Base. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for libraries, knowledge bases and queries and manage-rubric for rubric creation/editing.
 
 ## UI tutorial requests
 
-For user-operated configuration or single-file selection, read `lamb docs read ui-assistants`. Show its relevant screenshot and full-size link. Single File Rag uses Upload New File in the assistant form, not KB Ingest Content. A tutorial request is not authorization to create or edit resources.
+For configuration on screen, read `lamb docs read ui-assistants`. Show its relevant screenshot and full-size link. The user uploads a file in a Library, not in the assistant form: `lamb docs read ui-knowledge-bases` has those steps. A tutorial request is not authorization to create or edit resources.
 
 
 ## Validated creation recipes
 
-The recipes use the implicit organization Default on servers with role support. For Fast, add `--model-role fast`. For an explicit choice, use the connector and model instead. On older servers add the verified named options described above. Replace uppercase placeholders with the requested content and verified returned IDs. Prepare one complete proposal for the teacher. Pick one retrieval mode and use its corresponding file, knowledge base or rubric binding.
+The recipes use the implicit organization Default on servers with role support. For Fast, add `--model-role fast`. For an explicit choice, use the connector and model instead. On older servers add the verified named options described above. Replace uppercase placeholders with the requested content and verified returned IDs. Prepare one complete proposal for the teacher. Pick one: no documents, a knowledge base or a rubric.
 
 ```aac-command
 lamb assistant create NAME --description "Purpose and audience" --system-prompt "Assistant instructions" --prompt-processor simple_augment --rag-processor no_rag --prompt-template "{user_input}"
 lamb assistant create NAME --description "Purpose and audience" --system-prompt "Answer using the supplied sources" --prompt-processor simple_augment --rag-processor context_aware_rag --rag-collections KB_ID --rag-top-k 5 --prompt-template "Context: {context} Question: {user_input}"
-lamb docs read ui-assistants
-lamb assistant create NAME --description "Purpose and audience" --system-prompt "Answer using relevant supplied context" --prompt-processor simple_augment --rag-processor context_aware_rag --rag-collections KB_ID --rag-top-k 5 --prompt-template "Context: {context} Question: {user_input}"
 lamb assistant create NAME --description "Assessment purpose and audience" --system-prompt "Assess the submission against the supplied rubric" --prompt-processor simple_augment --rag-processor rubric_rag --rubric-id RUBRIC_ID --rubric-format markdown --prompt-template "{user_input}"
 ```
 
-Top-k 5 suits a small course knowledge base: a passage ranked fourth or fifth still reaches the answer, for two more chunks of text in each prompt. Create requires confirmation. Keep the returned assistant ID. Read back `lamb assistant get ASSISTANT_ID` and compare every requested setting. Do not create twice after an unclear response; inspect the list first. For KB setup activate manage-knowledge-base, and for a missing rubric activate manage-rubric. Return to this recipe after that prerequisite exists. A readback proves configuration, not behavior: use chat-with-assistant and test-and-evaluate for real responses and saved tests.
+Top-k 5 suits a small course knowledge base: a passage ranked fourth or fifth still reaches the answer, for two more chunks of text in each prompt. Create requires confirmation. Keep the returned assistant ID. Read back `lamb assistant get ASSISTANT_ID` and compare every requested setting. Do not create twice after an unclear response; inspect the list first. When the documents are not in a knowledge base yet, read manage-knowledge-base and put all the steps in one plan: create the knowledge base, add the documents and create the assistant with the ID that the first step returns. For a missing rubric use manage-rubric. The assistant answers from a document only when `lamb kb documents KB_ID` says that it is ready. A readback proves configuration, not behavior: use chat-with-assistant and test-and-evaluate for real responses and saved tests.
 
 ## Show the user the workspace
 

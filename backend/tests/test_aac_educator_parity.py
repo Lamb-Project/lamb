@@ -26,7 +26,12 @@ class EducatorParity(unittest.IsolatedAsyncioTestCase):
                     headers = http.post.await_args.kwargs['headers']
                     assert uuid.UUID(headers['Idempotency-Key']).version == 4
                     kwargs = {**kwargs, 'headers': headers}
-                getattr(http,method).assert_awaited_once_with(path,**kwargs)
+                if command.startswith(('library get ', 'library item ')):
+                    # The second request asks which knowledge bases use it.
+                    assert http.get.await_args.args[0].endswith('/uses') and http.get.await_count == 2
+                    http.get.assert_any_await(path, **kwargs)
+                else:
+                    getattr(http,method).assert_awaited_once_with(path,**kwargs)
                 for code in [403,404,503]:
                     shell,http=self.shell();getattr(http,method).side_effect=ValueError(f'API error ({code}): denied')
                     result=await shell.execute('lamb '+command)
