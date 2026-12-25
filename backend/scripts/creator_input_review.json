@@ -340,7 +340,8 @@
   },
   "notes": {
     "POST knowledgebases/kb/{kb_id}/plugin-ingest-file": "Additional multipart names come from the selected plugin. Repeated fields are collected, decimal strings and boolean strings are converted.",
-    "PUT rubrics/{rubric_id}": "The server distinguishes omitted subject and gradeLevel fields from explicit edits.",
+    "DELETE assistant/delete_assistant/{assistant_id}": "In a Team or workshop, only the draft author or a Team owner can delete, and only while the assistant is unpublished.",
+    "PUT rubrics/{rubric_id}": "The server distinguishes omitted subject and gradeLevel fields from explicit edits. An optional revision form field refuses a save over a newer version.",
     "PUT admin/org-admin/settings/moodle": "The server validates the complete settings model, including the write groups.",
     "POST aac/files": "Check the selected conversation or workspace and the upload policy. A file reference is distinct from a request to import it.",
     "POST assistant/create_assistant": "Fall back to the organization model for omitted settings. Check the source, template and file binding before saving.",

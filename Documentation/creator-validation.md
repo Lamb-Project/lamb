@@ -128,21 +128,21 @@ Resolve defaults for the owner, check assistant access and sanitize new names. M
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE assistant/delete_assistant/{assistant_id}` | `path assistant_id integer` | [`delete_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1385)<br>`require_assistant_access` |
-| `GET assistant/capabilities` | No declared inputs | [`get_assistant_capabilities`](../backend/creator_interface/assistant_router.py#L361) |
-| `GET assistant/defaults` | No declared inputs | [`get_assistant_defaults_for_current_user`](../backend/creator_interface/assistant_router.py#L1706) |
-| `GET assistant/export/{assistant_id}` | `path assistant_id integer` | [`export_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1476)<br>`require_assistant_access`, `sanitize_filename` |
-| `GET assistant/get_assistant/{assistant_id}` | `path assistant_id integer` | [`get_assistant_proxy`](../backend/creator_interface/assistant_router.py#L835) |
-| `GET assistant/get_assistants` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`status? published / unpublished or null`<br>`sort_by? name / created_at / updated_at / id = "id"`<br>`sort_order? asc / desc = "desc"`<br>`owner? string length >= 1 length <= 320 or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`page_info? boolean = false` | [`get_assistants_proxy`](../backend/creator_interface/assistant_router.py#L1039) |
-| `GET assistant/{assistant_id}/usage` | `path assistant_id integer` | [`get_assistant_usage`](../backend/creator_interface/assistant_router.py#L985) |
-| `PATCH assistant/{assistant_id}/enabled` | `path assistant_id integer`<br>`enabled? boolean or null`<br>Optional JSON `AvailabilityChange or null` | [`change_availability`](../backend/creator_interface/assistant_router.py#L335)<br>`require_assistant_access` |
-| `POST assistant/create_assistant` | JSON with name. Optional description, system_prompt or instructions, prompt_template, metadata or api_callback, RAG_Top_k and RAG_collections. Metadata accepts an object or JSON text.<br>Fall back to the organization model for omitted settings. Check the source, template and file binding before saving. | [`create_assistant_directly`](../backend/creator_interface/assistant_router.py#L616)<br>`assistant_input`, `check_notepads`, `config_errors`, `invalid`, `resolve_for_user`, `sanitize_assistant_name_with_prefix`, `validate_file_binding` |
-| `POST assistant/generate_assistant_description` | JSON assistant description request. The generator uses name, instructions and prompt_template. | [`generate_assistant_description`](../backend/creator_interface/assistant_router.py#L1146)<br>`read_object` |
-| `POST assistant/prompt-filters/preview` | JSON `object`<br>Fields include system_prompt, metadata and validate_only. Check the filter definition against the supplied text. | [`preview_prompt_filters`](../backend/creator_interface/assistant_router.py#L169)<br>`validated_items` |
-| `POST assistant/upload_files` | Retired. Returns HTTP 410 and directs clients to KB ingestion. | [`upload_files`](../backend/creator_interface/assistant_router.py#L1471) |
-| `PUT assistant/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults, directly or under assistant_defaults. Text settings and rag_placeholders are checked. | [`update_organization_assistant_defaults`](../backend/creator_interface/assistant_router.py#L1735)<br>`read_defaults`, `require_defaults_admin` |
-| `PUT assistant/publish/{assistant_id}` | `path assistant_id integer`<br>JSON `PublishRequest` | [`publish_assistant`](../backend/creator_interface/assistant_router.py#L1572)<br>`require_assistant_access` |
-| `PUT assistant/update_assistant/{assistant_id}` | `path assistant_id integer`<br>Partial assistant JSON. Omitted fields survive. Complete plugin metadata replaces the prior configuration. A partial object merges with it.<br>Validate changed retrieval settings against the owner's accessible data. Do not force reconfiguration for a description-only edit. | [`update_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1201)<br>`assistant_input`, `check_notepads`, `config_errors`, `require_assistant_access`, `resolve_for_user`, `validate_file_binding`, `validate_update_plugin_metadata` |
+| `DELETE assistant/delete_assistant/{assistant_id}` | `path assistant_id integer`<br>In a Team or workshop, only the draft author or a Team owner can delete, and only while the assistant is unpublished. | [`delete_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1397)<br>`require_assistant_access` |
+| `GET assistant/capabilities` | No declared inputs | [`get_assistant_capabilities`](../backend/creator_interface/assistant_router.py#L362) |
+| `GET assistant/defaults` | No declared inputs | [`get_assistant_defaults_for_current_user`](../backend/creator_interface/assistant_router.py#L1719) |
+| `GET assistant/export/{assistant_id}` | `path assistant_id integer` | [`export_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1488)<br>`require_assistant_access`, `sanitize_filename` |
+| `GET assistant/get_assistant/{assistant_id}` | `path assistant_id integer` | [`get_assistant_proxy`](../backend/creator_interface/assistant_router.py#L843) |
+| `GET assistant/get_assistants` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`status? published / unpublished or null`<br>`sort_by? name / created_at / updated_at / id = "id"`<br>`sort_order? asc / desc = "desc"`<br>`owner? string length >= 1 length <= 320 or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`page_info? boolean = false` | [`get_assistants_proxy`](../backend/creator_interface/assistant_router.py#L1048) |
+| `GET assistant/{assistant_id}/usage` | `path assistant_id integer` | [`get_assistant_usage`](../backend/creator_interface/assistant_router.py#L994) |
+| `PATCH assistant/{assistant_id}/enabled` | `path assistant_id integer`<br>`enabled? boolean or null`<br>Optional JSON `AvailabilityChange or null` | [`change_availability`](../backend/creator_interface/assistant_router.py#L336)<br>`require_assistant_access` |
+| `POST assistant/create_assistant` | JSON with name. Optional description, system_prompt or instructions, prompt_template, metadata or api_callback, RAG_Top_k and RAG_collections. Metadata accepts an object or JSON text.<br>Fall back to the organization model for omitted settings. Check the source, template and file binding before saving. | [`create_assistant_directly`](../backend/creator_interface/assistant_router.py#L624)<br>`assistant_input`, `check_notepads`, `config_errors`, `invalid`, `resolve_for_user`, `sanitize_assistant_name_with_prefix`, `validate_file_binding` |
+| `POST assistant/generate_assistant_description` | JSON assistant description request. The generator uses name, instructions and prompt_template. | [`generate_assistant_description`](../backend/creator_interface/assistant_router.py#L1155)<br>`read_object` |
+| `POST assistant/prompt-filters/preview` | JSON `object`<br>Fields include system_prompt, metadata and validate_only. Check the filter definition against the supplied text. | [`preview_prompt_filters`](../backend/creator_interface/assistant_router.py#L170)<br>`validated_items` |
+| `POST assistant/upload_files` | Retired. Returns HTTP 410 and directs clients to KB ingestion. | [`upload_files`](../backend/creator_interface/assistant_router.py#L1483) |
+| `PUT assistant/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults, directly or under assistant_defaults. Text settings and rag_placeholders are checked. | [`update_organization_assistant_defaults`](../backend/creator_interface/assistant_router.py#L1748)<br>`read_defaults`, `require_defaults_admin` |
+| `PUT assistant/publish/{assistant_id}` | `path assistant_id integer`<br>JSON `PublishRequest` | [`publish_assistant`](../backend/creator_interface/assistant_router.py#L1584)<br>`require_assistant_access` |
+| `PUT assistant/update_assistant/{assistant_id}` | `path assistant_id integer`<br>Partial assistant JSON. Omitted fields survive. Complete plugin metadata replaces the prior configuration. A partial object merges with it.<br>Validate changed retrieval settings against the owner's accessible data. Do not force reconfiguration for a description-only edit. | [`update_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1210)<br>`assistant_input`, `check_notepads`, `config_errors`, `require_assistant_access`, `resolve_for_user`, `validate_file_binding`, `validate_update_plugin_metadata` |
 
 ## Creator API keys
 
@@ -236,8 +236,8 @@ Resolve the account from the verified sign-in. Check the target against the LTI 
 | --- | --- | --- |
 | `GET me` | No declared inputs | [`get_current_profile`](../backend/creator_interface/accounts/auth.py#L89) |
 | `POST login` | Form `email string`, `password string` | [`login`](../backend/creator_interface/accounts/auth.py#L16)<br>`verify_user` |
-| `POST lti/switch-organization` | JSON creator_user_id. Select a positive ID from the same signed LMS identity. | [`switch_lti_organization`](../backend/creator_interface/accounts/auth.py#L134)<br>`positive_id`, `read_object` |
-| `POST signup` | Form `email string`, `name string`, `password string`, `secret_key string` | [`signup`](../backend/creator_interface/accounts/auth.py#L149) |
+| `POST lti/switch-organization` | JSON creator_user_id. Select a positive ID from the same signed LMS identity. | [`switch_lti_organization`](../backend/creator_interface/accounts/auth.py#L133)<br>`positive_id`, `read_object` |
+| `POST signup` | Form `email string`, `name string`, `password string`, `secret_key string` | [`signup`](../backend/creator_interface/accounts/auth.py#L148) |
 
 ## Creator test chat
 
@@ -498,7 +498,7 @@ Resolve the destination school and verify the administrator. Distinguish an omit
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
 | `GET admin/org-admin/settings/api` | `org? string or null` | [`get_api_settings`](../backend/creator_interface/organizations/settings_api.py#L13)<br>`check_organization_api_status`, `verify_organization_admin_access` |
-| `PUT admin/org-admin/settings/api` | `org? string or null`<br>JSON `OrgAdminApiSettings` | [`update_api_settings`](../backend/creator_interface/organizations/settings_api.py#L190)<br>`verify_organization_admin_access` |
+| `PUT admin/org-admin/settings/api` | `org? string or null`<br>JSON `OrgAdminApiSettings` | [`update_api_settings`](../backend/creator_interface/organizations/settings_api.py#L189)<br>`verify_organization_admin_access` |
 
 ## Moodle
 
@@ -701,7 +701,7 @@ Validate rubric content, scope and visibility. Preserve omitted metadata on part
 | `POST rubrics` | Form `title string`, `description? string = ""`, `subject? string = ""`, `gradeLevel? string = ""`, `scoringType? string = "points"`, `maxScore? number = 10.0`, `criteria string` | [`create_rubric`](../backend/creator_interface/evaluaitor_router.py#L53) |
 | `PUT rubrics/{rubric_id}/showcase` | `path rubric_id string`<br>Form `is_showcase boolean` | [`update_rubric_showcase`](../backend/creator_interface/evaluaitor_router.py#L309) |
 | `PUT rubrics/{rubric_id}/visibility` | `path rubric_id string`<br>Form `is_public boolean` | [`update_rubric_visibility`](../backend/creator_interface/evaluaitor_router.py#L278) |
-| `PUT rubrics/{rubric_id}` | `path rubric_id string`<br>Form `title string`, `description? string = ""`, `subject? string = ""`, `gradeLevel? string = ""`, `scoringType? string = "points"`, `maxScore? number = 10.0`, `criteria string`<br>The server distinguishes omitted subject and gradeLevel fields from explicit edits. | [`update_rubric`](../backend/creator_interface/evaluaitor_router.py#L205) |
+| `PUT rubrics/{rubric_id}` | `path rubric_id string`<br>Form `title string`, `description? string = ""`, `subject? string = ""`, `gradeLevel? string = ""`, `scoringType? string = "points"`, `maxScore? number = 10.0`, `criteria string`<br>The server distinguishes omitted subject and gradeLevel fields from explicit edits. An optional revision form field refuses a save over a newer version. | [`update_rubric`](../backend/creator_interface/evaluaitor_router.py#L205) |
 
 ## Saved chats
 
@@ -771,11 +771,11 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `GET admin/cost-overview` | No declared inputs | [`get_cost_overview`](../backend/creator_interface/organizations/stats.py#L399)<br>`verify_admin_access` |
+| `GET admin/cost-overview` | No declared inputs | [`get_cost_overview`](../backend/creator_interface/organizations/stats.py#L401)<br>`verify_admin_access` |
 | `GET admin/org-admin/dashboard` | `org? string or null` | [`get_organization_dashboard`](../backend/creator_interface/organizations/stats.py#L19)<br>`check_organization_api_status`, `verify_organization_admin_access` |
-| `GET admin/system-stats` | No declared inputs | [`get_system_stats`](../backend/creator_interface/organizations/stats.py#L165)<br>`verify_admin_access` |
-| `GET admin/users/{user_id}/profile` | `path user_id integer` | [`get_user_profile`](../backend/creator_interface/organizations/stats.py#L326) |
-| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organizations/stats.py#L502)<br>`verify_admin_access` |
+| `GET admin/system-stats` | No declared inputs | [`get_system_stats`](../backend/creator_interface/organizations/stats.py#L166)<br>`verify_admin_access` |
+| `GET admin/users/{user_id}/profile` | `path user_id integer` | [`get_user_profile`](../backend/creator_interface/organizations/stats.py#L328) |
+| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organizations/stats.py#L504)<br>`verify_admin_access` |
 
 ## Body models
 

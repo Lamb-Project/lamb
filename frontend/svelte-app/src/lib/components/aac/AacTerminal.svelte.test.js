@@ -10,8 +10,9 @@ import en from '$lib/locales/en.json';
 addMessages('en', en);
 init({ fallbackLocale: 'en', initialLocale: 'en' });
 
-const { send, session } = vi.hoisted(() => ({ send: vi.fn(), session: vi.fn() }));
+const { send, session, stopImport } = vi.hoisted(() => ({ send: vi.fn(), session: vi.fn(), stopImport: vi.fn() }));
 vi.mock('$lib/services/aacService', () => ({ getSession: session, sendMessageStream: send, sendMessage: vi.fn() }));
+vi.mock('$lib/services/apiClient', async (actual) => ({ .../** @type {object} */ (await actual()), apiJson: stopImport }));
 vi.mock('$lib/utils/renderMarkdown.js', () => ({ renderMarkdownWithMath: (/** @type {string} */ text) => text }));
 
 afterEach(() => {
@@ -56,6 +57,24 @@ describe('LEGATUS terminal lifetime', () => {
 		} finally {
 			window.removeEventListener('lamb-tests-changed', changed);
 		}
+	});
+
+	it('clears a failed stop once the import has ended', async () => {
+		send.mockReturnValue(new Promise(() => {}));
+		stopImport.mockRejectedValueOnce(new Error('offline'));
+		render(Terminal, { sessionId: 'old', skillStartup: true });
+		await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+		const status = send.mock.calls[0][5];
+		status({ status: 'moodle_batch', batch_id: 'b1', current: 1, total: 2 });
+		await tick();
+		await fireEvent.click(screen.getAllByRole('button', { name: 'Stop' })[0]);
+		await screen.findByText(en.legatusPanel.stopImportFailed);
+		status({ status: 'moodle_batch', batch_id: 'b1', current: 2, total: 2 });
+		await tick();
+		expect(screen.queryByText(en.legatusPanel.stopImportFailed)).not.toBeNull();
+		status({ status: 'tool_done', command: 'moodle import', success: true });
+		await tick();
+		expect(screen.queryByText(en.legatusPanel.stopImportFailed)).toBeNull();
 	});
 
 	it('keeps sending disabled after a failed resume until the same conversation loads', async () => {
