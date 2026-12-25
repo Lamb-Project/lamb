@@ -300,3 +300,15 @@ def test_legatus_reads_documents_and_saved_results_with_current_access(school):
         with pytest.raises(PermissionError):
             require_current_authority(auth("stranger"), origin)
     assert authority("kb.query", ["../7"], {}) is None
+
+
+def test_creator_can_explain_every_problem():
+    import json
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    texts = json.loads((root / "frontend/svelte-app/src/lib/locales/en.json").read_text())["knowledge"]["problem"]
+    code = "".join((root / "backend/lamb/knowledge" / name).read_text() for name in ("worker.py", "embeddings.py"))
+    used = set(re.findall(r'(?:EmbeddingError\(|_fail, job, |"failed", |problem=)"(\w+)"', code))
+    assert {"no_text", "import_failed", "no_access", "unavailable"} <= used
+    assert used <= set(texts)

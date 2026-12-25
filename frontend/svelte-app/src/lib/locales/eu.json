@@ -2611,7 +2611,7 @@
     "problem": {
       "no_access": "Liburutegia ez da jada partekatzen ezagutza-base honen jabearekin.",
       "import_failed": "Liburutegiak ezin izan du dokumentu hau inportatu.",
-      "empty": "Dokumentu honek ez du testurik.",
+      "no_text": "Dokumentu honek ez du testurik.",
       "not_configured": "Zure erakundeak ez du embedding hornitzailerik. Eskatu administratzaileari bat konfiguratzeko.",
       "key_refused": "Hornitzaileak erakundearen gakoa baztertu du. Jakinarazi administratzaileari.",
       "model_missing": "Hornitzaileak ez du embedding eredu hau.",

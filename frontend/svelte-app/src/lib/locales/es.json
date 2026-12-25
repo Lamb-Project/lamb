@@ -2611,7 +2611,7 @@
     "problem": {
       "no_access": "Su biblioteca ya no se comparte con quien tiene esta base de conocimiento.",
       "import_failed": "Su biblioteca no pudo importar este documento.",
-      "empty": "Este documento no tiene texto.",
+      "no_text": "Este documento no tiene texto.",
       "not_configured": "Tu organización no tiene un proveedor de embeddings. Pide a quien la administra que configure uno.",
       "key_refused": "El proveedor ha rechazado la clave de la organización. Avisa a quien la administra.",
       "model_missing": "El proveedor no tiene este modelo de embeddings.",

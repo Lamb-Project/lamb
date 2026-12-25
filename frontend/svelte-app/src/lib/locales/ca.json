@@ -2611,7 +2611,7 @@
     "problem": {
       "no_access": "La seva biblioteca ja no es comparteix amb qui té aquesta base de coneixement.",
       "import_failed": "La seva biblioteca no ha pogut importar aquest document.",
-      "empty": "Aquest document no té text.",
+      "no_text": "Aquest document no té text.",
       "not_configured": "La teva organització no té cap proveïdor d’embeddings. Demana a qui l’administra que en configuri un.",
       "key_refused": "El proveïdor ha rebutjat la clau de l’organització. Avisa qui l’administra.",
       "model_missing": "El proveïdor no té aquest model d’embeddings.",

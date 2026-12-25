@@ -2611,7 +2611,7 @@
     "problem": {
       "no_access": "Its library is no longer shared with the owner of this knowledge base.",
       "import_failed": "Its library could not import this document.",
-      "empty": "This document has no text.",
+      "no_text": "This document has no text.",
       "not_configured": "Your organization has no provider for embeddings. Ask its administrator to configure one.",
       "key_refused": "The provider refused the organization’s key. Tell its administrator.",
       "model_missing": "The provider does not have this embedding model.",
