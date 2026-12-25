@@ -325,6 +325,15 @@ def pack(value):
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
 
 
+def older_link_used(db, p, assistant_id):
+    """True when a course link made for this assistant alone has opened it, now or before native chat."""
+    return bool(db.execute(
+        f"""SELECT EXISTS(SELECT 1 FROM {p}chat_publications WHERE assistant_id=?)
+            OR EXISTS(SELECT 1 FROM {p}lti_users WHERE assistant_id=?)""",
+        (assistant_id, str(assistant_id)),
+    ).fetchone()[0])
+
+
 def publication_activity(db, p, row, key, installation, resource, *, create):
     """Resolve the same publication, installation and course link on import and launch."""
     scope = pack([installation or "", resource, row["id"], key])

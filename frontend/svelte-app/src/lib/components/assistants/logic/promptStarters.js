@@ -10,6 +10,29 @@ export function followsPluginDefault(template) {
 }
 
 /**
+ * True for a template that nobody wrote: empty, or one that LAMB suggests for some source.
+ * @param {Starters | undefined} starters
+ * @param {string} template
+ */
+export function isStarter(starters, template) {
+	const text = template.trim();
+	return ['', '{user_input}', '{context}\n\n{user_input}', bundledTemplate.trim()].includes(text) ||
+		Object.values(starters || {}).some((entry) =>
+			Object.values(entry?.templates || {}).some((known) => typeof known === 'string' && known.trim() === text));
+}
+
+/**
+ * True when this source supplies text that the template leaves out.
+ * @param {string} processor
+ * @param {string} source
+ * @param {string} template
+ */
+export function lacksContext(processor, source, template) {
+	return processor === 'simple_augment' && (isKbBasedRag(source) || isSingleFileRag(source)) &&
+		!template.includes('{context}');
+}
+
+/**
  * @typedef {Record<string, {keyword: string, templates: Record<string, string>}>} Starters
  * @param {Starters | undefined} starters
  * @param {string} processor

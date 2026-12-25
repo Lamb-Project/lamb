@@ -99,6 +99,7 @@ class AssistantGetResponse(BaseModel):
     is_owner: Optional[bool] = None  # Whether the requesting user owns this assistant
     explicitly_shared: bool = False  # A grant, not general access to chat within an organization
     teaches_activity: bool = False
+    older_lti_link: bool = False  # A course link made for this assistant alone has opened it
     can_delete_team_draft: bool = False
 
 
@@ -375,6 +376,13 @@ async def get_assistant_capabilities(auth: AuthContext = Depends(get_auth_contex
             'prompt_filters': [{'type': kind, 'target': 'system_prompt', 'run_on': 'conversation_start',
                                 'compatible_prompt_processors': capabilities.get('prompt_processors', [])}
                                for kind in ("random", "page")]}
+
+
+def _older_lti_link(assistant_id: int) -> bool:
+    from lamb.modules.chat.student import database
+    from lamb.native_chat import older_link_used
+    with database() as (db, prefix):
+        return older_link_used(db, prefix, assistant_id)
 
 
 REQUIRED_PLUGIN_METADATA_KEYS = (
@@ -955,6 +963,7 @@ async def get_assistant_proxy(assistant_id: int, request: Request, response: Res
         assistant_data['access_level'] = access_level
         assistant_data['is_owner'] = is_owner
         mark_team_drafts(db_manager, auth, [assistant_data])
+        assistant_data['older_lti_link'] = _older_lti_link(assistant_id)
         from lamb.teacher_access import explicitly_shared, teaches
         assistant_data['explicitly_shared'] = bool(
             not support and not is_owner and explicitly_shared(db_manager, auth, assistant_id))
@@ -1276,6 +1285,9 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
         for key, default_val in merge_defaults.items():
             if key not in original_body:
                 original_body[key] = default_val
+        # The editor shows the name without its creator ID. Saving must not drop it: published links use the name.
+        if original_body["name"] == re.sub(r"^\d+_", "", current.name):
+            original_body["name"] = current.name
         for key in ("metadata", "api_callback"):
             if original_body.get(key) is not current_metadata_str:
                 original_body[key] = _merge_partial_metadata(current_metadata_str, original_body[key])
@@ -1688,6 +1700,7 @@ async def publish_assistant(assistant_id: int, publish_request: PublishRequest, 
         updated_assistant_data['is_owner'] = True  # Only owner can publish/unpublish (verified above)
         updated_assistant_data['access_level'] = 'full'
         mark_team_drafts(db_manager, auth, [updated_assistant_data])
+        updated_assistant_data['older_lti_link'] = _older_lti_link(assistant_id)
 
         logger.info(f"Successfully processed publish request for assistant {assistant_id}. Returning updated data.")
         return updated_assistant_data
