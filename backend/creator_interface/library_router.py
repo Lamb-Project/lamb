@@ -396,7 +396,9 @@ async def upload_file(
         raise HTTPException(status_code=404, detail="Library not found")
 
     await _admit_import(auth, "upload")
-    return await store_file(auth, entry, file, plugin_name or "simple_import",
+    # Text is kept as it is. Every other kind has to be converted.
+    plain = (file.filename or "").lower().endswith((".txt", ".md", ".html", ".htm"))
+    return await store_file(auth, entry, file, plugin_name or ("simple_import" if plain else "markitdown_import"),
                             title or file.filename or "Untitled", source_url)
 
 

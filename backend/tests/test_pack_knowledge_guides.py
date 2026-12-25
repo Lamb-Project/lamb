@@ -78,3 +78,26 @@ def test_files_are_left_out_only_when_the_teacher_accepts(written, sent):
     asyncio.run(libraries._move(http, "/creator/assistant/7", "assistant", "move-switch", options))
     assert key == "assistant.move-switch" and args == ["7"]
     http.post.assert_awaited_once_with("/creator/assistant/7/move/switch", json={"accept_missing": sent})
+
+
+def test_the_card_of_a_move_says_what_happens_without_asking_a_model():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+
+    from lamb.aac import approvals
+
+    for step in ("move-prepare", "move-switch", "move-back"):
+        for language in ("en", "es", "ca", "eu"):
+            action = {"command": f"lamb assistant {step} 2", "action_key": f"assistant.{step}", "subject": {"assistant": "lab"}}
+            agent = SimpleNamespace(pending_action=action, approval_owner="owner@test", session_logger=None,
+                                    skill_state={"ui_language": language})
+            with patch.object(approvals, "small_model_sentence", AsyncMock()) as model:
+                asyncio.run(approvals.explain_pending_action(agent))
+            model.assert_not_awaited()
+            card = approvals.render_details(action, language, False)
+            assert approvals.plain(approvals.SENTENCES[f"assistant.{step}"][language]) in card and "lab" in card and " 2" not in card
+    plan = {"title": "Move", "tool_estimate": 2, "assistant_calls": 0,
+            "steps": [{"id": "a", "title": "Change it", "command": "lamb assistant move-switch 2"}]}
+    card = approvals.render_details({"command": "lamb plan prepare", "plan": plan, "subjects": {"2": "lab"}}, "en", False)
+    assert "Use the new knowledge bases" in card and "lab" in card and "move" + "-switch" not in card

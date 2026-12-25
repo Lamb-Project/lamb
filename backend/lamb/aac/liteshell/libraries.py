@@ -215,4 +215,7 @@ async def names(http, key, args):
         await look(root, library, "name")
         for item in args[1 if kind == "library" else 2:][:20]:
             await look(f"{root}/items/{quote(item, safe='')}", item, "title")
+        if key in ("library.delete", "library.delete-item"):
+            document = {"item_id": args[1]} if key == "library.delete-item" else {}
+            found |= {f"uses {args[-1]}": uses for uses in (await _used_by(http, root, **document)).values()}
     return found

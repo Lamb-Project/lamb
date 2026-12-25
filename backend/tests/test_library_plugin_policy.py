@@ -156,3 +156,12 @@ def test_unsafe_plugin_text_never_echoed(library):
     response = submit(library, "import-url", "https://private-token.invalid\nmore")
     assert response.status_code == 403 and "private-token" not in response.text
     library.request.assert_not_awaited()
+
+
+@pytest.mark.parametrize("name, converter", [("notes.md", "simple_import"), ("Page.HTML", "simple_import"),
+                                             ("handbook.docx", "markitdown_import"), ("scan.pdf", "markitdown_import")])
+def test_a_file_without_a_chosen_converter_gets_the_one_for_its_type(library, monkeypatch, name, converter):
+    store = AsyncMock(return_value={"item_id": "one"})
+    monkeypatch.setattr(routes, "store_file", store)
+    assert library.api.post("lib/upload", files={"file": (name, b"text")}).status_code == 200
+    assert store.await_args.args[3] == converter
