@@ -199,3 +199,37 @@ def test_an_item_from_before_the_digest_is_recognised(people):
     assert send(people, library)["item_id"] == item
     with get_session_direct() as db:
         assert len(db.get(ContentItem, item).content_sha256) == 64
+
+
+def test_a_team_library_opens_for_members_and_closes_at_once_for_a_removed_one(people, place):  # noqa: F811
+    from uuid import uuid4
+
+    from lamb.teams import service as teams, workspace
+    db, client = place["db"], place["client"]
+    teams.set_enabled(db, place["orgs"]["home"], True)
+    owner, member = (teams.lms_actor("training.example", uuid4().hex, "Teacher", user_id=user) for user in (
+        place["people"]["orgadmin"][0]["id"], place["people"]["member"][0]["id"]))
+    team = teams.create(db, owner, "Laboratory")["team_id"]
+    joined = teams.join(db, member, teams.invite(db, owner, team))
+
+    def enter(actor):
+        token = workspace.open_workspace(db, actor, team, until=teams.now() + 600)["token"]
+        return lambda method, path, **options: client.request(
+            method, path, headers={"Authorization": f"Bearer {token}"}, **options)
+
+    as_owner, as_member = enter(owner), enter(member)
+    made = as_owner("POST", "/creator/libraries", json={"name": "Shared practice"})
+    assert made.status_code == 200, made.text
+    library = made.json()["id"]
+    item = send(lambda _who, *args, **options: as_member(*args, **options), library)["item_id"]
+    convert_waiting()
+    base = f"/creator/libraries/{library}"
+    links = as_owner("GET", f"{base}/items/{item}").json()["metadata"]["permalinks"]
+    paths = [base, f"{base}/items/{item}", links["full_markdown"], links["original"], f"{base}/export"]
+    assert [as_member("GET", path).status_code for path in paths] == [200] * 5
+    # Outside the Team, the same person and a colleague do not see it.
+    for who in ("member", "colleague", "stranger"):
+        assert {people(who, "GET", path).status_code for path in paths} == {404}, who
+    teams.remove(db, owner, team, joined["member_id"])
+    assert {as_member("GET", path).status_code for path in paths} == {401}
+    assert as_owner("GET", links["full_markdown"]).text == TEXT

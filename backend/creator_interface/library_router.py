@@ -21,6 +21,7 @@ from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_
 from lamb.database_manager import LambDatabaseManager, LibraryStoreError
 
 from .library_service import LibraryService
+from .team_access import team_request
 
 logger = logging.getLogger(__name__)
 
@@ -622,7 +623,8 @@ async def export_library(
 # Permalinks — mounted at /docs/ on the main app (not /creator/)
 # ======================================================================
 
-permalink_proxy_router = APIRouter()
+# Outside /creator, so it admits Team sessions itself.
+permalink_proxy_router = APIRouter(dependencies=[Depends(team_request)])
 
 
 @permalink_proxy_router.get("/docs/{org_id}/{library_id}/{item_id}/{subpath:path}")
