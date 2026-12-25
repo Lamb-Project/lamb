@@ -3,16 +3,18 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import DeclarativeBase, relationship
+from sqlalchemy.orm import DeclarativeBase, deferred, relationship
 
 
 class Base(DeclarativeBase):
@@ -187,6 +189,70 @@ class FileCleanup(Base):
     requested_at = Column(DateTime, nullable=False, default=_utcnow)
     next_attempt = Column(DateTime, nullable=False, default=_utcnow)
     completed_at = Column(DateTime, nullable=True)
+
+
+# --- Knowledge Bases (lamb.knowledge) ---
+# They live with the documents they use: one backup, and deleting a document
+# removes its passages in the same transaction.
+
+
+class KnowledgeBase(Base):
+    """Its name, owner and sharing are in LAMB's kb_registry, under the same ID."""
+
+    __tablename__ = "knowledge_bases"
+
+    id = Column(String, primary_key=True)
+    organization_id = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=_utcnow)
+
+
+class KnowledgeBuild(Base):
+    """One complete set of passages with one model. A rebuild fills a second one before it replaces the first."""
+
+    __tablename__ = "knowledge_builds"
+    __table_args__ = (Index("idx_knowledge_builds_base", "knowledge_base_id", "active"),)
+
+    id = Column(Integer, primary_key=True)
+    knowledge_base_id = Column(String, ForeignKey("knowledge_bases.id", ondelete="CASCADE"), nullable=False)
+    settings = Column(Text, nullable=False)  # JSON: passage size and embedding model
+    active = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, nullable=False, default=_utcnow)
+
+
+class KnowledgeSource(Base):
+    """A Library document in a build. The row is also its ingestion job."""
+
+    __tablename__ = "knowledge_sources"
+    __table_args__ = (
+        UniqueConstraint("build_id", "item_id", name="uq_knowledge_source"),
+        Index("idx_knowledge_sources_item", "item_id"),
+        Index("idx_knowledge_sources_due", "status", "next_attempt"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    build_id = Column(Integer, ForeignKey("knowledge_builds.id", ondelete="CASCADE"), nullable=False)
+    item_id = Column(String, ForeignKey("content_items.id", ondelete="CASCADE"), nullable=False)
+    status = Column(String, nullable=False, default="pending")  # pending, processing, ready, failed
+    problem = Column(String, nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    next_attempt = Column(DateTime, nullable=False, default=_utcnow)
+    passage_count = Column(Integer, nullable=False, default=0)
+    dimensions = Column(Integer, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=_utcnow)
+    updated_at = Column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
+    # One float32 row for each passage, in order. Last, so that listing sources does not read it.
+    vectors = deferred(Column(LargeBinary, nullable=True))
+
+
+class KnowledgePassage(Base):
+    __tablename__ = "knowledge_passages"
+
+    source_id = Column(Integer, ForeignKey("knowledge_sources.id", ondelete="CASCADE"), primary_key=True)
+    position = Column(Integer, primary_key=True)
+    text = Column(Text, nullable=False)
+    headings = Column(Text, nullable=True)  # JSON
+    first_page = Column(Integer, nullable=True)
+    last_page = Column(Integer, nullable=True)
 
 
 # Indexes for common query patterns

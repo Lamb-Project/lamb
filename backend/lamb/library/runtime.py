@@ -3,6 +3,7 @@ import asyncio
 import logging
 from contextlib import suppress
 
+from lamb.knowledge import worker as knowledge
 from lamb.library import plugins, settings
 from lamb.library.database.connection import init_db, lock_directory
 from lamb.library.services.uploads import purge_stale_uploads
@@ -35,12 +36,14 @@ async def _run_jobs(stop: asyncio.Event) -> None:
             await asyncio.to_thread(recover_stale_jobs)
             await start_worker()
             await start_cleanup()
+            await knowledge.start()
             await stop.wait()
         except Exception:
             logger.exception("The Library import queue stopped. Retrying")
             with suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), _RETRY_SECONDS)
         finally:
+            await knowledge.stop()
             await stop_worker()
             await stop_cleanup()
             lock.close()
