@@ -683,11 +683,9 @@
     "viewSourceFile": "Veure Arxiu Font",
     "relevance": "Rellevància",
     "createModal": {
-      "description": "Crea una nova base de coneixement per emmagatzemar i recuperar documents.",
+      "description": "Posa-li un nom i després afegeix-hi documents de les teves biblioteques.",
       "nameRequired": "El nom és obligatori",
-      "nameTooLong": "El nom ha de tenir menys de 50 caràcters",
-      "willBeSaved": "Es desarà com a",
-      "nameHint": "Els espais i els caràcters especials es converteixen en guions baixos."
+      "nameTooLong": "El nom ha de tenir menys de 50 caràcters"
     },
     "list": {
       "title": "Bases de Coneixement",
@@ -697,8 +695,6 @@
       "bothFailed": "No s’han pogut carregar les bases de coneixement.",
       "ownedFailed": "No s’han pogut carregar les teves bases de coneixement.",
       "sharedFailed": "No s’han pogut carregar les bases de coneixement compartides.",
-      "createdPending": "S’ha creat «{name}». Torna a carregar la llista. No cal tornar-la a crear.",
-      "created": "S’ha creat «{name}».",
       "myKBs": "Les meves bases de coneixement",
       "sharedKBs": "Bases de coneixement compartides",
       "serverOffline": "Servidor de Base de Coneixement Fora de Línia",
@@ -794,7 +790,7 @@
     },
     "backButton": "Torna a les bases de coneixement",
     "detailTitle": "Detalls de la base de coneixement",
-    "detailDescription": "Consulta els detalls i gestiona els fitxers d'aquesta base de coneixement."
+    "detailDescription": "Els seus documents i el que un assistent hi pot trobar."
   },
   "buttons": {
     "createAssistant": "Crear Assistent",
@@ -2565,5 +2561,66 @@
     "title": "Rúbriques",
     "myRubricsTab": "Les Meves Rúbriques",
     "createRubricTab": "Crear Rúbrica"
+  },
+  "knowledge": {
+    "documents": "Documents",
+    "empty": "Aquesta base de coneixement encara no té documents. Afegeix-ne d’una biblioteca.",
+    "add": "Afegir documents",
+    "library": "Biblioteca",
+    "chooseLibrary": "Tria una biblioteca",
+    "all": "Tots",
+    "adding": "Afegint…",
+    "addButton": "Afegir",
+    "noLibraries": "Encara no tens biblioteques.",
+    "nothingToAdd": "Tots els documents d’aquesta biblioteca ja són aquí o no s’han pogut importar.",
+    "importFirst": "Una base de coneixement fa servir documents de les teves biblioteques.",
+    "openLibraries": "Importar documents a Biblioteques",
+    "remove": "Treure",
+    "confirmRemove": "Vols treure «{title}» d’aquesta base de coneixement? Els assistents deixen de fer-lo servir de seguida. El document continua a la seva biblioteca.",
+    "passages": "Fragments",
+    "passagesOf": "Fragments ({count})",
+    "more": "Mostrar-ne més",
+    "page": "Pàgina {page}",
+    "pages": "Pàgines {first} a {last}",
+    "try": "Prova una pregunta",
+    "tryHelp": "Mira els fragments que rebria un assistent.",
+    "question": "Pregunta",
+    "search": "Cercar",
+    "searching": "Cercant…",
+    "nothingFound": "No s’han trobat fragments.",
+    "settings": "Configuració",
+    "model": "Model d’embeddings",
+    "rebuild": "Tornar a preparar",
+    "rebuildHelp": "Torna a preparar els documents si la teva organització canvia el model d’embeddings.",
+    "confirmRebuild": "LAMB tornarà a preparar tots els documents. Això fa servir el proveïdor de la teva organització. La base de coneixement respon com abans fins que acabi.",
+    "rebuilding": "Preparant de nou: falten {left} de {total} documents. Respon com abans fins que acabi.",
+    "cancelRebuild": "Aturar i conservar els fragments actuals",
+    "failed": "Alguna cosa ha fallat. Torna-ho a provar.",
+    "legacy": "KB Server antic",
+    "legacyHelp": "Aquesta base de coneixement és al KB Server antic. Els assistents que la fan servir continuen funcionant.",
+    "oneKind": "Un assistent fa servir bases de coneixement noves o del KB Server antic, mai totes dues.",
+    "needsContextAware": "Per fer servir les bases de coneixement noves, tria context_aware_rag com a processador RAG.",
+    "status": {
+      "importing": "S’està important",
+      "pending": "En espera",
+      "processing": "S’està preparant",
+      "ready": "A punt",
+      "failed": "Ha fallat",
+      "withdrawn": "No disponible"
+    },
+    "problem": {
+      "no_access": "La seva biblioteca ja no es comparteix amb qui té aquesta base de coneixement.",
+      "import_failed": "La seva biblioteca no ha pogut importar aquest document.",
+      "empty": "Aquest document no té text.",
+      "not_configured": "La teva organització no té cap proveïdor d’embeddings. Demana a qui l’administra que en configuri un.",
+      "key_refused": "El proveïdor ha rebutjat la clau de l’organització. Avisa qui l’administra.",
+      "model_missing": "El proveïdor no té aquest model d’embeddings.",
+      "model_changed": "El model d’embeddings ha canviat. Torna a preparar aquesta base de coneixement.",
+      "unavailable": "El proveïdor no ha respost. Torna-ho a provar més tard.",
+      "refused": "El proveïdor ha rebutjat el text d’aquest document.",
+      "bad_answer": "El proveïdor ha tornat una resposta que LAMB no pot fer servir.",
+      "other": "No s’ha pogut preparar aquest document. Torna-ho a provar."
+    },
+    "oldServerDown": "El KB Server antic no respon. Les seves bases de coneixement falten en aquesta llista."
   }
 }

@@ -27,6 +27,7 @@
      * @property {boolean} [is_shared] - Whether KB is shared
      * @property {boolean} [can_modify] - Whether user can modify KB
      * @property {string} [shared_by] - Name of user who shared this KB
+     * @property {boolean} [legacy] - On the old KB Server
      */
     
     // Tab state
@@ -76,7 +77,7 @@
     let ownedFailed = $state(false);
     let sharedFailed = $state(false);
     const unavailable = $derived(currentTab === 'my' ? ownedFailed : sharedFailed);
-    let pendingCreation = $state('');
+    let oldServerDown = $state(false);
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let successTimer;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -129,16 +130,13 @@
             sharedFailed = shared.status === 'rejected';
             ownedKnowledgeBases = owned.status === 'fulfilled' ? owned.value : [];
             sharedKnowledgeBases = shared.status === 'fulfilled' ? shared.value : [];
+            oldServerDown = [owned, shared].some((list) => list.status === 'fulfilled' && 'oldServerDown' in list.value && list.value.oldServerDown);
             allKnowledgeBases = [...ownedKnowledgeBases, ...sharedKnowledgeBases];
             if (owned.status === 'rejected' && sharedFailed) {
                 serverOffline = owned.reason instanceof Error && owned.reason.message.includes('server offline');
                 error = $_('knowledgeBases.list.bothFailed');
             }
             applyFiltersAndPagination();
-            if (pendingCreation && !ownedFailed) {
-                showSuccess($_('knowledgeBases.list.created', { values: { name: pendingCreation } }));
-                pendingCreation = '';
-            }
         } catch {
             if (!mounted || run !== loadId) return;
             error = $_('knowledgeBases.list.bothFailed');
@@ -313,14 +311,10 @@
         }
     }
     
-    /**
-     * Handle successful knowledge base creation event
-     * @param {CustomEvent<{id: string, name: string, message?: string}>} event - The creation event
-     */
-    async function handleKnowledgeBaseCreated(event) {
-        pendingCreation = event.detail.name || event.detail.id;
-        handleTabSwitch('my');
-        await loadKnowledgeBases();
+    /** An empty one is of no use. Open it, to add its documents.
+     * @param {CustomEvent<{id: string}>} event */
+    function handleKnowledgeBaseCreated(event) {
+        viewKnowledgeBase(event.detail.id);
     }
 </script>
 
@@ -339,11 +333,6 @@
         </div>
     </div>
 
-    {#if pendingCreation && !loading && (ownedFailed || error)}
-        <p role="status" class="p-4 text-amber-900 bg-amber-50">
-            {$_('knowledgeBases.list.createdPending', { values: { name: pendingCreation } })}
-        </p>
-    {/if}
     {#if successMessage}
         <div role="status" class="p-4 bg-green-50 border-b border-green-100">
             <div class="text-sm text-green-700">
@@ -410,6 +399,12 @@
             </div>
         </div>
         
+        {#if oldServerDown}
+            <div class="mx-6 mt-4 mb-4 p-3 bg-amber-50 text-amber-900 rounded-md" role="alert">
+                {$_('knowledge.oldServerDown')}
+                <button class="ml-2 underline" onclick={() => loadKnowledgeBases()}>{$_('knowledgeBases.list.retry')}</button>
+            </div>
+        {/if}
         {#if ownedFailed || sharedFailed}
             <div class="mx-6 mt-4 mb-4 p-3 bg-amber-50 text-amber-900 rounded-md" role="alert">
                 {$_(ownedFailed ? 'knowledgeBases.list.ownedFailed' : 'knowledgeBases.list.sharedFailed')}
@@ -524,7 +519,7 @@
                                       {kb.name}
                                     </button>
                                 </div>
-                                <div class="text-sm text-gray-500">{kb.id}</div>
+                                {#if kb.legacy}<span class="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{$_('knowledge.legacy')}</span>{/if}
                                 {#if kb.shared_by && !kb.is_owner}
                                     <div class="text-xs text-gray-400 mt-1">
                                         {$_('knowledgeBases.list.sharedBy', { values: { name: kb.shared_by }, default: `Shared by ${kb.shared_by}` })}

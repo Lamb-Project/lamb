@@ -1,8 +1,10 @@
 <!-- src/lib/components/assistants/KnowledgeBaseSelector.svelte -->
 <script>
 	import { _ } from '$lib/i18n';
+	import { isLegacy } from '$lib/services/knowledgeDocuments';
 
 	let {
+		selectedRagProcessor = '',
 		ownedKnowledgeBases = [],
 		sharedKnowledgeBases = [],
 		selectedKnowledgeBases = $bindable([]),
@@ -11,6 +13,13 @@
 	} = $props();
 
 	let allKnowledgeBases = $derived([...ownedKnowledgeBases, ...sharedKnowledgeBases]);
+	const isNew = (/** @type {string} */ id) => !isLegacy(String(id));
+	const both = $derived(allKnowledgeBases.some((kb) => isNew(kb.id)) && allKnowledgeBases.some((kb) => !isNew(kb.id)));
+	const contextAware = $derived(selectedRagProcessor === 'context_aware_rag');
+	/** A chosen one can always be taken out.
+	 * @param {string} id */
+	const blocked = (id) => !selectedKnowledgeBases.includes(id) &&
+		((isNew(id) && !contextAware) || selectedKnowledgeBases.some((chosen) => isNew(chosen) !== isNew(id)));
 </script>
 
 <div>
@@ -24,6 +33,10 @@
 	{:else if allKnowledgeBases.length === 0}
 		<p class="text-sm text-gray-500">{$_('assistants.form.knowledgeBases.noneFound', { default: 'No accessible knowledge bases found.' })}</p>
 	{:else}
+		{#if !contextAware && allKnowledgeBases.some((kb) => isNew(kb.id))}
+			<p class="text-sm text-amber-800">{$_('knowledge.needsContextAware')}</p>
+		{/if}
+		{#if both}<p class="text-sm text-gray-600">{$_('knowledge.oneKind')}</p>{/if}
 		<div class="mt-2 space-y-4">
 			{#if ownedKnowledgeBases.length > 0}
 				<div>
@@ -32,9 +45,9 @@
 						<span id="kb-owned-group-label" class="sr-only">{$_('assistants.form.knowledgeBases.myKB', { default: 'My Knowledge Bases' })}</span>
 						{#each ownedKnowledgeBases as kb (kb.id)}
 							<label class="flex items-center space-x-2 cursor-pointer">
-								<input type="checkbox" bind:group={selectedKnowledgeBases} value={kb.id}
+								<input type="checkbox" bind:group={selectedKnowledgeBases} value={kb.id} disabled={blocked(kb.id)}
 									class="rounded border-gray-300 text-brand shadow-sm focus:border-brand focus:ring focus:ring-offset-0 focus:ring-brand focus:ring-opacity-50">
-								<span class="text-sm text-gray-700">{kb.name}</span>
+								<span class="text-sm text-gray-700">{kb.name}{#if kb.legacy}<span class="ml-2 text-xs text-amber-800">({$_('knowledge.legacy')})</span>{/if}</span>
 							</label>
 						{/each}
 					</div>
@@ -47,10 +60,10 @@
 						<span id="kb-shared-group-label" class="sr-only">{$_('assistants.form.knowledgeBases.sharedKB', { default: 'Shared Knowledge Bases' })}</span>
 						{#each sharedKnowledgeBases as kb (kb.id)}
 							<label class="flex items-center space-x-2 cursor-pointer">
-								<input type="checkbox" bind:group={selectedKnowledgeBases} value={kb.id}
+								<input type="checkbox" bind:group={selectedKnowledgeBases} value={kb.id} disabled={blocked(kb.id)}
 									class="rounded border-gray-300 text-brand shadow-sm focus:border-brand focus:ring focus:ring-offset-0 focus:ring-brand focus:ring-opacity-50">
 								<span class="text-sm text-gray-700">
-									{kb.name}
+									{kb.name}{#if kb.legacy}<span class="ml-2 text-xs text-amber-800">({$_('knowledge.legacy')})</span>{/if}
 									<span class="ml-2 text-xs text-gray-500">
 										({$_('assistants.form.knowledgeBases.shared', { values: { shared_by: kb.shared_by || $_('common.unknown') }, default: `Shared by ${kb.shared_by || 'Unknown'}` })})
 									</span>

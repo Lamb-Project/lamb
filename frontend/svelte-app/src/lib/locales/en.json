@@ -683,11 +683,9 @@
     "viewSourceFile": "View Source File",
     "relevance": "Relevance",
     "createModal": {
-      "description": "Create a new knowledge base to store and retrieve documents.",
+      "description": "Name it, then add documents from your libraries.",
       "nameRequired": "Name is required",
-      "nameTooLong": "Name must be less than 50 characters",
-      "willBeSaved": "Will be saved as",
-      "nameHint": "Spaces and special characters become underscores."
+      "nameTooLong": "Name must be less than 50 characters"
     },
     "list": {
       "title": "Knowledge Bases",
@@ -697,8 +695,6 @@
       "bothFailed": "Could not load the knowledge bases.",
       "ownedFailed": "Your own knowledge bases could not be loaded.",
       "sharedFailed": "The shared knowledge bases could not be loaded.",
-      "createdPending": "“{name}” was created. Retry to refresh the list. You do not need to create it again.",
-      "created": "Created “{name}”.",
       "myKBs": "My Knowledge Bases",
       "sharedKBs": "Shared Knowledge Bases",
       "serverOffline": "Knowledge Base Server Offline",
@@ -794,7 +790,7 @@
     },
     "backButton": "Back to knowledge bases",
     "detailTitle": "Knowledge base details",
-    "detailDescription": "View details and manage files in this knowledge base."
+    "detailDescription": "Its documents, and what an assistant can find in them."
   },
   "buttons": {
     "createAssistant": "Create Assistant",
@@ -2565,5 +2561,66 @@
     "title": "Rubrics",
     "myRubricsTab": "My Rubrics",
     "createRubricTab": "Create Rubric"
+  },
+  "knowledge": {
+    "documents": "Documents",
+    "empty": "This knowledge base has no documents yet. Add some from a library.",
+    "add": "Add documents",
+    "library": "Library",
+    "chooseLibrary": "Choose a library",
+    "all": "All of them",
+    "adding": "Adding…",
+    "addButton": "Add",
+    "noLibraries": "You have no libraries yet.",
+    "nothingToAdd": "Every document of this library is already here, or could not be imported.",
+    "importFirst": "A knowledge base uses documents of your libraries.",
+    "openLibraries": "Import documents in Libraries",
+    "remove": "Remove",
+    "confirmRemove": "Remove “{title}” from this knowledge base? Assistants stop using it at once. The document stays in its library.",
+    "passages": "Passages",
+    "passagesOf": "Passages ({count})",
+    "more": "Show more",
+    "page": "Page {page}",
+    "pages": "Pages {first} to {last}",
+    "try": "Try a question",
+    "tryHelp": "See the passages that an assistant would receive.",
+    "question": "Question",
+    "search": "Search",
+    "searching": "Searching…",
+    "nothingFound": "No passages found.",
+    "settings": "Settings",
+    "model": "Embedding model",
+    "rebuild": "Prepare again",
+    "rebuildHelp": "Prepare every document again after your organization changes its embedding model.",
+    "confirmRebuild": "LAMB will prepare every document again. This uses the provider of your organization. The knowledge base answers as before until it ends.",
+    "rebuilding": "Preparing again: {left} of {total} documents left. It answers as before until it ends.",
+    "cancelRebuild": "Stop and keep the current passages",
+    "failed": "Something went wrong. Try again.",
+    "legacy": "Old KB Server",
+    "legacyHelp": "This knowledge base is on the old KB Server. The assistants that use it keep working.",
+    "oneKind": "An assistant uses either new knowledge bases or those of the old KB Server, never both.",
+    "needsContextAware": "To use the new knowledge bases, choose context_aware_rag as the RAG processor.",
+    "status": {
+      "importing": "Being imported",
+      "pending": "Waiting",
+      "processing": "Being prepared",
+      "ready": "Ready",
+      "failed": "Failed",
+      "withdrawn": "Not available"
+    },
+    "problem": {
+      "no_access": "Its library is no longer shared with the owner of this knowledge base.",
+      "import_failed": "Its library could not import this document.",
+      "empty": "This document has no text.",
+      "not_configured": "Your organization has no provider for embeddings. Ask its administrator to configure one.",
+      "key_refused": "The provider refused the organization’s key. Tell its administrator.",
+      "model_missing": "The provider does not have this embedding model.",
+      "model_changed": "The embedding model has changed. Prepare this knowledge base again.",
+      "unavailable": "The provider did not answer. Try again later.",
+      "refused": "The provider refused the text of this document.",
+      "bad_answer": "The provider returned an answer that LAMB cannot use.",
+      "other": "This document could not be prepared. Try again."
+    },
+    "oldServerDown": "The old KB Server does not answer. Its knowledge bases are missing from this list."
   }
 }

@@ -683,11 +683,9 @@
     "viewSourceFile": "Ikusi Jatorrizko Fitxategia",
     "relevance": "Garrantzia",
     "createModal": {
-      "description": "Sortu ezagutza base berri bat dokumentuak biltegiratzeko eta berreskuratzeko.",
+      "description": "Jarri izena eta gero gehitu dokumentuak zure liburutegietatik.",
       "nameRequired": "Izena derrigorrezkoa da",
-      "nameTooLong": "Izenak 50 karaktere baino gutxiago eduki behar ditu",
-      "willBeSaved": "Izen honekin gordeko da",
-      "nameHint": "Zuriuneak eta karaktere bereziak azpimarra bihurtuko dira."
+      "nameTooLong": "Izenak 50 karaktere baino gutxiago eduki behar ditu"
     },
     "list": {
       "title": "Ezagutza Baseak",
@@ -697,8 +695,6 @@
       "bothFailed": "Ezin izan dira ezagutza-baseak kargatu.",
       "ownedFailed": "Ezin izan dira zure ezagutza-baseak kargatu.",
       "sharedFailed": "Ezin izan dira partekatutako ezagutza-baseak kargatu.",
-      "createdPending": "«{name}» sortu da. Kargatu zerrenda berriro. Ez duzu berriro sortu behar.",
-      "created": "«{name}» sortu da.",
       "myKBs": "Nire ezagutza-baseak",
       "sharedKBs": "Partekatutako ezagutza-baseak",
       "serverOffline": "Ezagutza Base Zerbitzaria Lineaz Kanpo",
@@ -794,7 +790,7 @@
     },
     "backButton": "Itzuli ezagutza-baseetara",
     "detailTitle": "Ezagutza-basearen xehetasunak",
-    "detailDescription": "Ikusi xehetasunak eta kudeatu ezagutza-base honetako fitxategiak."
+    "detailDescription": "Bere dokumentuak, eta laguntzaile batek haietan aurki dezakeena."
   },
   "buttons": {
     "createAssistant": "Sortu Laguntzailea",
@@ -2565,5 +2561,66 @@
     "title": "Errubrikak",
     "myRubricsTab": "Nire Errubrikak",
     "createRubricTab": "Sortu errubrika"
+  },
+  "knowledge": {
+    "documents": "Dokumentuak",
+    "empty": "Ezagutza-base honek ez du dokumenturik oraindik. Gehitu batzuk liburutegi batetik.",
+    "add": "Gehitu dokumentuak",
+    "library": "Liburutegia",
+    "chooseLibrary": "Aukeratu liburutegi bat",
+    "all": "Denak",
+    "adding": "Gehitzen…",
+    "addButton": "Gehitu",
+    "noLibraries": "Ez duzu liburutegirik oraindik.",
+    "nothingToAdd": "Liburutegi honetako dokumentu guztiak hemen daude jada, edo ezin izan dira inportatu.",
+    "importFirst": "Ezagutza-base batek zure liburutegietako dokumentuak erabiltzen ditu.",
+    "openLibraries": "Inportatu dokumentuak Liburutegietan",
+    "remove": "Kendu",
+    "confirmRemove": "“{title}” ezagutza-base honetatik kendu nahi duzu? Laguntzaileek berehala utziko diote erabiltzeari. Dokumentua bere liburutegian geratzen da.",
+    "passages": "Pasarteak",
+    "passagesOf": "Pasarteak ({count})",
+    "more": "Erakutsi gehiago",
+    "page": "{page}. orrialdea",
+    "pages": "{first}-{last} orrialdeak",
+    "try": "Probatu galdera bat",
+    "tryHelp": "Ikusi laguntzaile batek jasoko lituzkeen pasarteak.",
+    "question": "Galdera",
+    "search": "Bilatu",
+    "searching": "Bilatzen…",
+    "nothingFound": "Ez da pasarterik aurkitu.",
+    "settings": "Ezarpenak",
+    "model": "Embedding eredua",
+    "rebuild": "Prestatu berriro",
+    "rebuildHelp": "Prestatu berriro dokumentuak zure erakundeak embedding eredua aldatzen badu.",
+    "confirmRebuild": "LAMBek dokumentu guztiak berriro prestatuko ditu. Horrek zure erakundearen hornitzailea erabiltzen du. Ezagutza-baseak lehen bezala erantzuten du amaitu arte.",
+    "rebuilding": "Berriro prestatzen: {total} dokumentutik {left} falta dira. Lehen bezala erantzuten du amaitu arte.",
+    "cancelRebuild": "Gelditu eta gorde uneko pasarteak",
+    "failed": "Zerbaitek huts egin du. Saiatu berriro.",
+    "legacy": "KB Server zaharra",
+    "legacyHelp": "Ezagutza-base hau KB Server zaharrean dago. Erabiltzen duten laguntzaileek funtzionatzen jarraitzen dute.",
+    "oneKind": "Laguntzaile batek ezagutza-base berriak edo KB Server zaharrekoak erabiltzen ditu, inoiz ez biak.",
+    "needsContextAware": "Ezagutza-base berriak erabiltzeko, aukeratu context_aware_rag RAG prozesadore gisa.",
+    "status": {
+      "importing": "Inportatzen",
+      "pending": "Zain",
+      "processing": "Prestatzen",
+      "ready": "Prest",
+      "failed": "Huts egin du",
+      "withdrawn": "Ez dago erabilgarri"
+    },
+    "problem": {
+      "no_access": "Liburutegia ez da jada partekatzen ezagutza-base honen jabearekin.",
+      "import_failed": "Liburutegiak ezin izan du dokumentu hau inportatu.",
+      "empty": "Dokumentu honek ez du testurik.",
+      "not_configured": "Zure erakundeak ez du embedding hornitzailerik. Eskatu administratzaileari bat konfiguratzeko.",
+      "key_refused": "Hornitzaileak erakundearen gakoa baztertu du. Jakinarazi administratzaileari.",
+      "model_missing": "Hornitzaileak ez du embedding eredu hau.",
+      "model_changed": "Embedding eredua aldatu da. Prestatu berriro ezagutza-base hau.",
+      "unavailable": "Hornitzaileak ez du erantzun. Saiatu geroago.",
+      "refused": "Hornitzaileak dokumentu honen testua baztertu du.",
+      "bad_answer": "Hornitzaileak LAMBek erabili ezin duen erantzuna itzuli du.",
+      "other": "Ezin izan da dokumentu hau prestatu. Saiatu berriro."
+    },
+    "oldServerDown": "KB Server zaharrak ez du erantzuten. Haren ezagutza-baseak falta dira zerrenda honetan."
   }
 }

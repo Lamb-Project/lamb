@@ -110,7 +110,7 @@ async def _listing(found: list[dict], owner: bool, old: dict) -> dict:
     rows = [_summary(entry, owner, counted.get(entry["kb_id"])) for entry in ours]
     if "knowledge_bases" not in old:
         # The old KB Server does not answer. That hides nothing of LAMB's own.
-        return {"knowledge_bases": rows, "kb_server_available": False} if rows else old
+        return {"knowledge_bases": rows, "kb_server_available": False}
     return {"knowledge_bases": rows + [{**kb, "legacy": True} for kb in old["knowledge_bases"]]}
 
 

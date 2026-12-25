@@ -683,11 +683,9 @@
     "viewSourceFile": "Ver Archivo Fuente",
     "relevance": "Relevancia",
     "createModal": {
-      "description": "Crea una nueva base de conocimiento para almacenar y recuperar documentos.",
+      "description": "Ponle un nombre y después añade documentos de tus bibliotecas.",
       "nameRequired": "El nombre es obligatorio",
-      "nameTooLong": "El nombre debe tener menos de 50 caracteres",
-      "willBeSaved": "Se guardará como",
-      "nameHint": "Los espacios y caracteres especiales se convierten en guiones bajos."
+      "nameTooLong": "El nombre debe tener menos de 50 caracteres"
     },
     "list": {
       "title": "Bases de Conocimiento",
@@ -697,8 +695,6 @@
       "bothFailed": "No se han podido cargar las bases de conocimiento.",
       "ownedFailed": "No se han podido cargar tus bases de conocimiento.",
       "sharedFailed": "No se han podido cargar las bases de conocimiento compartidas.",
-      "createdPending": "Se ha creado «{name}». Vuelve a cargar la lista. No hace falta crearla otra vez.",
-      "created": "Se ha creado «{name}».",
       "myKBs": "Mis bases de conocimiento",
       "sharedKBs": "Bases de conocimiento compartidas",
       "serverOffline": "Servidor de Base de Conocimiento Fuera de Línea",
@@ -794,7 +790,7 @@
     },
     "backButton": "Volver a las bases de conocimiento",
     "detailTitle": "Detalles de la base de conocimiento",
-    "detailDescription": "Consulta los detalles y gestiona los archivos de esta base de conocimiento."
+    "detailDescription": "Sus documentos y lo que un asistente puede encontrar en ellos."
   },
   "buttons": {
     "createAssistant": "Crear Asistente",
@@ -2565,5 +2561,66 @@
     "title": "Rúbricas",
     "myRubricsTab": "Mis Rúbricas",
     "createRubricTab": "Crear Rúbrica"
+  },
+  "knowledge": {
+    "documents": "Documentos",
+    "empty": "Esta base de conocimiento aún no tiene documentos. Añade algunos de una biblioteca.",
+    "add": "Añadir documentos",
+    "library": "Biblioteca",
+    "chooseLibrary": "Elige una biblioteca",
+    "all": "Todos",
+    "adding": "Añadiendo…",
+    "addButton": "Añadir",
+    "noLibraries": "Aún no tienes bibliotecas.",
+    "nothingToAdd": "Todos los documentos de esta biblioteca ya están aquí o no se pudieron importar.",
+    "importFirst": "Una base de conocimiento usa documentos de tus bibliotecas.",
+    "openLibraries": "Importar documentos en Bibliotecas",
+    "remove": "Quitar",
+    "confirmRemove": "¿Quitar «{title}» de esta base de conocimiento? Los asistentes dejan de usarlo al momento. El documento sigue en su biblioteca.",
+    "passages": "Fragmentos",
+    "passagesOf": "Fragmentos ({count})",
+    "more": "Mostrar más",
+    "page": "Página {page}",
+    "pages": "Páginas {first} a {last}",
+    "try": "Prueba una pregunta",
+    "tryHelp": "Mira los fragmentos que recibiría un asistente.",
+    "question": "Pregunta",
+    "search": "Buscar",
+    "searching": "Buscando…",
+    "nothingFound": "No se han encontrado fragmentos.",
+    "settings": "Configuración",
+    "model": "Modelo de embeddings",
+    "rebuild": "Volver a preparar",
+    "rebuildHelp": "Vuelve a preparar los documentos si tu organización cambia el modelo de embeddings.",
+    "confirmRebuild": "LAMB volverá a preparar todos los documentos. Esto usa el proveedor de tu organización. La base de conocimiento responde como antes hasta que termine.",
+    "rebuilding": "Preparando de nuevo: faltan {left} de {total} documentos. Responde como antes hasta que termine.",
+    "cancelRebuild": "Parar y conservar los fragmentos actuales",
+    "failed": "Algo ha fallado. Inténtalo de nuevo.",
+    "legacy": "KB Server antiguo",
+    "legacyHelp": "Esta base de conocimiento está en el KB Server antiguo. Los asistentes que la usan siguen funcionando.",
+    "oneKind": "Un asistente usa bases de conocimiento nuevas o del KB Server antiguo, nunca ambas.",
+    "needsContextAware": "Para usar las bases de conocimiento nuevas, elige context_aware_rag como procesador RAG.",
+    "status": {
+      "importing": "Importándose",
+      "pending": "En espera",
+      "processing": "Preparándose",
+      "ready": "Listo",
+      "failed": "Ha fallado",
+      "withdrawn": "No disponible"
+    },
+    "problem": {
+      "no_access": "Su biblioteca ya no se comparte con quien tiene esta base de conocimiento.",
+      "import_failed": "Su biblioteca no pudo importar este documento.",
+      "empty": "Este documento no tiene texto.",
+      "not_configured": "Tu organización no tiene un proveedor de embeddings. Pide a quien la administra que configure uno.",
+      "key_refused": "El proveedor ha rechazado la clave de la organización. Avisa a quien la administra.",
+      "model_missing": "El proveedor no tiene este modelo de embeddings.",
+      "model_changed": "El modelo de embeddings ha cambiado. Vuelve a preparar esta base de conocimiento.",
+      "unavailable": "El proveedor no ha respondido. Inténtalo más tarde.",
+      "refused": "El proveedor ha rechazado el texto de este documento.",
+      "bad_answer": "El proveedor ha devuelto una respuesta que LAMB no puede usar.",
+      "other": "No se ha podido preparar este documento. Inténtalo de nuevo."
+    },
+    "oldServerDown": "El KB Server antiguo no responde. Sus bases de conocimiento faltan en esta lista."
   }
 }

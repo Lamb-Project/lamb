@@ -1,6 +1,8 @@
 <script>
     import KnowledgeBasesList from '$lib/components/KnowledgeBasesList.svelte';
     import KnowledgeBaseDetail from '$lib/components/KnowledgeBaseDetail.svelte';
+    import KnowledgeBaseView from '$lib/components/knowledge/KnowledgeBaseView.svelte';
+    import { isLegacy } from '$lib/services/knowledgeDocuments';
     import { _ } from '$lib/i18n';
     import { page } from '$app/stores';
     import { goto } from '$app/navigation';
@@ -103,7 +105,14 @@
         {#if view === 'detail' && kbId}
             <!-- Debug info -->
             <!-- <div class="mb-4 p-2 bg-gray-100 text-xs">Debug: view={view}, kbId={kbId}</div> -->
-            {#key kbId + ':' + $page.url.searchParams.get('aacRequest')}<KnowledgeBaseDetail kbId={kbId} />{/key}
+            {#key kbId + ':' + $page.url.searchParams.get('aacRequest')}
+                {#if isLegacy(kbId)}
+                    <p class="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">{$_('knowledge.legacyHelp')}</p>
+                    <KnowledgeBaseDetail {kbId} />
+                {:else}
+                    <KnowledgeBaseView {kbId} />
+                {/if}
+            {/key}
         {:else}
             <KnowledgeBasesList on:view={handleView} />
         {/if}

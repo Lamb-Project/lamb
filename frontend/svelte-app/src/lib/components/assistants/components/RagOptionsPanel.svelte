@@ -50,6 +50,7 @@
 	{/if}
 	{#if showKbSelector}
 		<KnowledgeBaseSelector
+			{selectedRagProcessor}
 			{ownedKnowledgeBases}
 			{sharedKnowledgeBases}
 			bind:selectedKnowledgeBases

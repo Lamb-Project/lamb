@@ -20,6 +20,7 @@ import { isAxiosError } from 'axios';
  * @property {string} [description]
  * @property {string} owner
  * @property {number} created_at
+ * @property {boolean} [legacy] - On the old KB Server
  * @property {object} [metadata]
  */
 
@@ -78,7 +79,7 @@ export async function getUserKnowledgeBases() {
         // Validate the response structure
         if (response.data && Array.isArray(response.data.knowledge_bases)) {
             console.log('Successfully fetched owned knowledge bases:', response.data.knowledge_bases.length);
-            return response.data.knowledge_bases;
+            return Object.assign(response.data.knowledge_bases, { oldServerDown: response.data.kb_server_available === false });
         } else {
             console.error('Unexpected response structure for owned KBs:', response.data);
             const detail = response.data?.detail || response.data?.message || JSON.stringify(response.data);
@@ -130,7 +131,7 @@ export async function getSharedKnowledgeBases() {
         // Validate the response structure
         if (response.data && Array.isArray(response.data.knowledge_bases)) {
             console.log('Successfully fetched shared knowledge bases:', response.data.knowledge_bases.length);
-            return response.data.knowledge_bases;
+            return Object.assign(response.data.knowledge_bases, { oldServerDown: response.data.kb_server_available === false });
         } else {
             console.error('Unexpected response structure for shared KBs:', response.data);
             const detail = response.data?.detail || response.data?.message || JSON.stringify(response.data);
@@ -173,7 +174,7 @@ export async function getKnowledgeBases() {
  * @typedef {Object} KnowledgeBaseCreate
  * @property {string} name - The name of the knowledge base
  * @property {string} [description] - Optional description of the knowledge base
- * @property {string} access_control - Access control setting ('private' or 'public')
+ * @property {'lamb'} engine - Built inside LAMB from Library documents
  * 
  * @typedef {Object} KnowledgeBaseCreateResponse
  * @property {string} kb_id - The ID of the newly created knowledge base
