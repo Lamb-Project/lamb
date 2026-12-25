@@ -352,7 +352,7 @@
                 >
                     {$_('knowledgeBases.list.myKBs', { default: 'My Knowledge Bases' })}
                     {#if currentTab === 'my' && !ownedFailed}
-                        <span class="ml-2 bg-white bg-opacity-30 text-white py-0.5 px-2 rounded-full text-xs">
+                        <span class="ml-2 bg-white/30 text-white py-0.5 px-2 rounded-full text-xs">
                             {ownedKnowledgeBases.length}
                         </span>
                     {/if}
@@ -363,7 +363,7 @@
                 >
                     {$_('knowledgeBases.list.sharedKBs', { default: 'Shared Knowledge Bases' })}
                     {#if currentTab === 'shared' && !sharedFailed}
-                        <span class="ml-2 bg-white bg-opacity-30 text-white py-0.5 px-2 rounded-full text-xs">
+                        <span class="ml-2 bg-white/30 text-white py-0.5 px-2 rounded-full text-xs">
                             {sharedKnowledgeBases.length}
                         </span>
                     {/if}
