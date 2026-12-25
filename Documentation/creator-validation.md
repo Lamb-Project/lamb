@@ -1,6 +1,6 @@
 # Creator input validation
 
-This checkout registers **303 operations** at **241 paths**. FastAPI declares request bodies for 96 operations. The review accounts for 45 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
+This checkout registers **308 operations** at **245 paths**. FastAPI declares request bodies for 98 operations. The review accounts for 45 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
 
 Use the operation row to find its handler. Plain field names are query parameters unless marked as path or header inputs. A question mark means the field may be omitted. An equals sign introduces the declared default. The body model table below expands JSON model names. The table excludes response models, authentication credentials and example data.
 
@@ -37,8 +37,9 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Delegated support](#delegated-support) (5)
 - [Ingestion refresh rate](#ingestion-refresh-rate) (1)
 - [Institutional LTI and Creator settings](#institutional-lti-and-creator-settings) (7)
+- [Knowledge Bases](#knowledge-bases) (13)
 - [Knowledge base configuration](#knowledge-base-configuration) (5)
-- [Knowledge bases](#knowledge-bases) (22)
+- [Knowledge bases](#knowledge-bases) (14)
 - [LEGATUS Moodle and LLM Access settings](#legatus-moodle-and-llm-access-settings) (7)
 - [LEGATUS conversations](#legatus-conversations) (14)
 - [LEGATUS documents and notebook](#legatus-documents-and-notebook) (6)
@@ -128,21 +129,21 @@ Resolve defaults for the owner, check assistant access and sanitize new names. M
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE assistant/delete_assistant/{assistant_id}` | `path assistant_id integer` | [`delete_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1397)<br>`require_assistant_access` |
+| `DELETE assistant/delete_assistant/{assistant_id}` | `path assistant_id integer` | [`delete_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1399)<br>`require_assistant_access` |
 | `GET assistant/capabilities` | No declared inputs | [`get_assistant_capabilities`](../backend/creator_interface/assistant_router.py#L362) |
-| `GET assistant/defaults` | No declared inputs | [`get_assistant_defaults_for_current_user`](../backend/creator_interface/assistant_router.py#L1719) |
-| `GET assistant/export/{assistant_id}` | `path assistant_id integer` | [`export_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1488)<br>`require_assistant_access`, `sanitize_filename` |
-| `GET assistant/get_assistant/{assistant_id}` | `path assistant_id integer` | [`get_assistant_proxy`](../backend/creator_interface/assistant_router.py#L843) |
-| `GET assistant/get_assistants` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`status? published / unpublished or null`<br>`sort_by? name / created_at / updated_at / id = "id"`<br>`sort_order? asc / desc = "desc"`<br>`owner? string length >= 1 length <= 320 or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`page_info? boolean = false` | [`get_assistants_proxy`](../backend/creator_interface/assistant_router.py#L1048) |
-| `GET assistant/{assistant_id}/usage` | `path assistant_id integer` | [`get_assistant_usage`](../backend/creator_interface/assistant_router.py#L994) |
+| `GET assistant/defaults` | No declared inputs | [`get_assistant_defaults_for_current_user`](../backend/creator_interface/assistant_router.py#L1721) |
+| `GET assistant/export/{assistant_id}` | `path assistant_id integer` | [`export_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1490)<br>`require_assistant_access`, `sanitize_filename` |
+| `GET assistant/get_assistant/{assistant_id}` | `path assistant_id integer` | [`get_assistant_proxy`](../backend/creator_interface/assistant_router.py#L844) |
+| `GET assistant/get_assistants` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`status? published / unpublished or null`<br>`sort_by? name / created_at / updated_at / id = "id"`<br>`sort_order? asc / desc = "desc"`<br>`owner? string length >= 1 length <= 320 or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`page_info? boolean = false` | [`get_assistants_proxy`](../backend/creator_interface/assistant_router.py#L1049) |
+| `GET assistant/{assistant_id}/usage` | `path assistant_id integer` | [`get_assistant_usage`](../backend/creator_interface/assistant_router.py#L995) |
 | `PATCH assistant/{assistant_id}/enabled` | `path assistant_id integer`<br>`enabled? boolean or null`<br>Optional JSON `AvailabilityChange or null` | [`change_availability`](../backend/creator_interface/assistant_router.py#L336)<br>`require_assistant_access` |
 | `POST assistant/create_assistant` | JSON with name. Optional description, system_prompt or instructions, prompt_template, metadata or api_callback, RAG_Top_k and RAG_collections. Metadata accepts an object or JSON text.<br>Fall back to the organization model for omitted settings. Check the source, template and file binding before saving. | [`create_assistant_directly`](../backend/creator_interface/assistant_router.py#L624)<br>`assistant_input`, `check_notepads`, `config_errors`, `invalid`, `resolve_for_user`, `sanitize_assistant_name_with_prefix`, `validate_file_binding` |
-| `POST assistant/generate_assistant_description` | JSON assistant description request. The generator uses name, instructions and prompt_template. | [`generate_assistant_description`](../backend/creator_interface/assistant_router.py#L1155)<br>`read_object` |
+| `POST assistant/generate_assistant_description` | JSON assistant description request. The generator uses name, instructions and prompt_template. | [`generate_assistant_description`](../backend/creator_interface/assistant_router.py#L1156)<br>`read_object` |
 | `POST assistant/prompt-filters/preview` | JSON `object`<br>Fields include system_prompt, metadata and validate_only. Check the filter definition against the supplied text. | [`preview_prompt_filters`](../backend/creator_interface/assistant_router.py#L170)<br>`validated_items` |
-| `POST assistant/upload_files` | Retired. Returns HTTP 410 and directs clients to KB ingestion. | [`upload_files`](../backend/creator_interface/assistant_router.py#L1483) |
-| `PUT assistant/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults, directly or under assistant_defaults. Text settings and rag_placeholders are checked. | [`update_organization_assistant_defaults`](../backend/creator_interface/assistant_router.py#L1748)<br>`read_defaults`, `require_defaults_admin` |
-| `PUT assistant/publish/{assistant_id}` | `path assistant_id integer`<br>JSON `PublishRequest` | [`publish_assistant`](../backend/creator_interface/assistant_router.py#L1584)<br>`require_assistant_access` |
-| `PUT assistant/update_assistant/{assistant_id}` | `path assistant_id integer`<br>Partial assistant JSON. Omitted fields survive. Complete plugin metadata replaces the prior configuration. A partial object merges with it.<br>Validate changed retrieval settings against the owner's accessible data. Do not force reconfiguration for a description-only edit. | [`update_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1210)<br>`assistant_input`, `check_notepads`, `config_errors`, `require_assistant_access`, `resolve_for_user`, `validate_file_binding`, `validate_update_plugin_metadata` |
+| `POST assistant/upload_files` | Retired. Returns HTTP 410 and directs clients to KB ingestion. | [`upload_files`](../backend/creator_interface/assistant_router.py#L1485) |
+| `PUT assistant/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults, directly or under assistant_defaults. Text settings and rag_placeholders are checked. | [`update_organization_assistant_defaults`](../backend/creator_interface/assistant_router.py#L1750)<br>`read_defaults`, `require_defaults_admin` |
+| `PUT assistant/publish/{assistant_id}` | `path assistant_id integer`<br>JSON `PublishRequest` | [`publish_assistant`](../backend/creator_interface/assistant_router.py#L1586)<br>`require_assistant_access` |
+| `PUT assistant/update_assistant/{assistant_id}` | `path assistant_id integer`<br>Partial assistant JSON. Omitted fields survive. Complete plugin metadata replaces the prior configuration. A partial object merges with it.<br>Validate changed retrieval settings against the owner's accessible data. Do not force reconfiguration for a description-only edit. | [`update_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1211)<br>`assistant_input`, `check_notepads`, `config_errors`, `require_assistant_access`, `resolve_for_user`, `validate_file_binding`, `validate_update_plugin_metadata` |
 
 ## Creator API keys
 
@@ -274,7 +275,7 @@ Read the configured interval without taking any user input.
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `GET config/ingestion` | No declared inputs | [`get_ingestion_config`](../backend/creator_interface/main.py#L280) |
+| `GET config/ingestion` | No declared inputs | [`get_ingestion_config`](../backend/creator_interface/main.py#L282) |
 
 ## Institutional LTI and Creator settings
 
@@ -291,6 +292,28 @@ Verify the appropriate school or site role. Read the selected activity and valid
 | `PUT admin/lti-activities/{activity_id}` | `path activity_id integer`<br>JSON with activity_name or status, or both. Status accepts active or disabled. | [`update_lti_activity`](../backend/creator_interface/organizations/settings_lti.py#L407)<br>`invalid`, `is_owner`, `read_object`, `text_fields` |
 | `PUT admin/lti-global-config` | JSON with oauth_consumer_key and oauth_consumer_secret as nonblank text. | [`update_lti_global_config`](../backend/creator_interface/organizations/settings_lti.py#L327)<br>`read_object`, `require_system_admin`, `text_fields` |
 | `PUT admin/org-admin/settings/lti-creator` | `org? string or null`<br>JSON `LtiCreatorKeySettings` | [`update_lti_creator_settings`](../backend/creator_interface/organizations/settings_lti.py#L96)<br>`verify_organization_admin_access` |
+
+## Knowledge Bases
+
+[`lib/services/knowledgeBaseService.js`](../frontend/svelte-app/src/lib/services/knowledgeBaseService.js) is a starting point for the client flow. The browser sends a name and description, a Library with the documents selected in it, a question or a passage size.
+
+Check access to the Knowledge Base and to the Library. Require that its owner can open that Library. Take the embedding model from the organization, never from the request.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `DELETE knowledgebases/kb/{kb_id}/documents/{item_id}` | `path kb_id string`<br>`path item_id string` | [`remove_document`](../backend/creator_interface/knowledge_router.py#L240) |
+| `DELETE knowledgebases/kb/{kb_id}/rebuild` | `path kb_id string` | [`cancel_rebuild`](../backend/creator_interface/knowledge_router.py#L273) |
+| `DELETE knowledgebases/kb/{kb_id}` | `path kb_id string` | [`delete`](../backend/creator_interface/knowledge_router.py#L196)<br>`require_kb_access` |
+| `GET knowledgebases/kb/{kb_id}/documents/{item_id}/passages` | `path kb_id string`<br>`path item_id string`<br>`limit? integer >= 1 <= 200 = 50`<br>`offset? integer >= 0 = 0` | [`document_passages`](../backend/creator_interface/knowledge_router.py#L250) |
+| `GET knowledgebases/kb/{kb_id}` | `path kb_id string` | [`details`](../backend/creator_interface/knowledge_router.py#L157)<br>`require_kb_access` |
+| `GET knowledgebases/shared` | No declared inputs | [`shared_knowledge_bases`](../backend/creator_interface/knowledge_router.py#L124) |
+| `GET knowledgebases/user` | No declared inputs | [`owned_knowledge_bases`](../backend/creator_interface/knowledge_router.py#L117) |
+| `PATCH knowledgebases/kb/{kb_id}` | `path kb_id string`<br>JSON `KnowledgeBaseUpdate` | [`update`](../backend/creator_interface/knowledge_router.py#L174)<br>`require_kb_access` |
+| `POST knowledgebases/kb/{kb_id}/documents` | `path kb_id string`<br>JSON `Documents` | [`add_documents`](../backend/creator_interface/knowledge_router.py#L227)<br>`require_library_access` |
+| `POST knowledgebases/kb/{kb_id}/query` | `path kb_id string`<br>JSON `KnowledgeBaseQuery` | [`query`](../backend/creator_interface/knowledge_router.py#L209)<br>`require_kb_access` |
+| `POST knowledgebases/kb/{kb_id}/rebuild` | `path kb_id string`<br>JSON `Rebuild` | [`rebuild`](../backend/creator_interface/knowledge_router.py#L258) |
+| `POST knowledgebases` | JSON `NewKnowledgeBase` | [`create`](../backend/creator_interface/knowledge_router.py#L133) |
+| `PUT knowledgebases/kb/{kb_id}/share` | `path kb_id string`<br>JSON `KBShareToggle` | [`share`](../backend/creator_interface/knowledge_router.py#L190) |
 
 ## Knowledge base configuration
 
@@ -314,28 +337,20 @@ Check collection access, ownership of the job or file and the plugin's supported
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE knowledgebases/kb/{kb_id}/files/{file_id}` | `path kb_id string`<br>`path file_id string` | [`delete_file_from_kb`](../backend/creator_interface/knowledges_router.py#L1459) |
-| `DELETE knowledgebases/kb/{kb_id}` | `path kb_id string` | [`delete_knowledge_base`](../backend/creator_interface/knowledges_router.py#L1040) |
-| `GET knowledgebases/ingestion-plugins` | No declared inputs | [`get_ingestion_plugins`](../backend/creator_interface/knowledges_router.py#L1571) |
-| `GET knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}` | `path kb_id string`<br>`path job_id integer` | [`get_ingestion_job_status`](../backend/creator_interface/knowledges_router.py#L2316) |
-| `GET knowledgebases/kb/{kb_id}/ingestion-jobs` | `path kb_id string`<br>`status? string or null`<br>`limit? integer = 50`<br>`offset? integer = 0`<br>`sort_by? string = "created_at"`<br>`sort_order? string = "desc"` | [`list_ingestion_jobs`](../backend/creator_interface/knowledges_router.py#L2231) |
-| `GET knowledgebases/kb/{kb_id}/ingestion-status` | `path kb_id string` | [`get_ingestion_status_summary`](../backend/creator_interface/knowledges_router.py#L2393) |
-| `GET knowledgebases/kb/{kb_id}` | `path kb_id string` | [`get_knowledge_base`](../backend/creator_interface/knowledges_router.py#L679) |
+| `DELETE knowledgebases/kb/{kb_id}/files/{file_id}` | `path kb_id string`<br>`path file_id string` | [`delete_file_from_kb`](../backend/creator_interface/knowledges_router.py#L959) |
+| `GET knowledgebases/ingestion-plugins` | No declared inputs | [`get_ingestion_plugins`](../backend/creator_interface/knowledges_router.py#L1071) |
+| `GET knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}` | `path kb_id string`<br>`path job_id integer` | [`get_ingestion_job_status`](../backend/creator_interface/knowledges_router.py#L1816) |
+| `GET knowledgebases/kb/{kb_id}/ingestion-jobs` | `path kb_id string`<br>`status? string or null`<br>`limit? integer = 50`<br>`offset? integer = 0`<br>`sort_by? string = "created_at"`<br>`sort_order? string = "desc"` | [`list_ingestion_jobs`](../backend/creator_interface/knowledges_router.py#L1731) |
+| `GET knowledgebases/kb/{kb_id}/ingestion-status` | `path kb_id string` | [`get_ingestion_status_summary`](../backend/creator_interface/knowledges_router.py#L1893) |
 | `GET knowledgebases/list` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`sort_by? name / created_at / document_count = "created_at"`<br>`sort_order? asc / desc = "desc"` | [`list_owned_knowledge_bases`](../backend/creator_interface/knowledges_router.py#L346) |
-| `GET knowledgebases/query-plugins` | No declared inputs | [`get_query_plugins`](../backend/creator_interface/knowledges_router.py#L2120) |
-| `GET knowledgebases/shared` | No declared inputs | [`get_shared_knowledge_bases`](../backend/creator_interface/knowledges_router.py#L455) |
-| `GET knowledgebases/user` | No declared inputs | [`get_user_knowledge_bases`](../backend/creator_interface/knowledges_router.py#L359) |
+| `GET knowledgebases/query-plugins` | No declared inputs | [`get_query_plugins`](../backend/creator_interface/knowledges_router.py#L1620) |
 | `PATCH knowledgebases/kb/{kb_id}/files/{file_id}/metadata` | `path kb_id integer`<br>`path file_id integer`<br>JSON `Citation` | [`edit_file_citation`](../backend/creator_interface/knowledges_router.py#L334) |
-| `PATCH knowledgebases/kb/{kb_id}` | `path kb_id string`<br>JSON `KnowledgeBaseUpdate` | [`update_knowledge_base`](../backend/creator_interface/knowledges_router.py#L807) |
 | `POST knowledgebases/kb/{kb_id}/files/{file_id}/rebuild` | `path kb_id integer`<br>`path file_id integer`<br>JSON `RebuildFile` | [`rebuild_file`](../backend/creator_interface/knowledges_router.py#L340) |
-| `POST knowledgebases/kb/{kb_id}/files` | `path kb_id string`<br>Multipart `files [string binary]` | [`upload_files_to_kb`](../backend/creator_interface/knowledges_router.py#L1298) |
-| `POST knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/cancel` | `path kb_id string`<br>`path job_id integer`<br>No body | [`cancel_ingestion_job`](../backend/creator_interface/knowledges_router.py#L2533) |
-| `POST knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/retry` | `path kb_id string`<br>`path job_id integer`<br>Optional JSON `RetryJobRequest or null` | [`retry_ingestion_job`](../backend/creator_interface/knowledges_router.py#L2456) |
-| `POST knowledgebases/kb/{kb_id}/plugin-ingest-base` | `path kb_id string`<br>JSON `BasePluginIngestRequest`<br>The selected plugin defines the parameter object. Remote ingestion may be asynchronous. Read the resulting job status. | [`plugin_ingest_base`](../backend/creator_interface/knowledges_router.py#L1886) |
-| `POST knowledgebases/kb/{kb_id}/plugin-ingest-file` | `path kb_id string`<br>Multipart `plugin_name string`, `file string binary`<br>Additional multipart names come from the selected plugin. Repeated fields are collected, decimal strings and boolean strings are converted. | [`plugin_ingest_file`](../backend/creator_interface/knowledges_router.py#L1686) |
-| `POST knowledgebases/kb/{kb_id}/query` | `path kb_id string`<br>JSON `KnowledgeBaseQuery` | [`query_knowledge_base`](../backend/creator_interface/knowledges_router.py#L1152) |
-| `POST knowledgebases` | JSON `KnowledgeBaseCreate` | [`create_knowledge_base`](../backend/creator_interface/knowledges_router.py#L554) |
-| `PUT knowledgebases/kb/{kb_id}/share` | `path kb_id string`<br>JSON `KBShareToggle` | [`toggle_kb_sharing`](../backend/creator_interface/knowledges_router.py#L940)<br>`check_kb_used_by_other_users` |
+| `POST knowledgebases/kb/{kb_id}/files` | `path kb_id string`<br>Multipart `files [string binary]` | [`upload_files_to_kb`](../backend/creator_interface/knowledges_router.py#L798) |
+| `POST knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/cancel` | `path kb_id string`<br>`path job_id integer`<br>No body | [`cancel_ingestion_job`](../backend/creator_interface/knowledges_router.py#L2033) |
+| `POST knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/retry` | `path kb_id string`<br>`path job_id integer`<br>Optional JSON `RetryJobRequest or null` | [`retry_ingestion_job`](../backend/creator_interface/knowledges_router.py#L1956) |
+| `POST knowledgebases/kb/{kb_id}/plugin-ingest-base` | `path kb_id string`<br>JSON `BasePluginIngestRequest`<br>The selected plugin defines the parameter object. Remote ingestion may be asynchronous. Read the resulting job status. | [`plugin_ingest_base`](../backend/creator_interface/knowledges_router.py#L1386) |
+| `POST knowledgebases/kb/{kb_id}/plugin-ingest-file` | `path kb_id string`<br>Multipart `plugin_name string`, `file string binary`<br>Additional multipart names come from the selected plugin. Repeated fields are collected, decimal strings and boolean strings are converted. | [`plugin_ingest_file`](../backend/creator_interface/knowledges_router.py#L1186) |
 
 ## LEGATUS Moodle and LLM Access settings
 
@@ -798,13 +813,13 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `CreatorCodeState` | `enabled boolean` |
 | `Document` | `name string length >= 1 length <= 120`, `pages [Page] items <= 1000`, extra fields refused |
 | `DocumentCommandBody` | `session string`, `command string`, `confirm? string or null`, extra fields refused |
+| `Documents` | `library_id string`, `item_ids [string] items >= 1 items <= 200` |
 | `Edit` | `name string length >= 1 length <= 120`, `pages [Page] items <= 1000`, `revision integer >= 1.0`, extra fields refused |
 | `EmailRoleUpdate` | `email string email`, `role string` |
 | `JoinCode` | `code string length >= 1 length <= 96`, extra fields refused |
 | `KBShareToggle` | `is_shared boolean` |
 | `KBTestRequest` | `url string`, `api_key string` |
 | `KbEmbeddingsConfigUpdate` | `vendor? string or null`, `model? string or null`, `api_endpoint? string or null`, `apikey? string or null`, `apply_to_all_kb? boolean or null = false` |
-| `KnowledgeBaseCreate` | `name string`, `description? string = ""`, `access_control? string = "private"`, `metadata? object or null` |
 | `KnowledgeBaseQuery` | `query_text string`, `plugin_name? string = "simple_query"`, `plugin_params? object = {}` |
 | `KnowledgeBaseUpdate` | `name? string or null`, `description? string or null`, `access_control? string or null`, `metadata? object or null` |
 | `LibraryCreate` | `name string`, `description? string = ""` |
@@ -815,6 +830,7 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `MigrationRequest` | `target_organization_slug string`, `conflict_strategy? rename / skip / fail = "rename"`, `preserve_admin_roles? boolean = false`, `delete_source? boolean = false` |
 | `MigrationValidateRequest` | `target_organization_slug string` |
 | `NewCreatorCode` | `label? string length <= 120 = ""`, `expires_at? integer or null`, `max_uses? integer >= 1.0 or null` |
+| `NewKnowledgeBase` | `name string`, `description? string = ""`, `access_control? string = "private"`, `metadata? object or null`, `engine? kb_server / lamb = "kb_server"`, `passage_bytes? integer or null` |
 | `NewTeam` | `name string length >= 1 length <= 100`, extra fields refused |
 | `NoteRequest` | `name string length >= 1 length <= 120`, `content string length <= 65536`, `revision integer >= 0.0`, `references? [string] items <= 64`, extra fields refused |
 | `OnboardingPageText` | `page_text? string length <= 4000 = ""` |
@@ -840,6 +856,7 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `PublishRequest` | `publish_status boolean` |
 | `PurgeOriginalsBody` | `confirm 'purge-private-originals'`, extra fields refused |
 | `QuotaUpdate` | `enabled boolean`, `cost_limit_usd? number or null`, `alert_thresholds? [number] or null` |
+| `Rebuild` | `passage_bytes? integer or null` |
 | `RebuildFile` | `expected_revision string length >= 1 length <= 80`, `chunk_size integer >= 64.0 <= 65536.0`, `chunk_overlap integer >= 0.0 < 65536.0`, `splitter_type RecursiveCharacterTextSplitter / CharacterTextSplitter / TokenTextSplitter`, extra fields refused |
 | `RetryJobRequest` | `override_params? object or null` |
 | `Selection` | `scenario_id? string or null` |
