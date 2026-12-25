@@ -9,6 +9,7 @@ from lamb.aac.liteshell.shell import prepare_command
 from lamb.moodle import document_sources as docs
 from lamb.moodle.import_review import render_review
 from lamb.moodle.imports import store_for_runtime
+from tests.moodle_library import LIBRARY
 from tests.test_moodle_folders import folder, listed
 from tests.test_moodle_store import stores
 
@@ -30,7 +31,7 @@ def test_locations_share_a_single_bounded_moodle_request():
 
 def review_folder(runtime):
     listed(runtime)
-    command = "moodle import course 10 --module 22 --to kb 12"
+    command = f"moodle import course 10 --module 22 --library {LIBRARY}"
     key, _, params, _ = prepare_command(command)
     return params, runtime.prepare_import(key.removeprefix("moodle."), params)
 
@@ -60,16 +61,14 @@ def test_each_item_gets_its_location_type_and_exact_path(folder, language, page,
     assert "https://" not in text
 
 
-@pytest.mark.parametrize("mode", ["original", "legacy", "moved"])
+@pytest.mark.parametrize("mode", ["original", "moved"])
 @respx.mock
-def test_recheck_locations_on_approval_preserving_an_older_card(folder, mode):
+def test_recheck_locations_on_approval(folder, mode):
     runtime, _, _ = folder
     params, review = review_folder(runtime)
     store = store_for_runtime(runtime)
     key = review["review_id"]
     ticket = store.get("reviews", key)
-    if mode == "legacy":
-        ticket["review"].pop("locations")
     if mode == "moved":
         ticket["review"]["locations"]["22"]["section"] = "Another week"
     store.put("reviews", key, ticket)

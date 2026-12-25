@@ -30,7 +30,7 @@ PLAN_TOOL = {
             'names, descriptions and instructions are plain text and need no quoting or escaping, whatever they contain. '
             'LAMB writes the commands. Each step names one installed operation, for example "assistant create" or '
             '"moodle import course", with its positional arguments in order and its options by name. '
-            'To use a value returned by an earlier step, give {"ref": "step_id.field"}, for example {"ref": "import_docs.kb_id"}. '
+            'To use a value returned by an earlier step, give {"ref": "step_id.field"}, for example {"ref": "import_docs.library_id"}. '
             'Read-only plans start without approval; a plan with changes is shown to the user once. '
             'If the proposal is rejected nothing was executed: correct only the fields named in the answer and send the '
             'whole plan again with every other value unchanged.'),
@@ -46,7 +46,7 @@ PLAN_TOOL = {
                         'title': {'type': 'string', 'description': 'What this step does, for the person approving.'},
                         'operation': {'type': 'string', 'description': 'An installed operation, e.g. "assistant create", "test add", "moodle import course". See lamb help.'},
                         'arguments': {'type': 'array', 'description': 'Positional values in the order lamb OPERATION --help shows. Each is text, a number, or {"ref": "step_id.field"}.'},
-                        'options': {'type': 'object', 'description': 'Options by name without dashes, e.g. {"system_prompt": "...", "rag_collections": {"ref": "import_docs.destination.kb_id"}}. A value is text, a number, true for a flag, {"ref": "step_id.field"}, or a list (which repeats the option or joins its values).'},
+                        'options': {'type': 'object', 'description': 'Options by name without dashes, e.g. {"system_prompt": "...", "rag_collections": {"ref": "create_kb.kb_id"}}. A value is text, a number, true for a flag, {"ref": "step_id.field"}, or a list (which repeats the option or joins its values).'},
                         'after': {'type': 'string', 'description': 'Optional id of an earlier step this one depends on.'},
                         'when': {'type': 'string', 'enum': ['success', 'failure', 'always'], 'description': 'With after: run on its success (default), failure, or always.'},
                     },

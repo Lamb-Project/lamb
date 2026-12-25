@@ -374,9 +374,12 @@ async def upload_file(
     file: UploadFile = File(...),
     plugin_name: str = Form(None),
     title: str = Form(None),
+    source_url: Optional[str] = Form(None, max_length=2048, pattern=r"^https?://\S+$"),
     auth: AuthContext = Depends(get_auth_context),
 ):
     """Upload a file for import into the library.
+
+    ``source_url`` is the page the file comes from, such as a Moodle activity.
 
     A file already there with the same import settings returns its item with
     ``already_present``. If its import failed, it is tried again.
@@ -401,6 +404,7 @@ async def upload_file(
         plugin_name=plugin_name or "simple_import",
         title=file_title,
         creator_user=auth.user,
+        source_url=source_url,
     )
 
     item_id = result.get("item_id")

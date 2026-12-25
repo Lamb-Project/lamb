@@ -284,7 +284,7 @@ def attach_to_agent(agent, store):
         references += ['moodle course list: list your enrolled courses',
                        'Other Moodle commands enabled for this account are listed by lamb help, and lamb moodle GROUP VERB --help gives their arguments. A workflow, when one fits, describes the best procedure; without one you may still use these commands for what the user asks. Never invent a command.']
         references += ['Raw activity/individual commands need moodle course get COURSE_ID first. The news task resolves each course itself. A course ID in a learning scenario is a suggestion, not permission.',
-                       'moodle import file FILE_ID --to kb ID | --single-file (confirmation required; use file_id from moodle file list, not a local path)']
+                       'moodle import file FILE_ID --library LIBRARY_ID (confirmation required; use file_id from moodle file list, not a local path). Imports go to a Library. Add the documents to a Knowledge Base with kb add.']
         pack=getattr(agent,'pack',None)
         if pack:
             from lamb.aac.skill_loader import list_skills

@@ -134,7 +134,8 @@ def _queue(library_id: str, title: str, plugin_name: str, source_type: str, **so
 
 
 def import_file(library_id: str, stream: BinaryIO, filename: str | None, content_type: str | None,
-                plugin_name: str, title: str, plugin_params: dict | None = None) -> dict:
+                plugin_name: str, title: str, plugin_params: dict | None = None,
+                source_url: str | None = None) -> dict:
     """Keep the upload and queue it. The worker converts it and publishes the result."""
     get_library(library_id)
     plugin = _plugin(plugin_name, "file", "file uploads")
@@ -151,7 +152,7 @@ def import_file(library_id: str, stream: BinaryIO, filename: str | None, content
         raise _too_large("File", MAX_UPLOAD_SIZE_BYTES) from exc
     try:
         result = _queue(library_id, title, plugin_name, "file", file_path=str(path),
-                        original_filename=filename or "unnamed", content_type=content_type,
+                        original_filename=filename or "unnamed", content_type=content_type, url=source_url,
                         file_size=path.stat().st_size, plugin_params=plugin_params, content_sha256=digest)
     except BaseException:
         path.unlink(missing_ok=True)

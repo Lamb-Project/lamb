@@ -330,7 +330,7 @@ def test_aac_rejection_and_edit_release_unused_review(storage, decision):
         context={'document_scope': 'session'}, result_binding=lambda: {'generation': 1})
     a, _, shell = agent([])
     shell.moodle = runtime
-    a.pending_action = {'command': 'moodle import page ref --single-file', 'moodle_review': review}
+    a.pending_action = {'command': 'moodle import page ref --library 11111111-1111-4111-8111-111111111111', 'moodle_review': review}
     a.approval_decision = decision
     asyncio.run(a._resolve_pending_action('No'))
     assert not a.pending_action

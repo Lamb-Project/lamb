@@ -9,7 +9,7 @@ import pytest
 from lamb.knowledge import embeddings, operations, worker
 from lamb.lamb_classes import Assistant
 from lamb.library import operations as library_operations
-from lamb.library import settings
+from lamb.library import plugins, settings
 from lamb.library.database.connection import get_session_direct, init_db
 from lamb.library.database.models import ContentItem
 from tests.test_admin_keys import place  # noqa: F401
@@ -124,6 +124,39 @@ def test_a_teacher_builds_and_asks(school):
     assert call(school, "member", "DELETE", f"/kb/{kb}").status_code == 200
     assert call(school, "member", "GET", f"/kb/{kb}").status_code == 404
     assert library_operations.get_item(lib, items[0])["status"] == "ready"
+
+
+def test_an_uploaded_course_document_is_cited_with_its_moodle_page(school):
+    plugins.discover()
+    page = "https://moodle.test/mod/page/view.php?id=22"
+    lib, _ = library(school, "member")
+    headers = school["people"]["member"][1]
+
+    def upload(source):
+        return school["client"].post(f"/creator/libraries/{lib}/upload", headers=headers,
+                                     files={"file": ("birds.md", BIRDS.encode(), "text/markdown")},
+                                     data={"plugin_name": "simple_import", "title": "Unit 1/Birds", "source_url": source})
+    for wrong in ("javascript:alert(1)", "https://moodle.test/a b", "https://m.test/" + "x" * 2100):
+        assert upload(wrong).status_code == 422
+    first = upload(page)
+    assert first.status_code == 200, first.text
+    item = first.json()["item_id"]
+    assert upload(page).json() | {"status": ""} == first.json() | {"already_present": True, "status": ""}
+    shown = library_operations.get_item(lib, item)
+    assert (shown["title"], shown["source_type"], shown["source_url"]) == ("Unit 1/Birds", "file", page)
+    # The converter is tested elsewhere. Its result is written here.
+    with get_session_direct() as db:
+        row = db.get(ContentItem, item)
+        folder = settings.CONTENT_DIR / row.organization_id / lib / item / "content"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "full.md").write_text(BIRDS)
+        row.status = "ready"
+        db.commit()
+    kb = base(school)
+    assert call(school, "member", "POST", f"/kb/{kb}/documents", library_id=lib, item_ids=[item]).status_code == 202
+    prepare()
+    (hit,) = call(school, "member", "POST", f"/kb/{kb}/query", query_text="swallow").json()["results"]
+    assert hit["metadata"]["source_url"] == page
 
 
 def test_only_its_owner_changes_it(school):

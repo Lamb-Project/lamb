@@ -3,7 +3,7 @@ from .batch_status import status
 from .document_sources import activity_sources, modules
 from .forum_activity import transient_failure
 from .imports import ResumeImport, prepared_source, store_for_runtime
-from .workload import bounded, require_destination
+from .destination import bounded, require_library
 
 
 def _current(client, record, module, source):
@@ -58,11 +58,11 @@ def prepare_remaining(runtime, client, record, token, ticket, *, retry=False):
 
     storage = store_for_runtime(runtime)
     current = status(runtime, ticket)
-    require_destination(runtime, current['destination'])
+    require_library(runtime, current['destination'])
     binding = runtime.result_binding()
     course = ticket['review']['source']['course_id']
     def selected(row):
-        return row.get('can_retry') if retry else row['status'] in {'not_started', 'retryable'}
+        return row.get('can_retry') if retry else row['status'] in {'not_started', 'retryable', 'interrupted'}
     catalog = {}
     if any(selected(row) for row in current['files']):
         for module in modules(client, course):
@@ -72,7 +72,7 @@ def prepare_remaining(runtime, client, record, token, ticket, *, retry=False):
                 catalog[key] = None if key in catalog else module
     children, blocked = [], {}
     for identity, row in zip(ticket['children'], current['files']):
-        if not retry and row['status'] in {'processing','replacement_ready'}:
+        if not retry and row['status'] == 'processing':
             children.append(ResumeImport(storage.get('receipts', row['import_id']), storage))
             continue
         if not selected(row):
@@ -95,7 +95,7 @@ def prepare_remaining(runtime, client, record, token, ticket, *, retry=False):
                 continue
             data['review'] = child['review']
             if retry:
-                data['retry_failure_id'] = row['import_id']
+                data['retry'] = True
             children.append(data)
         except (KeyError, TypeError, IndexError, AttributeError, ValueError, OSError) as exc:
             blocked[identity] = 'retryable' if transient_failure(exc) else stage

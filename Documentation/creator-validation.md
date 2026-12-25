@@ -388,20 +388,20 @@ Validate the selected skill, language and context, then check session ownership.
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE aac/sessions/{session_id}` | `path session_id string` | [`delete_session`](../backend/lamb/aac/router.py#L335) |
-| `GET aac/files/validate` | `reference string` | [`validate_file`](../backend/lamb/aac/router.py#L79) |
-| `GET aac/policy` | `language? string = "en"` | [`get_agent_policy`](../backend/lamb/aac/router.py#L251) |
-| `GET aac/results/{result_id}` | `path result_id string`<br>`path? string = ""`<br>`offset? integer = 0` | [`read_tool_result`](../backend/lamb/aac/router.py#L276) |
-| `GET aac/sessions/{session_id}` | `path session_id string`<br>`diagnostics? boolean = false` | [`get_session`](../backend/lamb/aac/router.py#L298) |
-| `GET aac/sessions` | No declared inputs | [`list_sessions`](../backend/lamb/aac/router.py#L291) |
-| `GET aac/skills` | No declared inputs | [`get_available_skills`](../backend/lamb/aac/router.py#L264) |
-| `POST aac/files` | Multipart `file string binary`, `moodle_transfer_id? string uuid4 or null`<br>Check the selected conversation or workspace and the upload policy. A file reference is distinct from a request to import it. | [`attach_file`](../backend/lamb/aac/router.py#L52) |
-| `POST aac/sessions/{session_id}/frontend/{action_id}/claim` | `path session_id string`<br>`path action_id string`<br>JSON channel matching the pending frontend action. | [`frontend_claim`](../backend/lamb/aac/router.py#L391)<br>`read_object` |
-| `POST aac/sessions/{session_id}/frontend/{action_id}` | `path session_id string`<br>`path action_id string`<br>JSON channel and status. Status must be opened, current, blocked or failed. Optional reason, route, resource, id and tab are bounded. | [`frontend_ack`](../backend/lamb/aac/router.py#L401)<br>`read_object`, `text_fields` |
-| `POST aac/sessions/{session_id}/message/stream` | `path session_id string`<br>Streaming uses the same message and approval fields with an optional frontend_channel. | [`send_message_stream`](../backend/lamb/aac/router.py#L422)<br>`_read_user_message` |
-| `POST aac/sessions/{session_id}/message` | `path session_id string`<br>JSON with a nonempty message. Optional ui_language and approval with action_id and decision (approve, reject or edit). | [`send_message`](../backend/lamb/aac/router.py#L415)<br>`_read_user_message` |
-| `POST aac/sessions` | Optional JSON. assistant_id, skill, context, ui_language, learning_scenario_id, chart_id and moodle_onboarding control startup. | [`create_session`](../backend/lamb/aac/router.py#L92)<br>`_validate_skill_selection`, `invalid`, `normalize_context`, `read_object`, `validate_ui_language` |
-| `PUT aac/sessions/{session_id}/title` | `path session_id string`<br>JSON with a nonblank title. At most 200 characters are kept. | [`rename_session`](../backend/lamb/aac/router.py#L347)<br>`invalid`, `read_object`, `text_fields` |
+| `DELETE aac/sessions/{session_id}` | `path session_id string` | [`delete_session`](../backend/lamb/aac/router.py#L330) |
+| `GET aac/files/validate` | `reference string` | [`validate_file`](../backend/lamb/aac/router.py#L74) |
+| `GET aac/policy` | `language? string = "en"` | [`get_agent_policy`](../backend/lamb/aac/router.py#L246) |
+| `GET aac/results/{result_id}` | `path result_id string`<br>`path? string = ""`<br>`offset? integer = 0` | [`read_tool_result`](../backend/lamb/aac/router.py#L271) |
+| `GET aac/sessions/{session_id}` | `path session_id string`<br>`diagnostics? boolean = false` | [`get_session`](../backend/lamb/aac/router.py#L293) |
+| `GET aac/sessions` | No declared inputs | [`list_sessions`](../backend/lamb/aac/router.py#L286) |
+| `GET aac/skills` | No declared inputs | [`get_available_skills`](../backend/lamb/aac/router.py#L259) |
+| `POST aac/files` | Multipart `file string binary`<br>Check the selected conversation or workspace and the upload policy. A file reference is distinct from a request to import it. | [`attach_file`](../backend/lamb/aac/router.py#L51) |
+| `POST aac/sessions/{session_id}/frontend/{action_id}/claim` | `path session_id string`<br>`path action_id string`<br>JSON channel matching the pending frontend action. | [`frontend_claim`](../backend/lamb/aac/router.py#L386)<br>`read_object` |
+| `POST aac/sessions/{session_id}/frontend/{action_id}` | `path session_id string`<br>`path action_id string`<br>JSON channel and status. Status must be opened, current, blocked or failed. Optional reason, route, resource, id and tab are bounded. | [`frontend_ack`](../backend/lamb/aac/router.py#L396)<br>`read_object`, `text_fields` |
+| `POST aac/sessions/{session_id}/message/stream` | `path session_id string`<br>Streaming uses the same message and approval fields with an optional frontend_channel. | [`send_message_stream`](../backend/lamb/aac/router.py#L417)<br>`_read_user_message` |
+| `POST aac/sessions/{session_id}/message` | `path session_id string`<br>JSON with a nonempty message. Optional ui_language and approval with action_id and decision (approve, reject or edit). | [`send_message`](../backend/lamb/aac/router.py#L410)<br>`_read_user_message` |
+| `POST aac/sessions` | Optional JSON. assistant_id, skill, context, ui_language, learning_scenario_id, chart_id and moodle_onboarding control startup. | [`create_session`](../backend/lamb/aac/router.py#L87)<br>`_validate_skill_selection`, `invalid`, `normalize_context`, `read_object`, `validate_ui_language` |
+| `PUT aac/sessions/{session_id}/title` | `path session_id string`<br>JSON with a nonblank title. At most 200 characters are kept. | [`rename_session`](../backend/lamb/aac/router.py#L342)<br>`invalid`, `read_object`, `text_fields` |
 
 ## LEGATUS documents and notebook
 
@@ -496,24 +496,24 @@ Check library access, allowed import types and the item-to-library association. 
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`delete_item`](../backend/creator_interface/library_router.py#L573)<br>`require_library_access` |
+| `DELETE libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`delete_item`](../backend/creator_interface/library_router.py#L577)<br>`require_library_access` |
 | `DELETE libraries/{library_id}` | `path library_id string` | [`delete_library`](../backend/creator_interface/library_router.py#L324)<br>`require_library_access` |
 | `GET libraries/cleanup/{receipt}` | `path receipt integer <= 9223372036854775807 > 0` | [`cleanup_status`](../backend/creator_interface/library_router.py#L290) |
 | `GET libraries/plugins` | No declared inputs | [`list_plugins`](../backend/creator_interface/library_router.py#L102) |
-| `GET libraries/{library_id}/export` | `path library_id string` | [`export_library`](../backend/creator_interface/library_router.py#L619)<br>`require_library_access` |
-| `GET libraries/{library_id}/import-config` | `path library_id string` | [`get_import_config`](../backend/creator_interface/library_router.py#L591)<br>`require_library_access` |
-| `GET libraries/{library_id}/items/{item_id}/status` | `path library_id string`<br>`path item_id string` | [`get_item_status`](../backend/creator_interface/library_router.py#L555)<br>`require_library_access` |
-| `GET libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`get_item`](../backend/creator_interface/library_router.py#L537)<br>`require_library_access` |
-| `GET libraries/{library_id}/items` | `path library_id string`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 = 0`<br>`status? string or null` | [`list_items`](../backend/creator_interface/library_router.py#L521)<br>`require_library_access` |
+| `GET libraries/{library_id}/export` | `path library_id string` | [`export_library`](../backend/creator_interface/library_router.py#L623)<br>`require_library_access` |
+| `GET libraries/{library_id}/import-config` | `path library_id string` | [`get_import_config`](../backend/creator_interface/library_router.py#L595)<br>`require_library_access` |
+| `GET libraries/{library_id}/items/{item_id}/status` | `path library_id string`<br>`path item_id string` | [`get_item_status`](../backend/creator_interface/library_router.py#L559)<br>`require_library_access` |
+| `GET libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`get_item`](../backend/creator_interface/library_router.py#L541)<br>`require_library_access` |
+| `GET libraries/{library_id}/items` | `path library_id string`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 = 0`<br>`status? string or null` | [`list_items`](../backend/creator_interface/library_router.py#L525)<br>`require_library_access` |
 | `GET libraries/{library_id}/uses` | `path library_id string`<br>`item_id? string length <= 64 or null` | [`library_uses`](../backend/creator_interface/library_router.py#L308)<br>`require_library_access` |
 | `GET libraries/{library_id}` | `path library_id string` | [`get_library`](../backend/creator_interface/library_router.py#L196)<br>`require_library_access` |
 | `GET libraries` | No declared inputs | [`list_libraries`](../backend/creator_interface/library_router.py#L184) |
 | `POST libraries/import` | Multipart `file string binary` | [`import_library`](../backend/creator_interface/library_router.py#L110) |
-| `POST libraries/{library_id}/import-url` | `path library_id string`<br>JSON `URLImportRequest` | [`import_url`](../backend/creator_interface/library_router.py#L432)<br>`require_library_access` |
-| `POST libraries/{library_id}/import-youtube` | `path library_id string`<br>JSON `YouTubeImportRequest` | [`import_youtube`](../backend/creator_interface/library_router.py#L474)<br>`require_library_access` |
-| `POST libraries/{library_id}/upload` | `path library_id string`<br>Multipart `file string binary`, `plugin_name? string`, `title? string` | [`upload_file`](../backend/creator_interface/library_router.py#L371)<br>`require_library_access` |
+| `POST libraries/{library_id}/import-url` | `path library_id string`<br>JSON `URLImportRequest` | [`import_url`](../backend/creator_interface/library_router.py#L436)<br>`require_library_access` |
+| `POST libraries/{library_id}/import-youtube` | `path library_id string`<br>JSON `YouTubeImportRequest` | [`import_youtube`](../backend/creator_interface/library_router.py#L478)<br>`require_library_access` |
+| `POST libraries/{library_id}/upload` | `path library_id string`<br>Multipart `file string binary`, `plugin_name? string`, `title? string`, `source_url? string length <= 2048 matches ^https?://\S+$ or null` | [`upload_file`](../backend/creator_interface/library_router.py#L371)<br>`require_library_access` |
 | `POST libraries` | JSON `LibraryCreate` | [`create_library`](../backend/creator_interface/library_router.py#L138) |
-| `PUT libraries/{library_id}/import-config` | `path library_id string`<br>JSON `object`<br>Plugin-dependent settings. Validate access locally and let the library service validate plugin-specific values. | [`update_import_config`](../backend/creator_interface/library_router.py#L601)<br>`require_library_access` |
+| `PUT libraries/{library_id}/import-config` | `path library_id string`<br>JSON `object`<br>Plugin-dependent settings. Validate access locally and let the library service validate plugin-specific values. | [`update_import_config`](../backend/creator_interface/library_router.py#L605)<br>`require_library_access` |
 | `PUT libraries/{library_id}/share` | `path library_id string`<br>JSON `LibraryShareToggle` | [`toggle_sharing`](../backend/creator_interface/library_router.py#L351)<br>`require_library_access` |
 | `PUT libraries/{library_id}` | `path library_id string`<br>JSON `LibraryUpdate` | [`update_library`](../backend/creator_interface/library_router.py#L220)<br>`require_library_access` |
 
@@ -536,11 +536,11 @@ Validate configuration and current Moodle identity. Use the command's own argume
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE moodle/charts/{chart_id}` | `path chart_id string` | [`remove_chart`](../backend/lamb/moodle/router.py#L356) |
+| `DELETE moodle/charts/{chart_id}` | `path chart_id string` | [`remove_chart`](../backend/lamb/moodle/router.py#L349) |
 | `DELETE moodle/connection` | No declared inputs | [`disconnect`](../backend/lamb/moodle/router.py#L131) |
-| `GET moodle/charts/{chart_id}/image.svg` | `path chart_id string` | [`chart_image`](../backend/lamb/moodle/router.py#L371) |
-| `GET moodle/charts/{chart_id}` | `path chart_id string` | [`chart_snapshot`](../backend/lamb/moodle/router.py#L342) |
-| `GET moodle/charts` | `offset? integer = 0` | [`chart_listing`](../backend/lamb/moodle/router.py#L327) |
+| `GET moodle/charts/{chart_id}/image.svg` | `path chart_id string` | [`chart_image`](../backend/lamb/moodle/router.py#L364) |
+| `GET moodle/charts/{chart_id}` | `path chart_id string` | [`chart_snapshot`](../backend/lamb/moodle/router.py#L335) |
+| `GET moodle/charts` | `offset? integer = 0` | [`chart_listing`](../backend/lamb/moodle/router.py#L320) |
 | `GET moodle/connection/summary` | No declared inputs | [`connection_overview`](../backend/lamb/moodle/router.py#L102) |
 | `GET moodle/connection` | No declared inputs | [`connection_status`](../backend/lamb/moodle/router.py#L86) |
 | `GET moodle/results/{result_id}` | `path result_id string` | [`task_result`](../backend/lamb/moodle/router.py#L225) |

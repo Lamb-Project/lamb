@@ -10,15 +10,16 @@ from httpx import Response
 from tests.test_moodle_runtime import runtime
 from tests.test_moodle_store import stores
 from tests.test_moodle_scoped_reads import responses
-from lamb.aac.liteshell.shell import LiteShell, prepare_command
+from lamb.aac.liteshell.shell import prepare_command
 from lamb.moodle.folders import MAX_BATCH_BYTES, clean_path
-from lamb.moodle.imports import store_for_runtime
+from tests.moodle_library import LIBRARY, FakeLibrary, add_library, shell_for
 
 
 @pytest.fixture
 def folder(stores, tmp_path):
     with respx.mock:
         rt = runtime(stores); rt.cache_root = tmp_path
+        add_library(rt.store.db)
         _, read = responses()
         state = {'files': {'/same.md': b'ROOT_EVIDENCE', '/unit/same.md': b'NESTED_EVIDENCE',
                            '/unit/deep/lesson.html': b'<h1>DEEP_EVIDENCE</h1><img src="no">', '/unit/audio.mp3': b'audio'},
@@ -44,7 +45,7 @@ def listed(rt):
 
 
 def reviewed(rt, ref, suffix=''):
-    command = f'moodle import folder {ref} {suffix} --to kb 12'
+    command = f'moodle import folder {ref} {suffix} --library {LIBRARY}'
     key, _, params, _ = prepare_command(command)
     return command, rt.prepare_import(key.removeprefix('moodle.'), params)
 
@@ -71,32 +72,38 @@ def test_one_review_imports_all_files_with_distinct_names_and_idempotent_finish(
     assert review['file_count'] == 3 and 'ROOT_EVIDENCE' not in json.dumps(review)
     from lamb.moodle.import_review import render_review
     assert 'Archivos para importar: 3' in render_review(review, 'es')
-    uploads = []
-    async def upload(path, **kwargs):
-        uploads.append(kwargs)
-        return {'status': 'success', 'file_registry_id': len(uploads)}
-    http = SimpleNamespace(post=AsyncMock(side_effect=upload), get=AsyncMock(return_value={'status': 'completed'}))
-    shell = LiteShell('', '', 'fixture', 1, user_id=7, moodle=rt); shell._http_client = http
+    http = FakeLibrary(rt.store.db)
+    shell = shell_for(rt, http)
     async def run():
         assert not (await shell.execute(command)).success
-        http.post.assert_not_awaited()
+        assert not http.uploads
         imported = await shell.execute(command, confirmed=True, review=review)
         assert imported.success, imported.error
         assert imported.data['counts'] == {'completed': 3}
-        assert all(f['result']['status'] == 'completed' and 'document_count' not in f['result']
-                   for f in imported.data['files'])
-        assert len(uploads) == 3
-        assert len({u['files']['file'][0] for u in uploads}) == 3
-        assert {json.loads(u['data']['moodle_provenance'])['source_path'] for u in uploads} == {
-            '/same.md', '/unit/same.md', '/unit/deep/lesson.html'}
+        assert http.titles == ['same.md', 'unit/deep/lesson.html', 'unit/same.md']
+        assert [u['name'] for u in http.uploads] == ['same.md', 'lesson.md', 'same.md']
+        assert {u['source_url'] for u in http.uploads} == {'https://moodle.test/mod/folder/view.php?id=22'}
+        assert {u['plugin_name'] for u in http.uploads} == {'simple_import'}
         status = await shell.execute('moodle folder status ' + imported.data['batch_id'])
-        assert status.data['status'] == 'completed' and len(uploads) == 3
+        assert status.data['status'] == 'completed' and len(http.uploads) == 3
         result = await shell.execute('moodle folder finish ' + imported.data['batch_id'])
         assert result.success, result.error
-        assert len(uploads) == 3
         repeated = await shell.execute(command, confirmed=True, review=review)
-        assert repeated.data['batch_id'] == imported.data['batch_id'] and len(uploads) == 3
+        assert repeated.data['batch_id'] == imported.data['batch_id'] and len(http.uploads) == 3
     asyncio.run(run())
+
+
+@respx.mock
+def test_importing_the_same_folder_again_keeps_one_copy(folder):
+    rt, _, _ = folder
+    http = FakeLibrary(rt.store.db)
+    shell = shell_for(rt, http)
+    for expected in (0, 3):
+        command, review = reviewed(rt, listed(rt))
+        result = asyncio.run(shell.execute(command, confirmed=True, review=review))
+        assert result.success, result.error
+        assert result.data['outcome'] == 'completed' and result.data['duplicate_count'] == expected
+    assert len(http.items) == 3
 
 
 @pytest.mark.parametrize('change', ['bytes', 'add', 'remove', 'hidden', 'session', 'course'])
@@ -110,43 +117,58 @@ def test_changed_or_foreign_folder_review_never_starts_delivery(folder, change):
     if change == 'hidden': state['hidden'] = True
     if change == 'session': rt.context['document_scope'] = 'different-session'
     if change == 'course': rt.context['course_id'] = 99
-    shell = LiteShell('', '', 'fixture', 1, user_id=7, moodle=rt)
-    shell._http_client = SimpleNamespace(post=AsyncMock())
-    result = asyncio.run(shell.execute(command, confirmed=True, review=review))
-    assert not result.success
-    shell._http_client.post.assert_not_awaited()
+    http = FakeLibrary(rt.store.db)
+    result = asyncio.run(shell_for(rt, http).execute(command, confirmed=True, review=review))
+    assert not result.success and not http.uploads
 
 
+@pytest.mark.parametrize('arrived', [True, False])
 @respx.mock
-def test_partial_batch_persists_unknown_outcome_and_does_not_reupload(folder):
+def test_a_lost_upload_reply_survives_a_restart_and_leaves_one_copy(folder, arrived):
     rt, _, _ = folder
     command, review = reviewed(rt, listed(rt))
-    count = 0
-    async def upload(*args, **kwargs):
-        nonlocal count
-        count += 1
-        if count == 2: raise OSError('Connection lost after upload')
-        return {'status': 'success', 'file_registry_id': count}
-    http = SimpleNamespace(post=AsyncMock(side_effect=upload), get=AsyncMock(return_value={'status': 'completed'}))
-    shell = LiteShell('', '', 'fixture', 1, user_id=7, moodle=rt); shell._http_client = http
+    def lose(what, n):
+        if n == 2: raise OSError('Connection lost')
+    http = FakeLibrary(rt.store.db, **{'after' if arrived else 'before': lose})
+    shell = shell_for(rt, http)
     async def run():
         result = await shell.execute(command, confirmed=True, review=review)
         assert result.success, result.error
-        assert result.data['status'] == 'partial'
-        assert result.data['counts'] == {'completed': 2, 'outcome_unknown': 1}
+        assert result.data['counts'] == {'completed': 2, 'interrupted': 1} and result.data['outcome'] == 'retryable'
         # Recreate runtime from the persisted document context, as after a restart.
         from lamb.moodle.runtime import MoodleRuntime
         restored = MoodleRuntime(rt.store, cipher=rt._cipher); restored.cache_root = rt.cache_root
         restored.context = json.loads(json.dumps(rt.context))
         shell.moodle = restored
-        status = await shell.execute('moodle folder status ' + result.data['batch_id'])
-        assert status.success, status.error
-        before = count
-        assert result.data['outcome'] == 'reconciliation_needed' and result.data['next_command'] is None
-        retry = await shell.execute('moodle folder finish ' + result.data['batch_id'], confirmed=True)
-        assert retry.success, retry.error
-        assert count == before and retry.data['status'] == 'partial'
+        done = await shell.execute(result.data['next_command'])
+        assert done.success, done.error
+        assert done.data['outcome'] == 'completed' and len(http.uploads) == 4 and len(http.items) == 3
+        assert done.data['duplicate_count'] == int(arrived)
     asyncio.run(run())
+
+
+@respx.mock
+def test_a_batch_sent_to_an_old_knowledge_base_can_only_be_read(folder):
+    rt, _, _ = folder
+    from lamb.moodle.imports import store_for_runtime
+    command, review = reviewed(rt, listed(rt))
+    storage = store_for_runtime(rt)
+    ticket = storage.get('reviews', review['review_id'])
+    old = {'single_file': False, 'kb_id': 12}
+    ticket['review']['destination'], ticket['approved'] = old, True
+    for row, key in zip(ticket['review']['files'], ticket['children']):
+        child = storage.get('reviews', key)
+        row['destination'] = child['review']['destination'] = old
+        storage.put('reviews', key, child)
+    storage.put('reviews', review['review_id'], ticket)
+    http = FakeLibrary(rt.store.db)
+    shell = shell_for(rt, http)
+    for verb in ('status', 'finish'):
+        result = asyncio.run(shell.execute(f"moodle folder {verb} {review['review_id']}"))
+        assert result.success, result.error
+        assert result.data['outcome'] == 'failed' and not result.data['can_continue'] and '--library' in result.data['note']
+    refused = asyncio.run(shell.execute('moodle folder retry ' + review['review_id']))
+    assert not refused.success and '--library' in refused.error and not http.uploads
 
 
 @respx.mock
@@ -167,7 +189,7 @@ def test_folder_path_validation(path):
 
 
 def test_folder_contract_rejects_single_file_and_requires_destination():
-    for command in ('moodle import folder ref --single-file', 'moodle import folder ref', 'moodle import folder ref --to kb 0'):
+    for command in ('moodle import folder ref --single-file', 'moodle import folder ref', 'moodle import folder ref --library'):
         with pytest.raises(ValueError): prepare_command(command)
 
 
@@ -177,12 +199,12 @@ def test_folder_download_preserves_encoded_names_and_strips_only_presentation_hi
     endpoint = 'https://moodle.test/webservice/pluginfile.php/202/mod_folder/content/1/Unit%201/notes%23one.md'
     route = respx.post(endpoint).mock(return_value=Response(200, content=b'Text'))
     item = {'filename':'notes#one.md','url':endpoint+'?forcedownload=1'}
-    assert download_file('https://moodle.test','secret',item,single_file=False).content == b'Text'
+    assert download_file('https://moodle.test','secret',item).content == b'Text'
     assert not route.calls.last.request.url.query
     assert parse_qs(route.calls.last.request.content.decode()) == {'token':['secret']}
     for query in ('token=secret', 'forcedownload=1&token=secret', 'forcedownload=2', 'forcedownload=1&forcedownload=0'):
         with pytest.raises(PermissionError):
-            download_file('https://moodle.test','secret',dict(item,url=endpoint+'?'+query),single_file=False)
+            download_file('https://moodle.test','secret',dict(item,url=endpoint+'?'+query))
 
 
 @pytest.mark.parametrize('completed', [True, False])

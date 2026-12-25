@@ -65,10 +65,8 @@ async def explain_pending_action(agent):
     facts = action_values(action)
     review = action.get('moodle_review')
     if review and review.get('source'):
-        # Use the reviewed effective values, including defaults and their units.
         facts = {'action': action.get('action_key'), 'source': review['source'],
-                 'destination': review['destination'], 'file_count': review.get('file_count', 1),
-                 'ingestion': review.get('ingestion') or [f.get('ingestion') for f in review.get('files', [])]}
+                 'destination': review['destination'], 'file_count': review.get('file_count', 1)}
     # Only action values, not conversation, retrieved content or full submissions.
     encoded = json.dumps(facts, ensure_ascii=False)
     if len(encoded) > 12000:
@@ -370,7 +368,7 @@ def render_details(action, language, advanced):
     if review and review.get('source') and review.get('review_id'):
         from lamb.moodle.import_review import render_review
         # This text includes exact source/destination, exclusions and conversion losses.
-        parts.append('  \n'.join(plain(line) for line in render_review(review, language, advanced=advanced).splitlines()))
+        parts.append('  \n'.join(plain(line) for line in render_review(review, language).splitlines()))
     elif review:
         # Keep the exact grade proposal and submission, even in basic mode.
         parts.append('\n'.join(human_values(review)))

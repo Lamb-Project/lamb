@@ -435,22 +435,6 @@ class KBServerManager:
                 logger.error(f"Unexpected error fetching owned KBs: {e}")
                 return []
                 
-    async def moodle_destination(self, request_id, creator_user):
-        """Read an authenticated, owner-scoped creation receipt without issuing another create."""
-        from uuid import UUID
-        expected = UUID(request_id)
-        if expected.version != 4 or str(expected) != request_id:
-            return None
-        config = self._get_kb_config_for_user(creator_user)
-        async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.get(config['url'].rstrip('/') + '/collections/moodle-creations/' + request_id,
-                                         headers=self._get_auth_headers(config['token']),
-                                         params={'owner':str(creator_user['id'])})
-        if response.status_code == 404:
-            return None
-        response.raise_for_status()
-        return response.json()
-
     async def create_knowledge_base(self, kb_data: KnowledgeBaseCreate, creator_user: Dict[str, Any]) -> Dict[str, Any]:
         """
         Create a new knowledge base in the KB server.
@@ -536,9 +520,6 @@ class KBServerManager:
                 "embeddings_model": embeddings_model
             }
             
-            metadata = kb_data.metadata or {}
-            if metadata.get("moodle_creation_id"):
-                collection_data["moodle_creation_id"] = metadata["moodle_creation_id"]
             logger.info("Sending request for a new collection to the KB server")
             
             try:

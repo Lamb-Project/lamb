@@ -210,7 +210,7 @@ class AutoWork:
                 continue
             result = entry.get('result') if isinstance(entry.get('result'), dict) else {}
             rows.append({'step_id': entry.get('step_id'), 'operation': prepare_command(entry['command'])[0], 'status': entry['status'],
-                         'result': {k: result[k] for k in ('id', 'kb_id', 'assistant_id', 'batch_id', 'import_id', 'name') if k in result}})
+                         'result': {k: result[k] for k in ('id', 'kb_id', 'library_id', 'assistant_id', 'batch_id', 'import_id', 'name') if k in result}})
         return rows
 
     async def _prepare(self, payload, *, extend=False):
@@ -360,7 +360,7 @@ class AutoWork:
         done = self.repeated_creation(key, command)
         if done:
             result = done.get('result') if isinstance(done.get('result'), dict) else {}
-            known = {k: result[k] for k in ('id', 'kb_id', 'assistant_id', 'batch_id', 'import_id', 'name') if k in result}
+            known = {k: result[k] for k in ('id', 'kb_id', 'library_id', 'assistant_id', 'batch_id', 'import_id', 'name') if k in result}
             raise ValueError(f'this task already completed the same creation ({key}); its result is {json.dumps(known)}. '
                              'Use that resource instead of creating it again.')
         return entry, key, kwargs
@@ -878,7 +878,7 @@ PARTIAL_REVIEW = ('Not saved yet: this analysis provided {provided} conversation
                   'describe the others as reviewed. Then save again; this check runs once per report.')
 
 
-IDENTIFIERS = ('id', 'name', 'title', 'status', 'kb_id', 'assistant_id', 'batch_id', 'import_id', 'count', 'total')
+IDENTIFIERS = ('id', 'name', 'title', 'status', 'kb_id', 'library_id', 'assistant_id', 'batch_id', 'import_id', 'count', 'total')
 
 
 def call_count(key, kwargs):

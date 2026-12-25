@@ -48,9 +48,9 @@ def test_document_commands_use_owned_session_and_exact_review_handle():
     commands = [
         (['page', 'list', '10'], 'moodle page list 10'),
         (['book', 'list', '10'], 'moodle book list 10'),
-        (['import', 'page', 'md_opaque', '--single-file'], 'moodle import page md_opaque --single-file'),
-        (['import', 'book', 'md_opaque', '--to', 'kb', '12'], 'moodle import book md_opaque --to kb 12'),
-        (['import', 'file', 'mf_opaque', '--to', 'kb', '12'], 'moodle import file mf_opaque --to kb 12'),
+        (['import', 'page', 'md_opaque', '--library', 'lib'], 'moodle import page md_opaque --library lib'),
+        (['import', 'book', 'md_opaque', '--library', 'lib'], 'moodle import book md_opaque --library lib'),
+        (['import', 'file', 'mf_opaque', '--library', 'lib'], 'moodle import file mf_opaque --library lib'),
         (['import', 'check', 'receipt', '--verify-content'], 'moodle import check receipt --verify-content'),
         (['import', 'refresh', 'receipt', '--confirm', 'review'], 'moodle import refresh receipt'),
     ]
@@ -77,18 +77,19 @@ def test_document_session_is_required_and_start_is_authenticated():
 def test_folder_and_nested_file_options_reach_shared_backend_unchanged():
     examples = [
         (['folder', 'list', '10'], ['folder', 'list', '10']),
-        (['folder', 'reconcile', 'batch'], ['folder', 'reconcile', 'batch']),
         (['import', 'status', 'receipt'], ['import', 'status', 'receipt']),
-        (['import', 'reconcile', 'receipt', '--job-id', '45'], ['import', 'reconcile', 'receipt', '--job-id', '45']),
+        (['import', 'finish', 'receipt'], ['import', 'finish', 'receipt']),
+        (['import', 'course', '10', '--module', '3', '--module', '4', '--library', 'lib', '--confirm', 'review'],
+         ['import', 'course', '10', '--module', '3', '--module', '4', '--library', 'lib']),
         (['course', 'contents', '10'], ['course', 'contents', '10']),
         (['file', 'list', '22', '--component', 'mod_folder', '--filepath', '/Unit 1/deep/', '--itemid', '0'],
          ['file', 'list', '22', '--component', 'mod_folder', '--filearea', 'content', '--filepath', '/Unit 1/deep/', '--itemid', '0']),
         (['folder', 'inspect', 'ref', '--path', '/Unit 1/', '--exclude', '/Unit 1/old/'],
          ['folder', 'inspect', 'ref', '--path', '/Unit 1/', '--exclude', '/Unit 1/old/']),
-        (['import', 'folder', 'ref', '--to', 'kb', '12', '--exclude', '/a.md', '--exclude', '/b.md', '--confirm', 'review'],
-         ['import', 'folder', 'ref', '--path', '/', '--exclude', '/a.md', '--exclude', '/b.md', '--to', 'kb', '12']),
-        (['import', 'folder', 'ref', '--new-kb', 'Teacher readings', '--description', 'For teachers', '--confirm', 'review'],
-         ['import', 'folder', 'ref', '--path', '/', '--new-kb', 'Teacher readings', '--description', 'For teachers']),
+        (['import', 'folder', 'ref', '--library', 'lib', '--exclude', '/a.md', '--exclude', '/b.md', '--confirm', 'review'],
+         ['import', 'folder', 'ref', '--path', '/', '--exclude', '/a.md', '--exclude', '/b.md', '--library', 'lib']),
+        (['import', 'folder', 'ref', '--new-library', 'Teacher readings', '--description', 'For teachers', '--confirm', 'review'],
+         ['import', 'folder', 'ref', '--path', '/', '--new-library', 'Teacher readings', '--description', 'For teachers']),
         (['folder', 'status', 'batch'], ['folder', 'status', 'batch']),
         (['folder', 'finish', 'batch', '--confirm', 'batch'], ['folder', 'finish', 'batch'])]
     for args, expected in examples:
@@ -102,20 +103,13 @@ def test_folder_and_nested_file_options_reach_shared_backend_unchanged():
             assert body['confirm'] == (args[args.index('--confirm') + 1] if '--confirm' in args else None)
 
 
-def test_ingestion_options_forwarded_for_all_sources_and_refresh():
-    for kind in ('file', 'page', 'book', 'folder', 'refresh'):
-        args = ['import', kind, 'ref'] + ([] if kind == 'refresh' else ['--to', 'kb', '12'])
-        args += ['--chunk-size', '2000', '--chunk-overlap', '0', '--splitter-type', 'TokenTextSplitter']
-        with patch('lamb_cli.commands.moodle.get_client') as client:
-            client.return_value.__enter__.return_value.post.return_value = {}
-            result = runner.invoke(app, ['moodle', *args, '--session', 'owned', '--confirm', 'review'])
-            assert result.exit_code == 0, result.output
-            body = client.return_value.__enter__.return_value.post.call_args.kwargs['json']
-            tokens = shlex.split(body['command'])
-            assert tokens[tokens.index('--chunk-size') + 1] == '2000'
-            assert tokens[tokens.index('--chunk-overlap') + 1] == '0'
-            assert tokens[tokens.index('--splitter-type') + 1] == 'TokenTextSplitter'
-            assert body['confirm'] == 'review' and body['session'] == 'owned'
+def test_imports_need_one_destination_and_refresh_none():
+    with patch('lamb_cli.commands.moodle.get_client') as client:
+        for args in (['file', 'ref'], ['folder', 'ref'], ['course', '10', '--module', '3'],
+                     ['folder', 'ref', '--library', 'lib', '--new-library', 'X'], ['page', 'ref', '--to', 'kb', '12'],
+                     ['book', 'ref', '--single-file'], ['refresh', 'receipt', '--chunk-size', '2000']):
+            assert runner.invoke(app, ['moodle', 'import', *args, '--session', 'owned']).exit_code != 0
+        client.assert_not_called()
 
 
 def test_chart_recipe_uses_same_readonly_task_contract():

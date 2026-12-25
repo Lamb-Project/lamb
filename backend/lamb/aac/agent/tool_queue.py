@@ -25,14 +25,6 @@ async def queue_action(agent, tool_call, command, action_key, parsed_args, parse
         return {"success": False, "awaiting_user_confirmation": True,
                 "error": "An action is already awaiting confirmation"}
     review = None
-    if action_key == 'moodle.import.finish':
-        import shlex
-        lookup = 'moodle import status ' + shlex.quote(parsed_kwargs['import_id'])
-        current = await agent.shell.execute(lookup)
-        if not current.success or current.data.get('can_continue') is False or current.data.get('status') == 'completed':
-            # No remaining safe write means there is no approval to request.
-            agent._record_audit(command, action_key, current.success, current.elapsed_ms, current)
-            return dict(current.to_dict(), action_executed=False)
     if action_key == "moodle.assign.grade":
         import asyncio
         try:

@@ -23,5 +23,5 @@ def test_grade_and_import_artifacts_identify_the_actual_resource():
     command='moodle assign grade --assignment-id 2 --user-id 4 --grade 80 --feedback "Good" --rationale "Source evidence"'
     artifacts=command_artifacts(command,None)
     assert artifacts==[{'type':'moodle_assignment','id':2,'action':'grade','user_id':4}]
-    artifacts=command_artifacts('moodle import file mf_example --to kb 3',None)
-    assert artifacts==[{'type':'kb','id':3,'action':'import','source_file_id':'mf_example'}]
+    artifacts=command_artifacts('moodle import file mf_example --library 11111111-1111-4111-8111-111111111111',None)
+    assert artifacts==[{'type':'library','id':'11111111-1111-4111-8111-111111111111','action':'import','source_file_id':'mf_example'}]

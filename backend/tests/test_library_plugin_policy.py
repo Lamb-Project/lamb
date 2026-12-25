@@ -46,11 +46,11 @@ def library(monkeypatch, tmp_path):
     monkeypatch.setattr("lamb.completions.org_config_resolver.LambDatabaseManager", lambda: db)
     monkeypatch.setattr(settings, "ENABLED", True)
 
-    async def library_call(operation, *args):
+    async def library_call(operation, *args, **kwargs):
         if operation == "list_plugins":
             return {"plugins": [{"name": n, "description": n} for n in PLUGINS.values()]}
         # Provider keys stay out of the request. The job reads them when it starts.
-        assert "private-" not in repr(args)
+        assert "private-" not in repr((args, kwargs))
         return {"item_id": "new-item"}
 
     request = AsyncMock(side_effect=library_call)

@@ -101,10 +101,10 @@ class LibraryService:
     # --- Imports ---
 
     async def import_file(self, library_id: str, file: UploadFile, plugin_name: str, title: str,
-                          creator_user: Dict[str, Any]) -> Dict:
+                          creator_user: Dict[str, Any], source_url: str | None = None) -> Dict:
         self._require_plugin(creator_user, plugin_name)
         return await self._call("import_file", library_id, file.file, file.filename, file.content_type,
-                                plugin_name, title)
+                                plugin_name, title, source_url=source_url)
 
     async def import_url(self, library_id: str, url: str, plugin_name: str, title: str,
                          creator_user: Dict[str, Any], plugin_params: Dict | None = None) -> Dict:

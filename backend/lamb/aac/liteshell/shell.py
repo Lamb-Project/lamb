@@ -571,16 +571,13 @@ class LiteShell:
                 raise
             from lamb.moodle.imports import PreparedImport, ResumeImport
             from lamb.moodle.folders import PreparedFolder, deliver_folder
-            from lamb.moodle.reconciliation import Reconcile, reconcile
-            if isinstance(data, Reconcile):
-                data = await reconcile(data, self._get_http(), self.moodle)
             if isinstance(data, PreparedFolder):
-                data = await deliver_folder(data, self._get_http(), self.moodle, self.user_id,
+                data = await deliver_folder(data, self._get_http(), self.moodle,
                                             emit=getattr(bridge, 'emit', None))
             if isinstance(data, (PreparedImport, ResumeImport)):
                 from lamb.moodle.import_delivery import deliver
                 try:
-                    data = await deliver(data, self._get_http(), self.moodle, self.user_id)
+                    data = await deliver(data, self._get_http(), self.moodle)
                 except Exception:
                     if not isinstance(data,PreparedImport):
                         raise
@@ -610,10 +607,10 @@ class LiteShell:
                 binding.pop('course_ids', None)
                 binding['course_id'] = int(data['source']['course_id'])
                 binding['document_scope_version'] = 1
-            if key in {'moodle.folder.status','moodle.folder.reconcile','moodle.folder.finish','moodle.folder.retry','moodle.import.folder','moodle.import.course'}:
+            if key in {'moodle.folder.status','moodle.folder.finish','moodle.folder.retry','moodle.import.folder','moodle.import.course'}:
                 binding.pop('course_ids', None)
                 binding['course_id'] = int(data['source']['course_id'])
-            if key in {'moodle.import.status','moodle.import.reconcile','moodle.import.finish'} and data.get('course_id'):
+            if key in {'moodle.import.status','moodle.import.finish'} and data.get('course_id'):
                 binding.pop('course_ids',None)
                 binding['course_id'] = int(data['course_id'])
             if key == 'moodle.chart.read':

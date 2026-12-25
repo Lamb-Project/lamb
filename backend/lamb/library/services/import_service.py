@@ -52,7 +52,7 @@ def queue_import(
     Args:
         source_type: ``file``, ``url`` or ``youtube``.
         file_path: The uploaded file, for ``file``.
-        url: The address, for ``url`` and ``youtube``.
+        url: The address, for ``url`` and ``youtube``. For ``file``, the page it comes from.
 
     Returns:
         The item ID, its job ID and whether the document was already there.

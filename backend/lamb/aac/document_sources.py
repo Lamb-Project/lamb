@@ -213,12 +213,12 @@ def moodle_sources(auth, kind, identity, course, user, download, selected, *, ca
             if 'editor' in source:
                 result = Download(source['filename'], raw['text'].encode(), 'text/html')
             else:
-                result = download_file(record['base_url'], token, {**raw, 'url': raw['fileurl']}, single_file=False)
+                result = download_file(record['base_url'], token, {**raw, 'url': raw['fileurl']})
         else:
             from lamb.moodle.document_sources import resolve_source
             actual, html = resolve_source(client, record['base_url'], record['moodle_user_id'],
                                          {'course_id': course}, raw['kind'], saved=raw)
-            result, _, _ = materialize(actual, html, record['base_url'], token, single_file=False)
+            result, _, _ = materialize(actual, html, record['base_url'], token)
         if runtime.result_binding() != binding:
             raise PermissionError('Moodle connection changed; document withheld')
         client.checkpoint()

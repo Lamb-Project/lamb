@@ -1174,36 +1174,6 @@
         }
       ]
     },
-    "moodle.folder.reconcile": {
-      "params": [
-        {
-          "name": "batch_id",
-          "kind": "TyperArgument",
-          "opts": [
-            "batch_id"
-          ],
-          "secondary_opts": [],
-          "required": true,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "session",
-          "kind": "TyperOption",
-          "opts": [
-            "--session"
-          ],
-          "secondary_opts": [],
-          "required": true,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        }
-      ]
-    },
     "moodle.folder.status": {
       "params": [
         {
@@ -1525,23 +1495,10 @@
           "is_flag": false
         },
         {
-          "name": "kb_id",
-          "kind": "TyperArgument",
-          "opts": [
-            "kb_id"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "INT",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "to",
+          "name": "library",
           "kind": "TyperOption",
           "opts": [
-            "--to"
+            "--library"
           ],
           "secondary_opts": [],
           "required": false,
@@ -1551,10 +1508,10 @@
           "is_flag": false
         },
         {
-          "name": "new_kb",
+          "name": "new_library",
           "kind": "TyperOption",
           "opts": [
-            "--new-kb"
+            "--new-library"
           ],
           "secondary_opts": [],
           "required": false,
@@ -1603,36 +1560,66 @@
           "is_flag": false
         },
         {
-          "name": "chunk_size",
+          "name": "exclude",
           "kind": "TyperOption",
           "opts": [
-            "--chunk-size"
+            "--exclude"
           ],
           "secondary_opts": [],
           "required": false,
-          "default": "None",
-          "type": "<IntRange x>=1>",
+          "default": "[]",
+          "type": "STRING",
           "nargs": 1,
           "is_flag": false
         },
         {
-          "name": "chunk_overlap",
+          "name": "confirm",
           "kind": "TyperOption",
           "opts": [
-            "--chunk-overlap"
+            "--confirm"
           ],
           "secondary_opts": [],
           "required": false,
           "default": "None",
-          "type": "<IntRange x>=0>",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "moodle.import.course": {
+      "params": [
+        {
+          "name": "course_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "course_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "INT",
           "nargs": 1,
           "is_flag": false
         },
         {
-          "name": "splitter_type",
+          "name": "module",
           "kind": "TyperOption",
           "opts": [
-            "--splitter-type"
+            "--module"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "INT",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "library",
+          "kind": "TyperOption",
+          "opts": [
+            "--library"
           ],
           "secondary_opts": [],
           "required": false,
@@ -1642,14 +1629,40 @@
           "is_flag": false
         },
         {
-          "name": "exclude",
+          "name": "new_library",
           "kind": "TyperOption",
           "opts": [
-            "--exclude"
+            "--new-library"
           ],
           "secondary_opts": [],
           "required": false,
-          "default": "[]",
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "description",
+          "kind": "TyperOption",
+          "opts": [
+            "--description"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "session",
+          "kind": "TyperOption",
+          "opts": [
+            "--session"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
           "type": "STRING",
           "nargs": 1,
           "is_flag": false
@@ -1685,78 +1698,13 @@
           "is_flag": false
         },
         {
-          "name": "kb_id",
-          "kind": "TyperArgument",
-          "opts": [
-            "kb_id"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "INT",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "to",
+          "name": "library",
           "kind": "TyperOption",
           "opts": [
-            "--to"
+            "--library"
           ],
           "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "single_file",
-          "kind": "TyperOption",
-          "opts": [
-            "--single-file"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "False",
-          "type": "BOOL",
-          "nargs": 1,
-          "is_flag": true
-        },
-        {
-          "name": "chunk_size",
-          "kind": "TyperOption",
-          "opts": [
-            "--chunk-size"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "<IntRange x>=1>",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "chunk_overlap",
-          "kind": "TyperOption",
-          "opts": [
-            "--chunk-overlap"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "<IntRange x>=0>",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "splitter_type",
-          "kind": "TyperOption",
-          "opts": [
-            "--splitter-type"
-          ],
-          "secondary_opts": [],
-          "required": false,
+          "required": true,
           "default": "None",
           "type": "STRING",
           "nargs": 1,
@@ -1806,78 +1754,13 @@
           "is_flag": false
         },
         {
-          "name": "kb_id",
-          "kind": "TyperArgument",
-          "opts": [
-            "kb_id"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "INT",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "to",
+          "name": "library",
           "kind": "TyperOption",
           "opts": [
-            "--to"
+            "--library"
           ],
           "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "single_file",
-          "kind": "TyperOption",
-          "opts": [
-            "--single-file"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "False",
-          "type": "BOOL",
-          "nargs": 1,
-          "is_flag": true
-        },
-        {
-          "name": "chunk_size",
-          "kind": "TyperOption",
-          "opts": [
-            "--chunk-size"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "<IntRange x>=1>",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "chunk_overlap",
-          "kind": "TyperOption",
-          "opts": [
-            "--chunk-overlap"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "<IntRange x>=0>",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "splitter_type",
-          "kind": "TyperOption",
-          "opts": [
-            "--splitter-type"
-          ],
-          "secondary_opts": [],
-          "required": false,
+          "required": true,
           "default": "None",
           "type": "STRING",
           "nargs": 1,
@@ -1927,78 +1810,13 @@
           "is_flag": false
         },
         {
-          "name": "kb_id",
-          "kind": "TyperArgument",
-          "opts": [
-            "kb_id"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "INT",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "to",
+          "name": "library",
           "kind": "TyperOption",
           "opts": [
-            "--to"
+            "--library"
           ],
           "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "single_file",
-          "kind": "TyperOption",
-          "opts": [
-            "--single-file"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "False",
-          "type": "BOOL",
-          "nargs": 1,
-          "is_flag": true
-        },
-        {
-          "name": "chunk_size",
-          "kind": "TyperOption",
-          "opts": [
-            "--chunk-size"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "<IntRange x>=1>",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "chunk_overlap",
-          "kind": "TyperOption",
-          "opts": [
-            "--chunk-overlap"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "<IntRange x>=0>",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "splitter_type",
-          "kind": "TyperOption",
-          "opts": [
-            "--splitter-type"
-          ],
-          "secondary_opts": [],
-          "required": false,
+          "required": true,
           "default": "None",
           "type": "STRING",
           "nargs": 1,
@@ -2121,45 +1939,6 @@
           "is_flag": false
         },
         {
-          "name": "chunk_size",
-          "kind": "TyperOption",
-          "opts": [
-            "--chunk-size"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "<IntRange x>=1>",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "chunk_overlap",
-          "kind": "TyperOption",
-          "opts": [
-            "--chunk-overlap"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "<IntRange x>=0>",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "splitter_type",
-          "kind": "TyperOption",
-          "opts": [
-            "--splitter-type"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
           "name": "confirm",
           "kind": "TyperOption",
           "opts": [
@@ -2169,49 +1948,6 @@
           "required": false,
           "default": "None",
           "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        }
-      ]
-    },
-    "moodle.import.reconcile": {
-      "params": [
-        {
-          "name": "import_id",
-          "kind": "TyperArgument",
-          "opts": [
-            "import_id"
-          ],
-          "secondary_opts": [],
-          "required": true,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "session",
-          "kind": "TyperOption",
-          "opts": [
-            "--session"
-          ],
-          "secondary_opts": [],
-          "required": true,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "job_id",
-          "kind": "TyperOption",
-          "opts": [
-            "--job-id"
-          ],
-          "secondary_opts": [],
-          "required": false,
-          "default": "None",
-          "type": "<IntRange x>=1>",
           "nargs": 1,
           "is_flag": false
         }
@@ -2270,19 +2006,6 @@
           ],
           "secondary_opts": [],
           "required": true,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "confirm",
-          "kind": "TyperOption",
-          "opts": [
-            "--confirm"
-          ],
-          "secondary_opts": [],
-          "required": false,
           "default": "None",
           "type": "STRING",
           "nargs": 1,
@@ -9079,20 +8802,19 @@
     "moodle.folder.finish": "supported: shared Moodle folder/document contract; --session and --confirm are CLI transport fields",
     "moodle.folder.inspect": "supported: shared Moodle folder/document contract; --session and --confirm are CLI transport fields",
     "moodle.folder.list": "supported: shared Moodle folder/document contract; --session and --confirm are CLI transport fields",
-    "moodle.folder.reconcile": "supported. Verify the approved batch destination and recover its receipt. The CLI supplies the session.",
     "moodle.folder.retry": "supported: shared Moodle folder/document contract; --session and --confirm are CLI transport fields",
     "moodle.folder.status": "supported: shared Moodle folder/document contract; --session and --confirm are CLI transport fields",
     "moodle.folder.stop": "supported: shared Moodle folder/document contract; --session and --confirm are CLI transport fields",
     "moodle.forum.activity": "supported: shared deterministic Moodle task contract, current instructor access and bounded private evidence; routed through Moodle runtime",
-    "moodle.import.book": "supported: shared Moodle document contract and runtime; CLI --session and --confirm are transport fields; AAC provides conversation scope and application approval",
+    "moodle.import.book": "supported: shared Moodle document contract and runtime. Documents go to a Library. The CLI supplies the session and the approval.",
     "moodle.import.check": "supported: shared Moodle document contract and runtime; CLI --session and --confirm are transport fields; AAC provides conversation scope and application approval",
-    "moodle.import.file": "supported: shared Moodle document contract and runtime; CLI --session and --confirm are transport fields; AAC provides conversation scope and application approval",
-    "moodle.import.finish": "supported: shared Moodle document contract and runtime; CLI --session and --confirm are transport fields; AAC provides conversation scope and application approval",
-    "moodle.import.folder": "supported: shared Moodle folder/document contract; --session and --confirm are CLI transport fields",
+    "moodle.import.course": "supported: shared Moodle document contract and runtime. Documents go to a Library. The CLI supplies the session and the approval.",
+    "moodle.import.file": "supported: shared Moodle document contract and runtime. Documents go to a Library. The CLI supplies the session and the approval.",
+    "moodle.import.finish": "supported: shared Moodle document contract and runtime. Documents go to a Library. The CLI supplies the session and the approval.",
+    "moodle.import.folder": "supported: shared Moodle document contract and runtime. Documents go to a Library. The CLI supplies the session and the approval.",
     "moodle.import.list": "supported: shared Moodle document contract and runtime; CLI --session and --confirm are transport fields; AAC provides conversation scope and application approval",
-    "moodle.import.page": "supported: shared Moodle document contract and runtime; CLI --session and --confirm are transport fields; AAC provides conversation scope and application approval",
-    "moodle.import.reconcile": "supported. Verify the owned file or KB job, optionally by positive job ID. Upload and removal require separate approval.",
-    "moodle.import.refresh": "supported: shared Moodle document contract and runtime; CLI --session and --confirm are transport fields; AAC provides conversation scope and application approval",
+    "moodle.import.page": "supported: shared Moodle document contract and runtime. Documents go to a Library. The CLI supplies the session and the approval.",
+    "moodle.import.refresh": "supported: shared Moodle document contract and runtime. Documents go to a Library. The CLI supplies the session and the approval.",
     "moodle.import.status": "supported. Read the owned import status after confirming course access. The CLI supplies the session.",
     "moodle.news": "supported: shared deterministic Moodle task contract, current instructor access and bounded private evidence; routed through Moodle runtime",
     "moodle.page.list": "supported: shared Moodle document contract and runtime; CLI --session and --confirm are transport fields; AAC provides conversation scope and application approval",
@@ -9235,9 +8957,8 @@
     "moodle.read.summary": "moodle.read.summary",
     "moodle.read.ask": "moodle.read.ask",
     "moodle.read.verbatim": "moodle.read.verbatim",
-    "moodle.folder.reconcile": "moodle.folder.reconcile",
-    "moodle.import.reconcile": "moodle.import.reconcile",
-    "moodle.import.status": "moodle.import.status"
+    "moodle.import.status": "moodle.import.status",
+    "moodle.import.course": "moodle.import.course"
   },
   "cli_only_transport": {
     "moodle.documents.start": "AAC already supplies a conversation-owned document scope"

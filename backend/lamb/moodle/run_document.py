@@ -1,4 +1,4 @@
-"""Document inventory, delivery and reconciliation with a read-only Moodle client."""
+"""Document inventory and delivery with a read-only Moodle client."""
 
 
 def run_document(
@@ -24,10 +24,6 @@ def run_document(
                 from .batch_worker import request_stop
 
                 result = request_stop(runtime, ticket)
-            elif key == "folder.reconcile":
-                from .reconciliation import Reconcile
-
-                result = Reconcile(runtime.result_binding(), params["batch_id"])
             elif key == "folder.status" or (
                 key == "folder.finish" and not current_status["can_continue"]
             ):
@@ -99,31 +95,20 @@ def run_document(
         from .imports import check
 
         result = check(runtime, client, record, token, params)
-    elif key in {"import.finish", "import.reconcile", "import.status"}:
+    elif key in {"import.finish", "import.status"}:
         from .imports import (
             ResumeImport,
             load_receipt,
             public_receipt,
             store_for_runtime,
         )
-        from .reconciliation import Reconcile
-        from .workload import require_destination
 
         receipt = load_receipt(runtime, params["import_id"])
         MoodleScope(client, record["moodle_user_id"]).require_teacher(
             receipt["source"]["course_id"]
         )
         result = public_receipt(receipt)
-        if key == "import.reconcile" and result["outcome"] == "reconciliation_needed":
-            result = Reconcile(
-                runtime.result_binding(),
-                import_id=params["import_id"],
-                job_id=params.get("job_id"),
-            )
-        elif key == "import.finish" and result["can_continue"]:
-            if confirmed is not True:
-                raise PermissionError("Finishing a replacement requires approval")
-            require_destination(runtime, receipt["destination"])
+        if key == "import.finish" and result["can_continue"]:
             result = ResumeImport(receipt, store_for_runtime(runtime))
     else:
         from .imports import confirm
