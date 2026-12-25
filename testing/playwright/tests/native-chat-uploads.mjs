@@ -103,7 +103,7 @@ export async function checkStudentFiles(browser, base, launch) {
         assert.equal(await page.locator('article:not(.mine)').count(), 0);
         console.log('The correct file, failure feedback, early stop and UUID fallback passed.');
         // Lose the first conversation receipt and retry the same draft.
-        await page.getByRole('button', {name:'New chat', exact:true}).click();
+        await page.locator('button.new').click();
         await page.getByLabel('Assistant',{exact:true}).selectOption({label:'Algebra tutor'});
         const created = [];
         await page.route('**/chats', async route => {
