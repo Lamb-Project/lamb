@@ -40,6 +40,7 @@ import { importResponse } from '$lib/utils/libraryPluginError';
  * @property {number} [file_size]
  * @property {string} import_plugin
  * @property {string} status
+ * @property {string|null} [problem] Why the import failed
  * @property {number} [page_count]
  * @property {number} [image_count]
  * @property {string} [permalink_base]
@@ -137,6 +138,19 @@ export async function updateLibrary(libraryId, data) {
 }
 
 /**
+ * The knowledge bases that use a library, or one of its documents.
+ * @param {string} libraryId
+ * @param {string} [itemId]
+ * @returns {Promise<{ knowledge_bases: string[], others: number }>}
+ */
+export async function getUses(libraryId, itemId) {
+    const response = await axios.get(getApiUrl(`/libraries/${libraryId}/uses`), {
+        headers: authHeaders(), params: itemId ? { item_id: itemId } : {}
+    });
+    return response.data;
+}
+
+/**
  * @param {number} receipt Creator audit reference for a pending deletion.
  * @param {AbortSignal} signal
  * @returns {Promise<'pending' | 'retrying' | 'complete'>}
@@ -182,7 +196,7 @@ export async function toggleSharing(libraryId, isShared) {
  * @param {string} libraryId
  * @param {File} file
  * @param {{ pluginName?: string, title?: string }} [options]
- * @returns {Promise<{ item_id: string, job_id: string, status: string }>}
+ * @returns {Promise<{ item_id: string, job_id: string, status: string, title?: string, already_present?: boolean }>}
  */
 export async function uploadFile(libraryId, file, options = {}) {
     if (!browser) throw new Error('Browser only.');
@@ -268,7 +282,7 @@ export async function getItem(libraryId, itemId) {
  * Get the import status for an item.
  * @param {string} libraryId
  * @param {string} itemId
- * @returns {Promise<{ item_id: string, status: string, error_message?: string }>}
+ * @returns {Promise<{ item_id: string, status: string, problem?: string | null, error_message?: string }>}
  */
 export async function getItemStatus(libraryId, itemId) {
     if (!browser) throw new Error('Browser only.');

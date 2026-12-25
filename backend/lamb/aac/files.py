@@ -2,22 +2,20 @@
 import os
 from pathlib import Path
 import tempfile
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2] / 'static' / 'public'
 MAX_BYTES = 10 * 1024 * 1024
 
-def attachment_name(suffix, transfer_id=None):
-    """Use a fresh name, or a recoverable, owner-relative name for a reviewed Moodle transfer."""
-    identity = UUID(str(transfer_id)) if transfer_id else uuid4()
-    if identity.version != 4 or suffix not in {'.txt','.md','.json','.pdf'}:
+def attachment_name(suffix):
+    if suffix not in {'.txt','.md','.json','.pdf'}:
         raise ValueError('Invalid attachment name')
-    return 'aac_' + identity.hex + suffix
+    return 'aac_' + uuid4().hex + suffix
 
 
-def stage_attachment(folder, suffix, content, transfer_id=None):
+def stage_attachment(folder, suffix, content):
     from lamb.private_storage import sync_directory
-    path = folder / attachment_name(suffix,transfer_id)
+    path = folder / attachment_name(suffix)
     fd, temporary = tempfile.mkstemp(dir=folder,prefix='.stage-')
     try:
         with os.fdopen(fd,'wb') as output:

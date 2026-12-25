@@ -334,11 +334,11 @@ class CommandPreflight(unittest.IsolatedAsyncioTestCase):
 
     async def test_old_invalid_pending_recovers_in_same_session_without_execution(self):
         for streaming in (False, True):
-            a,p,s=agent([message(tools=[tool('lamb kb status 14')]),message('recovered')],
+            a,p,s=agent([message(tools=[tool('lamb kb get 14')]),message('recovered')],
                          pending_action={'command':'lamb kb files 14','action_key':'kb.files'})
             self.assertEqual(await turn(a,streaming,'Please check the KB again'),'recovered')
             self.assertIsNone(a.pending_action)
-            s.execute.assert_awaited_once_with('lamb kb status 14')
+            s.execute.assert_awaited_once_with('lamb kb get 14')
 
     async def test_invalid_write_does_not_queue_but_valid_write_still_does(self):
         a,p,s=agent([])

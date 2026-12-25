@@ -2,7 +2,7 @@
 import pytest
 
 from tests.test_aac_auto_work import agent, proposal
-from tests.test_aac_structured_plans import course_plan, moodle_agent, plan_tool, PROMPT, step_commands
+from tests.test_aac_structured_plans import course_plan, moodle_agent, plan_tool, PROMPT, step, step_commands
 
 
 @pytest.mark.asyncio
@@ -18,7 +18,7 @@ from tests.test_aac_structured_plans import course_plan, moodle_agent, plan_tool
 async def test_malformed_condition_is_correctable_before_any_review(changes, field):
     a, seen = moodle_agent()
     bad = course_plan()
-    bad["steps"][1].update(changes)
+    step(bad, "create_assistant").update(changes)
     answer = await a._execute_tool(plan_tool(bad))
     assert answer.get("executed") is False and not answer["success"]
     assert answer["attempt"] == 1
@@ -74,7 +74,7 @@ async def test_ambiguous_destinations_require_correction_before_approval(report,
 async def test_conflicting_spellings_do_not_hide_an_instruction():
     a, seen = moodle_agent()
     bad = course_plan()
-    bad["steps"][1]["options"]["system-prompt"] = "Discard the intended instruction"
+    bad["steps"][3]["options"]["system-prompt"] = "Discard the intended instruction"
     answer = await a._execute_tool(plan_tool(bad))
     assert answer.get("executed") is False and not seen.reviewed
     assert answer["problems"][0]["field"] == "options.system-prompt"
@@ -86,8 +86,8 @@ async def test_id_dependency_and_field_messages_are_precise_in_an_extension():
     a, seen = moodle_agent()
     bad = course_plan(extend=True)
     bad["steps"][0]["id"] = "Not an id"
-    bad["steps"][1]["after"] = []
-    bad["steps"][2]["when"] = "invalid"
+    step(bad, "create_assistant")["after"] = []
+    step(bad, "verify")["when"] = "invalid"
     answer = await a._execute_tool(plan_tool(bad))
     assert {(p["step"],p["field"]) for p in answer["problems"]} == {
         ("#1", "id"), ("create_assistant", "after"), ("verify", "when"),

@@ -37,7 +37,8 @@ def place():
     orgs, people = {}, {}
     for name in ("home", "other"):
         orgs[name] = db.create_organization(f"admin-keys-{name}-{tag}", name.title(), config={"features": {}})
-    for name, org, role in (("orgadmin", "home", "admin"), ("member", "home", "member"), ("stranger", "other", "admin")):
+    for name, org, role in (("orgadmin", "home", "admin"), ("member", "home", "member"),
+                            ("colleague", "home", "member"), ("stranger", "other", "admin")):
         email = f"{name}-{tag}@example.invalid"
         db.create_creator_user(user_email=email, user_name=name, password="a-password-0123456789", organization_id=orgs[org])
         user = db.get_creator_user_by_email(email)

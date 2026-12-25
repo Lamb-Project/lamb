@@ -1,22 +1,20 @@
 """Report only progress that can still be made on an already approved Moodle batch."""
 from collections import Counter
 
+from .destination import LEGACY, in_library
 from .imports import public_receipt, same_import_account, store_for_runtime
 
 ACTIONS = {
-    'failed': 'Review the refusal or failed KB job. Start a new review for this file only after correcting it.',
-    'outcome_unknown': 'Check the destination job against this import ID. Do not upload the file again.',
-    'prior_unverified': 'Inspect the prior KB job for this document before starting a new import.',
-    'unreadable': 'The local record is incomplete. Check the destination and preserve the record for support.',
+    'failed': 'Read the message. Use the retry command once the cause is solved, or import this file again.',
+    'interrupted': 'The reply was lost. Resume the batch: the Library keeps one copy of the same file.',
+    'unreadable': 'The local record is incomplete. Keep it for support and import this file again.',
     'source_changed': 'The source changed or is no longer available. Review just this file again.',
-    'conversion_failed': 'Local validation, conversion or splitting failed. Check this file and request a new review.',
-    'retryable': 'Source or storage is temporarily unavailable. Resume only after it becomes available.',
-    'processing': 'Check the KB job again after it completes.',
-    'replacement_ready': 'Verify the old file before finishing the replacement.',
+    'conversion_failed': 'Moodle content could not be prepared. Check this file and request a new review.',
+    'retryable': 'Moodle or storage is temporarily unavailable. Resume once it is available.',
+    'processing': 'The Library is still converting this file.',
     'not_started': 'Resume this approved file.',
 }
-PENDING = {'not_started', 'retryable', 'processing', 'replacement_ready'}
-RECONCILE = {'outcome_unknown', 'unreadable', 'prior_unverified'}
+PENDING = {'not_started', 'retryable', 'interrupted'}
 
 
 def load_batch(runtime, batch_id):
@@ -36,37 +34,30 @@ def _file(storage, ticket, identity, index):
                {k:v for k,v in expected.items() if k != 'path'}
             or child['source']['source_path'] != expected['path']):
         raise ValueError('Mismatched batch file')
-    if child.get('reused'):
-        saved = child['reused']
-        from .course_history import saved_match
-        if (child.get('import_id') or child.get('key') != 'import.course-item'
-                or ticket.get('key') != 'import.course'
-                or saved != saved_match(child, saved['import_id'], saved['file_registry_id'])):
-            raise ValueError('Mismatched duplicate')
-        return {'path':expected['path'], 'status':'completed', 'duplicate':True, 'import_id':saved['import_id'],
-                'result':{'duplicate':True, 'file_registry_id':saved['file_registry_id'], 'job_status':'completed',
-                          'status':'completed', 'message':'Already imported. The existing document was kept.'}}
+    if child.get('reused'):  # Recorded before 1.0, when a Knowledge Base already had this file.
+        return {'path': expected['path'], 'status': 'completed', 'duplicate': True, 'import_id': None, 'result': {}}
     import_id = child.get('import_id')
     receipt = storage.get('receipts', import_id) if import_id else None
     if receipt and (receipt.get('import_id') != import_id or not same_import_account(receipt['binding'], ticket['binding'])
                     or receipt.get('source',{}).get('course_id') != ticket['review']['source']['course_id']):
         raise ValueError('Mismatched batch receipt')
-    result = public_receipt(receipt)['result'] if receipt else None
-    state = receipt['status'] if receipt else ticket.get('blocked', {}).get(identity, 'not_started')
-    if receipt and receipt.get('needs_evidence'):
-        state = 'outcome_unknown'
-    if child.get('failed_result') and not receipt:
-        state = 'failed'
+    shown = public_receipt(receipt) if receipt else {}
+    result = shown.get('result') or {}
+    blocked = ticket.get('blocked', {}).get(identity, 'not_started')
+    state = shown.get('outcome') or blocked
+    if state in {'interrupted', 'failed'} and blocked in {'source_changed', 'conversion_failed'}:
+        state = blocked  # A second attempt found that this approval no longer holds.
+    state = 'processing' if state == 'running' else state
     if state not in ACTIONS and state != 'completed':
         state = 'unreadable'
-    row = {'path':expected['path'], 'status':state, 'import_id':import_id, 'result':result}
-    if state == 'failed' and receipt and receipt.get('refused_before_upload'):
-        row['can_retry'] = True
-    if state == 'outcome_unknown' and import_id:
-        row['reconcile_command'] = 'moodle import reconcile ' + import_id
+    row = {'path': expected['path'], 'status': state, 'import_id': import_id, 'result': receipt and result}
+    if result.get('already_present'):
+        row['duplicate'] = True
     if state in ACTIONS:
-        row['action'] = 'Use the batch retry command after correcting the refusal.' if row.get('can_retry') else ACTIONS[state]
-        row['reason'] = (result or {}).get('job_status') or state
+        row['action'] = ACTIONS[state]
+        row['reason'] = result.get('message') or state
+    if state == 'failed':
+        row['can_retry'] = True
     return row
 
 
@@ -78,51 +69,49 @@ def status(runtime, ticket):
         try:
             files.append(_file(storage, ticket, ticket['children'][index], index))
         except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError):
-            files.append({'path':expected.get('path') if isinstance(expected, dict) else None,
-                          'status':'unreadable', 'import_id':None, 'result':None, 'action':ACTIONS['unreadable']})
+            files.append({'path': expected.get('path') if isinstance(expected, dict) else None,
+                          'status': 'unreadable', 'import_id': None, 'result': None, 'action': ACTIONS['unreadable']})
     counts = dict(Counter(f['status'] for f in files))
-    creation = ticket.get('kb_creation')
-    if creation:
-        creation = {k:v for k,v in creation.items() if k != 'request_id'}
-    destination = review['destination']
-    if creation and creation.get('kb_id'):
-        destination = {'single_file':False, 'kb_id':creation['kb_id'], 'name':destination['new_kb']}
     states = set(counts)
-    if creation and creation['status'] != 'completed':
-        outcome = 'failed' if creation['status'] == 'failed' else 'reconciliation_needed'
-    elif states == {'completed'}:
+    creation = ticket.get('library_creation')
+    destination = review['destination']
+    legacy = not in_library(destination)
+    if creation and creation.get('library_id'):
+        destination = {'library_id': creation['library_id'], 'name': creation['name']}
+    if states == {'completed'}:
         outcome = 'completed'
-    elif states & {'processing', 'replacement_ready'}:
+    elif legacy or (creation and creation['status'] == 'failed'):
+        outcome = 'terminal_partial' if 'completed' in states else 'failed'
+    elif 'processing' in states:
         outcome = 'running'
     elif states & PENDING:
         outcome = 'retryable'
-    elif states & RECONCILE:
-        outcome = 'reconciliation_needed'
-    elif 'completed' in states:
-        outcome = 'terminal_partial'
     else:
-        outcome = 'failed'
-    can_continue = outcome in {'running','retryable'}
-    # Preserve the existing all-files completion flag for older agents.
-    result = {'batch_id':review['review_id'], 'status':'completed' if outcome == 'completed' else 'partial',
-              'outcome':outcome, 'can_continue':can_continue,
-              'source':review['source'], 'destination':destination,
-              **({'kb_creation':creation} if creation else {}),
-              'files':files, 'counts':counts, 'skipped':review['skipped'],
-              'next_command':'moodle folder finish ' + review['review_id'] if can_continue else None}
+        outcome = 'terminal_partial' if 'completed' in states else 'failed'
+    batch_id = review['review_id']
+    can_continue = outcome in {'running', 'retryable'}
+    result = {'batch_id': batch_id, 'status': 'completed' if outcome == 'completed' else 'partial',
+              'outcome': outcome, 'can_continue': can_continue,
+              'source': review['source'], 'destination': destination,
+              **({'library_id': destination['library_id']} if destination.get('library_id') else {}),
+              **({'library_creation': creation} if creation else {}),
+              'files': files, 'counts': counts, 'skipped': review['skipped'],
+              'next_command': 'moodle folder finish ' + batch_id if can_continue else None}
+    if legacy:
+        for row in files:
+            row.pop('can_retry', None)
+        return dict(result, note=LEGACY)
     from .batch_worker import stop_path
-    if can_continue and stop_path(storage, review['review_id']).exists():
+    if can_continue and stop_path(storage, batch_id).exists():
         result['stopped'] = True
-    if ticket.get('key') == 'import.course':
-        result['duplicate_count'] = sum(bool(row.get('duplicate')) for row in files)
+    result['duplicate_count'] = sum(bool(row.get('duplicate')) for row in files)
     if creation and creation['status'] != 'completed':
         for row in files:
-            row['action'] = creation.get('note', 'Inspect the destination before continuing.')
+            row['action'] = creation['note']
     if any(row.get('can_retry') for row in files):
-        result['retry_command'] = 'moodle folder retry ' + review['review_id']
-    if 'outcome_unknown' in states:
-        result['reconcile_command'] = 'moodle folder reconcile ' + review['review_id']
-    if outcome == 'reconciliation_needed' and (ticket.get('kb_creation') or {}).get('status') == 'outcome_unknown':
-        if ticket['kb_creation'].get('request_id'):
-            result['reconcile_command'] = 'moodle folder reconcile ' + review['review_id']
+        result['retry_command'] = 'moodle folder retry ' + batch_id
+    ready = [row['result']['item_id'] for row in files if row['status'] == 'completed']
+    if ready:
+        result['next_step'] = ('To let an assistant use these documents, add them to a Knowledge Base: '
+                               f"kb add KB_ID {destination['library_id']} {' '.join(ready)}")
     return result

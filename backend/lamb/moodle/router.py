@@ -299,13 +299,6 @@ async def document_command(body: DocumentCommandBody, request: Request,
                 review = None
                 if body.confirm and spec.key in IMPORT_KEYS:
                     review = storage.get('reviews', body.confirm)['review']
-                if spec.key == 'import.finish':
-                    identity = params['import_id']
-                    current = await asyncio.to_thread(runtime.execute, 'import.status', params)
-                    if not current['can_continue']: return current
-                    if body.confirm != identity:
-                        return {'awaiting_confirmation': True, 'id': identity,
-                                'next': 'Use --confirm with this returned ID to finish the previously approved operation.'}
                 result = await shell.execute(body.command, confirmed=body.confirm is not None, review=review)
                 if not result.success: raise ValueError(result.error)
                 return result.data

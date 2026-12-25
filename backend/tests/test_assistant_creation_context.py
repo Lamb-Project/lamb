@@ -10,7 +10,7 @@ class CreationContext(unittest.TestCase):
         self.assertIsNone(error)
         return body
     def test_default_rag_template_delivers_context_and_question(self):
-        for mode in ['simple_rag','single_file_rag','context_aware_rag','hierarchical_rag','rubric_rag']:
+        for mode in ['context_aware_rag','rubric_rag']:
             with self.subTest(mode=mode):
                 body=self.prepare(mode)
                 out=prompt_processor({'messages':[{'role':'user','content':'QUESTION_MARKER'}]},N(**body),{'context':'CONTEXT_MARKER'})

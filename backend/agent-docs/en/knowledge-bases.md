@@ -1,67 +1,58 @@
 <a id="overview"></a>
+# Libraries and Knowledge Bases
 
-For verified 0.7 UI steps and screenshots, read `lamb docs read ui-knowledge-bases`. Prefer that guide for button locations and user-operated actions.
-
+A **Library** keeps your documents. A **Knowledge Base** prepares documents of your Libraries so that an assistant can search them. For the steps on screen read `lamb docs read ui-knowledge-bases`.
 
 <a id="what-is-rag"></a>
 ## What is RAG?
 
-Retrieval-Augmented Generation (RAG) makes your assistant answer using your own documents instead of just its training data. When a student asks a question:
-1. The system searches your documents for relevant passages
-2. Those passages are inserted into the prompt as context
-3. The AI model generates an answer grounded in your content
+Retrieval-Augmented Generation (RAG) makes your assistant answer with your own documents. When a student asks a question:
+1. LAMB searches the Knowledge Base for the passages that fit the question
+2. It puts those passages in the prompt
+3. The model writes an answer from them
 
-Without RAG: the assistant answers from general training data (may be outdated or inaccurate for your course).
-With RAG: answers are grounded in your specific materials.
+Without RAG the assistant answers from what its model learned in training, which may be outdated or wrong for your course.
 
 <a id="creating-a-knowledge-base"></a>
 ## Creating a Knowledge Base
 
-Go to Sources of Knowledge > Knowledge Bases > Create Knowledge Base. Give it a descriptive name.
+Open **Sources of Knowledge > Knowledge Bases > Create Knowledge Base** and give it a name. Then add documents from a Library.
 
 <a id="adding-documents"></a>
 ## Adding Documents
 
-Click View on a KB. The detail page has three tabs:
+1. Import the documents into a Library: **Sources of Knowledge > Libraries**, open or create one, and use **Upload file** or **Import URL / YouTube**. LAMB converts each document to text. A scanned PDF without text, a damaged file or a file with a password fails with the reason.
+2. Open the Knowledge Base and choose **Add documents**. Pick the Library and the documents.
+3. LAMB divides each document into passages. A document is ready when its status says so. **Passages** shows what an assistant can find in it.
 
-### Files Tab
-The Files tab lists uploaded files and their processing status. Upload files from **Ingest Content**, using the file chooser and a suitable available plugin. Common source formats include:
-- PDF (textbooks, articles, handouts)
-- Markdown / plain text (lecture notes, study guides)
-- Word documents (course materials)
+The same document can be in several Knowledge Bases. Removing it from one leaves it in its Library. Deleting it from the Library removes it from every Knowledge Base, and LAMB shows which ones before you confirm.
 
-Each file is split into chunks and embedded as vectors for semantic search. Processing status shows as "completed" when ready.
+**Try a question** shows the passages that an assistant would receive. Use it before connecting the assistant.
 
-### Ingest Content Tab
-Import from external sources:
-- **Web pages** — paste a URL to scrape and ingest
-- **YouTube videos** — paste a URL to ingest the transcript
-
-### Query Tab
-Test retrieval by entering a search query. Shows the most relevant chunks with similarity scores. Use this to verify your documents are properly indexed before connecting to an assistant.
+A Knowledge Base marked **Old KB Server** comes from an earlier LAMB. It can be read, asked, shared and deleted. Nothing can be added to it. Its page has a button that copies it to a new one.
 
 <a id="connecting-a-kb-to-an-assistant"></a>
 ## Connecting a KB to an Assistant
 
 1. Edit your assistant
-2. Set RAG Processor to one of:
-   - **Simple Rag** — basic retrieval, good for most cases
-   - **Context Aware Rag** — more sophisticated context handling
-   - **Rubric Rag** — specialized for rubric-based evaluation
-3. Set **RAG Top K** (1-10, default 3) — how many document chunks to retrieve
-4. Check the Knowledge Bases to connect (checkboxes appear when RAG is selected)
-5. Ensure your Prompt Template includes `{context}` and `{user_input}` placeholders
+2. Set RAG Processor to **Context Aware Rag**
+3. Set **RAG Top K** (1-10, default 3), the number of passages for each question
+4. Check the Knowledge Bases to connect
+5. Keep `{context}` and `{user_input}` in the Prompt Template
 
-**Critical:** If your prompt template does not contain `{context}`, the retrieved content has nowhere to go and the assistant will ignore your documents.
+**Critical:** without `{context}` the passages have nowhere to go and the assistant ignores your documents.
+
+An assistant that uses a Knowledge Base of the old KB Server, a single file, or the Simple Rag or Hierarchical Rag processor keeps answering. Its settings cannot be saved with that material. In **Properties**, its owner can copy the material to a new Knowledge Base, try it and change the same assistant. Its links and chats stay, and it can go back.
 
 <a id="sharing-knowledge-bases"></a>
 ## Sharing Knowledge Bases
 
-Click the Share button to make a KB available to other educators in your organization. They can connect it to their assistants but cannot modify the content.
+**Share with organization** lets colleagues connect it to their assistants. They cannot change its content.
 
 <a id="common-issues"></a>
 ## Common Issues
 
-- **Empty context in bypass test** — KB not ingested, wrong collection ID, or prompt template missing `{context}`
-- **Garbage retrieval** — document chunk size too small; re-upload with better formatting
-- **"No results"** — KB has no files, or files are still processing (check status)
+- **Empty context in a bypass test**: no document is ready, another Knowledge Base is connected, or the prompt template lacks `{context}`
+- **The passage you expect is missing**: use **Try a question** and look at how far down it appears. Raise RAG Top K, or import a cleaner version of the document
+- **No passages found**: the Knowledge Base has no documents, or they are still being prepared
+- **A document failed**: its row gives the reason. After correcting it, use **Retry**

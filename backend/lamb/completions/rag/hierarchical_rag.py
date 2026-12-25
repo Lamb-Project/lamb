@@ -379,7 +379,7 @@ PROMPT_TEMPLATES = {
     "eu": "Ezagutza-baseko atalak\n{context}\n\nGaldera\n{user_input}",
 }
 
-AAC_DESCRIPTION = 'Retrieves hierarchical knowledge-base chunks using a model-generated query.'
+AAC_DESCRIPTION = 'Only for assistants of an earlier LAMB. Retrieves hierarchical knowledge-base chunks using a model-generated query.'
 
 
 def aac_organization_note(small_fast_model, provider_ready):

@@ -7,7 +7,7 @@ import asyncio
 import importlib
 import inspect
 from types import SimpleNamespace as N
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -29,9 +29,7 @@ def auth(small_fast_model=None, openai=None):
 
 
 def rag_items(organization_auth):
-    with patch('creator_interface.knowledges_router.kb_server_manager.get_ingestion_plugins',
-               AsyncMock(return_value={'plugins': []})):
-        result = asyncio.run(capability_map(organization_auth))
+    result = asyncio.run(capability_map(organization_auth))
     return {item['id']: item for item in result['rag_processors']}
 
 

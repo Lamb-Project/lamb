@@ -17,8 +17,10 @@
     import { focusAfterRefresh } from '$lib/components/modals/modalFocus.js';
     import ImportModal from '$lib/components/modals/ImportModal.svelte';
     import LibraryItemDetails from './LibraryItemDetails.svelte';
+    import { usedBy } from './usedBy.svelte.js';
 
     let { libraryId = '' } = $props();
+    const uses = usedBy();
     let expandedItem = $state('');
 
     // Library data
@@ -108,7 +110,7 @@
             // Session-expired errors are already redirecting elsewhere.
             if (err instanceof Error && err.message.startsWith('Session expired')) return;
             refreshFailed = true;
-            // Prefer the server's reason, e.g. 'Unable to connect to Library Manager' on a 503 (#350).
+            // Prefer the server's reason, e.g. when the Library is unavailable (503) (#350).
             const detail = /** @type {any} */ (err)?.response?.data?.detail;
             error = typeof detail === 'string' ? detail : err instanceof Error ? err.message : 'Failed to load library';
         } finally {
@@ -141,6 +143,7 @@
                     throw new Error('Unexpected status');
                 }
                 item.status = result.status;
+                item.problem = result.problem;
             } catch (e) {
                 if (!isMounted || load !== currentLoadId) return;
                 if (e instanceof Error && e.message.startsWith('Session expired')) return;
@@ -194,7 +197,7 @@
         successMessage = '';
         error = '';
         try {
-            await uploadFile(libraryId, selectedFile, {
+            const result = await uploadFile(libraryId, selectedFile, {
                 title: fileTitle.trim() || selectedFile.name,
                 pluginName: pluginForFile(selectedFile),
             });
@@ -202,7 +205,9 @@
             selectedFile = null;
             if (fileControl) fileControl.value = '';
             fileTitle = '';
-            showSuccess($_('libraries.uploadSuccess', { default: 'File uploaded. Processing...' }));
+            showSuccess(result?.already_present
+                ? $_('libraries.uploadPresent', { default: 'This file was already in the library as “{title}”.', values: { title: result.title || '' } })
+                : $_('libraries.uploadSuccess', { default: 'File uploaded. Processing...' }));
             await loadData();
         } catch (/** @type {unknown} */ err) {
             if (!isMounted) return;
@@ -224,6 +229,7 @@
     function requestDeleteItem(item, trigger) {
         deleteTrigger = trigger;
         deleteItemTarget = { id: item.id, title: item.title };
+        void uses.check(libraryId, item.id);
         showDeleteItemModal = true;
     }
 
@@ -306,6 +312,7 @@
     </div>
 {:else if library}
     <div class="space-y-6">
+        <span hidden data-aac-resource="library" data-aac-id={libraryId} data-aac-tab="files"></span>
         <!-- Success banner -->
         {#each cleanups as entry (entry)}
             <LibraryCleanup {...entry} dismiss={() => { cleanups = cleanups.filter(row => row !== entry); }} />
@@ -476,6 +483,9 @@
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium {statusBadge(item.status)}">
                                             {item.status}
                                         </span>
+                                        {#if item.status === 'failed' && item.problem}
+                                            <p class="mt-1 text-xs text-red-700">{$_('libraries.problem.' + item.problem, { default: $_('libraries.problem.other') })}</p>
+                                        {/if}
                                     </td>
                                     <td class="px-4 py-3 text-sm text-gray-500">{formatDate(item.created_at)}</td>
                                     {#if isOwner}
@@ -513,7 +523,7 @@
     bind:isOpen={showDeleteItemModal}
     bind:isLoading={isDeletingItem}
     title={$_('libraries.deleteItemModal.title', { default: 'Delete Item' })}
-    message={$_('libraries.deleteItemModal.message', { default: `Are you sure you want to delete "${deleteItemTarget.title}"?` })}
+    message={`${$_('libraries.deleteItemModal.message', { values: { title: deleteItemTarget.title } })} ${uses.text($_)}`}
     confirmText={$_('libraries.deleteItemModal.confirm', { default: 'Delete' })}
     variant="danger"
     onconfirm={handleDeleteItemConfirm}

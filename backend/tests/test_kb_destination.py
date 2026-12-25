@@ -106,20 +106,6 @@ def test_the_system_organization_uses_the_deployment_pair_that_start_up_stored()
     assert resolver_for({}, is_system=True).get_knowledge_base_config() == {}
 
 
-def test_the_kb_manager_never_reaches_a_foreign_address_with_the_deployment_token():
-    from creator_interface.kb_server_manager import KBServerManager
-    manager = KBServerManager.__new__(KBServerManager)
-    manager.global_kb_server_url = DEPLOYMENT_URL
-    manager.global_kb_server_token = DEPLOYMENT_TOKEN
-    moved = resolver_for({"kb_server": {"url": ELSEWHERE, "api_key": DEPLOYMENT_TOKEN}})
-    with patch("lamb.completions.org_config_resolver.OrganizationConfigResolver", return_value=moved):
-        try:
-            resolved = manager._get_kb_config_for_user({"email": "teacher@example.org"})
-        except Exception:
-            return          # refusing to work without a usable token is a correct outcome
-    assert not (resolved.get("url") == ELSEWHERE and resolved.get("token") == DEPLOYMENT_TOKEN)
-
-
 def embeddings_update(role, kb_url):
     """Call the route that changes a KB server's embeddings configuration, as an administrator of `role`."""
     from creator_interface import organization_router as router
@@ -159,3 +145,9 @@ def test_the_system_administrator_can_and_an_organization_keeps_control_of_its_o
     assert sent and sent[0][0] == f"{DEPLOYMENT_URL}/config/embeddings"
     _, sent = embeddings_update("admin", ELSEWHERE)
     assert sent and sent[0] == (f"{ELSEWHERE}/config/embeddings", {"Authorization": f"Bearer {OWN_TOKEN}"})
+
+
+@pytest.mark.parametrize("url,logged", [("", False), (None, False), (ELSEWHERE, True)])
+def test_an_installation_without_the_old_server_logs_no_error(url, logged, caplog):
+    assert kb_destination.withhold_deployment_copy(url, DEPLOYMENT_TOKEN, "physics") is None
+    assert ("KB token withheld" in caplog.text) is logged

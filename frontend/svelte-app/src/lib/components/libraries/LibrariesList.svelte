@@ -16,8 +16,10 @@
     import { focusAfterRefresh } from '$lib/components/modals/modalFocus.js';
     import FilterBar from '$lib/components/common/FilterBar.svelte';
     import Pagination from '$lib/components/common/Pagination.svelte';
+    import { usedBy } from './usedBy.svelte.js';
 
     const dispatch = createEventDispatcher();
+    const uses = usedBy();
 
     // Data
     let libraries = $state([]);
@@ -148,6 +150,7 @@
     function requestDelete(lib, trigger) {
         deleteTrigger = trigger;
         deleteTarget = { id: lib.id, name: lib.name };
+        void uses.check(lib.id);
         showDeleteModal = true;
     }
 
@@ -195,6 +198,7 @@
 </script>
 
 <div class="bg-white shadow rounded-lg overflow-hidden">
+    <span hidden data-aac-resource="libraries" data-aac-id="" data-aac-tab=""></span>
     <div class="px-4 py-4 sm:px-6 flex items-center justify-between border-b border-gray-200">
         <div class="flex gap-4">
             <button
@@ -358,7 +362,7 @@
     bind:isOpen={showDeleteModal}
     bind:isLoading={isDeleting}
     title={$_('libraries.deleteModal.title', { default: 'Delete Library' })}
-    message={$_('libraries.deleteModal.message', { default: `Are you sure you want to delete "${deleteTarget.name}"? All content will be permanently removed.` })}
+    message={`${$_('libraries.deleteModal.message', { values: { name: deleteTarget.name } })} ${uses.text($_)}`}
     confirmText={$_('libraries.deleteModal.confirm', { default: 'Delete' })}
     variant="danger"
     onconfirm={handleDeleteConfirm}

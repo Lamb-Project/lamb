@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, TYPE_CHECKING
 
+from lamb.aac.liteshell import libraries
 from lamb.logging_config import get_logger
 
 if TYPE_CHECKING:
@@ -167,7 +168,6 @@ async def assistant_debug(ctx: "CommandContext", args: list[str], kwargs: dict) 
                            "Does not evaluate answer quality or expose ranks/scores of omitted chunks."}
 
 
-
 @register("assistant.create")
 async def assistant_create(ctx: "CommandContext", args: list[str], kwargs: dict) -> Any:
     """Create an assistant. Use --model-role default or fast, or select a specific --connector and --llm."""
@@ -183,9 +183,6 @@ async def assistant_create(ctx: "CommandContext", args: list[str], kwargs: dict)
         if key in kwargs:
             metadata[key] = kwargs[key]
 
-    if "file_reference" in kwargs:
-        await ctx.http.get('/creator/aac/files/validate', params={'reference': kwargs['file_reference']})
-        metadata['file_path'] = kwargs['file_reference']
     _capabilities(metadata, kwargs)
     _prompt_filters(metadata, kwargs)
     body: dict[str, Any] = {"name": name}
@@ -264,9 +261,6 @@ async def assistant_update(ctx: "CommandContext", args: list[str], kwargs: dict)
                 "rubric_id", "rubric_format"):
         if key in kwargs:
             existing_meta[key] = kwargs[key]
-    if "file_reference" in kwargs:
-        await ctx.http.get('/creator/aac/files/validate', params={'reference': kwargs['file_reference']})
-        existing_meta['file_path'] = kwargs['file_reference']
     _capabilities(existing_meta, kwargs)
     _prompt_filters(existing_meta, kwargs)
     body["metadata"] = json.dumps(existing_meta)
@@ -846,14 +840,14 @@ def help_cmd(ctx: "CommandContext", args: list[str], kwargs: dict) -> dict[str, 
 
 @register("kb.create")
 async def kb_create(ctx, args, kwargs):
-    """Create a knowledge base: kb create NAME [--description TEXT]."""
+    """Create an empty knowledge base: kb create NAME [--description TEXT]. Fill it with kb add."""
     return _unwrap(await ctx.http.post('/creator/knowledgebases', json={
-        'name': args[0], 'description': kwargs.get('description', kwargs.get('d', '')), **_fields(kwargs, ('access_control',))}))
+        'name': args[0], 'description': kwargs.get('description', kwargs.get('d', ''))}))
 
 
 @register("kb.query")
 async def kb_query(ctx, args, kwargs):
-    """Query actual KB content: kb query KB_ID TEXT [--top-k N] [--threshold N] [--plugin NAME]."""
+    """Query actual KB content: kb query KB_ID TEXT [--top-k N]."""
     body = {'query_text': args[1]}
     params = {}
     top = kwargs.get('top_k', kwargs.get('k'))
@@ -861,14 +855,7 @@ async def kb_query(ctx, args, kwargs):
         top = int(top)
         if top < 1: raise ValueError('top-k must be positive')
         params['top_k'] = top
-    threshold = kwargs.get('threshold', kwargs.get('t'))
-    if threshold is not None:
-        import math
-        threshold = float(threshold)
-        if not math.isfinite(threshold): raise ValueError('threshold must be finite')
-        params['threshold'] = threshold
     if params: body['plugin_params'] = params
-    if kwargs.get('plugin', kwargs.get('p')): body['plugin_name'] = kwargs.get('plugin', kwargs.get('p'))
     result = _unwrap(await ctx.http.post(f'/creator/knowledgebases/kb/{args[0]}/query', json=body))
     evidence = {"type": "direct_kb_query", "query": body,
                 "limitations": "Separate KB probe, not proof of an assistant's injected context. "
@@ -972,18 +959,6 @@ async def rubric_update(ctx, args, kwargs):
     return await ctx.http.put(f'/creator/rubrics/{args[0]}', data=form)
 
 
-@register("kb.jobs")
-async def kb_jobs(ctx, args, kwargs):
-    """List ingestion jobs, terminal status and errors: kb jobs KB_ID."""
-    return await ctx.http.get(f'/creator/knowledgebases/kb/{args[0]}/ingestion-jobs')
-
-
-@register("kb.status")
-async def kb_status(ctx, args, kwargs):
-    """Inspect ingestion status and failures: kb status KB_ID."""
-    return await ctx.http.get(f'/creator/knowledgebases/kb/{args[0]}/ingestion-status')
-
-
 @register("frontend-manage.current")
 async def frontend_current(ctx, args, kwargs):
     """Read the connected browser's current workspace; unavailable without a frontend turn."""
@@ -994,15 +969,13 @@ async def frontend_current(ctx, args, kwargs):
 
 @register("frontend-manage.open")
 async def frontend_open(ctx, args, kwargs):
-    """Open assistants, assistant-create, assistant ID --tab properties|tests|chat|activity|edit, kb ID --tab files|ingest|query, or rubric UUID. Waits for the browser."""
-    from lamb.aac.frontend import destination
+    """Open assistants, assistant-create, libraries, assistant ID --tab properties|tests|chat|activity|edit, kb ID --tab files|query, library ID where the user uploads files, or rubric UUID. Waits for the browser."""
+    from lamb.aac.frontend import READS, destination
     target = destination(args, kwargs)
     if ctx.frontend is None:
         raise ValueError('No connected frontend for this turn. Guide the user; do not claim navigation.')
-    paths = {'assistant': '/creator/assistant/get_assistant/', 'kb': '/creator/knowledgebases/kb/', 'rubric': '/creator/rubrics/', 'learning-scenario': '/creator/aac/learning-scenarios/'}
-    paths['moodle-result'] = '/creator/moodle/results/'
-    if target['resource'] in paths:
-        await ctx.http.get(paths[target['resource']] + target['id'])  # normal caller resource permissions, before emitting an action
+    if target['resource'] in READS:
+        await ctx.http.get(READS[target['resource']] + target['id'])  # normal caller resource permissions, before emitting an action
     return await ctx.frontend({'operation': 'open', **target})
 
 
@@ -1062,24 +1035,6 @@ async def kb_list_shared(ctx, args, kwargs):
     return _unwrap(await ctx.http.get('/creator/knowledgebases/shared'))
 
 
-@register("kb.plugins")
-async def kb_plugins(ctx, args, kwargs):
-    """List ingestion plugins before selecting a non-file ingestion workflow."""
-    return _unwrap(await ctx.http.get('/creator/knowledgebases/ingestion-plugins'))
-
-
-@register("kb.query-plugins")
-async def kb_query_plugins(ctx, args, kwargs):
-    """List available query plugins."""
-    return _unwrap(await ctx.http.get('/creator/knowledgebases/query-plugins'))
-
-
-@register("job.get")
-async def job_get(ctx, args, kwargs):
-    """Read an ingestion job: job get KB_ID JOB_ID."""
-    return _unwrap(await ctx.http.get(f'/creator/knowledgebases/kb/{args[0]}/ingestion-jobs/{args[1]}'))
-
-
 @register("test.scenario-detail")
 @register("test.case-detail")
 async def test_scenario_detail(ctx, args, kwargs):
@@ -1118,22 +1073,10 @@ async def test_delete_scenario(ctx, args, kwargs):
     return _unwrap(await ctx.http.delete(f'/creator/assistant/{args[1]}/tests/scenarios/{args[0]}'))
 
 
-@register("job.retry")
-async def job_retry(ctx, args, kwargs):
-    """Retry an ingestion job: job retry KB_ID JOB_ID."""
-    return _unwrap(await ctx.http.post(f'/creator/knowledgebases/kb/{args[0]}/ingestion-jobs/{args[1]}/retry'))
-
-
-@register("job.cancel")
-async def job_cancel(ctx, args, kwargs):
-    """Cancel an ingestion job: job cancel KB_ID JOB_ID."""
-    return _unwrap(await ctx.http.post(f'/creator/knowledgebases/kb/{args[0]}/ingestion-jobs/{args[1]}/cancel'))
-
-
 @register("kb.update")
 async def kb_update(ctx, args, kwargs):
-    """Update selected KB fields: kb update ID --name TEXT --description TEXT --access-control private|public."""
-    body = _fields(kwargs, ('name', 'description', 'access_control'))
+    """Update selected KB fields: kb update ID --name TEXT --description TEXT."""
+    body = _fields(kwargs, ('name', 'description'))
     if not body: raise ValueError('Provide at least one field to update')
     return _unwrap(await ctx.http.patch(f'/creator/knowledgebases/kb/{args[0]}', json=body))
 
@@ -1206,29 +1149,6 @@ async def template_duplicate(ctx, args, kwargs):
 async def template_export(ctx, args, kwargs):
     """Return template JSON without writing a file: template export ID [ID ...]."""
     return _unwrap(await ctx.http.post('/creator/prompt-templates/export', json={'template_ids': [int(x) for x in args]}))
-
-
-@register("kb.ingest")
-async def kb_ingest(ctx, args, kwargs):
-    """Run non-file ingestion: kb ingest KB_ID --plugin NAME [--url URL] [--youtube URL] [--param key=value ...]."""
-    params = {}
-    if kwargs.get('url'): params['url'] = kwargs['url']
-    if kwargs.get('youtube'): params['video_url'] = kwargs['youtube']
-    for value in kwargs.get('param', []):
-        if '=' not in value: raise ValueError('Use --param key=value')
-        key, value = value.split('=', 1)
-        params[key] = value
-    body = {'plugin_name': kwargs.get('plugin', kwargs.get('p'))}
-    if not body['plugin_name']: raise ValueError('Provide --plugin NAME')
-    catalogue = _unwrap(await ctx.http.get('/creator/knowledgebases/ingestion-plugins'))
-    plugins = catalogue if isinstance(catalogue, list) else catalogue.get('plugins', [])
-    selected = next((plugin for plugin in plugins if plugin.get('name') == body['plugin_name']), None)
-    if not selected: raise ValueError('Ingestion plugin is not available; inspect lamb kb plugins')
-    if selected.get('kind') not in {'base-ingest', 'remote-ingest'}:
-        from lamb.aac.liteshell.shell import FILESYSTEM_MESSAGE
-        raise ValueError(FILESYSTEM_MESSAGE)
-    if params: body['parameters'] = params
-    return _unwrap(await ctx.http.post(f'/creator/knowledgebases/kb/{args[0]}/plugin-ingest-base', json=body))
 
 
 @register('learning-scenario.list')
@@ -1334,10 +1254,11 @@ def _workspace_url(ctx):
 
 @register('document.list')
 async def document_list(ctx, args, kwargs):
-    """List text sources: KIND [ID], kinds submission/moodle/kb/assistant/upload; Moodle needs --course, submissions also --user."""
+    """List text sources: KIND [ID], kinds submission/moodle/library/kb/assistant/upload; Moodle needs --course, submissions also --user."""
     body = {'kind': args[0], **{k: int(v) for k, v in kwargs.items() if k in {'course', 'user', 'offset'}}}
     if len(args) > 1:
-        body['id'] = int(args[1])
+        from lamb.aac.resource_names import resolve
+        body['id'] = await resolve(ctx.http, args[0], args[1]) if args[0] in ('kb', 'library') else int(args[1])
     return await ctx.http.post(_workspace_url(ctx) + '/documents/sources', json=body)
 
 
@@ -1448,3 +1369,15 @@ async def notepad_add(ctx, args, kwargs):
     """Append one page using --revision N --title TITLE --text TEXT."""
     from .notepads import execute
     return await execute(ctx, "notepad.add-page", args, kwargs)
+
+
+def _library_command(key):
+    async def handler(ctx, args, kwargs):
+        return await libraries.execute(ctx, key, args, kwargs)
+
+    handler.__doc__ = libraries.DESCRIPTIONS[key]
+    register(key)(handler)
+
+
+for _key in libraries.COMMANDS:
+    _library_command(_key)

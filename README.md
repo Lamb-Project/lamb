@@ -90,9 +90,8 @@ Migrating from the old (pre-`next`) Docker stack? See the **[official 0.6 → 0.
 
 LAMB runs these main services:
 1. **LAMB Knowledge Base Server** (port 9090) - Document processing and vector search
-2. **LAMB Backend Server** (port 9099) - Core API and business logic (also serves the built frontend)
-3. **Library Manager** (internal port 9091) - Document repository used by the native stack
-4. **Frontend dev server** (port 5173) - Vite with hot reload, enabled by the development Compose overlay
+2. **LAMB Backend Server** (port 9099) - Core API and business logic (also runs the Library and serves the built frontend)
+3. **Frontend dev server** (port 5173) - Vite with hot reload, enabled by the development Compose overlay
 
 ## 📖 Documentation
 
@@ -129,7 +128,6 @@ lamb/
 ├── frontend/                 # Svelte 5 frontend
 │   └── svelte-app/           # Main web application
 ├── lamb-kb-server-stable/    # Knowledge base server
-├── library-manager/          # Document repository service
 ├── lamb-cli/                 # Command-line client
 ├── frontend/module-chat/      # Student chat, activity setup and teacher monitoring
 ├── Documentation/            # Project documentation

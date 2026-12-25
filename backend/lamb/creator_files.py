@@ -4,8 +4,6 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
-import shutil
-from tempfile import NamedTemporaryFile
 from urllib.parse import unquote
 
 from fastapi import HTTPException
@@ -17,37 +15,6 @@ DOCUMENTS = {".txt", ".json", ".md"}
 IMAGES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
           ".webp": "image/webp", ".gif": "image/gif"}
 PREVIEW_BYTES = 128 * 1024
-
-
-def save_document(root, owner, filename, stream):
-    """Stage a replacement before acquiring the short lock shared with delete and bind."""
-    if (not filename or Path(filename).name != filename or "\\" in filename or filename.startswith(".")
-            or any(ord(char) < 32 for char in filename)):
-        raise HTTPException(400, "Upload name must be a filename without path components")
-    if Path(filename).suffix.lower() in reference_files.TYPES:
-        return reference_files.save(owner, filename, stream)
-    if Path(filename).suffix.lower() not in DOCUMENTS:
-        supported = sorted(DOCUMENTS | reference_files.TYPES)
-        raise HTTPException(400, f"Invalid file type. Allowed types: {', '.join(supported)}")
-    directory = root / str(owner)
-    path = directory / filename
-    if directory.is_symlink() or path.is_symlink():
-        raise HTTPException(400, "Invalid upload path")
-    directory.mkdir(parents=True, exist_ok=True)
-    pending = NamedTemporaryFile(dir=directory, prefix=".", suffix=".upload", delete=False)
-    staged = Path(pending.name)
-    try:
-        with pending:
-            shutil.copyfileobj(stream, pending)
-        db = LambDatabaseManager()
-        with closing(db.get_connection()) as c, c:
-            c.execute("BEGIN IMMEDIATE")
-            if directory.is_symlink() or path.is_symlink():
-                raise HTTPException(400, "Invalid upload path")
-            staged.replace(path)
-    finally:
-        staged.unlink(missing_ok=True)
-    return {"path": path.relative_to(root).as_posix(), "name": filename}
 
 
 def _generated(reference, owner):
@@ -126,7 +93,7 @@ def _usage(c, prefix, owner, references):
     return used
 
 
-def _indexed(owner, documents_only=False):
+def _indexed(owner):
     for reference in reference_files.sources(owner):
         try:
             path = owned_file(reference, owner)
@@ -139,13 +106,10 @@ def _indexed(owner, documents_only=False):
     directory = uploaded_files.ROOT / str(owner)
     if directory.is_symlink() or not directory.is_dir():
         return
-    folders = (directory,) if documents_only else (directory, directory / "img")
-    for folder in folders:
+    for folder in (directory, directory / "img"):
         if folder.is_symlink() or not folder.is_dir():
             continue
         for candidate in folder.iterdir():
-            if documents_only and candidate.suffix.lower() not in DOCUMENTS:
-                continue
             reference = candidate.relative_to(uploaded_files.ROOT).as_posix()
             try:
                 path = owned_file(reference, owner)
@@ -155,12 +119,6 @@ def _indexed(owner, documents_only=False):
             yield {"name": path.name, "path": reference, "size": info.st_size,
                    "modified": int(info.st_mtime), "version": version(info),
                    "kind": "image" if path.suffix.lower() in IMAGES else "document"}
-
-
-def documents(owner):
-    """The picker includes private references and excludes generated public images."""
-    return [{"name": item["name"], "path": item["path"]}
-            for item in _indexed(owner, documents_only=True)]
 
 
 def inventory(owner):

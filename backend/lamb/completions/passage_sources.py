@@ -13,7 +13,7 @@ _STORED_NAME = re.compile(r"^[0-9a-f]{32}(\.[A-Za-z0-9]{1,10})?$")
 MAX_NAME = 200
 
 
-def _clean(value) -> str:
+def one_line(value) -> str:
     """One line, no brackets: the name sits inside a marker the model reads."""
     text = re.sub(r"[\x00-\x1f\x7f\[\]]+", " ", str(value or ""))
     return re.sub(r"\s+", " ", text).strip()[:MAX_NAME]
@@ -25,12 +25,12 @@ def source_name(metadata) -> str:
     if not isinstance(metadata, dict):
         return ""
     if metadata.get("video_id"):
-        title = _clean(metadata.get("video_title"))
-        return title if title and title != "Unknown" else _clean(f"YouTube: {metadata['video_id']}")
+        title = one_line(metadata.get("video_title"))
+        return title if title and title != "Unknown" else one_line(f"YouTube: {metadata['video_id']}")
     if metadata.get("page_url"):
-        return _clean(metadata.get("title")) or _clean(metadata.get("page_url"))
+        return one_line(metadata.get("title")) or one_line(metadata.get("page_url"))
     for key in ("original_filename", "filename"):
-        name = _clean(metadata.get(key))
+        name = one_line(metadata.get(key))
         if name and name != "Unknown" and not _STORED_NAME.match(name):
             return name
     return ""

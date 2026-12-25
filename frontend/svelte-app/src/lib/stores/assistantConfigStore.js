@@ -83,7 +83,7 @@ function getFallbackCapabilities() {
 	const capabilities = {
 		prompt_processors: ['simple_augment'],
 		connectors: {},
-		rag_processors: ['no_rag', 'simple_rag', 'context_aware_rag', 'single_file_rag']
+		rag_processors: ['no_rag', 'context_aware_rag', 'rubric_rag']
 	};
 	return capabilities;
 }

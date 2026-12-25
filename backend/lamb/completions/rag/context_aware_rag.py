@@ -1,9 +1,11 @@
+import asyncio
 import json
 import requests
 from typing import Dict, Any, List
 from lamb.lamb_classes import Assistant
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.logging_config import get_logger
+from lamb.services.rag_collections import kbs_inside_lamb
 from lamb.completions.source_urls import kb_file_url
 from lamb.completions.passage_sources import passage, source_title
 
@@ -176,6 +178,20 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
                 except Exception:
                     logger.debug("Skipped a non-serializable assistant attribute")
                     assistant_dict[key] = str(value)
+
+    # The Knowledge Bases inside LAMB. An assistant never mixes them with those of the old KB Server.
+    ours = await asyncio.to_thread(kbs_inside_lamb, getattr(assistant, 'RAG_collections', None))
+    if ours:
+        from lamb.knowledge.completion import retrieve
+        asked = [msg for msg in messages if msg.get("role") == "user"]
+        # The first question has no conversation to complete it. Search with it as written.
+        question = await _generate_optimal_query(messages, assistant) if len(asked) > 1 else (
+            asked[0].get("content") or "" if asked else "")
+        if isinstance(question, list):
+            question = " ".join(part.get("text", "") for part in question if part.get("type") == "text")
+        found = await retrieve(ours, question, int(getattr(assistant, 'RAG_Top_k', None) or 3),
+                               getattr(assistant, 'organization_id', None))
+        return {**found, "assistant_data": assistant_dict}
 
     # Generate optimal query from full conversation context
     logger.info("Analyzing conversation context for optimal query generation...")
@@ -393,7 +409,7 @@ PROMPT_TEMPLATES = {
     "eu": "Elkarrizketa honetarako pasarte esanguratsuak\n{context}\n\nGaldera\n{user_input}",
 }
 
-AAC_DESCRIPTION = 'Uses conversation context and a model to reformulate the retrieval query.'
+AAC_DESCRIPTION = 'Queries the selected knowledge bases. A model rewrites follow-up questions using the conversation.'
 
 
 def aac_organization_note(small_fast_model, provider_ready):

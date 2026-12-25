@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const fs = require("fs");
 const path = require("path");
 const {
   submitKnowledgeBaseCreation,
@@ -7,97 +8,68 @@ const {
 require("dotenv").config({ path: path.join(__dirname, ".env"), quiet: true });
 
 // KB flow is serial because later steps depend on the KB created here.
-test.describe.serial("Creator flow (KB + ingest + query)", () => {
+// The organization needs a provider with an embedding model.
+test.describe.serial("Creator flow (library + KB + question)", () => {
   const kbName = `pw_kb_${Date.now()}`;
+  const libraryName = `pw_library_${Date.now()}`;
+
+  async function openKb(page) {
+    await page.goto("knowledgebases");
+    await page.getByRole("button", { name: kbName }).click();
+    await expect(page.getByRole("heading", { name: kbName })).toBeVisible();
+  }
+
+  test("Import a file into a library", async ({ page }) => {
+    await page.goto("/");
+    const token = await page.evaluate(() => localStorage.getItem("userToken"));
+    const headers = { Authorization: `Bearer ${token}` };
+    const made = await page.request.post("/creator/libraries", {
+      headers,
+      data: { name: libraryName },
+    });
+    expect(made.ok()).toBeTruthy();
+    const { id } = await made.json();
+    const sent = await page.request.post(`/creator/libraries/${id}/upload`, {
+      headers,
+      multipart: {
+        plugin_name: "simple_import",
+        file: fs.createReadStream(
+          path.join(__dirname, "..", "fixtures", "ikasiker_fixture.txt"),
+        ),
+      },
+    });
+    expect(sent.ok()).toBeTruthy();
+  });
 
   test("Create knowledge base", async ({ page }) => {
     await page.goto("knowledgebases");
-    await page.waitForLoadState("networkidle");
-
-    const createButton = page.getByRole("button", {
-      name: /create knowledge base/i,
-    });
-    await expect(createButton).toBeVisible({ timeout: 10_000 });
-    await createButton.click();
-
-    // Wait for the dialog to appear
+    await page.getByRole("button", { name: /create knowledge base/i }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible({ timeout: 5_000 });
-
-    await page.getByLabel(/name\s*\*/i).fill(kbName);
-    await page.getByLabel(/description/i).fill("Playwright CI knowledge base");
-
-    const submitButton = dialog.getByRole("button", {
-      name: /create knowledge base/i,
-    });
-    await expect(submitButton).toBeVisible({ timeout: 5_000 });
-    await submitKnowledgeBaseCreation(page, submitButton);
-
-    // Wait for dialog to close and KB to appear in list
-    await expect(dialog).not.toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText(kbName)).toBeVisible({ timeout: 30_000 });
-  });
-
-  test("Open KB detail", async ({ page }) => {
-    await page.goto("knowledgebases");
-
-    // Click the KB row/card by its unique name.
-    await page.getByText(kbName, { exact: false }).first().click();
-
-    // The page should show some detail UI; keep it generic.
-    await expect(
-      page.getByRole("button", { name: /ingest content/i }),
-    ).toBeVisible();
-  });
-
-  test("Ingest fixture file", async ({ page }) => {
-    await page.goto("knowledgebases");
-    await page.getByText(kbName, { exact: false }).first().click();
-
-    await page.getByRole("button", { name: /ingest content/i }).click();
-
-    const fixturePath = path.join(
-      __dirname,
-      "..",
-      "fixtures",
-      "ikasiker_fixture.txt",
+    await dialog.getByLabel(/name\s*\*/i).fill(kbName);
+    await dialog.getByLabel(/description/i).fill("Playwright CI knowledge base");
+    await submitKnowledgeBaseCreation(
+      page,
+      dialog.getByRole("button", { name: /create knowledge base/i }),
     );
-    await page.locator("#file-upload-input-inline").setInputFiles(fixturePath);
-
-    // The UI should show the selected filename.
-    await expect(page.getByText("ikasiker_fixture.txt")).toBeVisible({
-      timeout: 10_000,
-    });
-
-    // Plugin parameters have sensible defaults — just click Upload
-    await page.getByRole("button", { name: /upload file/i }).click();
-
-    // After clicking Upload, the UI shows a success banner.
-    await expect(
-      page.getByText(/file uploaded and ingestion started successfully/i),
-    ).toBeVisible({ timeout: 60_000 });
+    // It opens, to add its documents.
+    await expect(page.getByRole("heading", { name: kbName })).toBeVisible();
   });
 
-  test("Query KB (smoke)", async ({ page }) => {
-    await page.goto("knowledgebases");
-    await page.getByText(kbName, { exact: false }).first().click();
+  test("Add the document of the library", async ({ page }) => {
+    await openKb(page);
+    await page.getByLabel("Library", { exact: true }).selectOption({ label: libraryName });
+    await page.getByLabel("All of them").check();
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    const documents = page.getByRole("region", { name: "Documents" });
+    await expect(documents.getByText("Ready")).toBeVisible({ timeout: 60_000 });
+  });
 
-    await page.getByRole("button", { name: /^Query$/ }).click();
-    await page
-      .locator("#query-text")
-      .fill("¿Cuántas becas Ikasiker se convocan?");
-
-    // Prefer the explicit button if present.
-    const submit = page.getByRole("button", { name: /^Submit Query$/ });
-    if (await submit.count()) {
-      await submit.click();
-    } else {
-      await page.keyboard.press("Enter");
-    }
-
-    await expect(page.getByText(/Query Results:/i)).toBeVisible({
-      timeout: 60_000,
-    });
+  test("Try a question", async ({ page }) => {
+    await openKb(page);
+    await page.getByLabel("Question").fill("¿Cuántas becas Ikasiker se convocan?");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    const answer = page.getByRole("region", { name: "Try a question" });
+    await expect(answer.getByRole("listitem").first()).toBeVisible({ timeout: 60_000 });
   });
 
   test("Delete knowledge base", async ({ page }) => {

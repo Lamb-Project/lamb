@@ -28,7 +28,15 @@
     "rubrics.form.weight": "Peso (%)",
     "rubrics.form.performanceLevels": "Niveles de Desempeño",
     "rubrics.form.addCriterion": "Añadir Criterio",
-    "assistants.detail.analysisTab": "Análisis de actividad"
+    "assistants.detail.analysisTab": "Análisis de actividad",
+    "nav.sources": "Fuentes de Conocimiento",
+    "libraries.title": "Bibliotecas",
+    "libraries.createNew": "Nueva Biblioteca",
+    "libraries.uploadFile": "Subir archivo",
+    "libraries.importContent": "Importar URL / YouTube",
+    "knowledge.add": "Añadir documentos",
+    "knowledge.try": "Prueba una pregunta",
+    "knowledge.passages": "Fragmentos"
   },
   "terms": [
     {
@@ -45,6 +53,13 @@
             "s"
           ]
         }
+      ]
+    },
+    {
+      "english": "library",
+      "forms": [
+        "biblioteca",
+        "bibliotecas"
       ]
     },
     {

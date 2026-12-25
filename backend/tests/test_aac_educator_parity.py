@@ -26,7 +26,12 @@ class EducatorParity(unittest.IsolatedAsyncioTestCase):
                     headers = http.post.await_args.kwargs['headers']
                     assert uuid.UUID(headers['Idempotency-Key']).version == 4
                     kwargs = {**kwargs, 'headers': headers}
-                getattr(http,method).assert_awaited_once_with(path,**kwargs)
+                if command.startswith(('library get ', 'library item ')):
+                    # The second request asks which knowledge bases use it.
+                    assert http.get.await_args.args[0].endswith('/uses') and http.get.await_count == 2
+                    http.get.assert_any_await(path, **kwargs)
+                else:
+                    getattr(http,method).assert_awaited_once_with(path,**kwargs)
                 for code in [403,404,503]:
                     shell,http=self.shell();getattr(http,method).side_effect=ValueError(f'API error ({code}): denied')
                     result=await shell.execute('lamb '+command)
@@ -44,18 +49,6 @@ class EducatorParity(unittest.IsolatedAsyncioTestCase):
                 p.responses.append(message('Cancelled'));await a.chat('no')
                 s.execute.assert_not_awaited();self.assertIsNone(a.pending_action)
 
-    async def test_nonfile_ingestion_passes_actual_backend_parameters(self):
-        shell,http=self.shell();http.get.return_value={'plugins':[{'name':'url_ingest','kind':'remote-ingest'}]}
-        result=await shell.execute('lamb kb ingest 4 --plugin url_ingest --url https://example.com --param depth=2 --param mode=text')
-        self.assertTrue(result.success,result.error)
-        body=http.post.call_args.kwargs['json']
-        from creator_interface.knowledges_router import BasePluginIngestRequest
-        parsed=BasePluginIngestRequest(**body)
-        self.assertEqual(parsed.parameters,{'url':'https://example.com','depth':'2','mode':'text'})
-        http.get.return_value={'plugins':[{'name':'simple_ingest','kind':'file-ingest'}]};http.post.reset_mock()
-        result=await shell.execute('lamb kb ingest 4 --plugin simple_ingest')
-        self.assertFalse(result.success);self.assertIn('Hold your horses',result.error);http.post.assert_not_awaited()
-
     async def test_capabilities_and_multiturn_preserve_data(self):
         shell,http=self.shell();http.get.return_value={'name':'Original','metadata':json.dumps({'capabilities':{'vision':True,'custom':7},'llm':'saved'})}
         result=await shell.execute('lamb assistant update 30 --no-vision -s "New prompt"')
@@ -69,7 +62,7 @@ class EducatorParity(unittest.IsolatedAsyncioTestCase):
 
     def test_invalid_preflight(self):
         for command in ['kb share 4','kb share 4 --enable --disable','assistant update 30 --vision --no-vision',
-                        'kb ingest 4','kb ingest 4 -p url_ingest --param path=/etc/passwd',
+                        'kb ingest 4 -p url_ingest --url https://example.com','kb jobs 4','job retry 4 2',
                         'test run 30 --timeout nan','test run 30 --timeout -1','test add 30 Multi --messages "{}"']:
             with self.subTest(command=command),self.assertRaises(ValueError):prepare_command('lamb '+command)
 

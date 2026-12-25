@@ -11,26 +11,26 @@ from httpx import Response
 from tests.test_moodle_runtime import runtime
 from tests.test_moodle_store import stores
 from tests.test_moodle_scoped_reads import responses
-from lamb.aac.liteshell.shell import LiteShell, prepare_command
+from lamb.aac.liteshell.shell import prepare_command
 from lamb.moodle.documents import download_file, validate_archive
 from lamb.moodle.html_document import convert_html
 from lamb.moodle.imports import store_for_runtime
+from tests.moodle_library import LIBRARY, FakeLibrary, add_library, shell_for
 
 
 def test_import_destinations_and_confirmation_policy():
     from lamb.aac.authorization import ActionAuthorizer
     for kind in ('file', 'page', 'book'):
-        for suffix, expected in [('--single-file', None), ('--to kb 12', 12)]:
-            key, _, p, _ = prepare_command('moodle import ' + kind + ' ref ' + suffix)
-            assert p['kb_id'] == expected
-            assert ActionAuthorizer().check(key) == 'ask'
-        for suffix in ('', '--to kb', '--to kb 1 --single-file', '--single-file 12'):
+        key, _, p, _ = prepare_command(f'moodle import {kind} ref --library {LIBRARY}')
+        assert p['library'] == LIBRARY and ActionAuthorizer().check(key) == 'ask'
+        for suffix in ('', '--library', '--to kb 1', '--single-file', '12', '--new-library X'):
             with pytest.raises(ValueError): prepare_command('moodle import ' + kind + ' ref ' + suffix)
 
 
 @pytest.fixture
 def source(stores, tmp_path):
     rt = runtime(stores); rt.cache_root = tmp_path
+    add_library(rt.store.db)
     _, read = responses()
     state = {'content': b'Evidence', 'mtime': 1, 'present': True}
     def respond(request):
@@ -60,41 +60,41 @@ def review(rt, command):
     return rt.prepare_import(key.removeprefix('moodle.'), params)
 
 
-@respx.mock
-def test_import_review_scope_revalidation_upload_and_no_duplicate(source, monkeypatch, tmp_path):
-    rt, state, fetched = source
-    monkeypatch.setattr('lamb.moodle.import_delivery.private_root', lambda: tmp_path)
-    from fastapi import UploadFile
-    from lamb.aac.router import attach_file
-    from lamb.aac.files import attachment_name
-    monkeypatch.setattr('lamb.aac.files.ROOT',tmp_path/'uploads')
-    async def upload(endpoint,files,data):
-        assert endpoint=='/creator/aac/files' and files=={'file':('lesson.txt',b'Evidence','text/plain')}
-        return await attach_file(UploadFile(io.BytesIO(files['file'][1]),filename='lesson.txt'),
-                                 SimpleNamespace(user={'id':7}),data['moodle_transfer_id'])
-    http = SimpleNamespace(post=AsyncMock(side_effect=upload))
-    shell = LiteShell('', '', 'fixture', 1, user_id=7, moodle=rt); shell._http_client = http
+def listed_file(shell):
     async def run():
         await shell.execute('moodle course get 10')
-        listed = await shell.execute('moodle file list 201 --component mod_resource --filearea content')
-        assert listed.success, listed.error
-        command = f"moodle import file {listed.data[0]['file_id']} --single-file"
+        found = await shell.execute('moodle file list 201 --component mod_resource --filearea content')
+        assert found.success, found.error
+        return f"moodle import file {found.data[0]['file_id']} --library {LIBRARY}"
+    return asyncio.run(run())
+
+
+@respx.mock
+def test_import_review_scope_revalidation_upload_and_no_duplicate(source):
+    rt, state, fetched = source
+    http = FakeLibrary(rt.store.db)
+    shell = shell_for(rt, http)
+    command = listed_file(shell)
+    async def run():
         assert not (await shell.execute(command, confirmed=True)).success
         approval = review(rt, command)
-        assert approval['characters'] == 8 and approval['estimated_tokens'] > 0
+        assert approval['bytes'] == approval['source_bytes'] == 8
+        assert approval['destination'] == {'library_id': LIBRARY, 'name': 'Course readings'}
         rt.context['document_scope'] += '-other'
         assert not (await shell.execute(command, confirmed=True, review=approval)).success
         rt.context['document_scope'] = rt.context['document_scope'].removesuffix('-other')
         result = await shell.execute(command, confirmed=True, review=approval)
         assert result.success, result.error
-        http.post.assert_awaited_once()
-        transfer = http.post.await_args.kwargs['data']['moodle_transfer_id']
-        assert result.data['result']['path']=='7/'+attachment_name('.txt',transfer)
-        saved = store_for_runtime(rt).get('receipts',result.data['import_id'])
-        assert 'originals' not in saved and 'content' not in saved
+        assert http.uploads == [{'name': 'lesson.txt', 'bytes': b'Evidence', 'plugin_name': 'simple_import', 'title': 'lesson.txt',
+                                 'source_url': 'https://moodle.test/mod/resource/view.php?id=21'}]
+        item, = http.items.values()
+        assert result.data['outcome'] == 'completed' and result.data['result']['item_id'] == item
+        assert f'kb add KB_ID {LIBRARY} {item}' in result.data['next_step']
+        saved = store_for_runtime(rt).get('receipts', result.data['import_id'])
+        assert 'content' not in saved and saved['source']['module_id'] == 21
         repeated = await shell.execute(command, confirmed=True, review=approval)
         assert repeated.success and repeated.data['import_id'] == result.data['import_id']
-        assert http.post.await_count == 1
+        assert len(http.uploads) == 1
         state['content'] = b'Changed!'
         rejected = await shell.execute(command, confirmed=True, review=approval)
         assert not rejected.success and 'changed' in rejected.error
@@ -104,17 +104,78 @@ def test_import_review_scope_revalidation_upload_and_no_duplicate(source, monkey
 
 
 @respx.mock
+def test_a_refresh_adds_the_new_version_and_names_who_uses_the_earlier_one(source):
+    rt, state, _ = source
+    http = FakeLibrary(rt.store.db)
+    shell = shell_for(rt, http)
+    command = listed_file(shell)
+    first = asyncio.run(shell.execute(command, confirmed=True, review=review(rt, command)))
+    assert first.success, first.error
+    refresh = 'moodle import refresh ' + first.data['import_id']
+    same = asyncio.run(shell.execute(refresh, confirmed=True, review=review(rt, refresh)))
+    assert same.data['result']['already_present'] and 'earlier_document' not in same.data['result']
+    state['content'] = b'Second edition'
+    approval = review(rt, refresh)
+    from lamb.moodle.import_review import render_review
+    assert 'The earlier document stays' in render_review(approval, 'en')
+    second = asyncio.run(shell.execute(refresh, confirmed=True, review=approval))
+    assert second.success, second.error
+    earlier = second.data['result']['earlier_document']
+    assert earlier['item_id'] == first.data['result']['item_id'] != second.data['result']['item_id']
+    assert earlier['knowledge_bases'] == ['Forest course'] and earlier['others'] == 1
+    listed = asyncio.run(shell.execute('moodle import list'))
+    assert {row['import_id'] for row in listed.data} == {first.data['import_id'], same.data['import_id'], second.data['import_id']}
+
+
+@pytest.mark.parametrize('destination', [{'single_file': False, 'kb_id': 12}, {'single_file': True, 'kb_id': None}])
+@respx.mock
+def test_imports_made_before_the_library_stay_readable(source, destination):
+    rt, _, _ = source
+    http = FakeLibrary(rt.store.db)
+    shell = shell_for(rt, http)
+    command = listed_file(shell)
+    result = asyncio.run(shell.execute(command, confirmed=True, review=review(rt, command)))
+    storage = store_for_runtime(rt)
+    identity = result.data['import_id']
+    for state, outcome in (('completed', 'completed'), ('processing', 'failed'), ('outcome_unknown', 'failed')):
+        storage.put('receipts', identity, dict(storage.get('receipts', identity), status=state, destination=destination,
+                                               result={'file_registry_id': 4}))
+        for verb in ('status', 'finish'):
+            shown = asyncio.run(shell.execute(f'moodle import {verb} {identity}'))
+            assert shown.success, shown.error
+            assert shown.data['outcome'] == outcome and '--library' in shown.data['note'] and not shown.data['can_continue']
+        assert asyncio.run(shell.execute('moodle import list')).data[0]['import_id'] == identity
+        assert asyncio.run(shell.execute('moodle import check ' + identity)).success
+        with pytest.raises(ValueError, match='--library'):
+            review(rt, 'moodle import refresh ' + identity)
+
+
+@pytest.mark.parametrize('change', [{'owner': 8}, {'organization': 2}, {'status': 'provisional'}])
+@respx.mock
+def test_only_an_own_library_receives_documents(source, change):
+    rt, _, fetched = source
+    http = FakeLibrary(rt.store.db)
+    shell = shell_for(rt, http)
+    command = listed_file(shell)
+    approval = review(rt, command)
+    before = len(fetched.calls)
+    add_library(rt.store.db, **change)
+    with pytest.raises(PermissionError, match='Library you own'):
+        review(rt, command)
+    assert len(fetched.calls) == before
+    assert not asyncio.run(shell.execute(command, confirmed=True, review=approval)).success and not http.uploads
+
+
+@respx.mock
 def test_page_bodies_never_returned_and_large_review(source):
     rt, state, _ = source
     state['content'] = b'<h1>Untrusted</h1><p>INJECTION_DO_NOT_EXPOSE</p>'
     rows = rt.execute('page.list', {'course_id': 10})
     assert 'INJECTION_DO_NOT_EXPOSE' not in json.dumps(rows)
     assert 'INJECTION_DO_NOT_EXPOSE' not in json.dumps(rt.context)
-    command = f"moodle import page {rows[0]['source_ref']} --single-file"
+    command = f"moodle import page {rows[0]['source_ref']} --library {LIBRARY}"
     approval = review(rt, command)
     assert 'INJECTION_DO_NOT_EXPOSE' not in json.dumps(approval)
-    state['content'] = b'<p>' + b'large ' * 20000 + b'</p>'
-    assert 'Large reference' in review(rt, command)['size_warning']
     # The legacy activity listing is metadata-only too.
     rows = rt.execute('content.list', {'course_id': 10, 'module_type': 'page'})
     assert 'large large' not in json.dumps(rows)
@@ -124,7 +185,7 @@ def test_page_bodies_never_returned_and_large_review(source):
 def test_changed_source_and_foreign_session_fail_before_delivery(source):
     rt, state, _ = source
     rows = rt.execute('page.list', {'course_id': 10})
-    command = f"moodle import page {rows[0]['source_ref']} --to kb 12"
+    command = f"moodle import page {rows[0]['source_ref']} --library {LIBRARY}"
     approval = review(rt, command)
     state['content'] = b'changed with same timestamp'
     key, _, params, _ = prepare_command(command)
@@ -138,17 +199,17 @@ def test_changed_source_and_foreign_session_fail_before_delivery(source):
 @respx.mock
 def test_download_rejects_urls_redirects_oversize_and_unsupported_formats():
     item = {'filename': 'lesson.txt', 'url': 'https://other.test/pluginfile.php/1/file', 'filesize': 1}
-    with pytest.raises(PermissionError): download_file('https://moodle.test', 'secret-token', item, single_file=True)
+    with pytest.raises(PermissionError): download_file('https://moodle.test', 'secret-token', item, text_only=True)
     assert not respx.calls
     item['url'] = 'https://moodle.test/pluginfile.php/1/file'
     route = respx.post('https://moodle.test/webservice/pluginfile.php/1/file').mock(return_value=Response(302, headers={'location': 'https://other.test'}))
-    with pytest.raises(ValueError) as exc: download_file('https://moodle.test', 'secret-token', item, single_file=True)
+    with pytest.raises(ValueError) as exc: download_file('https://moodle.test', 'secret-token', item, text_only=True)
     assert 'secret-token' not in str(exc.value)
     for ext in ('zip', 'xml', 'wav', 'mp3'):
         item['filename'] = 'lesson.' + ext
-        with pytest.raises(ValueError): download_file('https://moodle.test', 'secret-token', item, single_file=False)
+        with pytest.raises(ValueError): download_file('https://moodle.test', 'secret-token', item)
     item.update(filename='lesson.txt', filesize=11 * 1024 * 1024)
-    with pytest.raises(ValueError): download_file('https://moodle.test', 'secret-token', item, single_file=True)
+    with pytest.raises(ValueError): download_file('https://moodle.test', 'secret-token', item, text_only=True)
     assert len(route.calls) == 1
 
 
@@ -180,40 +241,6 @@ def test_book_hidden_chapters_are_not_downloaded():
     assert [x['chapter_id'] for x in chapters] == [1, 4] and hidden == 2
 
 
-def test_replacement_waits_for_new_job_and_retries_do_not_upload(tmp_path):
-    from lamb.moodle.import_delivery import finish
-    from lamb.moodle.import_store import ImportStore
-    store = ImportStore(1, 7, tmp_path)
-    import uuid
-    key = str(uuid.uuid4())
-    receipt = {'import_id': key, 'status': 'processing', 'binding': {'generation': 1},
-               'destination': {'kb_id': 12}, 'result': {'file_registry_id': 44}, 'replaced_file_id': 43,
-               'review': {'source_hash': 'new'}, 'imported_at': '2026-03-05T00:00:00+00:00'}
-    previous_id = str(uuid.uuid4())
-    store.put('versions', previous_id, {'import_id':key, 'destination':{'kb_id':12},
-                                        'result':{'file_registry_id':43},'review': {'source_hash': 'old'}})
-    runtime = SimpleNamespace(result_binding=lambda: {'generation': 1})
-    new = {'id':44,'collection_id':12,'status':'failed','plugin_params':{'moodle_provenance':{
-        'import_id':key,'source_hash':'new','imported_at':receipt['imported_at']}}}
-    http = SimpleNamespace(get=AsyncMock(return_value=new), delete=AsyncMock(), post=AsyncMock())
-    async def run():
-        failed = await finish(receipt, store, http, runtime)
-        assert failed['status'] == 'failed'
-        http.delete.assert_not_awaited()
-        receipt['status'] = 'processing'
-        receipt['previous_version'] = previous_id
-        http.get.side_effect = lambda path: (dict(new,status='completed') if path.endswith('/44') else
-            {'id':43,'collection_id':12,'status':'completed',
-             'plugin_params':{'moodle_provenance':{'import_id':key,'source_hash':'old'}}})
-        done = await finish(receipt, store, http, runtime)
-        assert done['status'] == 'completed'
-        http.delete.assert_awaited_once_with('/creator/knowledgebases/kb/12/files/43')
-        await finish(receipt, store, http, runtime)
-        assert http.delete.await_count == 1
-        http.post.assert_not_awaited()
-    asyncio.run(run())
-
-
 @respx.mock
 def test_document_http_sessions_are_owner_scoped_and_confirm_handles_are_required(source, monkeypatch):
     from fastapi import FastAPI
@@ -235,7 +262,7 @@ def test_document_http_sessions_are_owner_scoped_and_confirm_handles_are_require
     listed = c.post('/moodle/documents/commands', json={'session': first, 'command': 'moodle page list 10'})
     assert listed.status_code == 200, listed.text
     ref = listed.json()[0]['source_ref']
-    command = f'moodle import page {ref} --single-file'
+    command = f'moodle import page {ref} --library {LIBRARY}'
     review_response = c.post('/moodle/documents/commands', json={'session': first, 'command': command})
     assert review_response.status_code == 200, review_response.text
     review_id = review_response.json()['review']['review_id']
@@ -254,7 +281,7 @@ def test_aac_approval_forwards_persisted_import_review():
     from lamb.aac.liteshell.shell import ShellResult
     a, _, shell = agent([message('Imported')])
     review = {'review_id': 'opaque', 'characters': 42}
-    command = 'moodle import page md_fixture --single-file'
+    command = f'moodle import page md_fixture --library {LIBRARY}'
     a.pending_action = {'action_key': 'moodle.import.page', 'command': command, 'moodle_review': review}
     shell.execute.return_value = ShellResult(True, data={'status': 'completed'})
     asyncio.run(a._resolve_pending_action('yes'))
@@ -262,28 +289,26 @@ def test_aac_approval_forwards_persisted_import_review():
 
 
 def test_import_review_is_localized_and_does_not_dump_internal_hashes():
-    from lamb.moodle.import_review import render_review
+    from lamb.moodle.import_review import LABELS, render_review
     review = {'source': {'title': 'Guide', 'source_url': 'https://moodle.test/mod/page/view.php?id=1', 'course_id': 1, 'module_id': 2},
-              'destination': {'single_file': True}, 'characters': 200000, 'estimated_tokens': 70000,
-              'reference_document_max_tokens': 24000, 'source_hash': 'INTERNAL_HASH', 'bytes': 200000}
+              'destination': {'library_id': LIBRARY, 'name': 'Bosque'}, 'source_hash': 'INTERNAL_HASH', 'bytes': 200000}
     text = render_review(review, 'es')
-    assert 'DOCUMENTO GRANDE' in text and '70000 tokens estimados' in text and 'Fuente: Guide' in text
+    assert 'Fuente: Guide' in text and 'Destino: Biblioteca Bosque' in text and 'Ninguna base de conocimiento' in text
     assert 'INTERNAL_HASH' not in text
+    assert len({frozenset(words) for words in LABELS.values()}) == 1 and set(LABELS) == {'en', 'es', 'ca', 'eu'}
 
 
-def test_single_file_citation_is_hash_bound_and_optional(tmp_path, monkeypatch):
-    from lamb.moodle.import_delivery import save_single_provenance
+def test_citation_of_an_older_single_file_is_hash_bound_and_optional(tmp_path, monkeypatch):
     from lamb.document_provenance import single_provenance
-    monkeypatch.setattr('lamb.document_provenance.private_root', lambda: tmp_path)
     from lamb.moodle.document_sources import digest
-    monkeypatch.setattr('lamb.moodle.import_delivery.private_root', lambda: tmp_path)
-    receipt = {'review': {'converted_hash': digest(b'Evidence')},
-               'source': {'title': 'Guide', 'source_url': 'https://moodle.test/mod/page/view.php?id=2'}}
-    save_single_provenance('7/owned.md', receipt)
+    monkeypatch.setattr('lamb.document_provenance.private_root', lambda: tmp_path)
+    path = tmp_path / 'import-citations' / (digest('7/owned.md') + '.json')
+    path.parent.mkdir()
+    path.write_text(json.dumps({'reference': '7/owned.md', 'converted_hash': digest(b'Evidence'),
+                                'source': {'title': 'Guide', 'source_url': 'https://moodle.test/mod/page/view.php?id=2'}}))
     assert single_provenance('7/owned.md', 'Evidence')['title'] == 'Guide'
     assert single_provenance('8/owned.md', 'Evidence') == {}
     assert single_provenance('7/owned.md', 'Changed') == {}
-    path = next((tmp_path/'import-citations').glob('*.json'))
     path.write_text('broken')
     assert single_provenance('7/owned.md', 'Evidence') == {}
 
@@ -292,7 +317,7 @@ def test_single_file_citation_is_hash_bound_and_optional(tmp_path, monkeypatch):
 def test_cheap_page_check_avoids_body_endpoint(source):
     rt, state, _ = source
     rows = rt.execute('page.list', {'course_id': 10})
-    command = f"moodle import page {rows[0]['source_ref']} --single-file"
+    command = f"moodle import page {rows[0]['source_ref']} --library {LIBRARY}"
     approval = review(rt, command)
     storage = store_for_runtime(rt)
     data = storage.get('reviews', approval['review_id'])

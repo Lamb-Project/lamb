@@ -5,10 +5,9 @@ const fs = require("fs");
 require("dotenv").config({ path: path.join(__dirname, "..", ".env"), quiet: true });
 
 /**
- * E2E tests for the Library Manager integration (Creator Interface API).
+ * E2E tests for Libraries (Creator Interface API).
  *
- * These tests exercise the /creator/libraries/ endpoints through LAMB,
- * which proxies to the Library Manager microservice. This suite checks the
+ * These tests exercise the /creator/libraries/ endpoints. This suite checks the
  * API contract. See library_ui.spec.js for the equivalent Creator workflow.
  */
 test.describe.serial("Library Manager integration", () => {

@@ -20,7 +20,7 @@ Shared users **cannot**: edit, delete, or publish the assistant.
 <a id="sharing-knowledge-bases"></a>
 ## Sharing Knowledge Bases
 
-Click the Share button on the KB list. Shared KBs are read-only — other educators can connect them to their assistants but cannot modify content.
+Use **Share with organization** in the list of Knowledge Bases. Shared KBs are read-only — other educators can connect them to their assistants but cannot modify content.
 
 <a id="sharing-prompt-templates"></a>
 ## Sharing Prompt Templates

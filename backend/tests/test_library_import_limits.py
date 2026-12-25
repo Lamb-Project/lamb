@@ -40,7 +40,6 @@ def school(monkeypatch, database):
         getattr(client, operation).return_value = {"accepted": True}
     client.get_plugins.return_value = {"plugins": []}
     monkeypatch.setattr(routes, "_client", client)
-    monkeypatch.setattr(routes, "_resolve_api_keys", lambda _: {})
     auth = SimpleNamespace(organization={"id": 8}, user={"email": "teacher@example.invalid", "id": 3},
                            is_system_admin=False, is_org_admin=True, require_library_access=Mock())
     app = FastAPI()
@@ -168,7 +167,7 @@ def test_concurrent_requests_cannot_overspend_the_last_slot(database, monkeypatc
     assert len(timestamps(database)) == 3
 
 
-def test_unavailable_limit_store_never_forwards_to_library_manager(school):
+def test_unavailable_limit_store_never_reaches_the_library(school):
     school.db.get_connection.side_effect = lambda: None
     response = submit(school, "import")
     assert response.status_code == 503

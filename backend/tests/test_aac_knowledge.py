@@ -143,7 +143,7 @@ class KnowledgeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(marker in prefix, layer in layers)
                 self.assertEqual('test-lti-tools' in allowed_skills(pack, layers), system_admin)
 
-    async def test_capabilities_equal_loaded_plugins_and_unavailable_kb_is_explicit(self):
+    async def test_capabilities_equal_loaded_plugins(self):
         from lamb.completions.main import load_plugins
         registry = processor_registry()
         for category, plugin_type in [('rag_processors', 'rag'), ('prompt_processors', 'pps'), ('connectors', 'connectors')]:
@@ -151,13 +151,10 @@ class KnowledgeTests(unittest.IsolatedAsyncioTestCase):
             for item in registry[category]:
                 self.assertTrue(item['description'].strip())
                 self.assertNotIn('\n', item['description'])
-        with patch('creator_interface.knowledges_router.kb_server_manager.get_ingestion_plugins', AsyncMock(return_value={'plugins': [{'name': 'registered-plugin', 'description': 'Module description'}]})):
-            result = await capability_map(self.auth(), [N(path='/mounted', app=N(routes=[N(path='/lti/launch')]))])
-        self.assertEqual(result['ingestion_plugins'], {'status': 'available', 'items': [{'id': 'registered-plugin', 'description': 'Module description'}]})
+        result = await capability_map(self.auth(), [N(path='/mounted', app=N(routes=[N(path='/lti/launch')]))])
+        self.assertNotIn('ingestion_plugins', result)
         self.assertTrue(result['lti']['available'])
-        with patch('creator_interface.knowledges_router.kb_server_manager.get_ingestion_plugins', AsyncMock(side_effect=OSError('offline'))):
-            result = await capability_map(self.auth())
-        self.assertEqual(result['ingestion_plugins'], {'status': 'unavailable', 'items': []})
+        result = await capability_map(self.auth())
         self.assertFalse(result['lti']['available'])
 
     async def test_direct_skill_load_enforces_role_and_selected_pack(self):

@@ -28,7 +28,15 @@
     "rubrics.form.weight": "Pes (%)",
     "rubrics.form.performanceLevels": "Nivells de Rendiment",
     "rubrics.form.addCriterion": "Afegir Criteri",
-    "assistants.detail.analysisTab": "Anàlisi de l’activitat"
+    "assistants.detail.analysisTab": "Anàlisi de l’activitat",
+    "nav.sources": "Fonts de Coneixement",
+    "libraries.title": "Biblioteques",
+    "libraries.createNew": "Nova Biblioteca",
+    "libraries.uploadFile": "Pujar fitxer",
+    "libraries.importContent": "Importar URL / YouTube",
+    "knowledge.add": "Afegir documents",
+    "knowledge.try": "Prova una pregunta",
+    "knowledge.passages": "Fragments"
   },
   "terms": [
     {
@@ -45,6 +53,13 @@
             "s"
           ]
         }
+      ]
+    },
+    {
+      "english": "library",
+      "forms": [
+        "biblioteca",
+        "biblioteques"
       ]
     },
     {

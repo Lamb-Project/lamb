@@ -133,11 +133,11 @@ def folder_selection(kind, source_ref, path, exclude):
     return tokens
 
 
-def ingestion_options(chunk_size, chunk_overlap, splitter_type):
-    tokens = []
-    for name, value in [('chunk-size', chunk_size), ('chunk-overlap', chunk_overlap), ('splitter-type', splitter_type)]:
-        if value is not None: tokens += ['--' + name, str(value)]
-    return tokens
+def destination_options(library, new_library=None, description=None):
+    if bool(library) == bool(new_library):
+        raise typer.BadParameter('Choose --library ID or --new-library NAME.')
+    if library: return ['--library', library]
+    return ['--new-library', new_library] + (['--description', description] if description is not None else [])
 
 
 @document_groups['folder'].command('inspect')
@@ -148,27 +148,26 @@ def inspect_folder(source_ref: str, session: str = typer.Option(..., '--session'
 
 
 @import_app.command('folder')
-def import_folder(source_ref: str, kb_id: Optional[int] = typer.Argument(None), to: Optional[str] = typer.Option(None, '--to'),
-                  new_kb: Optional[str] = typer.Option(None, '--new-kb'), description: Optional[str] = typer.Option(None, '--description'),
+def import_folder(source_ref: str, library: Optional[str] = typer.Option(None, '--library', help='ID of a Library you own.'),
+                  new_library: Optional[str] = typer.Option(None, '--new-library', help='Create a Library with this name.'),
+                  description: Optional[str] = typer.Option(None, '--description'),
                   session: str = typer.Option(..., '--session'), path: str = typer.Option('/', '--path'),
-                  chunk_size: Optional[int] = typer.Option(None, '--chunk-size', min=1),
-                  chunk_overlap: Optional[int] = typer.Option(None, '--chunk-overlap', min=0),
-                  splitter_type: Optional[str] = typer.Option(None, '--splitter-type'),
                   exclude: list[str] = typer.Option([], '--exclude'), confirm: Optional[str] = typer.Option(None, '--confirm')):
-    """Review and import a folder tree to one KB. Confirm the returned review ID once."""
-    destination = []
-    if to is not None: destination += ['--to', to]
-    if kb_id is not None: destination += [str(kb_id)]
-    if new_kb is not None: destination += ['--new-kb', new_kb]
-    if description is not None: destination += ['--description', description]
-    document_run(folder_selection(['import', 'folder'], source_ref, path, exclude) + destination
-                 + ingestion_options(chunk_size, chunk_overlap, splitter_type), session, confirm)
+    """Review and import a folder tree to one Library. Confirm the returned review ID once."""
+    document_run(folder_selection(['import', 'folder'], source_ref, path, exclude)
+                 + destination_options(library, new_library, description), session, confirm)
 
 
-@document_groups['folder'].command('reconcile')
-def folder_reconcile(batch_id: str, session: str = typer.Option(..., '--session')):
-    """Verify the destination of an interrupted batch without sending files."""
-    document_run(['folder', 'reconcile', batch_id], session)
+@import_app.command('course')
+def import_course(course_id: int, module: list[int] = typer.Option(..., '--module', help='Course module ID. Repeat for several.'),
+                  library: Optional[str] = typer.Option(None, '--library', help='ID of a Library you own.'),
+                  new_library: Optional[str] = typer.Option(None, '--new-library', help='Create a Library with this name.'),
+                  description: Optional[str] = typer.Option(None, '--description'),
+                  session: str = typer.Option(..., '--session'), confirm: Optional[str] = typer.Option(None, '--confirm')):
+    """Review and import documents chosen across a course to one Library."""
+    tokens = ['import', 'course', str(course_id)]
+    for value in module: tokens += ['--module', str(value)]
+    document_run(tokens + destination_options(library, new_library, description), session, confirm)
 
 
 @document_groups['folder'].command('status')
@@ -178,7 +177,7 @@ def folder_status(batch_id: str, session: str = typer.Option(..., '--session')):
 
 @document_groups['folder'].command('retry')
 def folder_retry(batch_id: str, session: str = typer.Option(..., '--session')):
-    """Retry approved files refused before ingestion."""
+    """Try again the approved files that failed."""
     document_run(['folder', 'retry', batch_id], session)
 
 
@@ -195,19 +194,10 @@ def folder_finish(batch_id: str, session: str = typer.Option(..., '--session'), 
 
 for _kind in ('file', 'page', 'book'):
     def make_import(kind):
-        def import_source(source_ref: str, kb_id: Optional[int] = typer.Argument(None),
-                          to: Optional[str] = typer.Option(None, '--to'),
-                          single_file: bool = typer.Option(False, '--single-file'),
-                          chunk_size: Optional[int] = typer.Option(None, '--chunk-size', min=1),
-                          chunk_overlap: Optional[int] = typer.Option(None, '--chunk-overlap', min=0),
-                          splitter_type: Optional[str] = typer.Option(None, '--splitter-type'),
+        def import_source(source_ref: str, library: str = typer.Option(..., '--library', help='ID of a Library you own.'),
                           session: str = typer.Option(..., '--session'),
                           confirm: Optional[str] = typer.Option(None, '--confirm', help='Review ID returned by the server.')):
-            tokens = ['import', kind, source_ref]
-            if to: tokens += ['--to', to]
-            if kb_id is not None: tokens += [str(kb_id)]
-            if single_file: tokens += ['--single-file']
-            document_run(tokens + ingestion_options(chunk_size, chunk_overlap, splitter_type), session, confirm)
+            document_run(['import', kind, source_ref, '--library', library], session, confirm)
         return import_source
     import_app.command(_kind)(make_import(_kind))
 
@@ -227,18 +217,9 @@ def import_check(import_id: str, session: str = typer.Option(..., '--session'),
 
 @import_app.command('refresh')
 def import_refresh(import_id: str, session: str = typer.Option(..., '--session'),
-                   chunk_size: Optional[int] = typer.Option(None, '--chunk-size', min=1),
-                   chunk_overlap: Optional[int] = typer.Option(None, '--chunk-overlap', min=0),
-                   splitter_type: Optional[str] = typer.Option(None, '--splitter-type'),
                    confirm: Optional[str] = typer.Option(None, '--confirm')):
-    document_run(['import', 'refresh', import_id] + ingestion_options(chunk_size, chunk_overlap, splitter_type), session, confirm)
-
-
-@import_app.command('reconcile')
-def import_reconcile(import_id: str, session: str = typer.Option(..., '--session'),
-                     job_id: Optional[int] = typer.Option(None, '--job-id', min=1)):
-    """Find a previously approved job without repeating an upload or replacement."""
-    document_run(['import','reconcile',import_id]+(['--job-id',str(job_id)] if job_id else []),session)
+    """Import the current version of a document. The earlier one stays in the Library."""
+    document_run(['import', 'refresh', import_id], session, confirm)
 
 
 @import_app.command('status')
@@ -248,9 +229,9 @@ def import_status(import_id: str, session: str = typer.Option(..., '--session'))
 
 
 @import_app.command('finish')
-def import_finish(import_id: str, session: str = typer.Option(..., '--session'),
-                  confirm: Optional[str] = typer.Option(None, '--confirm')):
-    document_run(['import', 'finish', import_id], session, confirm)
+def import_finish(import_id: str, session: str = typer.Option(..., '--session')):
+    """Check whether the Library has converted an approved document."""
+    document_run(['import', 'finish', import_id], session)
 
 
 @file_app.command('read')

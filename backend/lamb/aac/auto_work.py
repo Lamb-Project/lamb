@@ -84,6 +84,9 @@ def substitute(command, steps, *, preview=False, recovering=None):
         if source.get('status') != 'completed' and not (source.get('partial') and name == recovering):
             raise ValueError(f'Referenced step {name} has not completed')
         value = source.get('result')
+        if path == '.id' and isinstance(value, dict) and 'id' not in value:
+            # A new Knowledge Base or assistant comes back as kb_id or assistant_id. The model may ask for its id.
+            path = next((f'.{field}' for field in ('kb_id', 'assistant_id') if field in value), path)
         for field in path[1:].split('.'):
             try:
                 value = value[int(field)] if isinstance(value, list) else value[field]
@@ -162,8 +165,11 @@ class AutoWork:
             if key == 'test.evaluate' and len(args) > 1 and args[1] in {'good', 'bad', 'mixed'}:
                 # RUN VERDICT ASSISTANT, or RUN VERDICT --assistant ID: the verdict is never a name.
                 index = 2 if len(args) > 2 else None
-        elif key.startswith('kb.') and args and key not in {'kb.create'}:
-            kind, index = 'kb', 0
+        elif key.startswith(('kb.', 'library.')) and args and key not in {'kb.create', 'library.create'}:
+            kind, index = key.split('.')[0], 0
+            if key == 'kb.add' and not REF.fullmatch(str(args[1])):
+                args[1] = await resolve(self.agent.shell._get_http(), 'library', args[1])
+                command = render(key, args, kwargs)
         if index is not None and not str(args[index]).isdigit() and not REF.fullmatch(str(args[index])):
             args[index] = await resolve(self.agent.shell._get_http(), kind, args[index])
             command = render(key, args, kwargs)
@@ -207,7 +213,7 @@ class AutoWork:
                 continue
             result = entry.get('result') if isinstance(entry.get('result'), dict) else {}
             rows.append({'step_id': entry.get('step_id'), 'operation': prepare_command(entry['command'])[0], 'status': entry['status'],
-                         'result': {k: result[k] for k in ('id', 'kb_id', 'assistant_id', 'batch_id', 'import_id', 'name') if k in result}})
+                         'result': {k: result[k] for k in ('id', 'kb_id', 'library_id', 'assistant_id', 'batch_id', 'import_id', 'name') if k in result}})
         return rows
 
     async def _prepare(self, payload, *, extend=False):
@@ -357,7 +363,7 @@ class AutoWork:
         done = self.repeated_creation(key, command)
         if done:
             result = done.get('result') if isinstance(done.get('result'), dict) else {}
-            known = {k: result[k] for k in ('id', 'kb_id', 'assistant_id', 'batch_id', 'import_id', 'name') if k in result}
+            known = {k: result[k] for k in ('id', 'kb_id', 'library_id', 'assistant_id', 'batch_id', 'import_id', 'name') if k in result}
             raise ValueError(f'this task already completed the same creation ({key}); its result is {json.dumps(known)}. '
                              'Use that resource instead of creating it again.')
         return entry, key, kwargs
@@ -693,12 +699,9 @@ class AutoWork:
                     if missing:
                         raise ValueError('Evaluate the actual remaining runs before finishing: ' + ', '.join(missing))
             if kwargs:
-                from lamb.aac.frontend import destination
+                from lamb.aac.frontend import READS, destination
                 target = destination([kwargs.get('resource', ''), kwargs.get('id', '')], {'tab': kwargs['tab']} if 'tab' in kwargs else {})
-                paths = {'assistant': '/creator/assistant/get_assistant/', 'kb': '/creator/knowledgebases/kb/',
-                         'rubric': '/creator/rubrics/', 'learning-scenario': '/creator/aac/learning-scenarios/',
-                         'moodle-result': '/creator/moodle/results/'}
-                await self.agent.shell._get_http().get(paths[target['resource']] + target['id'])
+                await self.agent.shell._get_http().get(READS[target['resource']] + target['id'])
                 self.task['result'] = {'title': plan['title'] if plan else '', 'destination': target}
             if plan:
                 plan['status'] = 'completed'
@@ -875,7 +878,7 @@ PARTIAL_REVIEW = ('Not saved yet: this analysis provided {provided} conversation
                   'describe the others as reviewed. Then save again; this check runs once per report.')
 
 
-IDENTIFIERS = ('id', 'name', 'title', 'status', 'kb_id', 'assistant_id', 'batch_id', 'import_id', 'count', 'total')
+IDENTIFIERS = ('id', 'name', 'title', 'status', 'kb_id', 'library_id', 'assistant_id', 'batch_id', 'import_id', 'count', 'total')
 
 
 def call_count(key, kwargs):

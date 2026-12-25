@@ -13,6 +13,8 @@ import tempfile
 
 DATABASES = {"lamb": "lamb_v4.db", "webui": "webui.db"}
 NATIVE_STORES = ("lamb", "lamb-static", "kb-data", "kb-static", "library-manager-data")
+# A school installed with 1.0 or later never had the old KB Server.
+OLD_KB = {"kb-data", "kb-static"}
 SIDE = ("-wal", "-shm", "-journal")
 MAGIC = b"SQLite format 3\x00"
 
@@ -138,10 +140,14 @@ def verify(snapshot):
     stores = manifest["stores"]
     layouts = {1: set(DATABASES), 2: set(NATIVE_STORES)}
     required = layouts.get(manifest.get("version"))
+    if manifest.get("version") == 2 and isinstance(stores, dict) and not OLD_KB & set(stores):
+        required = required - OLD_KB
     if (not required or not isinstance(stores, dict)
             or not required <= set(stores) <= required | {"external"}
             or any(database not in stores[name] for name, database in DATABASES.items() if name in required)):
         raise ValueError("Unexpected snapshot layout")
+    if any((snapshot / name).exists() for name in OLD_KB - set(stores)):
+        raise ValueError("The snapshot holds a store that its manifest does not list")
     tolerated = {}
     for store, expected in stores.items():
         folder = snapshot / store
@@ -176,7 +182,9 @@ def main():
     source = backup.add_mutually_exclusive_group(required=True)
     source.add_argument("--lamb", type=Path, help="Pre-native LAMB directory, requires --webui")
     source.add_argument("--native-root", type=Path,
-                        help="Directory holding the five stopped stores: " + ", ".join(NATIVE_STORES))
+                        help="Directory holding the stopped stores: " + ", ".join(NATIVE_STORES))
+    backup.add_argument("--without-old-kb", action="store_true",
+                        help="This school never had the old KB Server, so it has no kb-data and kb-static.")
     backup.add_argument("--check-prefix", help="Before a native deployment, check the copied activity references.")
     backup.add_argument("--webui", type=Path, help="Pre-native WebUI directory")
     backup.add_argument(
@@ -204,7 +212,10 @@ def main():
             if args.check_prefix is not None and not args.native_root:
                 parser.error("--check-prefix only applies to native deployment")
             if args.native_root:
-                roots = {name: args.native_root / name for name in NATIVE_STORES}
+                left_out = OLD_KB if args.without_old_kb else set()
+                if any((args.native_root / name).exists() for name in left_out):
+                    parser.error("This school has data of the old KB Server. Leave out --without-old-kb")
+                roots = {name: args.native_root / name for name in NATIVE_STORES if name not in left_out}
             else:
                 roots = {"lamb": args.lamb, "webui": args.webui}
             if args.external:

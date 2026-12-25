@@ -62,15 +62,12 @@ def bind(space, reference=None, prompt=""):
                    prompt, space["assistants"]["draft"]))
 
 
-def test_file_management_includes_images_but_document_picker_keeps_its_contract(space):
+def test_file_management_includes_images(space):
     result = inventory(space)
     assert set(result) == {"reading à 100%.md", "obsolete.json", "drawing 1.png", "camera.JPG"}
     assert result["drawing 1.png"]["kind"] == result["camera.JPG"]["kind"] == "image"
     assert result["drawing 1.png"]["path"].endswith("/img/drawing 1.png")
     assert not any(row["in_use"] for row in result.values())
-    picker = request(space, "list").json()
-    assert {row["name"] for row in picker} == {"reading à 100%.md", "obsolete.json"}
-    assert all(set(row) == {"path", "name"} for row in picker)
     assert space["client"].get("/creator/files/manage").status_code in (401, 403)
 
 
@@ -100,9 +97,7 @@ def test_non_managed_entries_are_not_exposed(space, file):
 def test_previews_are_bounded_and_stale_confirmations_do_not_delete_replacements(space):
     original = inventory(space)["obsolete.json"]
     replacement = "a" * (creator_files.PREVIEW_BYTES+11)
-    res = space["client"].post("/creator/files/upload", files={"file": ("obsolete.json", replacement)},
-                               headers=space["headers"])
-    assert res.status_code == 200
+    (space["folder"] / "obsolete.json").write_text(replacement)
     ref = original["path"]
     assert request(space, "content", ref, params={"version": original["version"]}).status_code == 412
     assert request(space, "delete", ref, headers={"If-Match": original["version"]}).status_code == 412
@@ -148,21 +143,3 @@ def test_a_longer_filename_is_not_a_reference_to_its_prefix(space):
     assert inventory(space)["drawing 1.png"]["in_use"]
 
 
-def test_replacement_is_never_exposed_partially_and_does_not_destroy_old_file(space):
-    class Interrupted:
-        def read(self, n):
-            assert (space["folder"] / "obsolete.json").read_text() == "{}"
-            assert len(inventory(space)) == 4
-            raise OSError("interrupted copy")
-
-    with pytest.raises(OSError):
-        creator_files.save_document(uploaded_files.ROOT, space["user"]["id"], "obsolete.json", Interrupted())
-    assert (space["folder"] / "obsolete.json").read_text() == "{}"
-    assert not list(space["folder"].glob("*.upload"))
-
-
-@pytest.mark.parametrize("filename", [".hidden.md", "control\n.txt"])
-def test_upload_cannot_create_unmanageable_files(space, filename):
-    with pytest.raises(HTTPException) as bad_name:
-        creator_files.save_document(uploaded_files.ROOT, space["user"]["id"], filename, None)
-    assert bad_name.value.status_code == 400

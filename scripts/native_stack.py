@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ import time
 import native_backup
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVICES = ("lamb", "kb", "library-manager")
+SERVICES = ("lamb",)
 REVISION_LABEL = '{{index .Config.Labels "org.opencontainers.image.revision"}}'
 PROBE = """
 import json
@@ -40,9 +41,8 @@ if not config or config != (root / 'config.js').read_bytes():
     raise SystemExit('Frontend configuration differs from the release')
 if any(key in config.lower() for key in (b'enableopenwebui', b'openwebuiserver')):
     raise SystemExit('Obsolete chat settings found in the served configuration')
-get('http://kb:9090/health')
-get('http://library-manager:9091/health')
 """
+OLD_KB_PROBE = "get('http://kb:9090/health')\n"
 
 
 def output(*command):
@@ -69,16 +69,16 @@ def checkout_revision(expected):
     if not re.fullmatch(r"[a-f0-9]{40}", head) or (expected and head != expected):
         raise ValueError("The selected revision differs from this checkout.")
     dirty = output("git", "status", "--porcelain", "--untracked-files=normal", "--",
-                   "backend", "frontend", "library-manager", "lamb-kb-server-stable",
+                   "backend", "frontend", "lamb-kb-server-stable",
                    "docker-compose.next*.yaml", ".dockerignore", "scripts")
     if dirty:
         raise ValueError("The build sources differ from the selected commit. Review git status first.")
     return head
 
 
-def inspect_services(command, expected):
+def inspect_services(command, expected, services=SERVICES):
     results = {}
-    for service in SERVICES:
+    for service in services:
         ids = output(*command, "ps", "-q", service).splitlines()
         if not ids:
             raise ValueError(f"No running {service} in this Compose project.")
@@ -93,16 +93,17 @@ def inspect_services(command, expected):
     return results
 
 
-def verify(command, expected, wait):
+def verify(command, expected, wait, services=SERVICES):
+    probe = PROBE + (OLD_KB_PROBE if "kb" in services else "")
     deadline = time.monotonic() + wait
     while True:
         try:
-            running = inspect_services(command, expected)
-            check = subprocess.run([*command, "exec", "-T", "lamb", "python", "-c", PROBE],
+            running = inspect_services(command, expected, services)
+            check = subprocess.run([*command, "exec", "-T", "lamb", "python", "-c", probe],
                                    cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40)
             if check.returncode:
                 raise ValueError("A service endpoint or a packaged frontend did not pass the internal checks.")
-            if inspect_services(command, expected) != running:
+            if inspect_services(command, expected, services) != running:
                 raise ValueError("The containers changed during verification.")
             break
         except (ValueError, subprocess.SubprocessError):
@@ -112,7 +113,8 @@ def verify(command, expected, wait):
     for service, image, revision in running.values():
         shown = revision if re.fullmatch("[a-f0-9]{40}", revision) else "unrecorded"
         print(f"{service}  {image}  revision {shown}")
-    print("LAMB status, Creator, student chat, assessment, KB and Library passed inside the project.")
+    print("LAMB status, Creator, student chat and assessment passed inside the project."
+          + (" The old KB Server answers." if "kb" in services else ""))
     if not expected:
         print("No expected revision supplied. Check the revision above before any import.")
 
@@ -147,11 +149,20 @@ def main():
         if expected:
             os.environ.update(LAMB_BUILD_REVISION=expected, LAMB_IMAGE_TAG=expected)
         subprocess.run([*command, "config", "--quiet"], cwd=ROOT, check=True)
+        services = SERVICES
+        if native_backup.has_old_kb(command):
+            services = (*SERVICES, "kb")
+            command += ["--profile", native_backup.OLD_KB]
+            # A blank address meant the bundled service in earlier releases.
+            environment = json.loads(output(*command, "config", "--format", "json"))["services"]["lamb"]["environment"]
+            if not environment.get("LAMB_KB_SERVER"):
+                os.environ["LAMB_KB_SERVER"] = "http://kb:9090"
+            print("This school has Knowledge Bases on the old KB Server, so that service stays.", flush=True)
         if deploy:
             if args.existing and not output(*command, "ps", "--all", "-q", "lamb"):
                 raise ValueError("No existing native LAMB service in this project. Check the server's Compose layout.")
             print(f"Building LAMB revision {expected}", flush=True)
-            subprocess.run([*command, "build", *SERVICES], cwd=ROOT, check=True)
+            subprocess.run([*command, "build", *services], cwd=ROOT, check=True)
             checkout_revision(expected)
             school = native_backup.existing_school(command)
             if args.existing and not school:
@@ -162,7 +173,7 @@ def main():
                 native_backup.preserve(command, school, args.backup_dir)
             subprocess.run([*command, "up", "-d", "--no-build"], cwd=ROOT, check=True)
         wait = args.wait if args.wait is not None else (600 if deploy else 0)
-        verify(command, expected, wait)
+        verify(command, expected, wait, services)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"LAMB {args.action} failed. {exc}\n")
 

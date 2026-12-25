@@ -5,19 +5,20 @@ import json
 import uuid
 import zipfile
 from types import SimpleNamespace as N
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import httpx
 import pytest
 import respx
 from openai import APIError, BadRequestError
 from lamb.aac.liteshell.shell import LiteShell, prepare_command
-from lamb.moodle.imports import PreparedImport, load_receipt, store_for_runtime
+from lamb.moodle.imports import PreparedImport, load_receipt
 from lamb.moodle.import_delivery import deliver
 from lamb.moodle.documents import Download, validate_archive
 from lamb.moodle.runs import RunStore
 from tests.test_moodle_resume import LargeFixture, execute, finish
 from tests.test_moodle_tasks import Fixture, store
+from tests.moodle_library import LIBRARY, FakeLibrary, add_library
 from tests.test_moodle_import import source, review
 from tests.test_moodle_store import stores
 
@@ -106,57 +107,61 @@ def test_actual_repeatable_parser_binding_roundtrips_and_checks_every_course(tmp
         with pytest.raises(PermissionError): runtime.validate_result_binding(restored,key)
 
 
-def replacement(tmp_path):
+def refreshed(tmp_path):
     from lamb.moodle.import_store import ImportStore
     storage = ImportStore(1,7,tmp_path)
     binding={'generation':1,'base_url':'https://moodle.test','moodle_user_id':7,'policy':{'allow_grade_write':False}}
-    registry = N(get_kb_registry_entry=lambda kid: {'organization_id':1,'owner_user_id':7} if kid=='12' else None)
-    rt=N(result_binding=lambda:dict(binding),store=N(organization_id=1,owner_id=7,db=registry),cache_root=tmp_path)
-    old={'import_id':str(uuid.uuid4()), 'status':'completed','revision':1,'binding':binding,
-         'destination':{'single_file':False,'kb_id':12},'source':{'kind':'page','course_id':10,'source_url':'https://moodle.test/mod/page/view.php?id=22'},
-         'review':{'source_hash':'old'},'result':{'file_registry_id':43}}
+    db = N(libraries={})
+    db.get_library = db.libraries.get
+    add_library(db)
+    rt=N(result_binding=lambda:dict(binding),store=N(organization_id=1,owner_id=7,db=db),cache_root=tmp_path)
+    old={'import_id':str(uuid.uuid4()), 'status':'completed','binding':binding,'destination':{'library_id':LIBRARY},
+         'source':{'kind':'page','course_id':10,'title':'Guide','source_url':'https://moodle.test/mod/page/view.php?id=22'},
+         'review':{'source_hash':'old'},'result':{'item_id':'earlier'}}
     storage.put('receipts',old['import_id'],old)
     data={'binding':dict(binding),'destination':old['destination'],'source':old['source'],
-          'review':{'source_hash':'new','converted_hash':'new',
-                    'workload':dict(jobs=1,passages=1,source_bytes=3,converted_bytes=3,embedding_bytes=3)},
-          'previous':{k:old[k] for k in ('import_id','revision','result','destination')}}
-    approval=storage.review(data)
+          'review':{'source_hash':'new','converted_hash':'new'},'earlier_item':'earlier'}
+    storage.review(data)
     return PreparedImport(Download('page.md',b'new','text/markdown'),data,storage),rt,old,binding
 
 
-@pytest.mark.parametrize('failure', ['403','connect','job'])
-def test_failed_refresh_restores_completed_revision_and_never_retries_approval(tmp_path,failure):
+@pytest.mark.parametrize('failure', ['403','connect','conversion'])
+def test_failed_refresh_keeps_the_earlier_import_and_never_reuses_the_approval(tmp_path,failure):
     from lamb.aac.liteshell.http_client import APIResponseError
-    prepared,rt,old,_=replacement(tmp_path)
+    prepared,rt,old,_=refreshed(tmp_path)
     error={'403':APIResponseError(403,'denied'),'connect':httpx.ConnectError('offline')}.get(failure)
-    http=N(post=AsyncMock(side_effect=error,return_value={'status':'processing','file_registry_id':44}),get=AsyncMock(return_value={'status':'failed'}),delete=AsyncMock())
-    http.get.side_effect = lambda _: {'status':'failed','id':44,'collection_id':12,
-        'plugin_params':{'moodle_provenance':http.post.await_args.kwargs['data']['moodle_provenance']}}
-    result=asyncio.run(deliver(prepared,http,rt,7))
-    assert result['status']=='failed' and result['previous_revision_retained']==1
+    def refuse(*_):
+        if error: raise error
+    http=FakeLibrary(rt.store.db,before=refuse,conversion=lambda item:{'status':'failed','error_message':'Unreadable'})
+    result=asyncio.run(deliver(prepared,http,rt))
+    assert result['status']=='failed' and result['import_id']!=old['import_id']
+    assert result['result']['message']=={'403':'denied','conversion':'Unreadable'}.get(failure,'The Library did not accept this document.')
     assert load_receipt(rt,old['import_id'])==old
-    again=asyncio.run(deliver(prepared,http,rt,7))
-    assert again==result and http.post.await_count==1
-    http.delete.assert_not_awaited()
+    assert asyncio.run(deliver(prepared,http,rt))==result and len(http.uploads)==1
 
 
-def test_uncertain_timeout_stays_unknown_without_duplicate_upload(tmp_path):
-    prepared,rt,old,_=replacement(tmp_path)
-    http=N(post=AsyncMock(side_effect=httpx.ReadTimeout('unknown outcome')),delete=AsyncMock())
-    with pytest.raises(httpx.ReadTimeout):asyncio.run(deliver(prepared,http,rt,7))
-    assert load_receipt(rt,old['import_id'])['status']=='outcome_unknown'
-    again=asyncio.run(deliver(prepared,http,rt,7))
-    assert again['status']=='outcome_unknown' and http.post.await_count==1
-    http.delete.assert_not_awaited()
+@pytest.mark.parametrize('error', [httpx.ReadTimeout('unknown outcome'), 503])
+def test_a_lost_reply_is_sent_again_without_a_second_copy(tmp_path, error):
+    from lamb.aac.liteshell.http_client import APIResponseError
+    prepared,rt,old,_=refreshed(tmp_path)
+    failure = APIResponseError(error,'proxy error') if type(error) is int else error
+    def lose(what,n):
+        if n==1: raise failure
+    http=FakeLibrary(rt.store.db,after=lose)
+    with pytest.raises(type(failure)):asyncio.run(deliver(prepared,http,rt))
+    import_id=prepared.store.get('reviews',prepared.data['review']['review_id'])['import_id']
+    assert load_receipt(rt,import_id)['status']=='outcome_unknown'
+    again=asyncio.run(deliver(prepared,http,rt))
+    assert again['status']=='completed' and again['import_id']==import_id and len(http.items)==1
 
 
 def test_durable_receipts_survive_rotation_but_approvals_do_not(tmp_path):
-    prepared,rt,old,binding=replacement(tmp_path)
+    prepared,rt,old,binding=refreshed(tmp_path)
     binding['generation']=2;binding['policy']={'allow_grade_write':True}
-    assert load_receipt(rt,old['import_id'])['revision']==1
-    http=N(post=AsyncMock())
-    with pytest.raises(PermissionError):asyncio.run(deliver(prepared,http,rt,7))
-    http.post.assert_not_awaited()
+    assert load_receipt(rt,old['import_id'])['status']=='completed'
+    http=FakeLibrary(rt.store.db)
+    with pytest.raises(PermissionError):asyncio.run(deliver(prepared,http,rt))
+    assert not http.uploads
     binding['moodle_user_id']=99
     with pytest.raises(PermissionError):load_receipt(rt,old['import_id'])
 
@@ -170,9 +175,9 @@ def test_metadata_listing_downloads_only_selected_page_and_rejects_kind_confusio
     assert all('pluginfile.php' not in str(c.request.url) for c in respx.calls)
     assert all(b'mod_page_get_pages_by_courses' not in c.request.content for c in respx.calls)
     with pytest.raises(ValueError,match='10 MiB'):
-        review(rt,f"moodle import page {rows[0]['source_ref']} --single-file")
+        review(rt,f"moodle import page {rows[0]['source_ref']} --library {LIBRARY}")
     with pytest.raises(PermissionError,match='different document type'):
-        review(rt,f"moodle import book {rows[0]['source_ref']} --single-file")
+        review(rt,f"moodle import book {rows[0]['source_ref']} --library {LIBRARY}")
 
 
 def test_optional_provenance_is_dependency_free_and_private_root_failure_is_harmless(monkeypatch):
@@ -196,35 +201,6 @@ def test_disguised_archive_and_html_losses_are_visible():
     text,loss=convert_html('<p>mc<sup>2</sup> ![x](https://outside.test)</p><ol start="5"><li>Number</li></ol><a href="/tokenpluginfile.php/SECRET/file">Private</a>','https://moodle.test')
     assert 'SECRET' not in text and r'\!\[x\]' in text and '^(2)' in text
     assert loss['formatting']>=2 and loss['authenticated_links']==1
-
-
-def test_replacement_does_not_delete_reused_file_id(tmp_path):
-    prepared,rt,old,_=replacement(tmp_path)
-    http=N(post=AsyncMock(return_value={'status':'processing','file_registry_id':44}),
-           get=AsyncMock(), delete=AsyncMock())
-    http.get.side_effect = lambda url: (
-        {'status':'completed','id':44,'collection_id':12,
-         'plugin_params':{'moodle_provenance':http.post.await_args.kwargs['data']['moodle_provenance']}}
-        if url.endswith('/44') else
-        {'status':'completed','id':43,'collection_id':12,
-         'plugin_params':{'moodle_provenance':{'import_id':'someone-else','source_hash':'other'}}})
-    result=asyncio.run(deliver(prepared,http,rt,7))
-    assert result['status']=='replacement_ready' and 'identity could not be verified' in result['note']
-    http.delete.assert_not_awaited()
-
-
-@pytest.mark.parametrize('failure', ['offline','proxy'])
-def test_only_creator_pre_ingestion_offline_refusal_is_definite(tmp_path,failure):
-    from lamb.aac.liteshell.http_client import APIResponseError
-    prepared,rt,old,_=replacement(tmp_path)
-    error=APIResponseError(503,'KB server is not available' if failure=='offline' else 'proxy error')
-    http=N(post=AsyncMock(side_effect=error))
-    if failure=='offline':
-        result=asyncio.run(deliver(prepared,http,rt,7))
-        assert result['status']=='failed' and load_receipt(rt,old['import_id'])['status']=='completed'
-    else:
-        with pytest.raises(APIResponseError):asyncio.run(deliver(prepared,http,rt,7))
-        assert load_receipt(rt,old['import_id'])['status']=='outcome_unknown'
 
 
 @respx.mock

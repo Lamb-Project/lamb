@@ -32,8 +32,9 @@
     // import BulkUserImport from '$lib/components/admin/BulkUserImport.svelte';
     import * as adminService from '$lib/services/adminService';
     import { processListData } from '$lib/utils/listHelpers';
-    import { getConfig, getLambApiUrl } from '$lib/config';
+    import { getLambApiUrl } from '$lib/config';
     import LibraryPlugins from '$lib/components/admin/LibraryPlugins.svelte';
+    import OrgEmbeddings from '$lib/components/admin/OrgEmbeddings.svelte';
     
     // Import shared admin components
     import UserForm from '$lib/components/admin/shared/UserForm.svelte';
@@ -3133,9 +3134,7 @@
                         <OrgApiAccessSettings orgSlug={targetOrgSlug} />
                         <OrgMediaSettings orgSlug={targetOrgSlug} />
                         <OrgAdminKeys orgSlug={targetOrgSlug} />
-                        {#if getConfig().features.enableLibraries}
-                            <LibraryPlugins orgSlug={targetOrgSlug} />
-                        {/if}
+                        <LibraryPlugins orgSlug={targetOrgSlug} />
                         {/if}
 
                         <!-- API Configuration Tab -->
@@ -3682,6 +3681,7 @@
 
                         <!-- Knowledge Base Settings Tab -->
                         {#if settingsSubView === 'kb'}
+                        <OrgEmbeddings orgSlug={targetOrgSlug} />
                         <div class="bg-white overflow-hidden shadow rounded-lg">
                             <div class="px-4 py-5 sm:p-6">
                                 <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">Knowledge Base Server</h3>

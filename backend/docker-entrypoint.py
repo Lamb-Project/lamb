@@ -42,7 +42,6 @@ def patch_frontend_config() -> None:
     base_url = config.LAMB_FRONTEND_BASE_URL
     lamb_server = config.LAMB_FRONTEND_LAMB_SERVER
     enable_debug = config.LAMB_ENABLE_DEBUG
-    enable_libraries = config.LAMB_ENABLE_LIBRARIES
 
     if not config_js_path.exists():
         config_payload = {
@@ -53,7 +52,6 @@ def patch_frontend_config() -> None:
             "assets": {"path": "/static"},
             "features": {
                 "enableDebugMode": enable_debug,
-                "enableLibraries": enable_libraries,
             },
         }
         config_js_path.write_text(
@@ -65,7 +63,6 @@ def patch_frontend_config() -> None:
         ("baseUrl", base_url),
         ("lambServer", lamb_server),
         ("enableDebugMode", enable_debug),
-        ("enableLibraries", enable_libraries),
     ]
 
     for key, value in updates:

@@ -17,4 +17,4 @@ else
 fi
 "${ruff[@]}" check --select F401,F841 \
   --extend-exclude '**/__init__.py,**/tests/**' \
-  backend lamb-cli/src library-manager/backend lamb-kb-server-stable/backend token-dealer
+  backend lamb-cli/src lamb-kb-server-stable/backend token-dealer

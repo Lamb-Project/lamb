@@ -32,10 +32,10 @@ def _media_view(organization_id: int) -> Dict[str, Any]:
 async def get_library_plugins(request: Request, org: Optional[str] = None):
     """Resolve permissions for the same selected organization as other admin settings."""
     school = current()
-    from creator_interface.library_manager_client import LibraryManagerClient
+    from creator_interface.library_service import LibraryService
 
     admin = await school._settings_admin(request, org)
-    return await LibraryManagerClient().get_admin_plugins(admin["organization"])
+    return await LibraryService().get_admin_plugins(admin["organization"])
 
 
 @router.get("/org-admin/settings/media", tags=["Organization Admin - Settings"],

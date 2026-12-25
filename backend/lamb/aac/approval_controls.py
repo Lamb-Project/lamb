@@ -25,7 +25,7 @@ def card(action, state=None):
     language = state.get('response_language_policy', {}).get('effective_language', state.get('ui_language', 'en'))
     labels = LABELS.get(language, LABELS['en'])
     destination = (action.get('moodle_review') or {}).get('destination', {})
-    index = 2 if destination.get('new_kb') else 1 if (action.get('action_key') or '').endswith('.create') else 0
+    index = 2 if destination.get('new_library') else 1 if (action.get('action_key') or '').endswith('.create') else 0
     return {'action_id': action_id(action), 'approve_label': labels[index], 'edit_label': labels[3],
             'cancel_label': labels[4], 'edit_hint': labels[5]}
 

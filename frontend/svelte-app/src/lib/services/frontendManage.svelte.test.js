@@ -28,8 +28,9 @@ describe('frontend navigation contract', () => {
     });
     it('maps only valid resource IDs and tabs, never arbitrary URLs', () => {
         expect(destinationUrl({ resource: 'assistant', id: '80', tab: 'tests' })).toBe('/assistants?view=detail&id=80&aacTab=tests');
-        expect(destinationUrl({ resource: 'kb', id: '15', tab: 'ingest' })).toBe('/knowledgebases?view=detail&id=15&aacTab=ingest');
-        for (const target of [{ resource: 'url', id: '1', tab: 'tests' }, { resource: 'assistant', id: '../1', tab: 'tests' }, { resource: 'assistant', id: '1', tab: 'delete' }]) expect(() => destinationUrl(target)).toThrow();
+        for (const id of ['15', '11111111-1111-4111-8111-111111111111'])
+            expect(destinationUrl({ resource: 'kb', id, tab: 'query' })).toBe(`/knowledgebases?view=detail&id=${id}&aacTab=query`);
+        for (const target of [{ resource: 'url', id: '1', tab: 'tests' }, { resource: 'assistant', id: '../1', tab: 'tests' }, { resource: 'assistant', id: '1', tab: 'delete' }, { resource: 'kb', id: '15', tab: 'ingest' }]) expect(() => destinationUrl(target)).toThrow();
     });
     it('opens named pages, activity, edit and rubrics only after their ready marker appears', async () => {
         const cases = [
@@ -38,6 +39,8 @@ describe('frontend navigation contract', () => {
             [{resource:'assistant-create',id:'',tab:''}, '/assistants?view=create'],
             [{resource:'assistant',id:'80',tab:'activity'}, '/assistants?view=detail&id=80&aacTab=activity'],
             [{resource:'assistant',id:'80',tab:'edit'}, '/assistants?view=detail&id=80&aacTab=edit'],
+            [{resource:'libraries',id:'',tab:''}, '/libraries?view=list'],
+            [{resource:'library',id:'12345678-1234-4234-8234-123456789012',tab:'files'}, '/libraries?view=detail&id=12345678-1234-4234-8234-123456789012&aacTab=files'],
             [{resource:'rubric',id:'12345678-1234-4234-8234-123456789012',tab:'view'}, '/evaluaitor/12345678-1234-4234-8234-123456789012?aacTab=view']
         ];
         for (const [target, url] of cases) {
@@ -48,7 +51,7 @@ describe('frontend navigation contract', () => {
             });
             expect(await applyFrontendAction({operation:'open', ...target})).toMatchObject({status:'opened', ...target});
         }
-        for (const target of [{resource:'assistant-create',id:'1',tab:''}, {resource:'rubric',id:'../../x',tab:'view'}]) expect(() => destinationUrl(target)).toThrow();
+        for (const target of [{resource:'assistant-create',id:'1',tab:''}, {resource:'library',id:'7',tab:'files'}, {resource:'rubric',id:'../../x',tab:'view'}]) expect(() => destinationUrl(target)).toThrow();
     });
     it('requires a server claim before navigation, regardless of browser clock', async () => {
         const action={operation:'open',resource:'assistant',id:'80',tab:'tests',action_id:'a',expires:1};

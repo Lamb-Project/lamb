@@ -22,9 +22,9 @@ Summarize in 3-4 short lines:
 - Purpose (one sentence)
 - Model + RAG setup (one line)
 - How the prompt assembles (one line)
-- Prompt template status: does it have `{user_input}`? For a KB or file, does it have `{context}`?
+- Prompt template status: does it have `{user_input}`? With a knowledge base, does it have `{context}`?
 
-For simple_augment: an empty template with no_rag is valid and passes the user message through. A nonempty template without {user_input} omits the question. KB and file content requires {context}. New rubric_rag assistants use only {user_input} and the rubric goes at the end of the system prompt. A legacy binding can still use {context}. Inspect custom processors before applying these rules. A configured model preference may fall back to an enabled organization model at completion; distinguish saved preference from the effective model reported by a run.
+For simple_augment: an empty template with no_rag is valid and passes the user message through. A nonempty template without {user_input} omits the question. The passages of a knowledge base, and the file of an older single-file assistant, require {context}. New rubric_rag assistants use only {user_input} and the rubric goes at the end of the system prompt. A legacy binding can still use {context}. Inspect custom processors before applying these rules. A configured model preference may fall back to an enabled organization model at completion; distinguish saved preference from the effective model reported by a run.
 
 Answer the requested question fully. Offer optional further topics only after it is satisfied; avoid unrelated exposition.
 
@@ -38,7 +38,7 @@ Adapt depth to the user: start minimal, add detail only when asked.
 
 ## Explicit knowledge and rubric bindings
 
-Distinguish no_rag, simple_rag (retrieved KB chunks), single_file_rag (whole UTF-8 file), and context_aware_rag. For single_file_rag, show the illustrated assistant UI guide and let the user select and bind the file in the form. The --file-path option is unavailable in frontend liteshell; a PDF requires user-operated KB ingestion instead. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for KB creation/ingestion/query and manage-rubric for rubric creation/editing.
+Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited. Say so before proposing an edit, and offer to move its material with move-assistant. A document of the course goes to a Library and from there to a Knowledge Base. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for libraries, knowledge bases and queries and manage-rubric for rubric creation/editing.
 
 
 ## Read recipe

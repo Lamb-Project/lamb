@@ -185,44 +185,9 @@
       "sha256": "a07c9123926ad91e2e2707a430627c41a38ca89715991ce82c0c22ee58f637db"
     },
     {
-      "path": "img/en/assistant-file.png",
-      "locale": "en",
-      "sha256": "e0fb452d3c6ed0c4e8cfad41dd7c0c18580f52673cb68ebe2ab6c4e7fa4d22c8"
-    },
-    {
-      "path": "img/en/assistant-kb.png",
-      "locale": "en",
-      "sha256": "e218e67f4dddad97e38b5ac35f38bfdd58f3e2268d454112c70b658d8e89797d"
-    },
-    {
       "path": "img/en/assistant-properties.png",
       "locale": "en",
       "sha256": "08d2cb386a6dedff6856ec71033499237c116c7a04ebc2dc4d3d243763481a77"
-    },
-    {
-      "path": "img/en/kb-create.png",
-      "locale": "en",
-      "sha256": "0e7a315cfa817654e53b91c759c62d644b814247da824c4adaa38ed0cfa2b89a"
-    },
-    {
-      "path": "img/en/kb-files.png",
-      "locale": "en",
-      "sha256": "997f629685d6a74d7a13028f7351ffe086996f599200fbbc185935365ba3e98b"
-    },
-    {
-      "path": "img/en/kb-ingest.png",
-      "locale": "en",
-      "sha256": "4d775dd4d51a7c0514ff1fbbd8bcacb86de9f4e95470229d485e9ee43a86572d"
-    },
-    {
-      "path": "img/en/kb-query.png",
-      "locale": "en",
-      "sha256": "e2354798e6aeee151b1ad11322a30d6fac0f513ac8bba81bf89fac6f04e48997"
-    },
-    {
-      "path": "img/en/kb-select-file.png",
-      "locale": "en",
-      "sha256": "1ff6f7e7028400dcdd7685253d641e065bc2d2680254369d876e1e0109462ca8"
     },
     {
       "path": "img/en/rubric-create.png",
@@ -260,21 +225,21 @@
   },
   "document_hashes": {
     "en/assistants.md": "12fb69b5d234f28c418044570ddec97c395d723adbb82a5737c64c789eececf6",
-    "en/collaboration.md": "0572f7589da6b4cecb33518613aa5b186d77361a52cf753f89e737acf5457891",
+    "en/collaboration.md": "4b8f9cf971c062f4e7dca521d50fd21633630d3fe85815294163c6966688b477",
     "en/getting-started.md": "3baab248dd49d608e29d64a96cbba3fbc998a1b32693defe4b605d1045352099",
-    "en/glossary.md": "1f14bd53f5dae6825237e6f96d4a880f9a9e19f855ba737ad9fb7bd19a276cae",
-    "en/index.md": "a5feed276769badfdcc2454cdcde2b331879535d12f13b05bd100cbb8c79ee6b",
-    "en/knowledge-bases.md": "def3c92ba4d2b4a4b01697c8b9e3688baa57837bfe03f13f5db4706e2b335156",
+    "en/glossary.md": "6c925dd00ec831b1218867ab144e80ea95149cca413b5ec53b4aa92058e55b0a",
+    "en/index.md": "d51cd44278912e70ab28b1812c04a60abe6615063836c80ee83e83c79ce0b4af",
+    "en/knowledge-bases.md": "c5bd5f3c2ebb44281d46396874d62268aca0d2bf8737a4be2e796d9ff5d3884d",
     "en/prompt-templates.md": "29e5b707646c3a7541f08e1615088be4733bef900f980b72cd7b43ba63fa5ecf",
     "en/publishing.md": "6c7f8cb9c5a49759a1f3b96fc630817e416320117cdf082ba7c356f00d83313b",
     "en/rubrics.md": "1d3605683b4ed2cc2881cfffcc1b46069fc50db6f53f5dd3c631cfc7830c9b28",
     "en/testing.md": "bec99e08b836b0169e92c5ccb3c4ff3de83cdbfea313c17701af07755a08adfd",
-    "en/troubleshooting.md": "d6604a2d5f1e1dc802fb262df26679f0cbb32944f50a9ea36bf0a7f67430a427",
-    "en/ui-assistants.md": "684d59a0192c07e4856f2dac14b443c8ea18a04bac9d87c473dffdec07619ebd",
-    "en/ui-knowledge-bases.md": "7ed59d8879745cd473025f150990faea9f1e5d7bbe4de322c75b980a7b566c04",
+    "en/troubleshooting.md": "2ab57533a531e2ae498c38be69427c93f614652716ce01877b6c93848896d705",
+    "en/ui-assistants.md": "e95e9c9b2e7dbe4626e2bc584e0358611f6622f9d475c0dd7e0e2763d2608209",
+    "en/ui-knowledge-bases.md": "7a57b2b1f81870c8f164494e4c74e0fd28300bab36c004f8fdd64f5fded23880",
     "en/ui-rubrics.md": "7fc23f7683c7a3c2f2183f2a8def309b9599465f3ffbe48d25ef7368e467603a",
-    "en/ui-testing.md": "d4b4292ff6671a1803caf4fd6f9c90924d272ad62d85879b4ef36d4bf0d3fb94",
-    "en/design-grounding.md": "1fb4e2c98da8ba5ad828e275644b72d049299fb53e86537d32edbd52a19c8100",
+    "en/ui-testing.md": "4be2ba143ca5441cc637d5f26eb8c656dd7f1c35629b75bf68feb161bff9e30c",
+    "en/design-grounding.md": "5f071c04b3b20998df13c69e1fba40a9e12e25ee95de94a6691a1820cdc45766",
     "en/design-prompts.md": "657d8260f3eeff47c0606c764ca259fa309adb5f8a54caa70b728ceadfedd037",
     "en/design-testing.md": "0caacd01627090f457c49f3c54dfc7a682dfc01d6672bf24234558cfdf8d4bc4",
     "en/design-rubrics.md": "4e856ceb14acf3ab8391b8fe0fef6eff3df57d486607b01cb304deae04af2205",
@@ -294,7 +259,7 @@
     "es/ui-knowledge-bases.md": "4591952bbf5fefd68165b95665dc5643cef23c18cf4cc7991f6cbdc183e007d1",
     "es/ui-rubrics.md": "430e4be79df0afbf6328a975dd94911f334d4971545e56424863c8a427108e70",
     "es/ui-testing.md": "2fa692d090e503c729f0b7614a3fb4279fb06805dd5a500c2645f2d9019e896a",
-    "es/design-grounding.md": "c91e7ec41f6b1ecf91e223ffa437ca7d2f301d6dffef9da8ec0e1af0e4376785",
+    "es/design-grounding.md": "515f551174d5c9f55d66a592206301ab639a88c18466e3c93190c90233360b30",
     "es/design-prompts.md": "285ff9b8e9f72ff579723d328a02da93d71fc74a085282a18f4edcf08c468252",
     "es/design-testing.md": "c36b743f1d9d2bacb92a0cf4bb2034a14db57cf5ea345f3500f82dc6c0068b0e",
     "es/design-rubrics.md": "317d0d1a62adc60177bc66f0846c096ea514a600ed53265c7f3af358752ebabe",
@@ -314,7 +279,7 @@
     "ca/ui-knowledge-bases.md": "4591952bbf5fefd68165b95665dc5643cef23c18cf4cc7991f6cbdc183e007d1",
     "ca/ui-rubrics.md": "430e4be79df0afbf6328a975dd94911f334d4971545e56424863c8a427108e70",
     "ca/ui-testing.md": "2fa692d090e503c729f0b7614a3fb4279fb06805dd5a500c2645f2d9019e896a",
-    "ca/design-grounding.md": "26cc56acc46050f19307e328817e6431d951eb40db663ef5039c412c66aad364",
+    "ca/design-grounding.md": "cd145ca3f5ee684e4ed8e834492e69e76c0d67e94089df8a6c6d83e117aee048",
     "ca/design-prompts.md": "0e04078f1ab65434137e74824c207cec950087f1e50cf0f91693127df276469e",
     "ca/design-testing.md": "5902a2bc53b28eb249468f5c228846b1275a2686d8ade6de711e2805c41f4560",
     "ca/design-rubrics.md": "07d82a9bb4c6328d39bfdfb4f64e41b7e439274318a4cff23254e69a6b3a940e",
@@ -340,5 +305,5 @@
     "eu/design-rubrics.md": "ec95daab787b10e1ac8416fd6a302a5874c322eea6e9ff22d56a0c65e6d2c31b",
     "eu/design-publishing.md": "6445c8dc59d71c6891f8e79c8d2c5afb0d8196c4a8fd5193058f66527fe0d85b"
   },
-  "revision": "7a52fea87c509f052ce8466c5caec1ea6566ae0f951c812d6c06ee99945a2cfc"
+  "revision": "45344790bb8accd0c4b4a9ace7a45818fadd06bd7c7e2628322824d1e83a2d7e"
 }

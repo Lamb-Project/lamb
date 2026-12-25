@@ -36,7 +36,6 @@ def changed_env():
             "OPENAI_MODELS": "new-a, new-b", "OPENAI_MODEL": "new-a", "OPENAI_ENABLED": "true",
             "GLOBAL_DEFAULT_MODEL_PROVIDER": "openai", "GLOBAL_DEFAULT_MODEL_NAME": "new-a",
             "LAMB_KB_SERVER": "http://changed-kb", "LAMB_KB_SERVER_TOKEN": "changed-kb-token",
-            "LAMB_LIBRARY_SERVER": "http://changed-lib", "LAMB_LIBRARY_TOKEN": "changed-lib-token",
             "SIGNUP_ENABLED": "true", "SIGNUP_SECRET_KEY": "new-signup", "API_ACCESS_ENABLED": "false",
             "MCP_ENABLED": "true", "LTI_PUBLISHING_ENABLED": "true", "RAG_ENABLED": "true",
             "LAMB_ASSISTANT_DEFAULT_SYSTEM_PROMPT": "New instructions"}
@@ -62,7 +61,6 @@ def test_each_group_changes_only_its_own_fields(group):
     elif group == "KNOWLEDGE_CONNECTIONS":
         expected["kb_server"].update(url="http://changed-kb", api_key="changed-kb-token")
         setup["knowledge_base"].update(server_url="http://changed-kb", api_token="changed-kb-token")
-        setup["library"].update(server_url="http://changed-lib", api_token="changed-lib-token")
     elif group == "FEATURES":
         expected["features"].update(signup_enabled=True, signup_key="new-signup", api_access=False)
     elif group == "ASSISTANT_DEFAULTS":
@@ -257,20 +255,13 @@ async def test_connector_never_uses_environment_after_saved_clear(monkeypatch, c
         await module.llm_connect([{"role": "user", "content": "test"}], assistant_owner=owner)
 
 
-def test_knowledge_clients_reject_saved_clear_without_environment_fallback(monkeypatch):
+def test_knowledge_client_rejects_saved_clear_without_environment_fallback(monkeypatch):
     from types import SimpleNamespace
-    from creator_interface.kb_server_manager import KBServerManager
-    from creator_interface import library_manager_client as library
+    from creator_interface import legacy_knowledge
     from lamb.completions import org_config_resolver
-    resolver = SimpleNamespace(get_knowledge_base_config=lambda: {"server_url": "", "api_token": ""},
-                               get_library_config=lambda: {"server_url": "", "api_token": ""})
+    resolver = SimpleNamespace(get_knowledge_base_config=lambda: {"server_url": "", "api_token": ""})
     monkeypatch.setattr(org_config_resolver, 'OrganizationConfigResolver', lambda _: resolver)
-    monkeypatch.setattr(library, 'OrganizationConfigResolver', lambda _: resolver)
-    monkeypatch.setattr(library, 'LAMB_LIBRARY_SERVER_ENABLE', 'ENABLE')
-    with pytest.raises(ValueError, match="this organization"):
-        KBServerManager()._get_kb_config_for_user({'email': 'teacher@example.test'})
-    with pytest.raises(ValueError, match="this organization"):
-        library.LibraryManagerClient()._get_library_config({'email': 'teacher@example.test'})
+    assert legacy_knowledge.connection({'email': 'teacher@example.test'}) is None
 
 
 def test_recovery_preserves_existing_membership_and_name(installation, monkeypatch):

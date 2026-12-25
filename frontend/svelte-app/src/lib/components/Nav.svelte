@@ -54,7 +54,6 @@
   import { locale, _ } from '$lib/i18n';
   import LanguageSelector from '$lib/components/LanguageSelector.svelte';
   import { VERSION_INFO } from '$lib/version.js';
-  import { getConfig } from '$lib/config.js';
   import { switchLtiOrganization } from '$lib/services/authService';
   import { carryActivity } from '$lib/session/activityReturn';
 
@@ -102,9 +101,6 @@
   
   // Format version display
   let versionDisplay = `v${VERSION_INFO.version}`;
-  
-  // Feature flags
-  let librariesEnabled = $derived(getConfig().features.enableLibraries ?? false);
   
   // Default text for when i18n isn't loaded yet
   let localeLoaded = $state(false);
@@ -234,7 +230,7 @@
             <button
               type="button"
               onclick={() => toolsMenuOpen = !toolsMenuOpen}
-              class="inline-flex items-center h-full px-2 py-4 border-b-2 text-sm font-medium cursor-pointer select-none whitespace-nowrap {($page.url.pathname.startsWith(base + '/files') || $page.url.pathname.startsWith(base + '/knowledgebases') || (librariesEnabled && $page.url.pathname.startsWith(base + '/libraries')) || $page.url.pathname.startsWith(base + '/notepads') || $page.url.pathname.startsWith(base + '/evaluaitor')) ? 'border-[#2271b3] text-gray-900' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'} {!$user.isLoggedIn ? 'opacity-50 pointer-events-none' : ''}"
+              class="inline-flex items-center h-full px-2 py-4 border-b-2 text-sm font-medium cursor-pointer select-none whitespace-nowrap {($page.url.pathname.startsWith(base + '/files') || $page.url.pathname.startsWith(base + '/knowledgebases') || $page.url.pathname.startsWith(base + '/libraries') || $page.url.pathname.startsWith(base + '/notepads') || $page.url.pathname.startsWith(base + '/evaluaitor')) ? 'border-[#2271b3] text-gray-900' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'} {!$user.isLoggedIn ? 'opacity-50 pointer-events-none' : ''}"
               aria-disabled={!$user.isLoggedIn}
               aria-expanded={toolsMenuOpen}
               aria-haspopup="true"
@@ -262,15 +258,13 @@
                     </a>
                     <TranscriptionLink close={() => toolsMenuOpen = false} />
                   {/if}
-                  {#if librariesEnabled}
-                    <a
-                      href="{base}/libraries"
-                      onclick={() => toolsMenuOpen = false}
-                      class="block px-4 py-3 text-sm font-medium text-gray-700 hover:text-[#2271b3] hover:bg-gray-50 transition-colors duration-150 {$page.url.pathname.startsWith(base + '/libraries') ? 'bg-blue-50 text-[#2271b3]' : ''}"
-                    >
-                      {localeLoaded ? $_('libraries.title', { default: 'Libraries' }) : 'Libraries'}
-                    </a>
-                  {/if}
+                  <a
+                    href="{base}/libraries"
+                    onclick={() => toolsMenuOpen = false}
+                    class="block px-4 py-3 text-sm font-medium text-gray-700 hover:text-[#2271b3] hover:bg-gray-50 transition-colors duration-150 {$page.url.pathname.startsWith(base + '/libraries') ? 'bg-blue-50 text-[#2271b3]' : ''}"
+                  >
+                    {localeLoaded ? $_('libraries.title', { default: 'Libraries' }) : 'Libraries'}
+                  </a>
                   <a href="{base}/notepads" onclick={() => toolsMenuOpen = false} data-nav-notepads
                      class="block px-4 py-3 text-sm font-medium text-gray-700 hover:text-[#2271b3] hover:bg-gray-50 {$page.url.pathname.startsWith(base + '/notepads') ? 'bg-blue-50 text-[#2271b3]' : ''}">
                     {localeLoaded ? $_('notepads.title') : 'Notepads'}

@@ -339,7 +339,8 @@ def test_real_transport_rechecks_the_course_and_finds_the_saved_post(stores, tmp
             writes.append(operation)
             return httpx.Response(502)
         if writes:
-            now = int(time.time()) - behind  # Moodle keeps its own clock.
+            # Moodle keeps its own clock. A slower one is measured from before the attempt.
+            now = begun - behind if behind else int(time.time())
             if command == POST and operation == 'mod_forum_get_forum_discussions':
                 assert params['sortorder'] == ['3']
                 if params['page'] != ['0']:
@@ -358,6 +359,7 @@ def test_real_transport_rechecks_the_course_and_finds_the_saved_post(stores, tmp
         session = MoodleRuntime(rt.store, cipher=rt._cipher, cache_root=tmp_path)
         shell = LiteShell('', '', 'fixture', 1, user_id=7, moodle=session)
         assert deliver(shell, 'moodle course get 10').success
+        begun = int(time.time())
         result = deliver(shell, command)
         # A post dated before the attempt may be an earlier one, so the teacher checks. Never a second copy.
         if behind:

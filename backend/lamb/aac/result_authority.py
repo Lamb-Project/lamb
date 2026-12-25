@@ -5,18 +5,40 @@ historical snapshot is withheld until a resource-specific authority is defined;
 the caller gets a recovery instruction, never an automatic replay of a write.
 """
 
+from uuid import UUID
+
 SAFE_LOCAL = frozenset({'help', 'docs.index', 'docs.read', 'skill.list', 'skill.load'})
 TEST_LISTS = frozenset({'test.cases', 'test.scenarios', 'test.runs', 'test.evaluations'})
 TEST_DETAILS = frozenset({'test.case-detail', 'test.scenario-detail', 'test.run-detail'})
 ASSISTANT_READS = frozenset({'assistant.get', 'assistant.export'}) | TEST_LISTS | TEST_DETAILS
-KB_READS = frozenset({'kb.get', 'kb.query', 'kb.jobs', 'kb.status'})
+KB_READS = frozenset({'kb.get', 'kb.query', 'kb.documents', 'kb.passages'})
+LIBRARY_READS = frozenset({'library.get', 'library.items', 'library.item'})
 ANALYSIS_READS = frozenset({'analytics.analysis-context', 'analytics.reports', 'analytics.report', 'analytics.chat-detail', 'analytics.chats'})
+
+
+def _kind(key):
+    for kind, commands in (('analysis', ANALYSIS_READS), ('assistant', ASSISTANT_READS), ('kb', KB_READS),
+                           ('library', LIBRARY_READS)):
+        if key in commands:
+            return kind
+    return None
+
+
+def _identity(kind, value):
+    """A positive integer. A Library, or a Knowledge Base inside LAMB, has a UUID."""
+    text = str(value)
+    if len(text) <= 19 and text.isdecimal() and 0 < int(text) <= 2**63 - 1:
+        return int(text)
+    if kind in ('kb', 'library'):
+        try:
+            return str(UUID(text))
+        except ValueError:
+            pass
+    return None
 
 
 def authority(key, args, payload, *, options=None):
     if key == 'rubric.get' and len(args) == 1:
-        from uuid import UUID
-
         # The imported document can carry a different internal rubricId.
         # Only the storage ID chosen for this exact read identifies its source.
         data = payload.get('data') if payload.get('success') is True else None
@@ -29,7 +51,7 @@ def authority(key, args, payload, *, options=None):
         return None
     if key in SAFE_LOCAL:
         return {'version': 1, 'resources': []}
-    kind = 'analysis' if key in ANALYSIS_READS else 'assistant' if key in ASSISTANT_READS else 'kb' if key in KB_READS else None
+    kind = _kind(key)
     if kind and args:
         identity = str(args[0])
         if key in TEST_DETAILS:
@@ -48,8 +70,9 @@ def authority(key, args, payload, *, options=None):
         elif kind in {'assistant', 'analysis'} and not identity.isdecimal():
             data = payload.get('data')
             identity = str(data.get('assistant_id' if kind == 'analysis' else 'id', '')) if isinstance(data, dict) else ''
-        if len(identity) <= 19 and identity.isdecimal() and 0 < int(identity) <= 2**63 - 1:
-            return {'version': 1, 'resources': [{'kind': kind, 'id': int(identity)}]}
+        identity = _identity(kind, identity)
+        if identity is not None:
+            return {'version': 1, 'resources': [{'kind': kind, 'id': identity}]}
     return None
 
 
@@ -145,11 +168,11 @@ def require_current_authority(auth, origin, *, payload=None):
         return _require_rubric(auth, resources, payload)
     if key in SAFE_LOCAL and not resources:
         return
-    expected = 'analysis' if key in ANALYSIS_READS else 'assistant' if key in ASSISTANT_READS else 'kb' if key in KB_READS else None
+    expected = _kind(key)
     if expected is None or len(resources) != 1:
         raise PermissionError('Saved result requires a fresh resource-authorized read; do not repeat a write')
     for resource in resources:
-        if resource.get('kind') != expected or type(resource.get('id')) is not int or resource['id'] <= 0:
+        if resource.get('kind') != expected or _identity(expected, resource.get('id')) != resource.get('id'):
             raise PermissionError('Saved result authority is unavailable')
         if expected == 'analysis':
             from creator_interface.analytics_router import check_assistant_access_for_analytics
@@ -162,7 +185,7 @@ def require_current_authority(auth, origin, *, payload=None):
             if not can_inspect(auth, resource['id']):
                 raise PermissionError('Saved tests require current access to inspect this assistant')
             continue
-        access = (auth.can_access_assistant(resource['id']) if expected == 'assistant'
-                  else auth.can_access_kb(str(resource['id'])))
+        check = getattr(auth, f'can_access_{expected}')
+        access = check(resource['id'] if expected == 'assistant' else str(resource['id']))
         if access not in {'owner', 'shared', 'org_admin'}:
             raise PermissionError('Result unavailable for your current resource permissions')

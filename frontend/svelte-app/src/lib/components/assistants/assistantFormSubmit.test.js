@@ -36,19 +36,18 @@ describe('validateSubmission', () => {
 		expect(validateSubmission({ ...base, selectedRagProcessor: 'no_rag', prompt_template: '' })).toBeNull();
 		expect(validateSubmission({ ...base, selectedRagProcessor: 'no_rag', prompt_template: 'Answer: {user_input}' })).toBeNull();
 		expect(validateSubmission({ ...base, selectedRagProcessor: 'no_rag', prompt_template: 'Be kind.' })).toContain('{user_input}');
-		expect(validateSubmission({ ...base, selectedRagProcessor: 'simple_rag', prompt_template: full, selectedKnowledgeBases: ['3'] })).toBeNull();
-		expect(validateSubmission({ ...base, selectedRagProcessor: 'simple_rag', prompt_template: full, selectedKnowledgeBases: [] })).toContain('knowledge base');
+		expect(validateSubmission({ ...base, selectedRagProcessor: 'context_aware_rag', prompt_template: full, selectedKnowledgeBases: ['3'] })).toBeNull();
+		expect(validateSubmission({ ...base, selectedRagProcessor: 'context_aware_rag', prompt_template: full, selectedKnowledgeBases: [] })).toContain('knowledge base');
 		expect(validateSubmission({ ...base, selectedRagProcessor: 'context_aware_rag', prompt_template: 'User: {user_input}', selectedKnowledgeBases: ['3'] })).toContain('{context}');
-		expect(validateSubmission({ ...base, selectedRagProcessor: 'single_file_rag', prompt_template: full, selectedFilePath: '' })).toContain('needs a file');
-		expect(validateSubmission({ ...base, selectedRagProcessor: 'simple_rag', prompt_template: '', selectedKnowledgeBases: ['3'], selectedPromptProcessor: 'custom' })).toBeNull();
+		expect(validateSubmission({ ...base, selectedRagProcessor: 'context_aware_rag', prompt_template: '', selectedKnowledgeBases: ['3'], selectedPromptProcessor: 'custom' })).toBeNull();
 	});
 
 	test('an edit that keeps the stored configuration is not blocked (#335)', () => {
 		const stored = { id: 5, prompt_template: '', RAG_collections: '',
-			metadata: JSON.stringify({ prompt_processor: 'simple_augment', rag_processor: 'simple_rag', connector: 'openai', llm: 'm', file_path: '' }) };
+			metadata: JSON.stringify({ prompt_processor: 'simple_augment', rag_processor: 'context_aware_rag', connector: 'openai', llm: 'm', file_path: '' }) };
 		const form = { name: 'renamed', description: '', system_prompt: '', RAG_Top_k: 3, formState: 'edit', initialAssistantData: stored,
-			selectedPromptProcessor: 'simple_augment', selectedConnector: 'openai', selectedLlm: 'm', selectedRagProcessor: 'simple_rag',
-			prompt_template: '', selectedKnowledgeBases: [], selectedRubricId: '', selectedFilePath: '' };
+			selectedPromptProcessor: 'simple_augment', selectedConnector: 'openai', selectedLlm: 'm', selectedRagProcessor: 'context_aware_rag',
+			prompt_template: '', selectedKnowledgeBases: [], selectedRubricId: '' };
 		expect(validateSubmission(form)).toBeNull();
 		expect(validateSubmission({ ...form, prompt_template: 'User: {user_input}' })).toContain('{context}');
 	});
@@ -88,7 +87,6 @@ describe('buildAssistantPayload', () => {
 			selectedConnector: 'openai',
 			selectedLlm: 'gpt-4',
 			selectedRagProcessor: 'no_rag',
-			selectedFilePath: '',
 			visionEnabled: false,
 			selectedKnowledgeBases: [],
 			selectedRubricId: '',
@@ -110,7 +108,6 @@ describe('buildAssistantPayload', () => {
 			selectedConnector: 'openai',
 			selectedLlm: 'gpt-4',
 			selectedRagProcessor: 'rubric_rag',
-			selectedFilePath: '',
 			visionEnabled: false,
 			selectedKnowledgeBases: [],
 			selectedRubricId: 'rubric-123',
@@ -132,8 +129,7 @@ describe('buildAssistantPayload', () => {
 			selectedPromptProcessor: 'default',
 			selectedConnector: 'openai',
 			selectedLlm: 'gpt-4',
-			selectedRagProcessor: 'simple_rag',
-			selectedFilePath: '',
+			selectedRagProcessor: 'context_aware_rag',
 			visionEnabled: true,
 			selectedKnowledgeBases: ['kb1', 'kb2'],
 			selectedRubricId: '',

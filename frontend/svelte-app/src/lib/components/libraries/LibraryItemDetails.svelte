@@ -27,6 +27,12 @@
         return () => controller.abort();
     });
 
+    /** Scanned pages. Only plain page numbers are shown. */
+    function pagesWithoutText(metadata: unknown): number[] {
+        const pages = (metadata as { pages_without_text?: unknown } | undefined)?.pages_without_text;
+        return Array.isArray(pages) ? pages.filter(page => Number.isSafeInteger(page)) : [];
+    }
+
     async function download(link: DocumentDetails['links'][number]) {
         if (downloading) return;
         const { signal } = controller;
@@ -63,6 +69,9 @@
                 <div><dt class="font-medium">{$_('libraryDocument.images')}</dt><dd>{item.image_count}</dd></div>
             {/if}
         </dl>
+        {#if pagesWithoutText(item.metadata).length}
+            <p class="mt-3">{$_('libraryDocument.pagesWithoutText', { values: { pages: pagesWithoutText(item.metadata).join(', ') } })}</p>
+        {/if}
         <h4 class="mt-4 font-medium">{$_('libraryDocument.permalinks')}</h4>
         {#each result.links as link}
             <div class="mt-2 flex flex-wrap items-baseline gap-2">

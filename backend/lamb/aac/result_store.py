@@ -73,7 +73,6 @@ _HANDLE_FIELDS = {
     "assistant.chat": ("chat_id",),
     "analytics.chat-detail": ("id",),
     "moodle.import.status": ("import_id",),
-    "moodle.import.reconcile": ("import_id",),
     "moodle.import.finish": ("import_id",),
     "moodle.import.file": ("import_id",),
     "moodle.import.page": ("import_id",),
@@ -81,7 +80,6 @@ _HANDLE_FIELDS = {
     "moodle.import.folder": ("batch_id",),
     "moodle.import.course": ("batch_id",),
     "moodle.folder.status": ("batch_id",),
-    "moodle.folder.reconcile": ("batch_id",),
     "moodle.folder.finish": ("batch_id",),
 }
 

@@ -1,4 +1,4 @@
-"""Run Creator's Library routes, resolver and client through the HTTP boundary."""
+"""Run Creator's Library routes, resolver and plugin policy up to the Library itself."""
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 import config
 from lamb.database_manager import LambDatabaseManager
-from creator_interface import library_manager_client as manager, library_router as routes
+from creator_interface import library_router as routes
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 
 PLUGINS = {
@@ -30,29 +30,29 @@ def library(monkeypatch, tmp_path):
     monkeypatch.setenv("LAMB_LIBRARY_IMPORTS_PER_USER_MINUTE", "10")
     monkeypatch.setenv("LAMB_LIBRARY_IMPORTS_PER_ORG_HOUR", "100")
     local = LambDatabaseManager()
-    cfg = {"server_url": "http://manager.invalid", "api_token": "private-token",
+    cfg = {"server_url": "http://old.invalid", "api_token": "private-token",
            "external_service_keys": {"key": "private-key"}}
     org = {"id": 74, "config": {"setups": {"default": {"library": cfg}}}}
     user = {"email": "creator@example.invalid", "id": 5, "organization_id": org["id"]}
     db = Mock(table_prefix=local.table_prefix)
     db.get_connection.side_effect = local.get_connection
-    db.get_library.return_value = {"organization_id": org["id"]}
+    db.get_library.return_value = {"id": "library", "organization_id": org["id"]}
     db.get_creator_user_by_email.return_value = user
     db.get_organization_by_id.return_value = org
     auth = SimpleNamespace(organization=org, user=user, is_system_admin=False,
                            require_library_access=Mock())
     monkeypatch.setattr(routes, "_db", db)
     monkeypatch.setattr("lamb.completions.org_config_resolver.LambDatabaseManager", lambda: db)
-    monkeypatch.setattr(manager, "LAMB_LIBRARY_SERVER_ENABLE", "ENABLE")
 
-    async def transport(method, path, config, **kwargs):
-        if path == "/plugins":
+    async def library_call(operation, *args, **kwargs):
+        if operation == "list_plugins":
             return {"plugins": [{"name": n, "description": n} for n in PLUGINS.values()]}
-        assert config["token"] == cfg["api_token"]
+        # Provider keys stay out of the request. The job reads them when it starts.
+        assert "private-" not in repr((args, kwargs))
         return {"item_id": "new-item"}
 
-    request = AsyncMock(side_effect=transport)
-    monkeypatch.setattr(routes._client, "_request", request)
+    request = AsyncMock(side_effect=library_call)
+    monkeypatch.setattr(routes._client, "_call", request)
     app = FastAPI()
     app.include_router(routes.router, prefix="/libraries")
     app.dependency_overrides[routes.get_auth_context] = lambda: auth
@@ -83,14 +83,14 @@ def test_enforce_same_policy_on_menu_and_every_default_import(library, route, po
     catalog = response.json()
     assert [p["name"] for p in catalog["plugins"]] == expected
     assert catalog["plugin_policy"] == policy
+    library.db.get_library_item.return_value = None
     library.request.reset_mock()
     name = PLUGINS[route]
     result = submit(library, route)
     if name in expected:
         assert result.status_code == 200
         library.request.assert_awaited_once()
-        data = library.request.await_args.kwargs
-        assert data["data" if route == "upload" else "json"]["plugin_name"] == name
+        assert name in library.request.await_args.args
         library.db.register_library_item.assert_called_once()
     else:
         assert result.status_code == 403
@@ -133,14 +133,14 @@ def test_resolve_again_after_menu_was_loaded(library):
     assert submit(library, "upload").status_code == 200
 
 
-def test_reject_before_reading_upload_or_forwarding_keys(library):
+def test_reject_before_reading_upload(library):
     library.cfg[KEY] = []
-    upload = AsyncMock()
+    upload = Mock()
     with pytest.raises(HTTPException) as exc:
         asyncio.run(routes._client.import_file("lib", upload, "simple_import", "Document",
                                               creator_user=library.auth.user))
     assert exc.value.status_code == 403
-    upload.read.assert_not_awaited()
+    assert not upload.mock_calls
     library.request.assert_not_awaited()
 
 
@@ -156,3 +156,12 @@ def test_unsafe_plugin_text_never_echoed(library):
     response = submit(library, "import-url", "https://private-token.invalid\nmore")
     assert response.status_code == 403 and "private-token" not in response.text
     library.request.assert_not_awaited()
+
+
+@pytest.mark.parametrize("name, converter", [("notes.md", "simple_import"), ("Page.HTML", "simple_import"),
+                                             ("handbook.docx", "markitdown_import"), ("scan.pdf", "markitdown_import")])
+def test_a_file_without_a_chosen_converter_gets_the_one_for_its_type(library, monkeypatch, name, converter):
+    store = AsyncMock(return_value={"item_id": "one"})
+    monkeypatch.setattr(routes, "store_file", store)
+    assert library.api.post("lib/upload", files={"file": (name, b"text")}).status_code == 200
+    assert store.await_args.args[3] == converter

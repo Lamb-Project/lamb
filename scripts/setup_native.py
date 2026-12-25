@@ -106,7 +106,8 @@ def configure(args):
         "LAMB_BEARER_TOKEN": bearer or secrets.token_urlsafe(32),
         "LAMB_JWT_SECRET": secrets.token_urlsafe(32), "SIGNUP_SECRET_KEY": secrets.token_urlsafe(32),
         "LAMB_LIBRARY_TOKEN": secrets.token_urlsafe(32),
-        "LAMB_KB_SERVER_TOKEN": kb_key, "LAMB_API_KEY": kb_key,
+        # A new school does not run the old KB Server. The production overlay still asks for its token.
+        "LAMB_KB_SERVER": "", "LAMB_KB_SERVER_TOKEN": kb_key, "LAMB_API_KEY": kb_key,
         "LAMB_MOODLE_ENCRYPTION_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
     }
     if args.production:

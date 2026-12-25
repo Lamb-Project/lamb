@@ -129,6 +129,10 @@ async def lifespan(app: FastAPI):
         shutdown.push_async_callback(_stop_database_maintenance, app, maintenance)
         _start_database_maintenance(maintenance)
 
+        from lamb.library import runtime as library_runtime
+        await library_runtime.start()
+        shutdown.push_async_callback(library_runtime.stop)
+
         storage_cleanup = asyncio.create_task(cleanup_loop(private_data_root, db), name='private_storage_cleanup')
         try:
             yield
@@ -264,7 +268,7 @@ app.mount("/agent-docs", StaticFiles(directory=str(docs_root())), name="agent_do
 app.mount("/lamb", lamb_app)
 app.include_router(creator_router, prefix="/creator", tags=["Creator"])
 
-# Permalink proxy for Library Manager content (ACL-enforced)
+# Permalinks to Library content (ACL-enforced)
 from creator_interface.library_router import permalink_proxy_router  # noqa: E402
 app.include_router(permalink_proxy_router, tags=["Library Permalinks"])
 

@@ -77,20 +77,6 @@ class UpdatePasswordAdminResponse(BaseModel):
     message: str
 
 
-class FileInfo(BaseModel):
-    name: str
-    path: str
-
-
-class ListFilesResponse(BaseModel):
-    files: list[FileInfo]
-
-
-class UploadFileResponse(BaseModel):
-    path: str
-    name: str
-
-
 class DeleteFileResponse(BaseModel):
     success: bool = True
     message: str

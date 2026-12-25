@@ -133,13 +133,6 @@ class StartupConfiguration:
                                      ("api_key", "api_token", "LAMB_KB_SERVER_TOKEN")):
             if self.overrides["KNOWLEDGE_CONNECTIONS"] and name in self.env:
                 setup.setdefault("knowledge_base", {})[old] = kb[canonical]
-        library = setup.setdefault("library", {})
-        for key, alias in (("server_url", "url"), ("api_token", "token")):
-            if key not in library and alias in library:
-                library[key] = library[alias]
-        put("KNOWLEDGE_CONNECTIONS", library, "server_url", "LAMB_LIBRARY_SERVER")
-        put("KNOWLEDGE_CONNECTIONS", library, "api_token", "LAMB_LIBRARY_TOKEN")
-
         features = result.setdefault("features", {})
         put("FEATURES", features, "signup_enabled", "SIGNUP_ENABLED", boolean)
         put("FEATURES", features, "api_access", "API_ACCESS_ENABLED", boolean)

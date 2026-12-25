@@ -3,7 +3,7 @@ import asyncio
 import importlib
 
 from lamb.completions.prompt_starters import rag_prompt_starters
-from lamb.services.assistant_config_rules import config_errors, CONTEXT_RAG
+from lamb.services.assistant_config_rules import config_errors, CONTEXT_RAG, OLD_RAG
 
 
 def test_all_shipped_starters_are_valid_and_have_independent_keywords(monkeypatch):
@@ -13,9 +13,9 @@ def test_all_shipped_starters_are_valid_and_have_independent_keywords(monkeypatc
                   for key in CONTEXT_RAG | {"no_rag"}}
     monkeypatch.setattr(main, "load_plugins", lambda kind: processors if kind == "rag" else {})
     advertised = asyncio.run(main.list_processors_and_connectors(auth=None))
-    assert advertised["rag_processors"] == list(processors)
+    assert set(advertised["rag_processors"]) == {"no_rag", "context_aware_rag", "rubric_rag"} == set(processors) - OLD_RAG
     starters = advertised["rag_prompt_starters"]
-    assert starters.keys() == processors.keys()
+    assert starters.keys() == set(advertised["rag_processors"])
     for key, entry in starters.items():
         assert entry["keyword"] == key
         templates = entry["templates"]

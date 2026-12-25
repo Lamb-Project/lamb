@@ -117,10 +117,21 @@ _TOOL_LABELS = {
     "assistant.publish": "Publishing assistant",
     "assistant.unpublish": "Unpublishing assistant",
     "assistant.delete": "Deleting assistant",
+    "assistant.move": "Checking what an assistant uses",
+    "assistant.move-prepare": "Building new knowledge bases",
+    "assistant.move-switch": "Changing to the new knowledge bases",
+    "assistant.move-back": "Going back to the old material",
     "rubric.list": "Loading rubrics",
     "rubric.get": "Reading rubric",
     "kb.list": "Loading knowledge bases",
     "kb.get": "Reading knowledge base",
+    "kb.documents": "Checking the documents of a knowledge base",
+    "kb.add": "Adding documents to a knowledge base",
+    "kb.passages": "Reading passages",
+    "kb.query": "Searching a knowledge base",
+    "library.list": "Loading libraries",
+    "library.items": "Loading documents",
+    "library.item": "Reading a document's details",
     "assistant.list-published": "Loading published assistants",
     "template.list": "Loading templates",
     "assistant.chat": "Chatting with assistant",
@@ -343,13 +354,11 @@ class AgentLoop(SkillRouting):
         kwargs = {"model": self.model, "messages": messages}
         if tools_enabled:
             kwargs.update(tools=TOOL_DEFINITIONS, tool_choice="auto")
-        # GPT-5.6 defaults to medium reasoning, which rejects function tools
-        # on Chat Completions. Scope this compatibility option to that provider
-        # and model family; Ollama and older OpenAI models keep their contract.
+        # Only OpenAI knows this option. Ollama and older models keep their contract.
         driver = getattr(self.llm_client, '_lamb_aac_driver', {})
-        if (tools_enabled and isinstance(driver, dict) and driver.get('provider') == 'openai'
-                and (self.model == 'gpt-5.6' or self.model.startswith('gpt-5.6-'))):
-            kwargs['reasoning_effort'] = 'none'
+        if tools_enabled and isinstance(driver, dict) and driver.get('provider') == 'openai':
+            from lamb.aac.helper_model import tool_options
+            kwargs.update(tool_options(self.model))
         if streaming:
             kwargs['stream'] = True
             endpoint = getattr(self.llm_client, 'base_url', None)

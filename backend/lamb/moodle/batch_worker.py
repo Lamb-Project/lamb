@@ -22,7 +22,7 @@ def request_stop(runtime, ticket):
             'next_command': 'moodle folder status ' + batch_id}
 
 
-async def _work(prepared, http, runtime, owner, bridge):
+async def _work(prepared, http, runtime, bridge):
     from .folders import transfer
     from lamb.aac.liteshell.http_client import AsyncLambClient
 
@@ -40,7 +40,7 @@ async def _work(prepared, http, runtime, owner, bridge):
             flag.unlink(missing_ok=True)
         client = http.for_worker() if isinstance(http, AsyncLambClient) else http
         try:
-            return await transfer(prepared, client, runtime, owner, bridge, flag.exists)
+            return await transfer(prepared, client, runtime, bridge, flag.exists)
         finally:
             if client is not http:
                 await client.close()
@@ -49,7 +49,7 @@ async def _work(prepared, http, runtime, owner, bridge):
 REPLY_SECONDS = 15
 
 
-async def run_batch(prepared, http, runtime, owner, emit):
+async def run_batch(prepared, http, runtime, emit):
     """Await the final receipt for plans. A disconnected transport cannot cancel delivery."""
     async def progress(event):
         if emit is not None:
@@ -58,7 +58,7 @@ async def run_batch(prepared, http, runtime, owner, emit):
             except Exception:
                 pass  # The job does not depend on a connected browser.
 
-    task = asyncio.create_task(_work(prepared, http, runtime, owner, progress))
+    task = asyncio.create_task(_work(prepared, http, runtime, progress))
     _tasks.add(task)
     def finished(done):
         _tasks.discard(done)

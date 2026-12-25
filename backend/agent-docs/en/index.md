@@ -12,7 +12,7 @@ Use `lamb docs read <topic> --section "heading"` to read a subsection.
 |-------|------|---------|--------|
 | getting-started | getting-started.md | Login, signup, dashboard overview, navigation, user roles | login, signup, dashboard, navigation, roles, organization, language |
 | assistants | assistants.md | Creating, editing, configuring, viewing, and deleting learning assistants | create, edit, delete, system-prompt, description, name, llm, connector, vision, advanced-mode, import-json, prompt-template |
-| knowledge-bases | knowledge-bases.md | RAG concept, creating KBs, uploading documents, ingestion, querying, connecting to assistants | rag, documents, upload, ingestion, query, sharing, chunking, embeddings, context, collections, top-k |
+| knowledge-bases | knowledge-bases.md | RAG concept, Libraries, creating KBs, adding documents, trying a question, connecting to assistants, moving from the old KB Server | rag, documents, upload, ingestion, query, sharing, chunking, embeddings, context, collections, top-k |
 | rubrics | rubrics.md | EvaluAItor system, creating rubrics, rubric-based evaluation assistants | rubric, evaluaitor, criteria, scoring, evaluation, rubric-rag |
 | prompt-templates | prompt-templates.md | Saving and reusing system prompt configurations across assistants | templates, reuse, share, duplicate, load-template |
 | testing | testing.md | Direct chat, debug/bypass mode, test cases, evaluation, test-driven improvement | chat, bypass, debug, test-scenarios, run, evaluate, tokens, pipeline-verification |

@@ -285,6 +285,18 @@ def test_result_reference_is_an_identifier_not_injected_command():
         substitute('lamb assistant get @a.id', steps)
 
 
+@pytest.mark.parametrize('result', [{'id': 'new-1'}, {'kb_id': 'new-1', 'name': 'Trips'}, {'assistant_id': 'new-1'}])
+def test_the_id_of_whatever_a_step_created_can_be_used(result):
+    steps = [{'id': 'made', 'status': 'completed', 'result': result}]
+    assert substitute('lamb kb add @made.id 5 --all', steps) == 'lamb kb add new-1 5 --all'
+
+
+def test_a_result_without_an_id_is_still_refused():
+    steps = [{'id': 'made', 'status': 'completed', 'result': {'name': 'Trips'}}]
+    with pytest.raises(ValueError, match='no reference'):
+        substitute('lamb kb get @made.id', steps)
+
+
 @pytest.mark.asyncio
 async def test_role_denial_applies_before_plan_preparation():
     a, h, _ = agent()

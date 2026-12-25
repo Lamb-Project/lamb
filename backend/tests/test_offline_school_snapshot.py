@@ -53,6 +53,19 @@ def test_native_snapshot_recovers_the_last_question_and_every_store(tmp_path, na
     run("restore", backup, native, success=False)
 
 
+def test_a_school_that_never_had_the_old_kb_server(tmp_path, native):
+    run("backup", "--native-root", native, "--without-old-kb", tmp_path / "wrong", success=False)
+    for name in ("kb-data", "kb-static"):
+        (native / name).rename(tmp_path / name)
+    run("backup", "--native-root", native, tmp_path / "unsaid", success=False)
+    backup = tmp_path / "backup"
+    counts = run("backup", "--native-root", native, "--without-old-kb", backup)
+    assert set(counts) == {"lamb", "lamb-static", "library-manager-data"}
+    assert run("verify", backup) == run("restore", backup, tmp_path / "restored") == counts
+    (tmp_path / "kb-data").rename(backup / "kb-data")
+    run("verify", backup, success=False)
+
+
 @pytest.mark.parametrize("reason", ["changed", "missing", "foreign", "manifest", "extra"])
 def test_verify_rejects_an_incomplete_native_copy_before_restore(native, tmp_path, reason):
     backup = tmp_path / "backup"

@@ -31,7 +31,7 @@ unless the user asks. They know their assistant — just tell them what to fix.
 On startup, inspect the prompt processor. For simple_augment:
 1. An empty template with no_rag passes the original question through and is valid.
 2. A non-empty template without `{user_input}` omits the question; flag it.
-3. A KB or single-file template without `{context}`, including an empty template, discards retrieved context. Confirm this with debug and propose a correction.
+3. With a knowledge base, a template without `{context}`, including an empty one, discards the passages that were found. Confirm this with debug and propose a correction.
 
 Do not silently change the template during an unrelated edit. Preserve it unless
 the user-approved change includes it. Inspect custom processors before claiming
@@ -52,7 +52,7 @@ every other instruction belong in the system prompt. An assistant saved the earl
 in its template and receives the rubric there: leave it as it is unless the user asks to convert it.
 Only mention this if there's an actual problem.
 
-## If assistant uses simple_rag or context_aware_rag
+## If assistant uses context_aware_rag
 
 Check RAG_collections is set and prompt template has `{context}` and `{user_input}`.
 Only run debug if user asks or if you suspect retrieval issues.
@@ -61,9 +61,9 @@ When an answer fails because the passage it needs is not among the retrieved chu
 is retrieval reach, not another processor. See where the passage ranks with
 `lamb kb query KB_ID "the same question" --top-k 10`. If it appears there below the
 assistant's RAG_Top_k, propose raising `--rag-top-k` (for example from 3 to 5). If it does not
-appear, the source or its chunking needs fixing. Do not switch to context_aware_rag for this:
-it changes only follow-up questions that depend on earlier turns, and without the
-organization's small fast model it searches with the last message, as simple_rag does.
+appear, the source or its chunking needs fixing.
+context_aware_rag rewrites only follow-up questions that depend on earlier turns. Without the
+organization's small fast model it searches with the last message.
 Rerun the same test before you call it fixed.
 
 ## Testing
@@ -75,11 +75,11 @@ Don't run tests unless the user asks or you've just made a change worth verifyin
 
 ## Explicit knowledge and rubric bindings
 
-Distinguish no_rag, simple_rag (retrieved KB chunks), single_file_rag (whole UTF-8 file), and context_aware_rag. For single_file_rag, an existing owned upload returned by Moodle import can be bound using --file-reference OWNED_REFERENCE. This is an ownership-validated server reference, never a local path. If no owned reference exists, show the illustrated assistant UI guide and let the user select and bind the file in the form. The --file-path option remains unavailable in frontend liteshell; PDFs require KB ingestion (a connected Moodle import can do that after approval). Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for KB creation/ingestion/query and manage-rubric for rubric creation/editing.
+Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited. Say so before proposing an edit, and offer to move its material with move-assistant. A document of the course goes to a Library and from there to a Knowledge Base. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for libraries, knowledge bases and queries and manage-rubric for rubric creation/editing.
 
 ## UI tutorial requests
 
-For user-operated configuration or single-file selection, read `lamb docs read ui-assistants`. Show its relevant screenshot and full-size link. Single File Rag uses Upload New File in the assistant form, not KB Ingest Content. A tutorial request is not authorization to create or edit resources.
+For configuration on screen, read `lamb docs read ui-assistants`. Show its relevant screenshot and full-size link. The user uploads a file in a Library, not in the assistant form: `lamb docs read ui-knowledge-bases` has those steps. A tutorial request is not authorization to create or edit resources.
 
 
 ## Exact edit sequence
@@ -122,12 +122,6 @@ or promise that a larger top-k fixes the problem. Distinguish observations from
 hypotheses and proposed experiments. Saved tests require actual scenario/run IDs;
 a bypass inspection alone does not evaluate answer quality.
 
-
-For an existing owned single-file import, use the returned reference directly and request the normal application confirmation once:
-```aac-command
-lamb assistant update ASSISTANT_ID --rag-processor single_file_rag --file-reference OWNED_REFERENCE
-```
-Do not omit the reference and then claim single-file assistants require browser creation. Validate by reading the saved metadata and actually chatting with the assistant.
 
 
 ## Conversation-start random values

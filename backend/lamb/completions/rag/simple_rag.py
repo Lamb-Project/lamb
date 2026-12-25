@@ -262,4 +262,4 @@ PROMPT_TEMPLATES = {
     "eu": "Ezagutza-baseko pasarteak\n{context}\n\nGaldera\n{user_input}",
 }
 
-AAC_DESCRIPTION = 'Queries selected knowledge bases using the last user message.'
+AAC_DESCRIPTION = 'Only for assistants of an earlier LAMB. Queries selected knowledge bases using the last user message.'

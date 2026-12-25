@@ -61,9 +61,6 @@ async function checkImportErrors(page) {
 
 test("Library creation, document details, import errors, sharing and deletion", async ({ page }) => {
   await page.goto("/");
-  const enabled = await page.evaluate(() => !!window.LAMB_CONFIG?.features?.enableLibraries);
-  test.skip(!enabled && process.env.LAMB_LIBRARY_RESTRICTED !== "1", "Libraries are disabled in this deployment");
-  expect(enabled).toBe(true);
   const name = "Library UI " + randomUUID();
   const filename = "lesson-" + randomUUID() + ".txt";
   const library = page.getByRole("row").filter({ hasText: name });

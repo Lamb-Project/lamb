@@ -7,11 +7,14 @@ services:
       args:
         LAMB_BUILD_REVISION: ${LAMB_BUILD_REVISION:-unknown}
     restart: unless-stopped
+    # Reap what a stopped document converter leaves behind.
+    init: true
     environment:
       PORT: "9099"
       LAMB_DB_PATH: /data/lamb
       LAMB_DB_PREFIX: ${LAMB_DB_PREFIX-LAMB_}
-      LAMB_KB_SERVER: ${LAMB_KB_SERVER:-http://kb:9090}
+      # The old KB Server. Setup leaves it empty in a new installation.
+      LAMB_KB_SERVER: ${LAMB_KB_SERVER-http://kb:9090}
       # Other addresses of that same KB server (its public address, for instance), comma-separated.
       # The deployment's KB token is sent only to LAMB_KB_SERVER and to these.
       LAMB_KB_SERVER_ALIASES: ${LAMB_KB_SERVER_ALIASES:-}
@@ -84,23 +87,27 @@ services:
       LAMB_ADMIN_NAME: ${LAMB_ADMIN_NAME?Set LAMB_ADMIN_NAME}
       LAMB_ADMIN_EMAIL: ${LAMB_ADMIN_EMAIL?Set LAMB_ADMIN_EMAIL}
       LAMB_ADMIN_PASSWORD: ${LAMB_ADMIN_PASSWORD?Set LAMB_ADMIN_PASSWORD}
-      LAMB_LIBRARY_SERVER_ENABLE: ${LAMB_LIBRARY_SERVER_ENABLE:-DISABLE}
       LAMB_LIBRARY_IMPORTS_PER_USER_MINUTE: ${LAMB_LIBRARY_IMPORTS_PER_USER_MINUTE:-10}
       LAMB_LIBRARY_IMPORTS_PER_ORG_HOUR: ${LAMB_LIBRARY_IMPORTS_PER_ORG_HOUR:-100}
-      LAMB_LIBRARY_SERVER: ${LAMB_LIBRARY_SERVER-http://library-manager:9091}
-      LAMB_LIBRARY_TOKEN: ${LAMB_LIBRARY_TOKEN?Set LAMB_LIBRARY_TOKEN}
+      # The volume of the earlier separate Library Manager, so its libraries stay where they are.
+      LAMB_LIBRARY_PATH: /data/library
+      LAMB_LIBRARY_CONCURRENT_IMPORTS: ${LIBRARY_MANAGER_MAX_CONCURRENT_IMPORTS:-3}
+      LAMB_LIBRARY_IMPORT_TIMEOUT_SECONDS: ${LIBRARY_MANAGER_IMPORT_TIMEOUT:-600}
     ports:
       - "127.0.0.1:${LAMB_PORT:-9099}:9099"
     volumes:
       - lamb-data:/data/lamb
       - lamb-static:/app/backend/static
+      - library-manager-data:/data/library
     depends_on:
       kb:
         condition: service_started
-      library-manager:
-        condition: service_healthy
+        required: false
 
+  # The old KB Server answers only for the assistants that still use it. LAMB 1.2 removes it.
+  # scripts/deploy-native.sh adds this profile when the installation has its volumes.
   kb:
+    profiles: ["old-kb"]
     image: ghcr.io/lamb-project/lamb-kb:${LAMB_IMAGE_TAG:-latest}
     build:
       context: ./lamb-kb-server-stable
@@ -129,32 +136,6 @@ services:
     volumes:
       - kb-data:/app/backend/data
       - kb-static:/app/backend/static
-
-  library-manager:
-    image: ghcr.io/lamb-project/lamb-library-manager:${LAMB_IMAGE_TAG:-latest}
-    build:
-      context: ./library-manager
-      dockerfile: Dockerfile
-      args:
-        LAMB_BUILD_REVISION: ${LAMB_BUILD_REVISION:-unknown}
-    restart: unless-stopped
-    # Reap converter grandchildren after a hard plugin timeout.
-    init: true
-    environment:
-      PORT: "9091"
-      LAMB_API_TOKEN: ${LAMB_LIBRARY_TOKEN?Set LAMB_LIBRARY_TOKEN}
-      DATA_DIR: /app/data
-      MAX_CONCURRENT_IMPORTS: ${LIBRARY_MANAGER_MAX_CONCURRENT_IMPORTS:-3}
-      IMPORT_TASK_TIMEOUT_SECONDS: ${LIBRARY_MANAGER_IMPORT_TIMEOUT:-600}
-      PERMALINK_PREFIX: /docs
-    volumes:
-      - library-manager-data:/app/data
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:9091/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
 
   ollama:
     image: ollama/ollama:latest

@@ -32,6 +32,12 @@ it('displays selected metadata including zero counts and only local links', asyn
     expect(apiFetch).not.toHaveBeenCalled();
 });
 
+it('names the pages where no text could be read', async () => {
+    getItem.mockResolvedValue({ ...item, metadata: { ...item.metadata, pages_without_text: [2, 5, 'x'] } });
+    render(Details, props);
+    expect(await screen.findByText(labels.pagesWithoutText.replace('{pages}', '2, 5'))).toBeInTheDocument();
+});
+
 it('lets a failed read retry without revealing upstream errors', async () => {
     getItem.mockRejectedValueOnce(new Error('secret')).mockResolvedValueOnce(item);
     render(Details, props);

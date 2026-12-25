@@ -10,7 +10,7 @@ from tests.test_aac_authoring import Authoring
 
 class FrontendTests(unittest.IsolatedAsyncioTestCase):
     async def test_contract_and_absent_browser(self):
-        for command in ('frontend-manage open assistant 80 --tab properties', 'frontend-manage open kb 15 --tab ingest', 'frontend-manage current'):
+        for command in ('frontend-manage open assistant 80 --tab properties', 'frontend-manage open kb 15 --tab query', 'frontend-manage current'):
             prepare_command(command)
             s,h=Authoring().shell();r=await s.execute(command)
             self.assertFalse(r.success);self.assertIn('No connected frontend',r.error);h.get.assert_not_awaited()
@@ -33,6 +33,8 @@ class FrontendTests(unittest.IsolatedAsyncioTestCase):
             ('assistant-create', {'resource': 'assistant-create', 'id': '', 'tab': ''}, None),
             ('assistant 80 --tab activity', {'resource': 'assistant', 'id': '80', 'tab': 'activity'}, '/creator/assistant/get_assistant/80'),
             ('assistant 80 --tab edit', {'resource': 'assistant', 'id': '80', 'tab': 'edit'}, '/creator/assistant/get_assistant/80'),
+            ('libraries', {'resource': 'libraries', 'id': '', 'tab': ''}, None),
+            (f'library {rubric}', {'resource': 'library', 'id': rubric, 'tab': 'files'}, f'/creator/libraries/{rubric}'),
             (f'rubric {rubric}', {'resource': 'rubric', 'id': rubric, 'tab': 'view'}, f'/creator/rubrics/{rubric}'),
         ]
         for command, target, path in cases:
@@ -48,7 +50,7 @@ class FrontendTests(unittest.IsolatedAsyncioTestCase):
                     s.frontend.assert_not_awaited()
                 else:
                     h.get.assert_not_awaited()
-        for target in ('assistants 1', 'assistant-create --tab tests', 'rubric ../file', 'rubric 1', f'rubric {rubric} --tab delete', 'assistant 1 --tab publish'):
+        for target in ('assistants 1', 'assistant-create --tab tests', 'library 7', 'library ../file', f'library {rubric} --tab query', 'rubric ../file', 'rubric 1', f'rubric {rubric} --tab delete', 'assistant 1 --tab publish'):
             with self.subTest(target=target), self.assertRaises(ValueError):
                 prepare_command('frontend-manage open '+target)
 
