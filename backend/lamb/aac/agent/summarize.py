@@ -73,6 +73,9 @@ def _test_evaluate(d: dict) -> str:
 
 def _kb_get(d: dict) -> str:
     files = d.get("files", [])
+    if "documents" in d:
+        ready = sum(row.get("status") == "ready" for row in d["documents"])
+        return f"name={d.get('name','?')}, {ready} of {len(d['documents'])} documents ready"
     return f"name={d.get('name','?')}, {len(files)} files"
 
 
@@ -100,6 +103,7 @@ _HANDLERS: dict[str, Callable[[dict], str]] = {
     "model.list": _empty,
     "kb.list": _empty,
     "kb.get": _kb_get,
+    "kb.documents": _kb_get,
     "analytics.chats": _analytics_chats,
 }
 

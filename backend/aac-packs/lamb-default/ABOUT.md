@@ -35,7 +35,7 @@ Compared with pack 2.0:
 | `explain-assistant` | Show how the assistant works internally | Every creator |  |
 | `improve-assistant` | Review and suggest improvements | Every creator |  |
 | `inspect-activity` | Investigate teaching activity, learning difficulties and assistant performance; propose dimensions or a full audit and save dated evidence-based reports | Every creator |  |
-| `manage-knowledge-base` | Create and inspect knowledge bases, check files and ingestion status, and verify retrieval | Every creator |  |
+| `manage-knowledge-base` | Create knowledge bases from Library documents, inspect them and verify retrieval | Every creator |  |
 | `manage-learning-scenarios` | Create, edit, duplicate and remove personal learning scenarios; choose a default or inspect conversation context | Every creator |  |
 | `manage-notepads` | Help a teacher prepare numbered exercises and choose one at the start of each conversation | Every creator |  |
 | `manage-rubric` | Create, explain and edit rubrics and bind them to assistants | Every creator |  |

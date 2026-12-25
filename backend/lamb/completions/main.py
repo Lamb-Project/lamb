@@ -43,6 +43,7 @@ async def list_processors_and_connectors(
     pps = load_plugins('pps')
     connectors = load_plugins('connectors')
     rag_processors = load_plugins('rag')
+    from lamb.services.assistant_config_rules import OLD_RAG
     
     # Determine assistant_owner (user email) from AuthContext for organization-aware model lists
     assistant_owner = auth.user['email'] if auth else None
@@ -123,8 +124,8 @@ async def list_processors_and_connectors(
     return {
         "prompt_processors": list(pps.keys()),
         "connectors": connector_info,
-        "rag_processors": list(rag_processors.keys()),
-        "rag_prompt_starters": rag_prompt_starters(rag_processors)
+        "rag_processors": [name for name in rag_processors if name not in OLD_RAG],
+        "rag_prompt_starters": rag_prompt_starters(name for name in rag_processors if name not in OLD_RAG)
     }
 
 def bearer_key(credentials: HTTPAuthorizationCredentials = Depends(bearer_security)):

@@ -476,7 +476,7 @@ def attach_file(
     file: str = typer.Argument(..., help="Local txt, md, json or pdf file to stage for AAC."),
     output: str = typer.Option(None, "-o", "--output", help="Output format."),
 ):
-    """Upload a file; use the returned path with AAC kb upload or assistant --file-path."""
+    """Upload a file; use the returned path with AAC assistant --file-path."""
     from pathlib import Path
     if not Path(file).is_file():
         print_error("File not found")

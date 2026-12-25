@@ -17,8 +17,10 @@
     import { focusAfterRefresh } from '$lib/components/modals/modalFocus.js';
     import ImportModal from '$lib/components/modals/ImportModal.svelte';
     import LibraryItemDetails from './LibraryItemDetails.svelte';
+    import { usedBy } from './usedBy.svelte.js';
 
     let { libraryId = '' } = $props();
+    const uses = usedBy();
     let expandedItem = $state('');
 
     // Library data
@@ -227,6 +229,7 @@
     function requestDeleteItem(item, trigger) {
         deleteTrigger = trigger;
         deleteItemTarget = { id: item.id, title: item.title };
+        void uses.check(libraryId, item.id);
         showDeleteItemModal = true;
     }
 
@@ -519,7 +522,7 @@
     bind:isOpen={showDeleteItemModal}
     bind:isLoading={isDeletingItem}
     title={$_('libraries.deleteItemModal.title', { default: 'Delete Item' })}
-    message={$_('libraries.deleteItemModal.message', { default: `Are you sure you want to delete "${deleteItemTarget.title}"?` })}
+    message={`${$_('libraries.deleteItemModal.message', { values: { title: deleteItemTarget.title } })} ${uses.text($_)}`}
     confirmText={$_('libraries.deleteItemModal.confirm', { default: 'Delete' })}
     variant="danger"
     onconfirm={handleDeleteItemConfirm}

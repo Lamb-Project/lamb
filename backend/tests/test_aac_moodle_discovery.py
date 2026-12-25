@@ -51,7 +51,7 @@ def test_each_available_operation_has_read_only_help(stores):
     ('moodle course inventory --help', ('COURSE_ID', '--mimetype')),
     ('moodle forum activity -h', ('moodle news', '--course')),
     ('moodle file read --help', ('Usage:', 'Policy: auto')),
-    ('lamb moodle import course --help', ('--module', '--new-kb', 'Policy: ask')),
+    ('lamb moodle import course --help', ('--module', '--new-library', 'Policy: ask')),
 ])
 def test_syntax_comes_from_the_installed_parser_without_a_guide(stores, command, expected):
     result = asyncio.run(connected(runtime(stores)).execute(command))

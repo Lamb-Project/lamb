@@ -305,6 +305,22 @@ async def cleanup_status(
     return {"status": result["status"]}
 
 
+@router.get("/{library_id}/uses")
+async def library_uses(library_id: str, item_id: Optional[str] = Query(None, max_length=64),
+                       auth: AuthContext = Depends(get_auth_context)):
+    """The Knowledge Bases that lose content if this Library, or one of its documents, is deleted."""
+    auth.require_library_access(library_id, level="owner")
+    used = await _client.used_by(library_id, item_id)
+
+    def named():
+        visible = [kb_id for kb_id in used if auth.can_access_kb(kb_id) != "none"]
+        return [_db.get_kb_registry_entry(kb_id)["kb_name"] for kb_id in visible]
+
+    names = await asyncio.to_thread(named)
+    # A colleague's own Knowledge Base stays unnamed.
+    return {"knowledge_bases": sorted(names), "others": len(used) - len(names)}
+
+
 @router.delete("/{library_id}")
 async def delete_library(
     library_id: str,
@@ -358,9 +374,12 @@ async def upload_file(
     file: UploadFile = File(...),
     plugin_name: str = Form(None),
     title: str = Form(None),
+    source_url: Optional[str] = Form(None, max_length=2048, pattern=r"^https?://\S+$"),
     auth: AuthContext = Depends(get_auth_context),
 ):
     """Upload a file for import into the library.
+
+    ``source_url`` is the page the file comes from, such as a Moodle activity.
 
     A file already there with the same import settings returns its item with
     ``already_present``. If its import failed, it is tried again.
@@ -377,14 +396,20 @@ async def upload_file(
         raise HTTPException(status_code=404, detail="Library not found")
 
     await _admit_import(auth, "upload")
-    file_title = title or file.filename or "Untitled"
+    return await store_file(auth, entry, file, plugin_name or "simple_import",
+                            title or file.filename or "Untitled", source_url)
 
+
+async def store_file(auth: AuthContext, library: dict, file: UploadFile, plugin_name: str, title: str,
+                     source_url: Optional[str] = None) -> dict:
+    """Queue a file and list it in the Creator catalogue. Check access and limits before calling this."""
     result = await _client.import_file(
-        library_id=library_id,
+        library_id=library["id"],
         file=file,
-        plugin_name=plugin_name or "simple_import",
-        title=file_title,
+        plugin_name=plugin_name,
+        title=title,
         creator_user=auth.user,
+        source_url=source_url,
     )
 
     item_id = result.get("item_id")
@@ -396,18 +421,18 @@ async def upload_file(
     elif item_id:
         _db.register_library_item(
             item_id=item_id,
-            library_id=library_id,
-            organization_id=entry["organization_id"],
-            title=result.get("title") or file_title,
+            library_id=library["id"],
+            organization_id=library["organization_id"],
+            title=result.get("title") or title,
             source_type="file",
-            import_plugin=plugin_name or "simple_import",
+            import_plugin=plugin_name,
             uploader_user_id=auth.user.get("id"),
             original_filename=file.filename,
             content_type=file.content_type,
         )
         _audit(auth, "library.upload", "library_item", item_id, {
             "filename": file.filename,
-            "plugin": plugin_name or "simple_import",
+            "plugin": plugin_name,
         })
 
     return result

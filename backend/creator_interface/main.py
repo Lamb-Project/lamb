@@ -47,7 +47,8 @@ from lamb.database_manager import LambDatabaseManager
 from .assistant_router import router as assistant_router
 from .api_keys_router import router as api_keys_router
 from .takeover_router import router as takeover_router
-from .knowledges_router import router as knowledges_router
+from .knowledge_router import router as knowledge_router
+from .legacy_move_router import router as legacy_move_router
 from creator_interface.request_data import (
     bulk_user_ids as bulk_user_ids,
     positive_id as positive_id,
@@ -73,9 +74,6 @@ from .accounts.schemas import (
     CreateUserAdminResponse as CreateUserAdminResponse,
     UpdatePasswordAdminRequest as UpdatePasswordAdminRequest,
     UpdatePasswordAdminResponse as UpdatePasswordAdminResponse,
-    FileInfo as FileInfo,
-    ListFilesResponse as ListFilesResponse,
-    UploadFileResponse as UploadFileResponse,
     DeleteFileResponse as DeleteFileResponse,
     LambHelperRequest as LambHelperRequest,
     LambHelperResponse as LambHelperResponse,
@@ -142,8 +140,6 @@ from .accounts.access import (
 )
 from .accounts.files import (
     router as _files_router,
-    list_user_files as list_user_files,
-    upload_file as upload_file,
     delete_file as delete_file,
 )
 from .accounts.profile_sharing import (
@@ -240,8 +236,9 @@ router.include_router(api_keys_router, prefix="/api-keys")
 # Administrators acting as a creator (#523)
 router.include_router(takeover_router)
 
-# Include the knowledges router
-router.include_router(knowledges_router, prefix="/knowledgebases")
+# Knowledge Bases
+router.include_router(knowledge_router, prefix="/knowledgebases")
+router.include_router(legacy_move_router)
 
 # Include the organization management router
 router.include_router(organization_router, prefix="/admin")
@@ -275,21 +272,6 @@ router.include_router(aac_router)
 router.include_router(test_router)
 
 router.include_router(library_router, prefix="/libraries")
-
-
-@router.get("/config/ingestion")
-async def get_ingestion_config():
-    """Get ingestion configuration values.
-
-    Returns configuration such as:
-    - refresh_rate: How often (in seconds) the frontend should poll job status
-
-    Returns:
-        Dictionary with configuration values
-    """
-    return {
-        "refresh_rate": int(os.getenv("INGESTION_JOB_REFRESH_RATE", "3"))
-    }
 
 
 # Set up translations

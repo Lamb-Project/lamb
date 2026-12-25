@@ -100,7 +100,7 @@ describe('Creator messages', () => {
 				['assistants.deleteModal.confirmation', 'name'],
 				['assistants.form.knowledgeBases.shared', 'shared_by'],
 				['agent.history.confirmDeleteSession', 'name'],
-				['knowledgeBases.detail.confirmDeleteFile', 'filename'],
+				['knowledge.confirmDeleteFile', 'title'],
 				['knowledgeBases.list.shareSuccess', 'name'],
 				['knowledgeBases.list.unshareSuccess', 'name'],
 				['knowledgeBases.deleteModal.confirmation', 'name'],

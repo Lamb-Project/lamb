@@ -127,8 +127,8 @@ Choose [simple_augment]:
 
 Select a RAG processor:
   1. no_rag (default)
-  2. simple_rag
-  3. context_aware_rag
+  2. context_aware_rag
+  3. rubric_rag
 Choose [no_rag]:
 
 Enable vision? [y/N]:
@@ -274,49 +274,54 @@ lamb kb create "CS101 Readings" --description "Intro to Computer Science course 
 lamb kb list
 ```
 
-### Upload documents
+### Put the documents in a library
 
-Upload one or more files at once:
-
-```bash
-lamb kb upload <kb-id> syllabus.pdf chapter1.pdf chapter2.pdf
-```
-
-You'll see a progress bar during upload.
-
-### Ingest from the web
-
-Use ingestion plugins to pull content from URLs or YouTube:
+A knowledge base is built from documents of a library. Import each document once and use it in as many knowledge bases as you need.
 
 ```bash
-# See what plugins are available
-lamb kb plugins
-
-# Ingest a web page
-lamb kb ingest <kb-id> --plugin web_scraper --url https://example.com/article
-
-# Ingest a YouTube video (transcript)
-lamb kb ingest <kb-id> --plugin youtube --youtube https://youtube.com/watch?v=abc123
+lamb library create "CS101 documents"
+lamb library upload <library-id> syllabus.pdf chapter1.pdf
+lamb library import-url <library-id> --url https://example.com/article
+lamb library import-youtube <library-id> --url "https://youtube.com/watch?v=abc123"
+lamb library items <library-id>
 ```
 
-Plugins can accept custom parameters:
+### Add them to the knowledge base
 
 ```bash
-lamb kb ingest <kb-id> --plugin custom_scraper --param depth=2 --param format=markdown
+# Some of them
+lamb kb add <kb-id> <library-id> <item-id> <item-id>
+
+# The whole library, waiting until it is ready
+lamb kb add <kb-id> <library-id> --all --wait
 ```
+
+LAMB prepares the documents in the background. See how they are going with:
+
+```bash
+lamb kb documents <kb-id>
+```
+
+`failed` comes with the reason. Add the same document again to retry.
 
 ### Query a knowledge base
 
-Test your KB by searching it directly:
-
 ```bash
-lamb kb query <kb-id> "What is Big-O notation?"
+lamb kb query <kb-id> "What is Big-O notation?" --top-k 10
 ```
 
-Tune the search:
+If an answer is missing, look at how the document was cut:
 
 ```bash
-lamb kb query <kb-id> "sorting algorithms" --top-k 10 --threshold 0.5
+lamb kb passages <kb-id> <item-id>
+```
+
+### Rebuild a knowledge base
+
+Do this when your organization changes its embedding model, or to try another passage size. The knowledge base answers as before until the rebuild ends.
+
+```bash
+lamb kb rebuild <kb-id> --passage-bytes 800 --wait
 ```
 
 ### Share a knowledge base
@@ -339,10 +344,12 @@ Disable sharing:
 lamb kb share <kb-id> --disable
 ```
 
-### Delete a file from a KB
+### Remove a document
+
+It stays in its library.
 
 ```bash
-lamb kb delete-file <kb-id> <file-id> --confirm
+lamb kb remove <kb-id> <item-id>
 ```
 
 ### Delete a knowledge base
@@ -351,60 +358,21 @@ lamb kb delete-file <kb-id> <file-id> --confirm
 lamb kb delete <kb-id> --confirm
 ```
 
-## 6. Monitoring Ingestion Jobs
+## 6. Knowledge bases on the old KB Server
 
-When you upload files or ingest content, LAMB processes them in the background. Use job commands to monitor progress.
+Assistants made before LAMB 1.0 may use knowledge bases on the old KB Server. `lamb kb list` marks them. You can see, query, share and delete them, and delete their files with `lamb kb delete-file`. They take no new documents.
 
-### List jobs for a KB
-
-```bash
-lamb job list <kb-id>
-```
-
-Filter by status:
+Such an assistant, or one that uses a single file, keeps answering. Its settings cannot be saved with that material. Copy the material first, then change the same assistant:
 
 ```bash
-lamb job list <kb-id> --status failed
-lamb job list <kb-id> --status processing
+lamb assistant move <assistant-id>            # what it uses and what is missing
+lamb assistant move-prepare <assistant-id>    # copy to a library and a new knowledge base
+lamb kb query <new-kb-id> "What is Big-O notation?"
+lamb assistant move-switch <assistant-id>     # the assistant uses the new one
+lamb assistant move-back <assistant-id>       # return to the earlier material
 ```
 
-### Watch a job in real time
-
-```bash
-lamb job watch <kb-id> <job-id>
-```
-
-This shows a live progress bar that updates every 3 seconds. It exits automatically when the job completes, fails, or is cancelled. Change the poll interval:
-
-```bash
-lamb job watch <kb-id> <job-id> --interval 1
-```
-
-### Get job details
-
-```bash
-lamb job get <kb-id> <job-id>
-```
-
-### Ingestion status summary
-
-See an overview of all jobs for a KB:
-
-```bash
-lamb job status <kb-id>
-```
-
-### Retry a failed job
-
-```bash
-lamb job retry <kb-id> <job-id>
-```
-
-### Cancel a running job
-
-```bash
-lamb job cancel <kb-id> <job-id>
-```
+Nothing changes for students until `move-switch`. The links and chats of the assistant stay. A knowledge base that belongs to a colleague is copied by its owner with `lamb kb move-prepare <kb-id>`, and shared again.
 
 ## 7. Output Formats
 
@@ -524,8 +492,8 @@ Every command has built-in help:
 ```bash
 lamb --help
 lamb kb --help
-lamb kb upload --help
-lamb job watch --help
+lamb kb add --help
+lamb library upload --help
 ```
 
 The version is printed to stderr on every command execution, so you always know which version you're running.

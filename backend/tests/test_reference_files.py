@@ -1,4 +1,4 @@
-"""Private PDF, DOCX and image sources, from upload through prompt construction and deletion."""
+"""Private PDF, DOCX and image sources of earlier assistants, through prompt construction and deletion."""
 import base64
 import io
 import json
@@ -15,6 +15,7 @@ from lamb.completions.main import process_completion_request
 from lamb.completions.pps.simple_augment import prompt_processor
 from lamb.completions.rag.single_file_rag import rag_processor
 from tests.test_admin_keys import place
+from tests.older_files import store
 from tests.test_personal_files import space, request, inventory, bind
 
 
@@ -25,7 +26,7 @@ def lesson(space, monkeypatch, tmp_path):
 
 
 def upload(lesson, name, data):
-    return lesson["client"].post("/creator/files/upload", files={"file": (name, data)}, headers=lesson["headers"])
+    return store(lesson["user"]["id"], name, data)
 
 
 def pdf():
@@ -58,23 +59,6 @@ def picture(fmt="PNG"):
     return stream.getvalue()
 
 
-def test_temporary_reader_failure_does_not_publish_an_empty_reference(lesson, monkeypatch):
-    from unittest.mock import Mock
-    gate = Mock()
-    gate.acquire.return_value = False
-    monkeypatch.setattr(reference_files.attachment_text, "_WORKERS", gate)
-    raw = pdf()
-    name = "forests.pdf"
-    busy = upload(lesson, name, raw)
-    assert busy.status_code == 503 and "try again" in busy.json()["detail"]
-    assert name not in inventory(lesson)
-    gate.acquire.return_value = True
-    second = upload(lesson, name, raw)
-    assert second.status_code in (200, 201)
-    preview = request(lesson, "content", second.json()["path"], params={"preview": True})
-    assert preview.text == "Study trees."
-
-
 def source(lesson, ref, vision=False):
     return SimpleNamespace(owner=lesson["user"]["email"], id=lesson["assistants"]["draft"],
                            system_prompt="Teach.", prompt_template="Source {context}\n{user_input}",
@@ -91,15 +75,12 @@ def prepare(assistant, context, messages):
 @pytest.mark.parametrize(("name", "make"), [("arbres #3.pdf", pdf), ("unit.DOCX", word)])
 def test_extract_once_keep_private_and_remove_both_parts(lesson, name, make, monkeypatch):
     data = make()
-    result = upload(lesson, name, data)
-    assert result.status_code in (200, 201), result.text
-    ref = result.json()["path"]
+    ref = upload(lesson, name, data)
     uid = lesson["user"]["id"]
     assert ref == f"{uid}/sources/{name}"
     assert not (lesson["folder"] / name).exists()
     assert lesson["client"].get("/static/public/" + quote(ref)).status_code == 404
     assert inventory(lesson)[name]["kind"] == "document"
-    assert result.json() in request(lesson, "list").json()
     path = uploaded_files.owned_document(ref, uid)
     monkeypatch.setattr(reference_files.attachment_text, "extract", lambda *a: pytest.fail("read again"))
     assert request(lesson, "content", ref).content == data
@@ -132,14 +113,10 @@ def test_extract_once_keep_private_and_remove_both_parts(lesson, name, make, mon
 def test_image_is_only_sent_with_vision_and_preserves_a_students_picture(lesson, fmt, ext, mime):
     name = "leaf." + ext
     data = picture(fmt)
-    response = upload(lesson, name, data)
-    assert response.status_code in (200, 201), response.text
-    ref = response.json()["path"]
+    ref = upload(lesson, name, data)
     assert inventory(lesson)[name]["kind"] == "image"
     assert request(lesson, "content", ref, params={"preview": True}).content == data
     assert request(lesson, "content", ref, "stranger").status_code == 404
-    assert upload(lesson, name, data).status_code == 409
-    assert response.json() in request(lesson, "list").json()
     blind = source(lesson, ref)
     with pytest.raises(HTTPException) as denied:
         uploaded_files.validate_file_binding(blind.metadata, blind.owner)
@@ -161,20 +138,8 @@ def test_image_is_only_sent_with_vision_and_preserves_a_students_picture(lesson,
     assert "Compare" in result[0]["text"]
 
 
-def test_reject_broken_empty_mismatched_and_excessive_material(lesson, monkeypatch):
-    assert upload(lesson, "broken.pdf", b"%PDF-1.6\ninvalid").status_code == 422
-    assert upload(lesson, "word.docx", b"unrelated").status_code == 415
-    assert upload(lesson, "tree.jpeg", picture()).status_code == 415
-    assert upload(lesson, "drawing.png", b"").status_code == 413
-    assert upload(lesson, "tree.pdf", b"\x89PNG\r\n\x1a\n").status_code == 415
-    monkeypatch.setattr(reference_files, "MAX_CHARS", 2)
-    assert upload(lesson, "tree.pdf", pdf()).status_code == 413
-    assert not list(reference_files.sources(lesson["user"]["id"]))
-
-
 def test_corrupt_source_fails_without_exposing_other_files(lesson):
-    result = upload(lesson, "safe.pdf", pdf())
-    ref = result.json()["path"]
+    ref = upload(lesson, "safe.pdf", pdf())
     path = uploaded_files.owned_document(ref, lesson["user"]["id"])
     path.write_bytes(b"changed")
     assert request(lesson, "content", ref, params={"preview": True}).status_code == 422
@@ -190,7 +155,7 @@ def test_connector_receives_the_original_image_on_the_last_question(lesson):
     from contextlib import closing
 
     data = picture()
-    ref = upload(lesson, "tree.png", data).json()["path"]
+    ref = upload(lesson, "tree.png", data)
     db, aid = lesson["db"], lesson["assistants"]["draft"]
     metadata = dict(rag_processor="single_file_rag", file_path=ref, connector="bypass",
                     llm="full-conversation-bypass", prompt_processor="simple_augment", capabilities={"vision": True})

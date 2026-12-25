@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from lamb.aac.liteshell import libraries
 from lamb.aac.liteshell.commands import COMMAND_REGISTRY, LOCAL_COMMANDS
 from lamb.logging_config import get_logger
 
@@ -24,6 +25,7 @@ logger = get_logger(__name__, component="AAC")
 # Explicit supported shell surface. Unsupported CLI options fail instead of being ignored.
 # key: (minimum positional arguments, maximum, accepted option names)
 COMMAND_CONTRACTS = {
+    **libraries.CONTRACTS,
     'plan.prepare': (0, 0, 'json'),
     'plan.extend': (0, 0, 'json'),
     'plan.execute': (0, 0, ''),
@@ -59,16 +61,10 @@ COMMAND_CONTRACTS = {
     'translate': (0, 1, 'reason command blocker topic section'),
     'assistant.export': (1, 1, ''),
     'kb.list-shared': (0, 0, ''),
-    'kb.plugins': (0, 0, ''),
-    'kb.query-plugins': (0, 0, ''),
-    'kb.update': (1, 1, 'name n description d access_control'),
+    'kb.update': (1, 1, 'name n description d'),
     'kb.delete': (1, 1, ''),
     'kb.delete-file': (2, 2, ''),
     'kb.share': (1, 1, 'enable disable'),
-    'kb.ingest': (1, 1, 'plugin p url youtube param'),
-    'job.get': (2, 2, ''),
-    'job.retry': (2, 2, ''),
-    'job.cancel': (2, 2, ''),
     'rubric.delete': (1, 1, ''),
     'rubric.duplicate': (1, 1, ''),
     'rubric.share': (1, 1, 'enable disable'),
@@ -87,9 +83,8 @@ COMMAND_CONTRACTS = {
     'test.delete-scenario': (2, 2, ''),
 
     "frontend-manage.current": (0, 0, ""), "frontend-manage.open": (1, 2, "tab"),
-    "kb.jobs": (1, 1, ""), "kb.status": (1, 1, ""),
-    "kb.create": (1, 1, "description d access_control"),
-    "kb.query": (2, 2, "plugin p top_k k threshold t"),
+    "kb.create": (1, 1, "description d"),
+    "kb.query": (2, 2, "top_k k"),
     "test.evaluations": (1, 1, ""),
     "rubric.create": (1, 1, "criteria description subject grade_level scoring_type max_score"),
     "rubric.update": (1, 1, "title criteria weights description subject grade_level scoring_type max_score"),
@@ -101,8 +96,8 @@ COMMAND_CONTRACTS = {
     "notepad.get": (1, 1, "page"),
     "notepad.create": (1, 1, "pages"),
     "notepad.add-page": (1, 1, "revision title text"),
-    "assistant.create": (1, 1, "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"),
-    "assistant.update": (1, 1, "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature file_reference rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"),
+    "assistant.create": (1, 1, "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"),
+    "assistant.update": (1, 1, "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format vision no_vision random_filter no_random_filter prompt_filters notepad"),
     "assistant.publish": (1, 1, ""), "assistant.unpublish": (1, 1, ""),
     "assistant.delete": (1, 1, ""), "assistant.list-published": (0, 0, ""),
     "assistant.chat": (1, 1, "message m bypass b chat_id persist"),
@@ -131,8 +126,7 @@ COMMAND_CONTRACTS = {
 FILESYSTEM_COMMANDS = {"aac.attach", "kb.upload", "library.upload", "library.import",
                        "rubric.import"}
 FILESYSTEM_OPTIONS = {
-    "assistant.create": {"system_prompt_file", "file_path"},
-    "assistant.update": {"file_path"},
+    "assistant.create": {"system_prompt_file"},
     "assistant.export": {"output_file", "f"},
     "library.export": {"output_file", "f"},
     "org.export": {"output_file", "f"},
@@ -185,15 +179,6 @@ def validate_command(key, args, kwargs):
         import math
         if not math.isfinite(float(kwargs['timeout'])) or float(kwargs['timeout']) < 1:
             raise ValueError('timeout must be a finite number of seconds >= 1')
-    if key == 'kb.ingest':
-        if not kwargs.get('plugin', kwargs.get('p')):
-            raise ValueError('Provide --plugin NAME')
-        for value in kwargs.get('param', []):
-            if not isinstance(value, str) or '=' not in value:
-                raise ValueError('Use --param key=value')
-            name = value.split('=', 1)[0].lower()
-            if name in {'file', 'files', 'file_path', 'path', 'filename', 'directory'}:
-                raise ValueError(FILESYSTEM_MESSAGE)
     if key == 'test.evaluate':
         from lamb.aac.liteshell.commands import evaluation_fields
         evaluation_fields(args, kwargs)
@@ -235,6 +220,8 @@ def validate_command(key, args, kwargs):
     if key == "frontend-manage.open":
         from lamb.aac.frontend import destination
         destination(args, kwargs)
+    if key in libraries.COMMANDS:
+        libraries.validate(key, args, kwargs)
     if key.startswith("notepad."):
         from .notepads import validate
         validate(key, args, kwargs)
@@ -451,6 +438,13 @@ class LiteShell:
         name = record.get('name') if isinstance(record, dict) else None
         return name.strip() if isinstance(name, str) and name.strip() else None
 
+    async def resource_names(self, key, args) -> dict:
+        """The names behind the IDs of a Library or Knowledge Base command, read like ``assistant_name``."""
+        try:
+            return await libraries.names(self._get_http(), key, args)
+        except Exception:
+            return {}
+
     async def execute(self, command_str: str, *, confirmed: bool = False, review: dict | None = None) -> ShellResult:
         """Parse and execute a CLI-like command string.
 
@@ -560,16 +554,13 @@ class LiteShell:
                 raise
             from lamb.moodle.imports import PreparedImport, ResumeImport
             from lamb.moodle.folders import PreparedFolder, deliver_folder
-            from lamb.moodle.reconciliation import Reconcile, reconcile
-            if isinstance(data, Reconcile):
-                data = await reconcile(data, self._get_http(), self.moodle)
             if isinstance(data, PreparedFolder):
-                data = await deliver_folder(data, self._get_http(), self.moodle, self.user_id,
+                data = await deliver_folder(data, self._get_http(), self.moodle,
                                             emit=getattr(bridge, 'emit', None))
             if isinstance(data, (PreparedImport, ResumeImport)):
                 from lamb.moodle.import_delivery import deliver
                 try:
-                    data = await deliver(data, self._get_http(), self.moodle, self.user_id)
+                    data = await deliver(data, self._get_http(), self.moodle)
                 except Exception:
                     if not isinstance(data,PreparedImport):
                         raise
@@ -599,10 +590,10 @@ class LiteShell:
                 binding.pop('course_ids', None)
                 binding['course_id'] = int(data['source']['course_id'])
                 binding['document_scope_version'] = 1
-            if key in {'moodle.folder.status','moodle.folder.reconcile','moodle.folder.finish','moodle.folder.retry','moodle.import.folder','moodle.import.course'}:
+            if key in {'moodle.folder.status','moodle.folder.finish','moodle.folder.retry','moodle.import.folder','moodle.import.course'}:
                 binding.pop('course_ids', None)
                 binding['course_id'] = int(data['source']['course_id'])
-            if key in {'moodle.import.status','moodle.import.reconcile','moodle.import.finish'} and data.get('course_id'):
+            if key in {'moodle.import.status','moodle.import.finish'} and data.get('course_id'):
                 binding.pop('course_ids',None)
                 binding['course_id'] = int(data['course_id'])
             if key == 'moodle.chart.read':
@@ -667,7 +658,7 @@ class CommandContext:
 
 
 BOOLEAN_OPTIONS = {'random_filter', 'no_random_filter', 'debug', 'bypass', 'b', 'persist', 'enable', 'disable', 'vision', 'no_vision',
-                   'shared', 'help', 'h'}
+                   'shared', 'help', 'h', 'all', 'cancel'}
 
 
 def _parse_args(tokens: list[str]) -> tuple[list[str], dict[str, Any]]:

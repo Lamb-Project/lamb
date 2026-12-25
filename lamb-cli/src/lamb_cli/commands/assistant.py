@@ -9,6 +9,7 @@ from typing import Optional
 
 import typer
 
+from lamb_cli import moves
 from lamb_cli.prompt_filters import apply_prompt_filter_options
 from lamb_cli.client import get_client
 from lamb_cli.errors import AuthenticationError
@@ -40,6 +41,15 @@ ASSISTANT_DETAIL_FIELDS = [
     ("rag_top_k", "RAG Top-K"),
     ("rag_collection_names", "RAG Collections"),
 ]
+
+
+SERVER_FIELDS = {"id": "assistant_id", "published": "publish_status", "RAG_Top_k": "rag_top_k",
+                 "RAG_collections": "rag_collection_names"}
+
+
+def _shown(row: dict) -> dict:
+    """The row with the names of the columns above. JSON output keeps the names of the server."""
+    return {**{ours: row[theirs] for theirs, ours in SERVER_FIELDS.items() if theirs in row}, **row}
 
 
 def _parse_metadata(data: dict) -> dict:
@@ -256,7 +266,7 @@ def list_assistants(
     with get_client() as client:
         resp = client.get("/creator/assistant/get_assistants", params={"limit": limit, "offset": offset})
     assistants = resp.get("assistants", [])
-    format_output(assistants, ASSISTANT_LIST_COLUMNS, fmt)
+    format_output(assistants if fmt == "json" else [_shown(row) for row in assistants], ASSISTANT_LIST_COLUMNS, fmt)
 
 
 @app.command("get")
@@ -269,7 +279,8 @@ def get_assistant(
     with get_client() as client:
         data = client.get(f"/creator/assistant/get_assistant/{assistant_id}")
     data = _parse_metadata(data)
-    format_output(data, ASSISTANT_LIST_COLUMNS, fmt, detail_fields=ASSISTANT_DETAIL_FIELDS)
+    format_output(data if fmt == "json" else _shown(data), ASSISTANT_LIST_COLUMNS, fmt,
+                  detail_fields=ASSISTANT_DETAIL_FIELDS)
 
 
 @app.command("create")
@@ -286,7 +297,6 @@ def create_assistant(
     temperature: Optional[str] = typer.Option(None, "--temperature", callback=_temperature, help="Sampling preset: lowest, standard or high."),
     prompt_processor: Optional[str] = typer.Option(None, "--prompt-processor", help="Prompt processor plugin."),
     rag_processor: Optional[str] = typer.Option(None, "--rag-processor", help="RAG processor plugin."),
-    file_path: Optional[str] = typer.Option(None, "--file-reference", "--file-path", help="Existing owned uploaded-file reference for single-file RAG, never a local filesystem path."),
     rubric_id: Optional[str] = typer.Option(None, "--rubric-id", help="Accessible rubric ID."),
     rubric_format: Optional[str] = typer.Option(None, "--rubric-format", help="Rubric rendering format."),
     vision: bool = typer.Option(False, "--vision/--no-vision", help="Enable vision capability."),
@@ -322,12 +332,10 @@ def create_assistant(
     if rag_collections:
         body["RAG_collections"] = rag_collections
 
-    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, file_path, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
+    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
     is_tty = hasattr(sys.stdin, "isatty") and sys.stdin.isatty()
 
     with get_client() as client:
-        if file_path:
-            client.get("/creator/aac/files/validate", params={"reference":file_path})
         if rubric_id:
             client.get(f"/creator/rubrics/{rubric_id}")
         if has_config_flags or model_role or vision:
@@ -354,9 +362,9 @@ def create_assistant(
             body["metadata"] = _build_metadata(**config)
         # else: no metadata — server will use its defaults
 
-        if any(v is not None for v in [file_path, rubric_id, rubric_format, temperature]):
+        if any(v is not None for v in [rubric_id, rubric_format, temperature]):
             md = json.loads(body.get("metadata", "{}"))
-            md.update({k:v for k,v in {"file_path":file_path,"rubric_id":rubric_id,"rubric_format":rubric_format,"temperature":temperature}.items() if v is not None})
+            md.update({k:v for k,v in {"rubric_id":rubric_id,"rubric_format":rubric_format,"temperature":temperature}.items() if v is not None})
             body["metadata"] = json.dumps(md)
         if random_filter is not None or prompt_filters is not None or notepad is not None:
             try:
@@ -381,7 +389,6 @@ def update_assistant(
     temperature: Optional[str] = typer.Option(None, "--temperature", callback=_temperature, help="Sampling preset: lowest, standard or high."),
     prompt_processor: Optional[str] = typer.Option(None, "--prompt-processor", help="Prompt processor plugin."),
     rag_processor: Optional[str] = typer.Option(None, "--rag-processor", help="RAG processor plugin."),
-    file_path: Optional[str] = typer.Option(None, "--file-reference", "--file-path", help="Existing owned uploaded-file reference for single-file RAG, never a local filesystem path."),
     rubric_id: Optional[str] = typer.Option(None, "--rubric-id", help="Accessible rubric ID."),
     rubric_format: Optional[str] = typer.Option(None, "--rubric-format", help="Rubric rendering format."),
     vision: Optional[bool] = typer.Option(None, "--vision/--no-vision", help="Enable/disable vision."),
@@ -417,11 +424,9 @@ def update_assistant(
     if rag_collections is not None:
         body["RAG_collections"] = rag_collections
 
-    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, vision, file_path, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
+    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, vision, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
 
     with get_client() as client:
-        if file_path:
-            client.get("/creator/aac/files/validate", params={"reference":file_path})
         if rubric_id:
             client.get(f"/creator/rubrics/{rubric_id}")
         current = None
@@ -441,9 +446,9 @@ def update_assistant(
                     }.items() if value is not None}
             body["metadata"] = json.dumps(_merge_configuration(current_md, changes))
 
-        if any(v is not None for v in [file_path, rubric_id, rubric_format, temperature]):
+        if any(v is not None for v in [rubric_id, rubric_format, temperature]):
             md = json.loads(body.get("metadata", "{}"))
-            md.update({k:v for k,v in {"file_path":file_path,"rubric_id":rubric_id,"rubric_format":rubric_format,"temperature":temperature}.items() if v is not None})
+            md.update({k:v for k,v in {"rubric_id":rubric_id,"rubric_format":rubric_format,"temperature":temperature}.items() if v is not None})
             body["metadata"] = json.dumps(md)
 
         if not body:
@@ -619,3 +624,58 @@ def preview_filters(
     if isinstance(data, dict) and data.get("assigned_pages"):
         fields.append(("assigned_pages", "Assigned pages"))
     format_output(data, [], output or get_output_format(), detail_fields=fields)
+
+
+@app.command("move")
+def show_move(
+    assistant_id: str = typer.Argument(..., help="Assistant ID."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
+) -> None:
+    """Show what it uses from the old KB Server or as a single file, and the state of the copies."""
+    fmt = output or get_output_format()
+    with get_client() as client:
+        data = client.get(f"/creator/assistant/{assistant_id}/move")
+    if fmt != "json" and not data["legacy"]:
+        print_success("Nothing to move." + (" It can go back to its old material." if data["can_go_back"] else ""))
+        return
+    moves.show(data, fmt)
+
+
+@app.command("move-prepare")
+def prepare_move(
+    assistant_id: str = typer.Argument(..., help="Assistant ID."),
+    wait: bool = typer.Option(False, "--wait", help="Wait until the new knowledge bases are ready."),
+    timeout: float = typer.Option(600, "--timeout", help="Seconds to copy and wait."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
+) -> None:
+    """Copy its material to a library and build new knowledge bases. Nothing changes for its students."""
+    route = f"/creator/assistant/{assistant_id}/move"
+    with get_client(timeout=180.0) as client:
+        moves.show(moves.prepare(client, route + "/prepare", route, wait, timeout), output or get_output_format())
+
+
+@app.command("move-switch")
+def switch_move(
+    assistant_id: str = typer.Argument(..., help="Assistant ID."),
+    accept_missing: bool = typer.Option(False, "--accept-missing", help="Leave out the files that could not be moved."),
+    confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation prompt."),
+) -> None:
+    """The same assistant searches the new knowledge bases from now on."""
+    if not confirm:
+        typer.confirm(f"Change assistant {assistant_id} to its new knowledge bases, also for its students?", abort=True)
+    with get_client() as client:
+        client.post(f"/creator/assistant/{assistant_id}/move/switch", json={"accept_missing": accept_missing})
+    print_success(f"Assistant {assistant_id} uses its new knowledge bases. 'move-back' undoes this.")
+
+
+@app.command("move-back")
+def undo_move(
+    assistant_id: str = typer.Argument(..., help="Assistant ID."),
+    confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation prompt."),
+) -> None:
+    """Use its old material again."""
+    if not confirm:
+        typer.confirm(f"Change assistant {assistant_id} back to its old material?", abort=True)
+    with get_client() as client:
+        client.post(f"/creator/assistant/{assistant_id}/move/back", json={})
+    print_success(f"Assistant {assistant_id} uses its old material again.")

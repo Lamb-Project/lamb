@@ -28,8 +28,9 @@ class Installation(unittest.TestCase):
         return subprocess.run(["bash", str(ROOT / "scripts/setup.sh"), "--defaults", "--env-file", str(self.env),
                                *args], cwd=self.env.parent, text=True, capture_output=True, env=self.runtime)
 
-    def compose(self, *args):
-        output = subprocess.check_output(["docker", "compose", "--env-file", str(self.env),
+    def compose(self, *args, old_kb=False):
+        # With the old KB Server, as a school that already had it.
+        output = subprocess.check_output(["docker", "compose", "--env-file", str(self.env), *(["--profile", "old-kb"] if old_kb else []),
             "-f", "docker-compose.next.yaml", *args, "config", "--format", "json"], cwd=ROOT, env=self.runtime)
         return json.loads(output)["services"]
 
@@ -61,6 +62,9 @@ class Installation(unittest.TestCase):
         self.assertNotEqual(self.run_setup().returncode, 0)
         self.assertEqual(self.env.read_bytes(), content)
         services = self.compose()
+        self.assertEqual(set(services), {"lamb"})
+        self.assertFalse(services["lamb"]["environment"]["LAMB_KB_SERVER"])
+        services = self.compose(old_kb=True)
         env = services["lamb"]["environment"]
         self.assertEqual((env["LAMB_WEB_HOST"], env["PORT"]), ("http://localhost:7099", "9099"))
         self.assertEqual(services["lamb"]["ports"][0]["published"], "7099")
@@ -80,7 +84,8 @@ class Installation(unittest.TestCase):
         outcome = self.run_setup("--production", "--url", "https://school.example.test/",
                                  "--admin-email", "teacher@example.test")
         self.assertEqual(outcome.returncode, 0, outcome.stderr)
-        services = self.compose("-f", "docker-compose.next.prod.yaml")
+        self.assertEqual(set(self.compose("-f", "docker-compose.next.prod.yaml")), {"lamb", "caddy"})
+        services = self.compose("-f", "docker-compose.next.prod.yaml", old_kb=True)
         self.assertFalse(services["lamb"].get("ports"))
         self.assertFalse(services["kb"].get("ports"))
         self.assertEqual(services["caddy"]["environment"]["LAMB_PUBLIC_HOST"], "school.example.test")
@@ -213,6 +218,17 @@ class RecoveryCopy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mounts differ"):
             self.discover(self.names + ["other-project"], containers=True)
 
+    def test_the_old_kb_server_stays_only_where_it_has_data(self):
+        for names, expected in ((self.names, True), (["custom-lamb", "custom-kb-static"], True), (["custom-lamb"], False), ([], False)):
+            with patch.object(backup, "read", side_effect=lambda *cmd: json.dumps(self.config) if "config" in cmd else "\n".join(names)):
+                self.assertEqual(backup.has_old_kb(self.command), expected)
+        del self.config["services"]["kb"]
+        school = backup.layout(self.config)
+        self.assertEqual((school.services, len(school.volumes)), (["lamb"], 3))
+        self.assertEqual(self.discover(list(school.volumes.values()), containers=True), school)
+        self.assertIn("--without-old-kb", backup.snapshot_command(school, Path("/recovery")))
+        self.assertNotIn("--without-old-kb", backup.snapshot_command(self.school, Path("/recovery")))
+
     def test_a_school_with_the_separate_library_service_is_recognised(self):
         self.assertEqual(self.discover(self.names, containers=True, before_the_move=True), self.school)
         with self.assertRaisesRegex(ValueError, "mounts differ"):
@@ -323,9 +339,11 @@ class RecoveryCopy(unittest.TestCase):
 
     def test_deploy_cannot_start_the_new_release_after_a_backup_failure(self):
         expected = "a" * 40
+        blank = json.dumps({"services": {"lamb": {"environment": {"LAMB_KB_SERVER": ""}}}})
         with tempfile.TemporaryDirectory() as root, patch.object(stack, "checkout_revision", return_value=expected), \
-                patch.object(stack, "output", return_value=expected), patch.object(stack.subprocess, "run") as run, \
+                patch.object(stack, "output", side_effect=lambda *cmd: blank if "config" in cmd else expected), patch.object(stack.subprocess, "run") as run, \
                 patch.object(backup, "existing_school", return_value=self.school), \
+                patch.object(backup, "has_old_kb", return_value=True), \
                 patch.object(backup, "preserve", side_effect=ValueError("Backup failed")), \
                 patch.dict(os.environ), patch("sys.stderr"), patch.object(stack, "verify") as verify:
             env = Path(root) / "settings"
@@ -335,6 +353,8 @@ class RecoveryCopy(unittest.TestCase):
                     stack.main()
             self.assertEqual(failure.exception.code, 1)
             self.assertFalse(any("up" in call.args[0] for call in run.call_args_list))
+            self.assertEqual(os.environ["LAMB_KB_SERVER"], "http://kb:9090")
+            self.assertTrue(any(call.args[0][-3:] == ["build", "lamb", "kb"] for call in run.call_args_list))
             verify.assert_not_called()
 
 
@@ -355,7 +375,8 @@ class Verification(unittest.TestCase):
             return revision
 
         with patch.object(stack, "output", side_effect=output):
-            self.assertEqual(len(stack.inspect_services(command, revision)), 2)
+            self.assertEqual(len(stack.inspect_services(command, revision)), 1)
+            self.assertEqual(len(stack.inspect_services(command, revision, ("lamb", "kb"))), 2)
             with self.assertRaisesRegex(ValueError, "revision"):
                 stack.inspect_services(command, "a" * 40)
 

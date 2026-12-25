@@ -6,7 +6,7 @@ import uuid
 from contextlib import closing, suppress
 from functools import lru_cache
 
-TABS = {'assistant': ('properties', 'tests', 'chat', 'activity', 'analysis', 'edit'), 'kb': ('files', 'ingest', 'query'), 'rubric': ('view',), 'learning-scenario': ('view', 'edit'), 'moodle-result': ('view',)}
+TABS = {'assistant': ('properties', 'tests', 'chat', 'activity', 'analysis', 'edit'), 'kb': ('files', 'query'), 'rubric': ('view',), 'learning-scenario': ('view', 'edit'), 'moodle-result': ('view',)}
 PAGES = {'assistants', 'assistant-create', 'learning-scenarios'}
 
 
@@ -23,6 +23,11 @@ def destination(args, kwargs):
             resource_id = str(uuid.UUID(resource_id))
         except ValueError:
             raise ValueError('Rubric ID must be a UUID') from None
+    elif kind == 'kb' and '-' in resource_id:
+        try:
+            resource_id = str(uuid.UUID(resource_id))
+        except ValueError:
+            raise ValueError('Use the KB ID from lamb kb list') from None
     elif not resource_id.isascii() or not resource_id.isdecimal() or int(resource_id) < 1:
         raise ValueError('Assistant and KB IDs must be positive integers')
     else:

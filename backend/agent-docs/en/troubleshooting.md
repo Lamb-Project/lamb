@@ -13,7 +13,7 @@ Begin with the observed symptom, inspect the relevant configuration and gather d
 2. Is a Knowledge Base connected? (Edit assistant > check the KB checkbox)
 3. Does the prompt template contain `{context}`? Without it, retrieved content is discarded.
 4. Run a bypass/debug test — if `{context}` is empty, investigate retrieval, filters and prompt assembly before attributing a cause.
-5. Are the files in the KB fully ingested? (View KB > check status is "completed")
+5. Are the documents of the Knowledge Base ready? (open it and check the status of each one)
 
 <a id="problem-context-is-empty-in-bypass-test"></a>
 ## Problem: Context is empty in bypass test
@@ -21,12 +21,12 @@ Begin with the observed symptom, inspect the relevant configuration and gather d
 **Symptoms:** You run `Debug` or bypass and the `{context}` area is empty.
 
 **Causes:**
-- Knowledge Base has no files or files are still processing
+- The Knowledge Base has no documents, or they are still being prepared
 - Wrong KB is connected to the assistant (check the checkbox in Edit)
 - RAG Processor is set to "No Rag"
-- The KB collection ID is misconfigured
+- The Knowledge Base was deleted or is no longer shared with you
 
-**Fix:** View the KB > Query tab > search for a term you know exists. If no results, the KB needs files or reingestion.
+**Fix:** Open the Knowledge Base, use **Try a question** and ask for a term that you know exists. If nothing is found, add documents or correct the ones that failed.
 
 <a id="problem-assistant-hallucinates-gives-wrong-answers"></a>
 ## Problem: Assistant hallucinates / gives wrong answers

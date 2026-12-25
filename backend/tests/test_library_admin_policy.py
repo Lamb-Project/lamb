@@ -7,7 +7,6 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from creator_interface import library_service as service, organization_router as routes
-from lamb.library import settings
 
 PATH = "/org-admin/settings/library-plugins"
 
@@ -30,7 +29,6 @@ def admin(monkeypatch):
     request = AsyncMock(return_value={"plugins": [
         {"name": "simple_import", "parameters": [{"key": "private-key"}]}, {"name": "url_import"}
     ]})
-    monkeypatch.setattr(settings, "ENABLED", True)
     monkeypatch.setattr(service.LibraryService, "_call", request)
     monkeypatch.setattr(routes, "db_manager", db)
     monkeypatch.setattr(routes, "_build_auth_context", lambda token: auth)
@@ -80,9 +78,3 @@ def test_storage_failure_reveals_nothing(admin):
     admin.request.side_effect = HTTPException(status_code=503, detail=service.UNAVAILABLE)
     response = admin.api.get(PATH + "?org=school")
     assert response.status_code == 503 and "private-key" not in response.text
-
-
-def test_disabled_library_answers_503(admin, monkeypatch):
-    monkeypatch.setattr(settings, "ENABLED", False)
-    assert admin.api.get(PATH).status_code == 503
-    admin.request.assert_not_awaited()

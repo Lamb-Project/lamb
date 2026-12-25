@@ -4,7 +4,7 @@ from types import SimpleNamespace as N
 from unittest.mock import AsyncMock, patch
 
 CAPABILITIES={'rag_processors':[{'id':'no_rag','description':'No external context'}],
-              'prompt_processors':[], 'connectors':[], 'ingestion_plugins':{'status':'available','items':[]}, 'lti':{'available':True}}
+              'prompt_processors':[], 'connectors':[], 'lti':{'available':True}}
 CONFIG={'setups':{'default':{'providers':{'ollama':{'enabled':True,'models':['fixture'],'base_url':'http://fixture'}},
                            'global_default_model':{'provider':'ollama','model':'fixture'}}}}
 

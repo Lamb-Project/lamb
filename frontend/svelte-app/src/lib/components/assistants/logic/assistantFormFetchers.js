@@ -79,34 +79,3 @@ export async function fetchRubricsList(form, page = undefined) {
 		}
 	}
 }
-
-/**
- * Fetches the user's files.
- * @param {Pick<AssistantForm, 'loadingFiles' | 'filesFetchAttempted' | 'fileError' | 'userFiles' | 'selectedFilePath'>} form
- * @param {{ force?: boolean, assistant?: any, signal?: AbortSignal }} options
- */
-export async function fetchUserFiles(form, { force = false, assistant = null, signal } = {}) {
-	if (signal?.aborted || form.loadingFiles || (!force && form.filesFetchAttempted)) return;
-	form.loadingFiles = true;
-	form.fileError = '';
-
-	try {
-		const data = await apiJson('/files/list', { signal });
-		if (signal?.aborted) return;
-		form.userFiles = data;
-		const callbackData = getAssistantMetadataObject(assistant);
-		// A refresh after upload must not undo changes made in the open draft.
-		if (!force && callbackData.file_path && form.userFiles.some(file => file.path === callbackData.file_path)) {
-			form.selectedFilePath = callbackData.file_path;
-		}
-	} catch (err) {
-		if (signal?.aborted || (err instanceof Error && err.message.startsWith('Session expired'))) return;
-		form.fileError = err instanceof Error ? err.message : 'Failed to load files';
-		form.userFiles = [];
-	} finally {
-		if (!signal?.aborted) {
-			form.loadingFiles = false;
-			form.filesFetchAttempted = true;
-		}
-	}
-}

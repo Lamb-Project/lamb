@@ -4,12 +4,12 @@ from pathlib import PurePosixPath
 import time
 import asyncio
 from .document_sources import digest, modules
-from .documents import KB_TYPES, MAX_BYTES, session_scope, Download
+from .documents import DOCUMENT_TYPES, MAX_BYTES, session_scope, Download
 from .scope import MoodleScope
 from .imports import PreparedImport, ResumeImport, prepared_source, store_for_runtime, same_import_account
 from .batch_status import status
 from .import_store import ImportStore
-from .workload import bounded, check_batch, require_destination
+from .destination import bounded, check_batch, create_library, destination_for, require_library, require_new_name
 
 MAX_FILES = 20
 MAX_ENTRIES = 100
@@ -99,7 +99,7 @@ def inventory(runtime, client, record, params, saved=None):
         p = file['source_path']
         reason = ('excluded_by_user' if any(p == x or (x.endswith('/') and p.startswith(x)) for x in excluded) else
                   'external_repository_file' if file['external'] else
-                  'unsupported_format' if PurePosixPath(p).suffix.lower() not in KB_TYPES else
+                  'unsupported_format' if PurePosixPath(p).suffix.lower() not in DOCUMENT_TYPES else
                   'over_10_MiB' if file['size_bytes'] > MAX_BYTES else None)
         if reason: skipped.append({'path': p, 'bytes': file['size_bytes'], 'reason': reason})
         else: included.append(file)
@@ -111,19 +111,15 @@ def inventory(runtime, client, record, params, saved=None):
 
 
 def build(runtime, client, record, token, params, saved=None):
-    require_destination(runtime, params)
+    destination = destination_for(runtime, params)
     inv, sources = inventory(runtime, client, record, params, saved)
     if not inv['ready']:
         raise ValueError('Choose 1-20 supported files totalling at most 20 MiB; narrow --path or use --exclude')
-    destination = {'single_file': False, 'kb_id': params['kb_id']}
-    if params.get('new_kb'):
-        destination.update(new_kb=params['new_kb'], description=params.get('description', ''))
     children = []
     for source in sources:
-        child = prepared_source(runtime, record, token, 'import.folder-file', params, source, None, destination)
-        children.append(child)
-        workload = check_batch(children, MAX_FILES, MAX_BATCH_BYTES)
-    review = {**inv, 'kind': 'folder', 'workload': workload, 'destination': destination,
+        children.append(prepared_source(runtime, record, token, 'import.folder-file', params, source, None, destination))
+        check_batch(children, MAX_FILES, MAX_BATCH_BYTES)
+    review = {**inv, 'kind': 'folder', 'destination': destination,
               'bytes': sum(c['review']['bytes'] for c in children),
               'files': [dict(c['review'], path=c['source']['source_path']) for c in children],
               'conversion_notice': children[0]['review']['conversion_notice'],
@@ -132,6 +128,7 @@ def build(runtime, client, record, token, params, saved=None):
 
 
 def prepare_folder(runtime, client, record, token, params):
+    require_new_name(runtime, params)
     review, children = build(runtime, client, record, token, params)
     storage = store_for_runtime(runtime)
     child_ids = [storage.review(c)['review_id'] for c in children]
@@ -161,9 +158,6 @@ def confirm_folder(runtime, client, record, token, params, review):
     if not ticket.get('approved') and review['expires_at'] < time.time():
         raise PermissionError('Folder review expired; inspect it again')
     fresh, children = build(runtime, client, record, token, params)
-    for old, current in zip(review.get('files', []), fresh.get('files', [])):
-        if 'ingestion' not in old:
-            current.pop('ingestion', None)
     if fresh != {k:v for k,v in review.items() if k not in {'review_id','expires_at'}}:
         raise PermissionError('Folder contents changed after review; no further files imported. Review again.')
     for child, key in zip(children, ticket['children']):
@@ -171,13 +165,13 @@ def confirm_folder(runtime, client, record, token, params, review):
     return PreparedFolder(ticket, children, storage)
 
 
-async def deliver_folder(prepared, http, runtime, owner, emit=None):
+async def deliver_folder(prepared, http, runtime, emit=None):
     """Keep the original signed-in client alive across a browser disconnect."""
     from .batch_worker import run_batch
-    return await run_batch(prepared, http, runtime, owner, emit)
+    return await run_batch(prepared, http, runtime, emit)
 
 
-async def transfer(prepared, http, runtime, owner, emit, stopped):
+async def transfer(prepared, http, runtime, emit, stopped):
     from .import_delivery import deliver
     storage, ticket = prepared.store, prepared.ticket
     identity = ticket['review']['review_id']
@@ -191,26 +185,26 @@ async def transfer(prepared, http, runtime, owner, emit, stopped):
             ticket['binding'] = prepared.resume_binding
         if runtime.result_binding() != ticket['binding']:
             raise PermissionError('Moodle connection changed before folder delivery')
-        require_destination(runtime, ticket['review']['destination'])
+        require_library(runtime, ticket['review']['destination'])
         ticket['approved'] = True
         ticket.setdefault('blocked', {}).update(prepared.blocked or {})
         storage.put('reviews', identity, ticket)
     if not prepared.children:
         return status(runtime, ticket)
-    if ticket['review']['destination'].get('new_kb'):
-        from .folder_destination import create_destination
+    destination = ticket['review']['destination']
+    library_id = destination.get('library_id')
+    name = destination.get('name') or destination['new_library']
+    if not library_id:
         try:
-            created = await create_destination(storage, identity, http, runtime)
+            created = await create_library(storage, identity, http, runtime)
         except Exception:
-            latest = storage.get('reviews', identity)
-            if not latest.get('kb_creation') or runtime.result_binding() != latest['binding']:
+            if runtime.result_binding() != ticket['binding']:
                 raise
-            return status(runtime, latest)
-        if not created:
-            return status(runtime, storage.get('reviews', identity))
+            created = False
         ticket = storage.get('reviews', identity)
-    from .course_history import CourseHistory, UnverifiedPriorImport
-    history = CourseHistory() if ticket['key'] == 'import.course' and not ticket.get('kb_creation') else None
+        if not created:
+            return status(runtime, ticket)
+        library_id = ticket['library_creation']['library_id']
     scope = dict(ticket['binding'], course_id=ticket['review']['source']['course_id'])
     total = len(ticket['children'])
     for child in prepared.children:
@@ -225,9 +219,8 @@ async def transfer(prepared, http, runtime, owner, emit, stopped):
             delivery = child
             review_id = child.receipt['review']['review_id']
         else:
-            if ticket.get('kb_creation'):
-                # The review stays immutable. Receipts bind the actual created id.
-                child = dict(child, destination={'single_file': False, 'kb_id': ticket['kb_creation']['kb_id']})
+            # The review stays immutable. The receipt holds the Library that was created.
+            child = dict(child, destination={'library_id': library_id, 'name': name})
             download = Download(child['filename'], storage.decode(child['content']), child['content_type'])
             delivery = PreparedImport(download, child, storage)
             review_id = child['review']['review_id']
@@ -239,17 +232,14 @@ async def transfer(prepared, http, runtime, owner, emit, stopped):
         if stopped():
             break
         try:
-            await deliver(delivery, http, runtime, owner, course_history=history)
-        except Exception as error:
-            # Receipts distinguish an unstarted file from an uncertain upload.
-            # Do not claim that an HTTP error means the remote write failed.
+            await deliver(delivery, http, runtime)
+        except Exception:
+            # The receipt tells an interrupted upload from a file that was never sent.
             with storage.lock():
                 ticket = storage.get('reviews', identity)
-                ticket.setdefault('blocked', {})[review_id] = (
-                    'prior_unverified' if isinstance(error, UnverifiedPriorImport) else 'retryable')
+                ticket.setdefault('blocked', {})[review_id] = 'retryable'
                 try:
                     storage.put('reviews', identity, ticket)
                 except ValueError:
-                    # Even at full quota, the durable child receipt governs whether a retry is safe.
-                    break
+                    break  # Storage is full. The receipt still says what happened.
     return status(runtime, storage.get('reviews', identity))

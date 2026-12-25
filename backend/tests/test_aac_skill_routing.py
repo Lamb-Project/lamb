@@ -59,7 +59,7 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         a,p,s=agent([message(tools=[tool('lamb kb get 14')]),message(tools=[tool('lamb kb get 14')]),message('done')])
         a.skill_state={'context':{}};a.system_prompt+='\n'+catalogue_prompt();await a.chat('Check KB')
         saved=json.loads(json.dumps({'conversation':a.conversation,'state':a.skill_state,'system':a.system_prompt}))
-        b,p2,s2=agent([message(tools=[tool('lamb kb status 14')]),message('still checked')])
+        b,p2,s2=agent([message(tools=[tool('lamb kb get 14')]),message('still checked')])
         b.conversation=saved['conversation'];b.skill_state=saved['state'];b.system_prompt=saved['system']
         b.session_logger=MagicMock()
         with patch('lamb.aac.skill_routing.load_skill',side_effect=AssertionError('must reuse active snapshot')):
@@ -106,7 +106,9 @@ class Routing(unittest.IsolatedAsyncioTestCase):
 class Recipes(unittest.TestCase):
     def test_guides_that_exist_are_usable_and_a_command_needs_none(self):
         # #567: a guide is advice. Every guide named by the routing loads, and its commands are installed.
-        self.assertLessEqual(set(DEFAULT_SKILL), set(COMMAND_REGISTRY) | {key for key in DEFAULT_SKILL if key.startswith('moodle.')})
+        # A frozen release may name commands that this LAMB no longer has. The current one may not.
+        current=load_pack({'pack_line':'beta','pack_dev_mode':True}).data('routing.yaml')['DEFAULT_SKILL']
+        self.assertLessEqual({key for key in current if not key.startswith('moodle.')}, set(COMMAND_REGISTRY))
         self.assertLessEqual(set(DEFAULT_SKILL.values()), set(CAPABILITIES))
         for skill in CAPABILITIES:
             self.assertTrue(load_skill(skill,{'assistant_id':1})['prompt'])

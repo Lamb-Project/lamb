@@ -50,6 +50,7 @@ from .organizations import (
     agent as _agent,
     assistants_access as _assistants_access,
     configuration as _configuration,
+    embeddings as _embeddings,
     media as _media,
     moves as _moves,
     orgs as _orgs,
@@ -230,6 +231,7 @@ router.include_router(_users.router)
 router.include_router(_settings_misc.router)
 router.include_router(_services.router)
 router.include_router(_media.router)
+router.include_router(_embeddings.router)
 router.include_router(_settings_api.router)
 router.include_router(_settings_kb.router)
 router.include_router(_settings_lti.creator)

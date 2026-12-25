@@ -110,4 +110,4 @@ PROMPT_TEMPLATES = {
     "eu": "Fitxategiaren edukia\n{context}\n\nGaldera\n{user_input}",
 }
 
-AAC_DESCRIPTION = 'Loads the assistant owner’s selected single file as grounding context.'
+AAC_DESCRIPTION = 'Only for assistants of an earlier LAMB. Loads the assistant owner’s selected single file as grounding context.'

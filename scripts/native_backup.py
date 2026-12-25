@@ -1,4 +1,4 @@
-"""Protect the five standard school stores before restarting a native deployment."""
+"""Protect the standard school stores before restarting a native deployment."""
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -15,6 +15,8 @@ STORES = {
 # Before the Library moved into LAMB its volume belonged to this service. The
 # current Compose files no longer name it, so find its container by label.
 RETIRED = "library-manager"
+# Only a school that already had it runs the old KB Server.
+OLD_KB = "old-kb"
 RETIRED_PATH = "/app/data"
 
 
@@ -32,6 +34,10 @@ class School:
     image: str
     volumes: dict
     prefix: str = "LAMB_"
+
+    @property
+    def services(self):
+        return [service for service, targets in STORES.items() if set(targets.values()) <= set(self.volumes)]
 
 
 LOCATIONS = {
@@ -52,6 +58,17 @@ def check_locations(service, destinations, environment):
         raise ValueError("A nested mount hides part of the school. Back up all stores offline.")
 
 
+def has_old_kb(command):
+    """Whether this project has data of the old KB Server. Its volumes stay after the containers are gone."""
+    config = json.loads(read(*command, "--profile", OLD_KB, "config", "--format", "json"))
+    mounts = {entry["target"]: entry for entry in config["services"]["kb"]["volumes"]}
+    entries = [mounts[target] for target in STORES["kb"] if target in mounts]
+    if any(entry["type"] != "volume" for entry in entries):
+        return True  # The backup explains what to do with a custom layout.
+    present = set(read("docker", "volume", "ls", "--format", "{{.Name}}").splitlines())
+    return any(config["volumes"][entry["source"]]["name"] in present for entry in entries)
+
+
 def layout(config):
     """Use the fully resolved project and volume names. Never print Compose config."""
     try:
@@ -59,6 +76,8 @@ def layout(config):
         image = config["services"]["lamb"]["image"]
         volumes = {}
         for service, targets in STORES.items():
+            if service == "kb" and service not in config["services"]:
+                continue
             container = config["services"][service]
             mounts = {v["target"]: v for v in container["volumes"]}
             check_locations(service, mounts, container.get("environment") or {})
@@ -70,12 +89,12 @@ def layout(config):
                     raise ValueError("A school directory is bind-mounted. Back up this layout offline.")
                 volumes[label] = config["volumes"][entry["source"]]["name"]
     except (TypeError, KeyError) as error:
-        raise ValueError("Cannot identify the five native data stores. Check the Compose files.") from error
+        raise ValueError("Cannot identify the native data stores. Check the Compose files.") from error
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project) or not image:
         raise ValueError("Missing Compose project name or image.")
-    if len(set(volumes.values())) != 5 or any(not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", v)
+    if len(set(volumes.values())) != len(volumes) or any(not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", v)
                                                for v in volumes.values()):
-        raise ValueError("The school needs five distinct named stores.")
+        raise ValueError("The school needs distinct named stores.")
     prefix = (config["services"]["lamb"].get("environment") or {}).get("LAMB_DB_PREFIX", "LAMB_")
     if not isinstance(prefix, str):
         raise ValueError("Check LAMB_DB_PREFIX before deploying.")
@@ -101,7 +120,8 @@ def existing_school(command):
     present = set(read("docker", "volume", "ls", "--format", "{{.Name}}").splitlines())
     active = set(school.volumes.values()) & present
     found = False
-    for service, targets in STORES.items():
+    for service in school.services:
+        targets = STORES[service]
         for container in read(*command, "ps", "--all", "-q", service).splitlines():
             found = True
             named, environment = container_mounts(service, container)
@@ -128,7 +148,8 @@ def snapshot_command(school, folder):
         cmd.extend(["--mount", f"type=volume,source={volume},target=/stores/{label},readonly,volume-nocopy"])
     cmd.extend(["--mount", f"type=bind,source={folder},target=/recovery", school.image, "-B",
                 "/app/backend/scripts/snapshot_student_chat.py", "backup", "--native-root", "/stores",
-                "--check-prefix=" + school.prefix, "/recovery/snapshot"])
+                "--check-prefix=" + school.prefix, *([] if "kb" in school.services else ["--without-old-kb"]),
+                "/recovery/snapshot"])
     return cmd
 
 
@@ -141,12 +162,12 @@ def preserve(command, school, parent):
         raise ValueError("Choose a private backup directory outside the checkout with no comma in its name.")
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     folder = Path(tempfile.mkdtemp(prefix=school.name + "-", dir=parent))
-    current = read(*command, "ps", "-q", *STORES).splitlines()
+    current = read(*command, "ps", "-q", *school.services).splitlines()
     retired = retired_containers(school)
     running = current + retired
     try:
         if current:
-            run(*command, "stop", *STORES)
+            run(*command, "stop", *school.services)
         if retired:
             # It stays stopped after the upgrade. LAMB now runs the Library on the same volume.
             run("docker", "stop", *retired)

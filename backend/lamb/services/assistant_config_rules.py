@@ -9,11 +9,13 @@ import json
 
 KB_RAG = frozenset({'simple_rag', 'context_aware_rag', 'hierarchical_rag'})
 CONTEXT_RAG = KB_RAG | {'single_file_rag', 'rubric_rag'}
+# They answer for the assistants that already use them. LAMB 1.2 removes them (#665).
+OLD_RAG = frozenset({'simple_rag', 'hierarchical_rag', 'single_file_rag'})
 NAMES = {'simple_rag': 'Simple RAG', 'context_aware_rag': 'Context-aware RAG', 'hierarchical_rag': 'Hierarchical RAG',
          'single_file_rag': 'Single file RAG', 'rubric_rag': 'Rubric RAG'}
 
 
-def _metadata(raw):
+def parsed_metadata(raw):
     if isinstance(raw, dict):
         return raw
     try:
@@ -25,9 +27,21 @@ def _metadata(raw):
 
 def rule_inputs(metadata, prompt_template, rag_collections):
     """The values the rules depend on; an update is checked only when these change."""
-    meta = _metadata(metadata)
+    meta = parsed_metadata(metadata)
     return (meta.get('prompt_processor') or 'simple_augment', meta.get('rag_processor') or 'no_rag', prompt_template or '',
-            (rag_collections or '').strip(), meta.get('file_path') or '', str(meta.get('rubric_id') or ''))
+            (rag_collections or '').strip(), str(meta.get('rubric_id') or ''))
+
+
+def old_material(metadata, rag_collections):
+    """Why this configuration cannot be saved: it searches material of an earlier LAMB (#665).
+    The assistants that already have it keep answering. They change after moving, or when that material is taken out."""
+    rag = rule_inputs(metadata, '', '')[1]
+    old_bases = any(entry.strip().isdigit() for entry in (rag_collections or '').split(','))
+    if rag not in OLD_RAG and not (rag == 'context_aware_rag' and old_bases):
+        return []
+    return ["This assistant uses material of an earlier LAMB: a single file, a Knowledge Base of the old KB Server or an "
+            "earlier RAG processor. It keeps answering, but it cannot be saved this way. Copy its material to a new Knowledge "
+            "Base first, or choose new Knowledge Bases with context_aware_rag."]
 
 
 RUBRIC_TEMPLATE = '{user_input}'
@@ -37,7 +51,7 @@ def config_errors(metadata, prompt_template, rag_collections, saved_template=Non
     """Human-readable problems with this configuration; empty when it can work.
     `saved_template` is the template a rubric assistant already had: one written the earlier way, with the
     rubric at {context}, is accepted for as long as it is not changed (#577)."""
-    processor, rag, template, collections, file_path, rubric = rule_inputs(metadata, prompt_template, rag_collections)
+    processor, rag, template, collections, rubric = rule_inputs(metadata, prompt_template, rag_collections)
     if processor != 'simple_augment':
         return []
     errors = []
@@ -63,6 +77,4 @@ def config_errors(metadata, prompt_template, rag_collections, saved_template=Non
         errors.append(f"{name} needs {{context}} in the prompt template, where the retrieved content goes.")
     if rag in KB_RAG and not collections:
         errors.append(f"{name} needs at least one knowledge base.")
-    if rag == 'single_file_rag' and not file_path:
-        errors.append("Single file RAG needs a file.")
     return errors

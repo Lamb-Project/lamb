@@ -203,7 +203,7 @@ See [Creator list queries](creator-list-queries.md) for authorization, filters, 
 | Router | Prefix | Purpose |
 |--------|--------|---------|
 | `assistant_router` | `/creator/assistant` | Assistant CRUD |
-| `knowledges_router` | `/creator/knowledgebases` | KB operations |
+| `knowledge_router` | `/creator/knowledgebases` | KB operations |
 | `organization_router` | `/creator/admin` | Org management |
 | `analytics_router` | `/creator/analytics` | Chat analytics |
 | `evaluaitor_router` | `/creator/rubrics` | Rubric management |
@@ -1934,7 +1934,7 @@ DB_LOG_LEVEL=DEBUG
 | **OWI Chat Handoff** | `lamb/owi_bridge/owi_users.py` |
 | **Assistants** | `creator_interface/assistant_router.py`, `lamb/assistant_router.py` |
 | **Completions** | `lamb/completions/main.py`, `lamb/completions/connectors/` |
-| **KBs** | `creator_interface/knowledges_router.py`, `kb_server_manager.py` |
+| **KBs** | `creator_interface/knowledge_router.py`, `lamb/knowledge/`, `creator_interface/legacy_knowledge.py` (old KB Server) |
 | **Orgs** | `creator_interface/organization_router.py`, `lamb/organization_router.py` |
 | **LTI (Unified)** | `lamb/lti_router.py`, `lamb/lti_activity_manager.py` |
 | **LTI (Student legacy)** | `lamb/lti_users_router.py` |

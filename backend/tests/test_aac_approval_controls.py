@@ -227,8 +227,8 @@ def test_the_test_steps_of_a_plan_read_like_a_test_card():
     assert '**Test:** the test saved in step 1' in text and 'Only if step 1 succeeds' in text
     assert 'After step 2, whatever its result' in text
     assert '@add' not in text and 'Arguments' not in text.split('3. Something else')[0]
-    # A step that is not a test keeps the exact review it had.
-    assert '**Action:** kb\\.create' in text
+    # So does a step on a knowledge base.
+    assert '**Create a knowledge base**\n- **Name:** Notes' in text
     # Without the names, the numbers are said to be numbers; the advanced view keeps the exact form.
     assert '**Assistant:** number 60' in render_details({'command': 'lamb plan prepare', 'plan': plan}, 'en', False)
     advanced = render_details(action, 'en', True)

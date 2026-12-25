@@ -1,6 +1,8 @@
 <script>
     import KnowledgeBasesList from '$lib/components/KnowledgeBasesList.svelte';
-    import KnowledgeBaseDetail from '$lib/components/KnowledgeBaseDetail.svelte';
+    import KnowledgeBaseView from '$lib/components/knowledge/KnowledgeBaseView.svelte';
+    import OldKnowledgeBase from '$lib/components/knowledge/OldKnowledgeBase.svelte';
+    import { isLegacy } from '$lib/services/knowledgeDocuments';
     import { _ } from '$lib/i18n';
     import { page } from '$app/stores';
     import { goto } from '$app/navigation';
@@ -10,6 +12,8 @@
     // Page state using Svelte 5 runes
     let view = $state('list');
     let kbId = $state('');
+    /** The part that LEGATUS asked to show. */
+    const tab = $derived($page.url.searchParams.get('aacTab') === 'query' ? 'query' : 'files');
     
     // Debug logging
     onMount(() => {
@@ -103,7 +107,13 @@
         {#if view === 'detail' && kbId}
             <!-- Debug info -->
             <!-- <div class="mb-4 p-2 bg-gray-100 text-xs">Debug: view={view}, kbId={kbId}</div> -->
-            {#key kbId + ':' + $page.url.searchParams.get('aacRequest')}<KnowledgeBaseDetail kbId={kbId} />{/key}
+            {#key kbId + ':' + $page.url.searchParams.get('aacRequest')}
+                {#if isLegacy(kbId)}
+                    <OldKnowledgeBase {kbId} {tab} />
+                {:else}
+                    <KnowledgeBaseView {kbId} {tab} />
+                {/if}
+            {/key}
         {:else}
             <KnowledgeBasesList on:view={handleView} />
         {/if}

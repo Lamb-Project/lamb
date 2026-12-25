@@ -15,9 +15,7 @@ This guide follows the 0.9 Creator and native LTI activity. The example uses a f
 
 Write a short document called `field-course.md`. Include the sentence “Water samples must arrive at the laboratory within four hours.” Leave the price of a replacement sampling kit out of the document.
 
-In **Sources of Knowledge**, open **Knowledge Bases**. Create a private knowledge base called **Field course**. Open it, choose **Ingest Content**, select a file processor suitable for Markdown and upload the document. Check **Files** for the processing result. If your installation offers a query test, search for “water samples” and check the returned text before continuing.
-
-For one short document you can also use the single-file processor directly in the assistant. It supplies the document on each request. A knowledge base is more useful when you want to retrieve selected passages from several sources.
+In **Sources of Knowledge**, open **Libraries**. Create a library called **Field course** and use **Upload file** to add the document. Then open **Knowledge Bases** and create one with the same name. Choose **Add documents**, select the document from your library and wait until it is ready. Use **Try a question** to search for “water samples” and check the returned text before continuing.
 
 ### 2. Create and test the assistant
 
@@ -79,7 +77,7 @@ Ask your administrator which model and processing services receive the content. 
 
 **Can I use a picture?** Reading an image and generating an image are separate capabilities. Check the selected model, assistant settings and activity upload permissions. Test with a non-sensitive image.
 
-**Can I use a YouTube video?** If the knowledge base offers the YouTube transcript processor, try a video with an accessible transcript that you have permission to use. Check the ingested text. A transcript alone leaves out diagrams and demonstrations on screen.
+**Can I use a YouTube video?** Yes. In a library, choose **Import URL / YouTube** with a video that has an accessible transcript and that you have permission to use. Check the imported text. A transcript alone leaves out diagrams and demonstrations on screen.
 
 **A launch fails.** Record the time, course, activity, role and visible error for the administrator. Check the registered tool and launch the activity from the LMS again. Keep credentials, signed launch requests, access tokens and student content out of support messages.
 

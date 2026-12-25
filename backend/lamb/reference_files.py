@@ -1,19 +1,15 @@
-"""Owner-only reference documents for single-file RAG, outside the static web root."""
+"""Reference documents that single_file_rag assistants already have, outside the static web root.
+
+Nothing adds new ones. LAMB 1.2 removes this (#665)."""
 import base64
-from contextlib import closing
 from hashlib import sha256
-import io
 import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
-import warnings
 
 from fastapi import HTTPException
-from PIL import Image
 
 import config
-from lamb import attachment_text, media_policy
-from lamb.database_manager import LambDatabaseManager
+from lamb import attachment_text
 
 ROOT = Path(config.LAMB_DB_PATH) / "creator_sources"
 PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -62,73 +58,6 @@ def sources(owner):
     for folder in directory.iterdir():
         if _safe_name(folder.name):
             yield f"{owner}/sources/{folder.name}"
-
-
-def _picture(data, mime):
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "GIF", "WEBP"]) as image:
-                if image.get_format_mimetype() != mime or image.width * image.height > 25_000_000:
-                    raise ValueError
-                image.verify()
-    except Exception as exc:
-        raise HTTPException(415, "Choose a valid PNG, JPEG, GIF or WebP of up to 25 megapixels") from exc
-
-
-def _limit(db, owner):
-    account = db.get_creator_user_by_id(owner)
-    if not account:
-        raise HTTPException(404, "Creator not found")
-    return min(media_policy.upload_policy(db, account["organization_id"])["limit_bytes"], attachment_text.MAX_INPUT)
-
-
-def save(owner, name, stream):
-    """Prepare a complete directory then publish it under the same lock used by delete and bind."""
-    if not _safe_name(name):
-        raise HTTPException(400, "Invalid source name")
-    db = LambDatabaseManager()
-    limit = _limit(db, owner)
-    data = stream.read(limit + 1)
-    if not data or len(data) > limit:
-        raise HTTPException(413, f"Choose a nonempty file up to {limit} bytes")
-    suffix = Path(name).suffix.lower()
-    text = ""
-    if suffix in PICTURES:
-        _picture(data, PICTURES[suffix])
-    else:
-        if not data.startswith(b"%PDF-" if suffix == ".pdf" else b"PK\x03\x04"):
-            raise HTTPException(415, "File contents do not match the document type")
-        try:
-            text = attachment_text.extract(suffix[1:], data, MAX_CHARS + 1)
-        except attachment_text.ReaderUnavailable:
-            raise HTTPException(503, "The document reader is busy. Please try again.") from None
-        if not text.strip():
-            raise HTTPException(422, "No readable text. Choose a PDF with selectable text or a DOCX.")
-        if len(text) > MAX_CHARS:
-            raise HTTPException(413, f"Choose a shorter excerpt of at most {MAX_CHARS} characters")
-    try:
-        directory = _directory(owner)
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        target = directory / name
-        with TemporaryDirectory(dir=directory, prefix=".preparing-") as tmp:
-            stage = Path(tmp) / "ready"
-            stage.mkdir(mode=0o700)
-            (stage / name).write_bytes(data)
-            # Original and extracted text always become visible together.
-            record = {"digest": sha256(data).hexdigest(), "text": text}
-            (stage / ".source").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
-            with closing(db.get_connection()) as c, c:
-                c.execute("BEGIN IMMEDIATE")
-                _directory(owner)
-                if target.is_symlink() or target.exists():
-                    raise HTTPException(409, "A source with this name exists. Use a new filename.")
-                if len(data) > _limit(db, owner):
-                    raise HTTPException(413, "The file limit has changed. Choose a smaller file.")
-                stage.rename(target)
-    except ValueError as exc:
-        raise HTTPException(400, "Invalid source directory") from exc
-    return {"name": name, "path": f"{owner}/sources/{name}"}
 
 
 def read(path):

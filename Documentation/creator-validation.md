@@ -1,6 +1,6 @@
 # Creator input validation
 
-This checkout registers **303 operations** at **241 paths**. FastAPI declares request bodies for 96 operations. The review accounts for 45 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
+This checkout registers **300 operations** at **235 paths**. FastAPI declares request bodies for 93 operations. The review accounts for 47 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
 
 Use the operation row to find its handler. Plain field names are query parameters unless marked as path or header inputs. A question mark means the field may be omitted. An equals sign introduces the declared default. The body model table below expands JSON model names. The table excludes response models, authentication credentials and example data.
 
@@ -30,26 +30,27 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Creator account activation](#creator-account-activation) (4)
 - [Creator accounts and roles](#creator-accounts-and-roles) (7)
 - [Creator directory](#creator-directory) (2)
-- [Creator file routes](#creator-file-routes) (3)
+- [Creator file routes](#creator-file-routes) (1)
 - [Creator profile and assistant sharing](#creator-profile-and-assistant-sharing) (8)
 - [Creator sign in and organization choice](#creator-sign-in-and-organization-choice) (4)
 - [Creator test chat](#creator-test-chat) (4)
 - [Delegated support](#delegated-support) (5)
-- [Ingestion refresh rate](#ingestion-refresh-rate) (1)
+- [Embedding model](#embedding-model) (2)
 - [Institutional LTI and Creator settings](#institutional-lti-and-creator-settings) (7)
+- [Knowledge Bases](#knowledge-bases) (14)
 - [Knowledge base configuration](#knowledge-base-configuration) (5)
-- [Knowledge bases](#knowledge-bases) (22)
 - [LEGATUS Moodle and LLM Access settings](#legatus-moodle-and-llm-access-settings) (7)
-- [LEGATUS conversations](#legatus-conversations) (14)
+- [LEGATUS conversations](#legatus-conversations) (13)
 - [LEGATUS documents and notebook](#legatus-documents-and-notebook) (6)
 - [LEGATUS execution and recovery](#legatus-execution-and-recovery) (5)
 - [LEGATUS fresh conversation](#legatus-fresh-conversation) (2)
 - [LTI onboarding and Creator codes](#lti-onboarding-and-creator-codes) (8)
 - [Learning activities](#learning-activities) (1)
 - [Learning scenarios](#learning-scenarios) (9)
-- [Libraries](#libraries) (19)
+- [Libraries](#libraries) (20)
 - [Model selection and providers](#model-selection-and-providers) (2)
 - [Moodle](#moodle) (17)
+- [Move from the old KB Server](#move-from-the-old-kb-server) (6)
 - [Notepads](#notepads) (6)
 - [Organization assistant list and defaults](#organization-assistant-list-and-defaults) (3)
 - [Organization configuration and export](#organization-configuration-and-export) (5)
@@ -128,21 +129,21 @@ Resolve defaults for the owner, check assistant access and sanitize new names. M
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE assistant/delete_assistant/{assistant_id}` | `path assistant_id integer` | [`delete_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1397)<br>`require_assistant_access` |
+| `DELETE assistant/delete_assistant/{assistant_id}` | `path assistant_id integer` | [`delete_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1399)<br>`require_assistant_access` |
 | `GET assistant/capabilities` | No declared inputs | [`get_assistant_capabilities`](../backend/creator_interface/assistant_router.py#L362) |
-| `GET assistant/defaults` | No declared inputs | [`get_assistant_defaults_for_current_user`](../backend/creator_interface/assistant_router.py#L1719) |
-| `GET assistant/export/{assistant_id}` | `path assistant_id integer` | [`export_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1488)<br>`require_assistant_access`, `sanitize_filename` |
+| `GET assistant/defaults` | No declared inputs | [`get_assistant_defaults_for_current_user`](../backend/creator_interface/assistant_router.py#L1721) |
+| `GET assistant/export/{assistant_id}` | `path assistant_id integer` | [`export_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1490)<br>`require_assistant_access`, `sanitize_filename` |
 | `GET assistant/get_assistant/{assistant_id}` | `path assistant_id integer` | [`get_assistant_proxy`](../backend/creator_interface/assistant_router.py#L843) |
 | `GET assistant/get_assistants` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`status? published / unpublished or null`<br>`sort_by? name / created_at / updated_at / id = "id"`<br>`sort_order? asc / desc = "desc"`<br>`owner? string length >= 1 length <= 320 or null`<br>`organization_id? integer >= 1 < 9223372036854775808 or null`<br>`page_info? boolean = false` | [`get_assistants_proxy`](../backend/creator_interface/assistant_router.py#L1048) |
 | `GET assistant/{assistant_id}/usage` | `path assistant_id integer` | [`get_assistant_usage`](../backend/creator_interface/assistant_router.py#L994) |
 | `PATCH assistant/{assistant_id}/enabled` | `path assistant_id integer`<br>`enabled? boolean or null`<br>Optional JSON `AvailabilityChange or null` | [`change_availability`](../backend/creator_interface/assistant_router.py#L336)<br>`require_assistant_access` |
-| `POST assistant/create_assistant` | JSON with name. Optional description, system_prompt or instructions, prompt_template, metadata or api_callback, RAG_Top_k and RAG_collections. Metadata accepts an object or JSON text.<br>Fall back to the organization model for omitted settings. Check the source, template and file binding before saving. | [`create_assistant_directly`](../backend/creator_interface/assistant_router.py#L624)<br>`assistant_input`, `check_notepads`, `config_errors`, `invalid`, `resolve_for_user`, `sanitize_assistant_name_with_prefix`, `validate_file_binding` |
+| `POST assistant/create_assistant` | JSON with name. Optional description, system_prompt or instructions, prompt_template, metadata or api_callback, RAG_Top_k and RAG_collections. Metadata accepts an object or JSON text.<br>Fall back to the organization model for omitted settings. Check the source, template and file binding before saving. | [`create_assistant_directly`](../backend/creator_interface/assistant_router.py#L624)<br>`assistant_input`, `check_notepads`, `config_errors`, `invalid`, `resolve_for_user`, `sanitize_assistant_name_with_prefix` |
 | `POST assistant/generate_assistant_description` | JSON assistant description request. The generator uses name, instructions and prompt_template. | [`generate_assistant_description`](../backend/creator_interface/assistant_router.py#L1155)<br>`read_object` |
 | `POST assistant/prompt-filters/preview` | JSON `object`<br>Fields include system_prompt, metadata and validate_only. Check the filter definition against the supplied text. | [`preview_prompt_filters`](../backend/creator_interface/assistant_router.py#L170)<br>`validated_items` |
-| `POST assistant/upload_files` | Retired. Returns HTTP 410 and directs clients to KB ingestion. | [`upload_files`](../backend/creator_interface/assistant_router.py#L1483) |
-| `PUT assistant/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults, directly or under assistant_defaults. Text settings and rag_placeholders are checked. | [`update_organization_assistant_defaults`](../backend/creator_interface/assistant_router.py#L1748)<br>`read_defaults`, `require_defaults_admin` |
-| `PUT assistant/publish/{assistant_id}` | `path assistant_id integer`<br>JSON `PublishRequest` | [`publish_assistant`](../backend/creator_interface/assistant_router.py#L1584)<br>`require_assistant_access` |
-| `PUT assistant/update_assistant/{assistant_id}` | `path assistant_id integer`<br>Partial assistant JSON. Omitted fields survive. Complete plugin metadata replaces the prior configuration. A partial object merges with it.<br>Validate changed retrieval settings against the owner's accessible data. Do not force reconfiguration for a description-only edit. | [`update_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1210)<br>`assistant_input`, `check_notepads`, `config_errors`, `require_assistant_access`, `resolve_for_user`, `validate_file_binding`, `validate_update_plugin_metadata` |
+| `POST assistant/upload_files` | Retired. Returns HTTP 410 and directs clients to KB ingestion. | [`upload_files`](../backend/creator_interface/assistant_router.py#L1485) |
+| `PUT assistant/organizations/{slug}/assistant-defaults` | `path slug string`<br>JSON assistant defaults, directly or under assistant_defaults. Text settings and rag_placeholders are checked. | [`update_organization_assistant_defaults`](../backend/creator_interface/assistant_router.py#L1750)<br>`read_defaults`, `require_defaults_admin` |
+| `PUT assistant/publish/{assistant_id}` | `path assistant_id integer`<br>JSON `PublishRequest` | [`publish_assistant`](../backend/creator_interface/assistant_router.py#L1586)<br>`require_assistant_access` |
+| `PUT assistant/update_assistant/{assistant_id}` | `path assistant_id integer`<br>Partial assistant JSON. Omitted fields survive. Complete plugin metadata replaces the prior configuration. A partial object merges with it.<br>Validate changed retrieval settings against the owner's accessible data. Do not force reconfiguration for a description-only edit. | [`update_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1210)<br>`assistant_input`, `check_notepads`, `config_errors`, `require_assistant_access`, `resolve_for_user`, `validate_update_plugin_metadata` |
 
 ## Creator API keys
 
@@ -205,9 +206,7 @@ Use the current Creator identity and the personal file service to resolve files.
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE files/delete/{path}` | `path path string` | [`delete_file`](../backend/creator_interface/accounts/files.py#L87) |
-| `GET files/list` | No declared inputs | [`list_user_files`](../backend/creator_interface/accounts/files.py#L12) |
-| `POST files/upload` | Multipart `file string binary` | [`upload_file`](../backend/creator_interface/accounts/files.py#L50) |
+| `DELETE files/delete/{path}` | `path path string` | [`delete_file`](../backend/creator_interface/accounts/files.py#L12) |
 
 ## Creator profile and assistant sharing
 
@@ -266,15 +265,16 @@ Derive acting and represented accounts from the session. Preserve delegated rest
 | `POST takeover/end` | No body | [`end_takeover`](../backend/creator_interface/takeover_router.py#L44) |
 | `POST user/takeover-notices/ack` | JSON `AckBody` | [`acknowledge_notices`](../backend/creator_interface/takeover_router.py#L60) |
 
-## Ingestion refresh rate
+## Embedding model
 
-[`lib/services/knowledgeBaseService.js`](../frontend/svelte-app/src/lib/services/knowledgeBaseService.js) is a starting point for the client flow. The client reads how often it should refresh the import status.
+[`lib/components/admin/OrgEmbeddings.svelte`](../frontend/svelte-app/src/lib/components/admin/OrgEmbeddings.svelte) is a starting point for the client flow. The administrator chooses one of the organization’s providers and a model for its new Knowledge Bases.
 
-Read the configured interval without taking any user input.
+Resolve the selected organization and verify the administrator. Accept only a known provider, try the model with the organization’s own key and save it only if it answers.
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `GET config/ingestion` | No declared inputs | [`get_ingestion_config`](../backend/creator_interface/main.py#L280) |
+| `GET admin/org-admin/settings/embeddings` | `org? string or null` | [`get_embeddings`](../backend/creator_interface/organizations/embeddings.py#L29) |
+| `PUT admin/org-admin/settings/embeddings` | `org? string or null`<br>JSON `EmbeddingChoice` | [`set_embeddings`](../backend/creator_interface/organizations/embeddings.py#L38) |
 
 ## Institutional LTI and Creator settings
 
@@ -292,6 +292,29 @@ Verify the appropriate school or site role. Read the selected activity and valid
 | `PUT admin/lti-global-config` | JSON with oauth_consumer_key and oauth_consumer_secret as nonblank text. | [`update_lti_global_config`](../backend/creator_interface/organizations/settings_lti.py#L327)<br>`read_object`, `require_system_admin`, `text_fields` |
 | `PUT admin/org-admin/settings/lti-creator` | `org? string or null`<br>JSON `LtiCreatorKeySettings` | [`update_lti_creator_settings`](../backend/creator_interface/organizations/settings_lti.py#L96)<br>`verify_organization_admin_access` |
 
+## Knowledge Bases
+
+[`lib/services/knowledgeBaseService.js`](../frontend/svelte-app/src/lib/services/knowledgeBaseService.js) is a starting point for the client flow. The browser sends a name and description, a Library with the documents selected in it, a question or a passage size.
+
+Check access to the Knowledge Base and to the Library. Require that its owner can open that Library. Take the embedding model from the organization, never from the request.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `DELETE knowledgebases/kb/{kb_id}/documents/{item_id}` | `path kb_id string`<br>`path item_id string` | [`remove_document`](../backend/creator_interface/knowledge_router.py#L261) |
+| `DELETE knowledgebases/kb/{kb_id}/files/{file_id}` | `path kb_id string`<br>`path file_id string` | [`delete_file`](../backend/creator_interface/knowledge_router.py#L237)<br>`require_kb_access` |
+| `DELETE knowledgebases/kb/{kb_id}/rebuild` | `path kb_id string` | [`cancel_rebuild`](../backend/creator_interface/knowledge_router.py#L294) |
+| `DELETE knowledgebases/kb/{kb_id}` | `path kb_id string` | [`delete`](../backend/creator_interface/knowledge_router.py#L203)<br>`require_kb_access` |
+| `GET knowledgebases/kb/{kb_id}/documents/{item_id}/passages` | `path kb_id string`<br>`path item_id string`<br>`limit? integer >= 1 <= 200 = 50`<br>`offset? integer >= 0 = 0` | [`document_passages`](../backend/creator_interface/knowledge_router.py#L271) |
+| `GET knowledgebases/kb/{kb_id}` | `path kb_id string` | [`details`](../backend/creator_interface/knowledge_router.py#L154)<br>`require_kb_access` |
+| `GET knowledgebases/shared` | No declared inputs | [`shared_knowledge_bases`](../backend/creator_interface/knowledge_router.py#L123) |
+| `GET knowledgebases/user` | No declared inputs | [`owned_knowledge_bases`](../backend/creator_interface/knowledge_router.py#L115) |
+| `PATCH knowledgebases/kb/{kb_id}` | `path kb_id string`<br>JSON `KnowledgeBaseUpdate` | [`update`](../backend/creator_interface/knowledge_router.py#L170) |
+| `POST knowledgebases/kb/{kb_id}/documents` | `path kb_id string`<br>JSON `Documents` | [`add_documents`](../backend/creator_interface/knowledge_router.py#L248)<br>`require_library_access` |
+| `POST knowledgebases/kb/{kb_id}/query` | `path kb_id string`<br>JSON `KnowledgeBaseQuery` | [`query`](../backend/creator_interface/knowledge_router.py#L217)<br>`require_kb_access` |
+| `POST knowledgebases/kb/{kb_id}/rebuild` | `path kb_id string`<br>JSON `Rebuild` | [`rebuild`](../backend/creator_interface/knowledge_router.py#L279) |
+| `POST knowledgebases` | JSON `NewKnowledgeBase` | [`create`](../backend/creator_interface/knowledge_router.py#L132) |
+| `PUT knowledgebases/kb/{kb_id}/share` | `path kb_id string`<br>JSON `creator_interface__knowledge_router__Sharing` | [`share`](../backend/creator_interface/knowledge_router.py#L184)<br>`require_kb_access` |
+
 ## Knowledge base configuration
 
 [`routes/org-admin/+page.svelte`](../frontend/svelte-app/src/routes/org-admin/+page.svelte) is a starting point for the client flow. The form submits a connection check, settings or embedding choices.
@@ -305,37 +328,6 @@ Verify the selected school and use the existing server configuration checks. Kee
 | `POST admin/org-admin/settings/kb/test` | `org? string or null`<br>JSON `KBTestRequest` | [`test_kb_connection`](../backend/creator_interface/organizations/settings_kb.py#L78)<br>`verify_organization_admin_access` |
 | `PUT admin/org-admin/settings/kb/embeddings-config` | `org? string or null`<br>JSON `KbEmbeddingsConfigUpdate` | [`update_kb_embeddings_config`](../backend/creator_interface/organizations/settings_kb.py#L511)<br>`verify_organization_admin_access` |
 | `PUT admin/org-admin/settings/kb` | `org? string or null`<br>JSON `OrgAdminKBSettings` | [`update_kb_settings`](../backend/creator_interface/organizations/settings_kb.py#L261)<br>`verify_organization_admin_access` |
-
-## Knowledge bases
-
-[`lib/services/knowledgeBaseService.js`](../frontend/svelte-app/src/lib/services/knowledgeBaseService.js) is a starting point for the client flow. Creator selects a plugin, hides advanced defaults and submits an upload as multipart or a base import as JSON. It repeats array fields and sends explicit booleans.
-
-Check collection access, ownership of the job or file and the plugin's supported parameters. Treat remote job acceptance separately from the result. Recheck access for retries and reads.
-
-| Operation under `/creator/` | Request | Handler and direct checks |
-| --- | --- | --- |
-| `DELETE knowledgebases/kb/{kb_id}/files/{file_id}` | `path kb_id string`<br>`path file_id string` | [`delete_file_from_kb`](../backend/creator_interface/knowledges_router.py#L1459) |
-| `DELETE knowledgebases/kb/{kb_id}` | `path kb_id string` | [`delete_knowledge_base`](../backend/creator_interface/knowledges_router.py#L1040) |
-| `GET knowledgebases/ingestion-plugins` | No declared inputs | [`get_ingestion_plugins`](../backend/creator_interface/knowledges_router.py#L1571) |
-| `GET knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}` | `path kb_id string`<br>`path job_id integer` | [`get_ingestion_job_status`](../backend/creator_interface/knowledges_router.py#L2316) |
-| `GET knowledgebases/kb/{kb_id}/ingestion-jobs` | `path kb_id string`<br>`status? string or null`<br>`limit? integer = 50`<br>`offset? integer = 0`<br>`sort_by? string = "created_at"`<br>`sort_order? string = "desc"` | [`list_ingestion_jobs`](../backend/creator_interface/knowledges_router.py#L2231) |
-| `GET knowledgebases/kb/{kb_id}/ingestion-status` | `path kb_id string` | [`get_ingestion_status_summary`](../backend/creator_interface/knowledges_router.py#L2393) |
-| `GET knowledgebases/kb/{kb_id}` | `path kb_id string` | [`get_knowledge_base`](../backend/creator_interface/knowledges_router.py#L679) |
-| `GET knowledgebases/list` | `limit? integer >= 1 <= 100 = 10`<br>`offset? integer >= 0 < 9223372036854775808 = 0`<br>`search? string length <= 256 or null`<br>`sort_by? name / created_at / document_count = "created_at"`<br>`sort_order? asc / desc = "desc"` | [`list_owned_knowledge_bases`](../backend/creator_interface/knowledges_router.py#L346) |
-| `GET knowledgebases/query-plugins` | No declared inputs | [`get_query_plugins`](../backend/creator_interface/knowledges_router.py#L2120) |
-| `GET knowledgebases/shared` | No declared inputs | [`get_shared_knowledge_bases`](../backend/creator_interface/knowledges_router.py#L455) |
-| `GET knowledgebases/user` | No declared inputs | [`get_user_knowledge_bases`](../backend/creator_interface/knowledges_router.py#L359) |
-| `PATCH knowledgebases/kb/{kb_id}/files/{file_id}/metadata` | `path kb_id integer`<br>`path file_id integer`<br>JSON `Citation` | [`edit_file_citation`](../backend/creator_interface/knowledges_router.py#L334) |
-| `PATCH knowledgebases/kb/{kb_id}` | `path kb_id string`<br>JSON `KnowledgeBaseUpdate` | [`update_knowledge_base`](../backend/creator_interface/knowledges_router.py#L807) |
-| `POST knowledgebases/kb/{kb_id}/files/{file_id}/rebuild` | `path kb_id integer`<br>`path file_id integer`<br>JSON `RebuildFile` | [`rebuild_file`](../backend/creator_interface/knowledges_router.py#L340) |
-| `POST knowledgebases/kb/{kb_id}/files` | `path kb_id string`<br>Multipart `files [string binary]` | [`upload_files_to_kb`](../backend/creator_interface/knowledges_router.py#L1298) |
-| `POST knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/cancel` | `path kb_id string`<br>`path job_id integer`<br>No body | [`cancel_ingestion_job`](../backend/creator_interface/knowledges_router.py#L2533) |
-| `POST knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/retry` | `path kb_id string`<br>`path job_id integer`<br>Optional JSON `RetryJobRequest or null` | [`retry_ingestion_job`](../backend/creator_interface/knowledges_router.py#L2456) |
-| `POST knowledgebases/kb/{kb_id}/plugin-ingest-base` | `path kb_id string`<br>JSON `BasePluginIngestRequest`<br>The selected plugin defines the parameter object. Remote ingestion may be asynchronous. Read the resulting job status. | [`plugin_ingest_base`](../backend/creator_interface/knowledges_router.py#L1886) |
-| `POST knowledgebases/kb/{kb_id}/plugin-ingest-file` | `path kb_id string`<br>Multipart `plugin_name string`, `file string binary`<br>Additional multipart names come from the selected plugin. Repeated fields are collected, decimal strings and boolean strings are converted. | [`plugin_ingest_file`](../backend/creator_interface/knowledges_router.py#L1686) |
-| `POST knowledgebases/kb/{kb_id}/query` | `path kb_id string`<br>JSON `KnowledgeBaseQuery` | [`query_knowledge_base`](../backend/creator_interface/knowledges_router.py#L1152) |
-| `POST knowledgebases` | JSON `KnowledgeBaseCreate` | [`create_knowledge_base`](../backend/creator_interface/knowledges_router.py#L554) |
-| `PUT knowledgebases/kb/{kb_id}/share` | `path kb_id string`<br>JSON `KBShareToggle` | [`toggle_kb_sharing`](../backend/creator_interface/knowledges_router.py#L940)<br>`check_kb_used_by_other_users` |
 
 ## LEGATUS Moodle and LLM Access settings
 
@@ -361,20 +353,19 @@ Validate the selected skill, language and context, then check session ownership.
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE aac/sessions/{session_id}` | `path session_id string` | [`delete_session`](../backend/lamb/aac/router.py#L335) |
-| `GET aac/files/validate` | `reference string` | [`validate_file`](../backend/lamb/aac/router.py#L79) |
-| `GET aac/policy` | `language? string = "en"` | [`get_agent_policy`](../backend/lamb/aac/router.py#L251) |
-| `GET aac/results/{result_id}` | `path result_id string`<br>`path? string = ""`<br>`offset? integer = 0` | [`read_tool_result`](../backend/lamb/aac/router.py#L276) |
-| `GET aac/sessions/{session_id}` | `path session_id string`<br>`diagnostics? boolean = false` | [`get_session`](../backend/lamb/aac/router.py#L298) |
-| `GET aac/sessions` | No declared inputs | [`list_sessions`](../backend/lamb/aac/router.py#L291) |
-| `GET aac/skills` | No declared inputs | [`get_available_skills`](../backend/lamb/aac/router.py#L264) |
-| `POST aac/files` | Multipart `file string binary`, `moodle_transfer_id? string uuid4 or null`<br>Check the selected conversation or workspace and the upload policy. A file reference is distinct from a request to import it. | [`attach_file`](../backend/lamb/aac/router.py#L52) |
-| `POST aac/sessions/{session_id}/frontend/{action_id}/claim` | `path session_id string`<br>`path action_id string`<br>JSON channel matching the pending frontend action. | [`frontend_claim`](../backend/lamb/aac/router.py#L391)<br>`read_object` |
-| `POST aac/sessions/{session_id}/frontend/{action_id}` | `path session_id string`<br>`path action_id string`<br>JSON channel and status. Status must be opened, current, blocked or failed. Optional reason, route, resource, id and tab are bounded. | [`frontend_ack`](../backend/lamb/aac/router.py#L401)<br>`read_object`, `text_fields` |
-| `POST aac/sessions/{session_id}/message/stream` | `path session_id string`<br>Streaming uses the same message and approval fields with an optional frontend_channel. | [`send_message_stream`](../backend/lamb/aac/router.py#L422)<br>`_read_user_message` |
-| `POST aac/sessions/{session_id}/message` | `path session_id string`<br>JSON with a nonempty message. Optional ui_language and approval with action_id and decision (approve, reject or edit). | [`send_message`](../backend/lamb/aac/router.py#L415)<br>`_read_user_message` |
-| `POST aac/sessions` | Optional JSON. assistant_id, skill, context, ui_language, learning_scenario_id, chart_id and moodle_onboarding control startup. | [`create_session`](../backend/lamb/aac/router.py#L92)<br>`_validate_skill_selection`, `invalid`, `normalize_context`, `read_object`, `validate_ui_language` |
-| `PUT aac/sessions/{session_id}/title` | `path session_id string`<br>JSON with a nonblank title. At most 200 characters are kept. | [`rename_session`](../backend/lamb/aac/router.py#L347)<br>`invalid`, `read_object`, `text_fields` |
+| `DELETE aac/sessions/{session_id}` | `path session_id string` | [`delete_session`](../backend/lamb/aac/router.py#L317) |
+| `GET aac/policy` | `language? string = "en"` | [`get_agent_policy`](../backend/lamb/aac/router.py#L233) |
+| `GET aac/results/{result_id}` | `path result_id string`<br>`path? string = ""`<br>`offset? integer = 0` | [`read_tool_result`](../backend/lamb/aac/router.py#L258) |
+| `GET aac/sessions/{session_id}` | `path session_id string`<br>`diagnostics? boolean = false` | [`get_session`](../backend/lamb/aac/router.py#L280) |
+| `GET aac/sessions` | No declared inputs | [`list_sessions`](../backend/lamb/aac/router.py#L273) |
+| `GET aac/skills` | No declared inputs | [`get_available_skills`](../backend/lamb/aac/router.py#L246) |
+| `POST aac/files` | Multipart `file string binary`<br>Check the selected conversation or workspace and the upload policy. A file reference is distinct from a request to import it. | [`attach_file`](../backend/lamb/aac/router.py#L51) |
+| `POST aac/sessions/{session_id}/frontend/{action_id}/claim` | `path session_id string`<br>`path action_id string`<br>JSON channel matching the pending frontend action. | [`frontend_claim`](../backend/lamb/aac/router.py#L373)<br>`read_object` |
+| `POST aac/sessions/{session_id}/frontend/{action_id}` | `path session_id string`<br>`path action_id string`<br>JSON channel and status. Status must be opened, current, blocked or failed. Optional reason, route, resource, id and tab are bounded. | [`frontend_ack`](../backend/lamb/aac/router.py#L383)<br>`read_object`, `text_fields` |
+| `POST aac/sessions/{session_id}/message/stream` | `path session_id string`<br>Streaming uses the same message and approval fields with an optional frontend_channel. | [`send_message_stream`](../backend/lamb/aac/router.py#L404)<br>`_read_user_message` |
+| `POST aac/sessions/{session_id}/message` | `path session_id string`<br>JSON with a nonempty message. Optional ui_language and approval with action_id and decision (approve, reject or edit). | [`send_message`](../backend/lamb/aac/router.py#L397)<br>`_read_user_message` |
+| `POST aac/sessions` | Optional JSON. assistant_id, skill, context, ui_language, learning_scenario_id, chart_id and moodle_onboarding control startup. | [`create_session`](../backend/lamb/aac/router.py#L74)<br>`_validate_skill_selection`, `invalid`, `normalize_context`, `read_object`, `validate_ui_language` |
+| `PUT aac/sessions/{session_id}/title` | `path session_id string`<br>JSON with a nonblank title. At most 200 characters are kept. | [`rename_session`](../backend/lamb/aac/router.py#L329)<br>`invalid`, `read_object`, `text_fields` |
 
 ## LEGATUS documents and notebook
 
@@ -384,12 +375,12 @@ Resolve references inside the user's workspace and check the session. Keep store
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `GET aac/sessions/{session_id}/documents/{read_id}` | `path session_id string`<br>`path read_id string`<br>`offset? integer = 0`<br>`find? string or null` | [`read_document`](../backend/lamb/aac/workspace_router.py#L106)<br>`validate_documents` |
-| `GET aac/sessions/{session_id}/notebook/read` | `path session_id string`<br>`name string`<br>`offset? integer = 0` | [`read_note`](../backend/lamb/aac/workspace_router.py#L133)<br>`validate_documents` |
-| `GET aac/sessions/{session_id}/notebook` | `path session_id string` | [`list_notes`](../backend/lamb/aac/workspace_router.py#L122)<br>`validate_documents` |
-| `POST aac/sessions/{session_id}/documents/open` | `path session_id string`<br>JSON `OpenRequest` | [`open_document`](../backend/lamb/aac/workspace_router.py#L92) |
-| `POST aac/sessions/{session_id}/documents/sources` | `path session_id string`<br>JSON `SourceRequest` | [`sources`](../backend/lamb/aac/workspace_router.py#L63) |
-| `POST aac/sessions/{session_id}/notebook` | `path session_id string`<br>JSON `NoteRequest` | [`write_note`](../backend/lamb/aac/workspace_router.py#L144)<br>`validate_documents` |
+| `GET aac/sessions/{session_id}/documents/{read_id}` | `path session_id string`<br>`path read_id string`<br>`offset? integer = 0`<br>`find? string or null` | [`read_document`](../backend/lamb/aac/workspace_router.py#L107)<br>`validate_documents` |
+| `GET aac/sessions/{session_id}/notebook/read` | `path session_id string`<br>`name string`<br>`offset? integer = 0` | [`read_note`](../backend/lamb/aac/workspace_router.py#L134)<br>`validate_documents` |
+| `GET aac/sessions/{session_id}/notebook` | `path session_id string` | [`list_notes`](../backend/lamb/aac/workspace_router.py#L123)<br>`validate_documents` |
+| `POST aac/sessions/{session_id}/documents/open` | `path session_id string`<br>JSON `OpenRequest` | [`open_document`](../backend/lamb/aac/workspace_router.py#L93) |
+| `POST aac/sessions/{session_id}/documents/sources` | `path session_id string`<br>JSON `SourceRequest` | [`sources`](../backend/lamb/aac/workspace_router.py#L64) |
+| `POST aac/sessions/{session_id}/notebook` | `path session_id string`<br>JSON `NoteRequest` | [`write_note`](../backend/lamb/aac/workspace_router.py#L145)<br>`validate_documents` |
 
 ## LEGATUS execution and recovery
 
@@ -469,24 +460,25 @@ Check library access, allowed import types and the item-to-library association. 
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`delete_item`](../backend/creator_interface/library_router.py#L557)<br>`require_library_access` |
-| `DELETE libraries/{library_id}` | `path library_id string` | [`delete_library`](../backend/creator_interface/library_router.py#L308)<br>`require_library_access` |
+| `DELETE libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`delete_item`](../backend/creator_interface/library_router.py#L582)<br>`require_library_access` |
+| `DELETE libraries/{library_id}` | `path library_id string` | [`delete_library`](../backend/creator_interface/library_router.py#L324)<br>`require_library_access` |
 | `GET libraries/cleanup/{receipt}` | `path receipt integer <= 9223372036854775807 > 0` | [`cleanup_status`](../backend/creator_interface/library_router.py#L290) |
 | `GET libraries/plugins` | No declared inputs | [`list_plugins`](../backend/creator_interface/library_router.py#L102) |
-| `GET libraries/{library_id}/export` | `path library_id string` | [`export_library`](../backend/creator_interface/library_router.py#L603)<br>`require_library_access` |
-| `GET libraries/{library_id}/import-config` | `path library_id string` | [`get_import_config`](../backend/creator_interface/library_router.py#L575)<br>`require_library_access` |
-| `GET libraries/{library_id}/items/{item_id}/status` | `path library_id string`<br>`path item_id string` | [`get_item_status`](../backend/creator_interface/library_router.py#L539)<br>`require_library_access` |
-| `GET libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`get_item`](../backend/creator_interface/library_router.py#L521)<br>`require_library_access` |
-| `GET libraries/{library_id}/items` | `path library_id string`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 = 0`<br>`status? string or null` | [`list_items`](../backend/creator_interface/library_router.py#L505)<br>`require_library_access` |
+| `GET libraries/{library_id}/export` | `path library_id string` | [`export_library`](../backend/creator_interface/library_router.py#L628)<br>`require_library_access` |
+| `GET libraries/{library_id}/import-config` | `path library_id string` | [`get_import_config`](../backend/creator_interface/library_router.py#L600)<br>`require_library_access` |
+| `GET libraries/{library_id}/items/{item_id}/status` | `path library_id string`<br>`path item_id string` | [`get_item_status`](../backend/creator_interface/library_router.py#L564)<br>`require_library_access` |
+| `GET libraries/{library_id}/items/{item_id}` | `path library_id string`<br>`path item_id string` | [`get_item`](../backend/creator_interface/library_router.py#L546)<br>`require_library_access` |
+| `GET libraries/{library_id}/items` | `path library_id string`<br>`limit? integer >= 1 <= 100 = 20`<br>`offset? integer >= 0 = 0`<br>`status? string or null` | [`list_items`](../backend/creator_interface/library_router.py#L530)<br>`require_library_access` |
+| `GET libraries/{library_id}/uses` | `path library_id string`<br>`item_id? string length <= 64 or null` | [`library_uses`](../backend/creator_interface/library_router.py#L308)<br>`require_library_access` |
 | `GET libraries/{library_id}` | `path library_id string` | [`get_library`](../backend/creator_interface/library_router.py#L196)<br>`require_library_access` |
 | `GET libraries` | No declared inputs | [`list_libraries`](../backend/creator_interface/library_router.py#L184) |
 | `POST libraries/import` | Multipart `file string binary` | [`import_library`](../backend/creator_interface/library_router.py#L110) |
-| `POST libraries/{library_id}/import-url` | `path library_id string`<br>JSON `URLImportRequest` | [`import_url`](../backend/creator_interface/library_router.py#L416)<br>`require_library_access` |
-| `POST libraries/{library_id}/import-youtube` | `path library_id string`<br>JSON `YouTubeImportRequest` | [`import_youtube`](../backend/creator_interface/library_router.py#L458)<br>`require_library_access` |
-| `POST libraries/{library_id}/upload` | `path library_id string`<br>Multipart `file string binary`, `plugin_name? string`, `title? string` | [`upload_file`](../backend/creator_interface/library_router.py#L355)<br>`require_library_access` |
+| `POST libraries/{library_id}/import-url` | `path library_id string`<br>JSON `URLImportRequest` | [`import_url`](../backend/creator_interface/library_router.py#L441)<br>`require_library_access` |
+| `POST libraries/{library_id}/import-youtube` | `path library_id string`<br>JSON `YouTubeImportRequest` | [`import_youtube`](../backend/creator_interface/library_router.py#L483)<br>`require_library_access` |
+| `POST libraries/{library_id}/upload` | `path library_id string`<br>Multipart `file string binary`, `plugin_name? string`, `title? string`, `source_url? string length <= 2048 matches ^https?://\S+$ or null` | [`upload_file`](../backend/creator_interface/library_router.py#L371)<br>`require_library_access` |
 | `POST libraries` | JSON `LibraryCreate` | [`create_library`](../backend/creator_interface/library_router.py#L138) |
-| `PUT libraries/{library_id}/import-config` | `path library_id string`<br>JSON `object`<br>Plugin-dependent settings. Validate access locally and let the library service validate plugin-specific values. | [`update_import_config`](../backend/creator_interface/library_router.py#L585)<br>`require_library_access` |
-| `PUT libraries/{library_id}/share` | `path library_id string`<br>JSON `LibraryShareToggle` | [`toggle_sharing`](../backend/creator_interface/library_router.py#L335)<br>`require_library_access` |
+| `PUT libraries/{library_id}/import-config` | `path library_id string`<br>JSON `object`<br>Plugin-dependent settings. Validate access locally and let the library service validate plugin-specific values. | [`update_import_config`](../backend/creator_interface/library_router.py#L610)<br>`require_library_access` |
+| `PUT libraries/{library_id}/share` | `path library_id string`<br>JSON `LibraryShareToggle` | [`toggle_sharing`](../backend/creator_interface/library_router.py#L351)<br>`require_library_access` |
 | `PUT libraries/{library_id}` | `path library_id string`<br>JSON `LibraryUpdate` | [`update_library`](../backend/creator_interface/library_router.py#L220)<br>`require_library_access` |
 
 ## Model selection and providers
@@ -508,11 +500,11 @@ Validate configuration and current Moodle identity. Use the command's own argume
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE moodle/charts/{chart_id}` | `path chart_id string` | [`remove_chart`](../backend/lamb/moodle/router.py#L356) |
+| `DELETE moodle/charts/{chart_id}` | `path chart_id string` | [`remove_chart`](../backend/lamb/moodle/router.py#L349) |
 | `DELETE moodle/connection` | No declared inputs | [`disconnect`](../backend/lamb/moodle/router.py#L131) |
-| `GET moodle/charts/{chart_id}/image.svg` | `path chart_id string` | [`chart_image`](../backend/lamb/moodle/router.py#L371) |
-| `GET moodle/charts/{chart_id}` | `path chart_id string` | [`chart_snapshot`](../backend/lamb/moodle/router.py#L342) |
-| `GET moodle/charts` | `offset? integer = 0` | [`chart_listing`](../backend/lamb/moodle/router.py#L327) |
+| `GET moodle/charts/{chart_id}/image.svg` | `path chart_id string` | [`chart_image`](../backend/lamb/moodle/router.py#L364) |
+| `GET moodle/charts/{chart_id}` | `path chart_id string` | [`chart_snapshot`](../backend/lamb/moodle/router.py#L335) |
+| `GET moodle/charts` | `offset? integer = 0` | [`chart_listing`](../backend/lamb/moodle/router.py#L320) |
 | `GET moodle/connection/summary` | No declared inputs | [`connection_overview`](../backend/lamb/moodle/router.py#L102) |
 | `GET moodle/connection` | No declared inputs | [`connection_status`](../backend/lamb/moodle/router.py#L86) |
 | `GET moodle/results/{result_id}` | `path result_id string` | [`task_result`](../backend/lamb/moodle/router.py#L225) |
@@ -526,6 +518,21 @@ Validate configuration and current Moodle identity. Use the command's own argume
 | `PUT moodle/approval-preferences` | JSON `ApprovalPreferencesBody` | [`approval_preferences`](../backend/lamb/moodle/router.py#L53) |
 | `PUT moodle/settings` | JSON `SettingsBody` | [`configure`](../backend/lamb/moodle/router.py#L140) |
 
+## Move from the old KB Server
+
+[`lib/services/legacyMove.js`](../frontend/svelte-app/src/lib/services/legacyMove.js) is a starting point for the client flow. The browser sends only the ID of the assistant or of the Knowledge Base, and whether the teacher accepts to continue without the files that failed.
+
+Only the owner of the assistant moves it, and only the owner of a Knowledge Base copies its files. Read the old source from the saved assistant, never from the request. Check again that each new Knowledge Base is ready and open to the owner before switching.
+
+| Operation under `/creator/` | Request | Handler and direct checks |
+| --- | --- | --- |
+| `GET assistant/{assistant_id}/move` | `path assistant_id integer` | [`assistant_move`](../backend/creator_interface/legacy_move_router.py#L317) |
+| `GET knowledgebases/kb/{kb_id}/move` | `path kb_id string` | [`base_move`](../backend/creator_interface/legacy_move_router.py#L210) |
+| `POST assistant/{assistant_id}/move/back` | `path assistant_id integer`<br>No body | [`back`](../backend/creator_interface/legacy_move_router.py#L364) |
+| `POST assistant/{assistant_id}/move/prepare` | `path assistant_id integer`<br>No body | [`prepare`](../backend/creator_interface/legacy_move_router.py#L323) |
+| `POST assistant/{assistant_id}/move/switch` | `path assistant_id integer`<br>JSON `Switch` | [`switch`](../backend/creator_interface/legacy_move_router.py#L342) |
+| `POST knowledgebases/kb/{kb_id}/move` | `path kb_id string`<br>No body | [`move_base`](../backend/creator_interface/legacy_move_router.py#L216) |
+
 ## Notepads
 
 [`lib/notepads/service.ts`](../frontend/svelte-app/src/lib/notepads/service.ts) is a starting point for the client flow. The editor submits all pages in order. It sends the saved revision on replacement, sharing and deletion. Keep a draft on conflict and read the new revision before another edit.
@@ -538,7 +545,7 @@ Check the active Creator workspace, organization and owner or reading grant. Rej
 | `GET notepads/{notepad_id}` | `path notepad_id string matches ^[a-f0-9]{32}$` | [`get_notepad`](../backend/creator_interface/notepads_router.py#L69) |
 | `GET notepads` | `search? string length <= 120 = ""`<br>`page? integer >= 1 <= 2147483647 = 1`<br>`per_page? integer >= 1 <= 100 = 20` | [`list_notepads`](../backend/creator_interface/notepads_router.py#L54) |
 | `POST notepads` | JSON `Document` | [`create_notepad`](../backend/creator_interface/notepads_router.py#L61) |
-| `PUT notepads/{notepad_id}/sharing` | `path notepad_id string matches ^[a-f0-9]{32}$`<br>JSON `Sharing` | [`share_notepad`](../backend/creator_interface/notepads_router.py#L80) |
+| `PUT notepads/{notepad_id}/sharing` | `path notepad_id string matches ^[a-f0-9]{32}$`<br>JSON `creator_interface__notepads_router__Sharing` | [`share_notepad`](../backend/creator_interface/notepads_router.py#L80) |
 | `PUT notepads/{notepad_id}` | `path notepad_id string matches ^[a-f0-9]{32}$`<br>JSON `Edit` | [`edit_notepad`](../backend/creator_interface/notepads_router.py#L75) |
 
 ## Organization assistant list and defaults
@@ -786,9 +793,7 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `AnalysisReportInput` | `title string length >= 1 length <= 250`, `content string length >= 1 length <= 100000`, `reviewed_chat_ids [string]` |
 | `ApprovalPreferencesBody` | `advanced_mode boolean`, extra fields refused |
 | `AvailabilityChange` | `enabled boolean`, extra fields refused |
-| `BasePluginIngestRequest` | `plugin_name string`, `parameters? object` |
 | `BulkUserActionRequest` | `user_ids [integer]`, extra fields refused |
-| `Citation` | `citation string length <= 2000`, `expected_citation? string length <= 2000 or null`, extra fields refused |
 | `ConfirmContinuation` | `revision string length >= 64 length <= 64 matches ^[a-f0-9]+$`, extra fields refused |
 | `ConnectBody` | `token? string password or null`, `passport? string password or null`, extra fields refused |
 | `Create` | `title string`, `content? string = ""`, `links? object or null` |
@@ -798,15 +803,15 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `CreatorCodeState` | `enabled boolean` |
 | `Document` | `name string length >= 1 length <= 120`, `pages [Page] items <= 1000`, extra fields refused |
 | `DocumentCommandBody` | `session string`, `command string`, `confirm? string or null`, extra fields refused |
+| `Documents` | `library_id string`, `item_ids [string] items >= 1 items <= 200` |
 | `Edit` | `name string length >= 1 length <= 120`, `pages [Page] items <= 1000`, `revision integer >= 1.0`, extra fields refused |
 | `EmailRoleUpdate` | `email string email`, `role string` |
+| `EmbeddingChoice` | `provider openai / ollama`, `model? string length <= 200 = ""` |
 | `JoinCode` | `code string length >= 1 length <= 96`, extra fields refused |
-| `KBShareToggle` | `is_shared boolean` |
 | `KBTestRequest` | `url string`, `api_key string` |
 | `KbEmbeddingsConfigUpdate` | `vendor? string or null`, `model? string or null`, `api_endpoint? string or null`, `apikey? string or null`, `apply_to_all_kb? boolean or null = false` |
-| `KnowledgeBaseCreate` | `name string`, `description? string = ""`, `access_control? string = "private"`, `metadata? object or null` |
-| `KnowledgeBaseQuery` | `query_text string`, `plugin_name? string = "simple_query"`, `plugin_params? object = {}` |
-| `KnowledgeBaseUpdate` | `name? string or null`, `description? string or null`, `access_control? string or null`, `metadata? object or null` |
+| `KnowledgeBaseQuery` | `query_text string`, `plugin_params? object = {}` |
+| `KnowledgeBaseUpdate` | `name? string or null`, `description? string or null` |
 | `LibraryCreate` | `name string`, `description? string = ""` |
 | `LibraryShareToggle` | `is_shared boolean` |
 | `LibraryUpdate` | `name? string or null`, `description? string or null` |
@@ -815,6 +820,7 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `MigrationRequest` | `target_organization_slug string`, `conflict_strategy? rename / skip / fail = "rename"`, `preserve_admin_roles? boolean = false`, `delete_source? boolean = false` |
 | `MigrationValidateRequest` | `target_organization_slug string` |
 | `NewCreatorCode` | `label? string length <= 120 = ""`, `expires_at? integer or null`, `max_uses? integer >= 1.0 or null` |
+| `NewKnowledgeBase` | `name string`, `description? string = ""`, `passage_bytes? integer or null` |
 | `NewTeam` | `name string length >= 1 length <= 100`, extra fields refused |
 | `NoteRequest` | `name string length >= 1 length <= 120`, `content string length <= 65536`, `revision integer >= 0.0`, `references? [string] items <= 64`, extra fields refused |
 | `OnboardingPageText` | `page_text? string length <= 4000 = ""` |
@@ -840,13 +846,12 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `PublishRequest` | `publish_status boolean` |
 | `PurgeOriginalsBody` | `confirm 'purge-private-originals'`, extra fields refused |
 | `QuotaUpdate` | `enabled boolean`, `cost_limit_usd? number or null`, `alert_thresholds? [number] or null` |
-| `RebuildFile` | `expected_revision string length >= 1 length <= 80`, `chunk_size integer >= 64.0 <= 65536.0`, `chunk_overlap integer >= 0.0 < 65536.0`, `splitter_type RecursiveCharacterTextSplitter / CharacterTextSplitter / TokenTextSplitter`, extra fields refused |
-| `RetryJobRequest` | `override_params? object or null` |
+| `Rebuild` | `passage_bytes? integer or null` |
 | `Selection` | `scenario_id? string or null` |
 | `SettingsBody` | `enabled? boolean = false`, `base_url? string = "configured"`, `mode? string = "readonly"`, `write_groups? [string] = []`, `allow_grade_write? boolean = false`, extra fields refused |
-| `Sharing` | `revision integer >= 1.0`, `is_shared boolean`, extra fields refused |
 | `SiteMediaSettings` | `max_upload_bytes? integer >= 1.0 <= 52428800.0 or null`, `sites [string]`, `upload_limit_bytes? integer >= 1.0 <= 52428800.0 = 2097152` |
-| `SourceRequest` | `kind submission / moodle / kb / assistant / upload`, `id? integer > 0.0 or null`, `course? integer > 0.0 or null`, `user? integer > 0.0 or null`, `offset? integer >= 0.0 = 0`, extra fields refused |
+| `SourceRequest` | `kind submission / moodle / library / kb / assistant / upload`, `id? integer > 0.0 or string uuid or null`, `course? integer > 0.0 or null`, `user? integer > 0.0 or null`, `offset? integer >= 0.0 = 0`, extra fields refused |
+| `Switch` | `accept_missing? boolean = false` |
 | `TaskBody` | `command string`, extra fields refused |
 | `URLImportRequest` | `url string`, `plugin_name? string = "url_import"`, `title? string or null`, `plugin_params? object or null` |
 | `Update` | `revision integer`, `title? string or null`, `content? string or null`, `links? object or null` |
@@ -854,3 +859,5 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `UpdateMemberRole` | `role string` |
 | `UpdateSharesRequest` | `user_emails [string]`, `expected_user_ids? [integer] or null` |
 | `YouTubeImportRequest` | `video_url string`, `language? string = "en"`, `title? string or null`, `plugin_name? string = "youtube_transcript_import"` |
+| `creator_interface__knowledge_router__Sharing` | `is_shared boolean` |
+| `creator_interface__notepads_router__Sharing` | `revision integer >= 1.0`, `is_shared boolean`, extra fields refused |

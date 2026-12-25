@@ -36,7 +36,6 @@ window.LAMB_CONFIG = {
   // Feature flags
   features: {
     // Enable/disable features as needed
-    enableDebugMode: true,
-    enableLibraries: false
+    enableDebugMode: true
   }
 };

@@ -1,9 +1,8 @@
-"""Knowledge base CRUD + ingest + query — maps to creator_flow.spec.js (KB part).
+"""A document goes to a library, then to a knowledge base that answers from it. Maps to creator_flow.spec.js.
 
-Creates a KB, uploads a fixture file, queries it, then deletes it.
+The organization needs a provider with an embedding model.
 """
 
-import time
 from pathlib import Path
 
 import pytest
@@ -12,54 +11,45 @@ from helpers.cli_runner import LambCLI
 
 
 class TestCreatorFlowKB:
-    """Sequential KB lifecycle tests."""
+    """Sequential tests from the import to the answer."""
 
+    library_id: str = ""
     kb_id: str = ""
 
+    def test_import_a_file(self, cli: LambCLI, timestamp: str, fixture_file_path: Path):
+        """Create a library and upload the ikasiker_fixture.txt file."""
+        result = cli.run_json("library", "create", f"cli_library_{timestamp}")
+        result.assert_success()
+        TestCreatorFlowKB.library_id = result.json["id"]
+        cli.run("library", "upload", self.library_id, str(fixture_file_path)).assert_success()
+
     def test_create_kb(self, cli: LambCLI, timestamp: str):
-        """Create a knowledge base."""
-        name = f"cli_kb_{timestamp}"
-        result = cli.run_json("kb", "create", name, "-d", "CLI E2E knowledge base")
+        """Create an empty knowledge base."""
+        result = cli.run_json("kb", "create", f"cli_kb_{timestamp}", "-d", "CLI E2E knowledge base")
         result.assert_success()
-        data = result.json
-        kb_id = data.get("id") or data.get("kb_id")
-        assert kb_id, "KB creation should return an id"
-        TestCreatorFlowKB.kb_id = str(kb_id)
-
-    def test_get_kb(self, cli: LambCLI):
-        """Get the KB detail by ID."""
-        assert self.kb_id, "KB not created"
-        result = cli.run_json("kb", "get", self.kb_id)
-        result.assert_success()
-        data = result.json
-        assert data.get("id") is not None
-
-    def test_upload_fixture_file(self, cli: LambCLI, fixture_file_path: Path):
-        """Upload the ikasiker_fixture.txt file."""
-        assert self.kb_id, "KB not created"
-        result = cli.run("kb", "upload", self.kb_id, str(fixture_file_path))
-        result.assert_success()
-        result.assert_stderr_contains("uploaded")
+        TestCreatorFlowKB.kb_id = result.json["id"]
+        assert result.json["legacy"] is False
 
     @pytest.mark.slow
-    def test_query_kb(self, cli: LambCLI):
-        """Query the KB for content from the fixture file."""
-        assert self.kb_id, "KB not created"
-        # Wait for ingestion to complete
-        time.sleep(5)
-        result = cli.run_json(
-            "kb", "query", self.kb_id,
-            "Cuantas becas Ikasiker se convocan?",
-        )
+    def test_add_and_query(self, cli: LambCLI):
+        """Its passages answer once the document is ready."""
+        assert self.library_id and self.kb_id, "Library or KB not created"
+        cli.run("kb", "add", self.kb_id, self.library_id, "--all", "--wait").assert_success()
+        result = cli.run_json("kb", "documents", self.kb_id)
         result.assert_success()
-        # The response should contain results (list or dict with results key)
+        assert [row["status"] for row in result.json] == ["ready"]
+        result = cli.run_json("kb", "query", self.kb_id, "Cuantas becas Ikasiker se convocan?")
+        result.assert_success()
         data = result.json
-        results = data if isinstance(data, list) else data.get("results", [])
-        assert len(results) > 0, "Query should return at least one result"
+        assert data if isinstance(data, list) else data["results"], "Query should return at least one result"
 
-    def test_delete_kb(self, cli: LambCLI):
-        """Delete the knowledge base."""
+    def test_delete_kb_keeps_the_document(self, cli: LambCLI):
+        """Deleting the knowledge base leaves the library alone."""
         assert self.kb_id, "KB not created"
         result = cli.run("kb", "delete", self.kb_id, "--confirm")
         result.assert_success()
         result.assert_stderr_contains("deleted")
+        items = cli.run_json("library", "items", self.library_id)
+        items.assert_success()
+        assert items.json
+        cli.run("library", "delete", self.library_id, "--confirm").assert_success()

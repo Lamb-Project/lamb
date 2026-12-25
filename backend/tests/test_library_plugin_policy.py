@@ -11,7 +11,6 @@ import config
 from lamb.database_manager import LambDatabaseManager
 from creator_interface import library_router as routes
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
-from lamb.library import settings
 
 PLUGINS = {
     "upload": "simple_import",
@@ -37,20 +36,19 @@ def library(monkeypatch, tmp_path):
     user = {"email": "creator@example.invalid", "id": 5, "organization_id": org["id"]}
     db = Mock(table_prefix=local.table_prefix)
     db.get_connection.side_effect = local.get_connection
-    db.get_library.return_value = {"organization_id": org["id"]}
+    db.get_library.return_value = {"id": "library", "organization_id": org["id"]}
     db.get_creator_user_by_email.return_value = user
     db.get_organization_by_id.return_value = org
     auth = SimpleNamespace(organization=org, user=user, is_system_admin=False,
                            require_library_access=Mock())
     monkeypatch.setattr(routes, "_db", db)
     monkeypatch.setattr("lamb.completions.org_config_resolver.LambDatabaseManager", lambda: db)
-    monkeypatch.setattr(settings, "ENABLED", True)
 
-    async def library_call(operation, *args):
+    async def library_call(operation, *args, **kwargs):
         if operation == "list_plugins":
             return {"plugins": [{"name": n, "description": n} for n in PLUGINS.values()]}
         # Provider keys stay out of the request. The job reads them when it starts.
-        assert "private-" not in repr(args)
+        assert "private-" not in repr((args, kwargs))
         return {"item_id": "new-item"}
 
     request = AsyncMock(side_effect=library_call)

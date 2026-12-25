@@ -87,6 +87,8 @@ def withhold_deployment_copy(url: Optional[str], token: Optional[str], organizat
 
 
 def _log_withheld(url: Optional[str], organization: str) -> None:
+    if not (url or "").strip():
+        return  # No old KB Server: a new installation, where nothing is wrong.
     host = _normal(url)[1] or "an address without a host"
     logger.error(
         f"KB token withheld for organization {organization or '(unknown)'}: its KB address ({host}) is not "

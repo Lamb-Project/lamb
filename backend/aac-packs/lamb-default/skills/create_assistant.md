@@ -70,7 +70,7 @@ On a server without role support, use the installed command reference and verifi
 
 ## Explicit knowledge and rubric bindings
 
-Distinguish no_rag, simple_rag (retrieved KB chunks), single_file_rag (whole UTF-8 file), and context_aware_rag. For single_file_rag, an existing owned upload returned by Moodle import can be bound using --file-reference OWNED_REFERENCE. This is an ownership-validated server reference, never a local path. If no owned reference exists, show the illustrated assistant UI guide and let the user select and bind the file in the form. The --file-path option remains unavailable in frontend liteshell; PDFs require KB ingestion (a connected Moodle import can do that after approval). Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for KB creation/ingestion/query and manage-rubric for rubric creation/editing.
+Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited: move its material first with manage-knowledge-base, section "Move an assistant to the new knowledge bases". A document of the course goes to a Library and from there to a Knowledge Base. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for KB creation/ingestion/query and manage-rubric for rubric creation/editing.
 
 ## UI tutorial requests
 
@@ -83,13 +83,13 @@ The recipes use the implicit organization Default on servers with role support. 
 
 ```aac-command
 lamb assistant create NAME --description "Purpose and audience" --system-prompt "Assistant instructions" --prompt-processor simple_augment --rag-processor no_rag --prompt-template "{user_input}"
-lamb assistant create NAME --description "Purpose and audience" --system-prompt "Answer using the supplied sources" --prompt-processor simple_augment --rag-processor simple_rag --rag-collections KB_ID --rag-top-k 5 --prompt-template "Context: {context} Question: {user_input}"
+lamb assistant create NAME --description "Purpose and audience" --system-prompt "Answer using the supplied sources" --prompt-processor simple_augment --rag-processor context_aware_rag --rag-collections KB_ID --rag-top-k 5 --prompt-template "Context: {context} Question: {user_input}"
 lamb docs read ui-assistants
 lamb assistant create NAME --description "Purpose and audience" --system-prompt "Answer using relevant supplied context" --prompt-processor simple_augment --rag-processor context_aware_rag --rag-collections KB_ID --rag-top-k 5 --prompt-template "Context: {context} Question: {user_input}"
 lamb assistant create NAME --description "Assessment purpose and audience" --system-prompt "Assess the submission against the supplied rubric" --prompt-processor simple_augment --rag-processor rubric_rag --rubric-id RUBRIC_ID --rubric-format markdown --prompt-template "{user_input}"
 ```
 
-Top-k 5 suits a small course knowledge base: a passage ranked fourth or fifth still reaches the answer, for two more chunks of text in each prompt. Create requires confirmation. Keep the returned assistant ID. Read back `lamb assistant get ASSISTANT_ID` and compare every requested setting. Do not create twice after an unclear response; inspect the list first. If no existing owned reference was supplied, for single-file frontend selection show the ui-assistants guide and let the user choose/upload through the form; let the user finish saving the binding in the form, then inspect the assistant; never invent a reference or use --file-path in liteshell. For KB setup activate manage-knowledge-base, and for a missing rubric activate manage-rubric. Return to this recipe after that prerequisite exists. A readback proves configuration, not behavior: use chat-with-assistant and test-and-evaluate for real responses and saved tests.
+Top-k 5 suits a small course knowledge base: a passage ranked fourth or fifth still reaches the answer, for two more chunks of text in each prompt. Create requires confirmation. Keep the returned assistant ID. Read back `lamb assistant get ASSISTANT_ID` and compare every requested setting. Do not create twice after an unclear response; inspect the list first. For KB setup activate manage-knowledge-base, and for a missing rubric activate manage-rubric. Return to this recipe after that prerequisite exists. A readback proves configuration, not behavior: use chat-with-assistant and test-and-evaluate for real responses and saved tests.
 
 ## Show the user the workspace
 
@@ -102,12 +102,6 @@ If the user asks to open the creation form, run `frontend-manage open assistant-
 
 At completion, expose the verified destination through lamb plan finish --resource TYPE --id ID --tab TAB, or the saved report. The Show me button navigates only when clicked and respects unsaved edits. Use frontend-manage open only when the user explicitly asks to open a view now; wait for status=opened before claiming it opened. A failed navigation never justifies repeating a successful write.
 
-
-For an existing owned single-file import, use the returned reference directly and request the normal application confirmation once:
-```aac-command
-lamb assistant create NAME --rag-processor single_file_rag --file-reference OWNED_REFERENCE
-```
-Do not omit the reference and then claim single-file assistants require browser creation. Validate by reading the saved metadata and actually chatting with the assistant.
 
 
 ## One prepared proposal, one decision

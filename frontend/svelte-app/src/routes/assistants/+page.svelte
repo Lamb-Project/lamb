@@ -5,6 +5,7 @@
     import { showSession, sidebarBusy } from '$lib/stores/aacStore.svelte';
     import AssistantsList from '$lib/components/AssistantsList.svelte';
     import AssistantAvailability from '$lib/components/AssistantAvailability.svelte';
+    import MoveFromOld from '$lib/components/knowledge/MoveFromOld.svelte';
     import AssistantForm from '$lib/components/assistants/AssistantForm.svelte'; 
     import MoodleStep from '$lib/components/assistants/MoodleStep.svelte';
     import AssistantSharingModal from '$lib/components/assistants/AssistantSharingModal.svelte';
@@ -1076,6 +1077,11 @@
                 </div>
             {/if}
             
+            {#if isOwner && !workspace?.support}
+                <MoveFromOld kind="assistant" id={selectedAssistantData.id}
+                    onchanged={() => fetchAssistantDetail(selectedAssistantData.id, true)} />
+            {/if}
+
             <div class="flex justify-between items-center px-6 py-4 border-b border-gray-200">
                 <h2 class="text-xl font-semibold text-gray-800">
                     {currentLocale ? $_('assistants.detail.propertiesTitle', { default: 'Assistant Properties' }) : 'Assistant Properties'}

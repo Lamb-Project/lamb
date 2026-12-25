@@ -13,9 +13,10 @@ def stores(tmp_path):
         for org in (1,2): c.execute('INSERT INTO organizations VALUES(?,?,?,0)',(org,json.dumps(config),'active'))
         for owner,org in [(7,1),(8,1),(9,2)]:c.execute('INSERT INTO Creator_users VALUES(?,?,?,0)',(owner,org,json.dumps({'preferences':{'theme':'dark'}})))
     db=SimpleNamespace(table_prefix='',get_connection=lambda:sqlite3.connect(path))
-    # Destination ownership is verified before Moodle download and once more before upload.
-    db.get_kb_registry_entry = lambda kid: ({'organization_id': 1, 'owner_user_id': 7}
-                                           if str(kid) in {'12','48'} else None)
+    # Ownership of the Library is checked before the Moodle download and again before the upload.
+    db.libraries = {}
+    db.get_library = db.libraries.get
+    db.get_accessible_libraries = lambda user, org: list(db.libraries.values())
     return db,ConnectionStore(db,1,7)
 
 

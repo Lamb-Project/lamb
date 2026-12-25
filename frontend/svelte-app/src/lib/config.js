@@ -13,8 +13,7 @@ const defaultConfig = {
 	},
 	// Feature flags
 	features: {
-		enableDebugMode: true,
-		enableLibraries: false
+		enableDebugMode: true
 	}
 };
 

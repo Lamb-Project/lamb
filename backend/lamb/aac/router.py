@@ -9,10 +9,9 @@ from __future__ import annotations
 import json
 import anyio
 from pathlib import Path
-from typing import Annotated, Any
-from pydantic import UUID4
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 from openai import AsyncOpenAI
@@ -50,8 +49,7 @@ router.include_router(continuation_router)
 
 
 @router.post("/files")
-async def attach_file(file: UploadFile = File(...), auth: AuthContext = Depends(get_auth_context),
-                      moodle_transfer_id: Annotated[UUID4 | None, Form()] = None):
+async def attach_file(file: UploadFile = File(...), auth: AuthContext = Depends(get_auth_context)):
     """Stage an actual user-selected file and return an owned reference for AAC tools."""
     from lamb.aac.files import ROOT, MAX_BYTES, stage_attachment
     suffix = Path(file.filename or "").suffix.lower()
@@ -69,24 +67,8 @@ async def attach_file(file: UploadFile = File(...), auth: AuthContext = Depends(
     folder.mkdir(parents=True, exist_ok=True)
     if folder.is_symlink():
         raise HTTPException(400, "Invalid upload directory")
-    try:
-        path = stage_attachment(folder,suffix,content,moodle_transfer_id)
-    except FileExistsError:
-        raise HTTPException(409, 'Attachment already exists. Verify its receipt before continuing.') from None
+    path = stage_attachment(folder, suffix, content)
     return {"path": str(path.relative_to(ROOT)), "name": Path(file.filename).name, "size": len(content)}
-
-
-@router.get("/files/validate")
-async def validate_file(reference: str, auth: AuthContext = Depends(get_auth_context)):
-    from lamb.aac.files import owned_file
-    try:
-        path = owned_file(reference, auth.user["id"])
-        if path.suffix.lower() not in {".txt", ".md", ".json"}:
-            raise ValueError("Single-file RAG requires a UTF-8 text file; ingest PDFs into a KB")
-        path.read_text(encoding="utf-8")
-    except (ValueError, UnicodeError) as e:
-        raise HTTPException(400, str(e))
-    return {"path": reference, "valid": True}
 
 
 @router.post("/sessions")

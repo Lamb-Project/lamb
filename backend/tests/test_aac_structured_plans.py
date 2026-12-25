@@ -17,6 +17,8 @@ from lamb.aac.structured import plan_from_structure, render_step
 from tests.test_aac_auto_work import agent, tool
 from tests.test_aac_legacy import Provider, message
 
+LIBRARY = '11111111-1111-4111-8111-111111111111'
+KB = '22222222-2222-4222-8222-222222222222'
 MODULES = [201, 202, 203, 204, 205, 206, 207]
 KB_NAME = "Transformers course PDFs"
 KB_DESCRIPTION = "The seven readings of the course (unit 1), as the teacher's students see them."
@@ -31,19 +33,26 @@ def plan_tool(payload, ident='plan-call'):
 
 
 def course_plan(**changes):
-    """What the professor asked for: import seven course PDFs into a new knowledge base and build an assistant on it."""
+    """What the professor asked for: import seven course PDFs, make a knowledge base with them and build an assistant on it."""
     plan = {'title': 'Assistant grounded in the course PDFs', 'steps': [
-        {'id': 'import_docs', 'title': 'Import the seven PDFs into a new knowledge base', 'operation': 'moodle import course',
-         'arguments': [10], 'options': {'module': MODULES, 'new_kb': KB_NAME, 'description': KB_DESCRIPTION}},
+        {'id': 'import_docs', 'title': 'Import the seven PDFs into a new Library', 'operation': 'moodle import course',
+         'arguments': [10], 'options': {'module': MODULES, 'new_library': KB_NAME, 'description': KB_DESCRIPTION}},
+        {'id': 'create_kb', 'title': 'Create the knowledge base', 'operation': 'kb create', 'after': 'import_docs', 'arguments': [KB_NAME]},
+        {'id': 'add_docs', 'title': 'Add the readings to it', 'operation': 'kb add', 'after': 'create_kb',
+         'arguments': [{'ref': 'create_kb.kb_id'}, {'ref': 'import_docs.library_id'}], 'options': {'all': True}},
         {'id': 'create_assistant', 'title': 'Create the assistant on that knowledge base', 'operation': 'assistant create',
-         'after': 'import_docs', 'arguments': ["Transformers tutor (teacher's draft)"],
+         'after': 'add_docs', 'arguments': ["Transformers tutor (teacher's draft)"],
          'options': {'description': 'Answers from the seven readings of unit 1.', 'system_prompt': PROMPT,
-                     'rag_processor': 'simple_rag', 'rag_collections': {'ref': 'import_docs.destination.kb_id'}}},
+                     'rag_processor': 'context_aware_rag', 'rag_collections': {'ref': 'create_kb.kb_id'}}},
         {'id': 'verify', 'title': 'Read the saved assistant back', 'operation': 'assistant get', 'after': 'create_assistant',
          'arguments': [{'ref': 'create_assistant.assistant_id'}]}],
         'assistant_calls': 10, 'tool_estimate': 12, 'evaluate': False}
     plan.update(changes)
     return plan
+
+
+def step(plan, identity):
+    return next(row for row in plan['steps'] if row['id'] == identity)
 
 
 def moodle_agent(batch_status='completed', messages=()):
@@ -53,7 +62,7 @@ def moodle_agent(batch_status='completed', messages=()):
     a.llm_client = Provider(list(messages))
     reviewed, executed = [], []
     a.shell.moodle = N(prepare_import=lambda key, params: reviewed.append((key, dict(params))) or
-                       {'review_id': 'batch_1', 'files': [f'reading-{m}.pdf' for m in params['module']], 'destination': {'new_kb': params['new_kb']}})
+                       {'review_id': 'batch_1', 'files': [f'reading-{m}.pdf' for m in params['module']], 'destination': {'new_library': params['new_library']}})
     real = a.shell.execute
     files = [{'path': f'/reading-{m}.pdf', 'status': 'completed' if batch_status == 'completed' or i < 5 else 'failed'} for i, m in enumerate(MODULES)]
     counts = {status: sum(f['status'] == status for f in files) for status in {f['status'] for f in files}}
@@ -63,7 +72,11 @@ def moodle_agent(batch_status='completed', messages=()):
         executed.append((key, args, params))
         if key == 'moodle.import.course':
             return ShellResult(True, data={'batch_id': 'batch_1', 'status': batch_status, 'files': files, 'counts': counts,
-                                           'destination': {'single_file': False, 'kb_id': 31, 'name': params['new_kb']}}, command=command)
+                                           'library_id': LIBRARY, 'destination': {'library_id': LIBRARY, 'name': params['new_library']}}, command=command)
+        if key == 'kb.create':
+            return ShellResult(True, data={'kb_id': KB, 'name': args[0]}, command=command)
+        if key == 'kb.add':
+            return ShellResult(True, data={'kb_id': args[0], 'documents': []}, command=command)
         if key == 'moodle.folder.status':
             return ShellResult(True, data={'batch_id': params['batch_id'], 'files': files, 'counts': counts}, command=command)
         if key == 'assistant.create':
@@ -79,7 +92,7 @@ def moodle_agent(batch_status='completed', messages=()):
 
 def step_commands(a):
     plan = (a.pending_action or {}).get('plan') or a.auto_work.task['plan']
-    return {step['id']: prepare_command(step['command'].replace('@import_docs.destination.kb_id', '31').replace('@create_assistant.assistant_id', '12'))
+    return {step['id']: prepare_command(step['command'].replace('@create_kb.kb_id', KB).replace('@import_docs.library_id', LIBRARY).replace('@create_assistant.assistant_id', '12'))
             for step in plan['steps']}
 
 
@@ -88,7 +101,7 @@ async def test_the_malformed_exchange_of_issue_568_is_explained_and_the_same_pla
     a, seen = moodle_agent()
     modules = ' '.join(f'--module {m}' for m in MODULES)
     cli_plan = {'title': 'Assistant grounded in the course PDFs', 'steps': [
-        {'id': 'import_docs', 'title': 'Import', 'command': f'moodle import course 10 {modules} --new-kb "{KB_NAME}" --description "The seven readings of the course (unit 1)."'},
+        {'id': 'import_docs', 'title': 'Import', 'command': f'moodle import course 10 {modules} --new-library "{KB_NAME}" --description "The seven readings of the course (unit 1)."'},
         {'id': 'create_assistant', 'title': 'Create', 'after': 'import_docs',
          'command': 'lamb assistant create "Transformers tutor" --description "Answers from the seven readings." --system-prompt "You are a patient tutor. Answer only from the course readings." --rag-collections @import_docs.destination.kb_id'}],
         'assistant_calls': 10, 'tool_estimate': 12, 'evaluate': False}
@@ -110,7 +123,8 @@ async def test_the_malformed_exchange_of_issue_568_is_explained_and_the_same_pla
     commands = step_commands(a)
     key, _, params, _ = commands['import_docs']
     assert key == 'moodle.import.course' and list(params['module']) == MODULES
-    assert params['new_kb'] == KB_NAME and params['description'] == KB_DESCRIPTION
+    assert params['new_library'] == KB_NAME and params['description'] == KB_DESCRIPTION
+    assert commands['add_docs'][:3] == ('kb.add', [KB, LIBRARY], {'all': True})
     assert seen.reviewed == [('import.course', seen.reviewed[0][1])], 'the import was reviewed once, for the approval'
     key, args, params, _ = commands['create_assistant']
     assert (key, args) == ('assistant.create', ["Transformers tutor (teacher's draft)"]) and params['system_prompt'] == PROMPT
@@ -127,18 +141,20 @@ async def test_the_tool_loop_goes_from_seven_course_pdfs_to_a_verified_assistant
     await a._resolve_pending_action('yes')
     result = await a._execute_tool(tool('lamb plan execute'))
     assert result['success'], result
-    assert [step['status'] for step in result['data']['steps']] == ['completed', 'completed', 'completed']
+    assert [step['status'] for step in result['data']['steps']] == ['completed'] * 5
 
-    imported, created, read_back = seen.executed[-3:]
-    assert imported[0] == 'moodle.import.course' and list(imported[2]['module']) == MODULES and imported[2]['new_kb'] == KB_NAME
-    # The reference resolved to the knowledge base the import really created, and the text arrived untouched.
-    assert created[0] == 'assistant.create' and str(created[2]['rag_collections']) == '31'
+    imported, base, added, created, read_back = seen.executed[-5:]
+    assert base[:2] == ('kb.create', [KB_NAME]) and added == ('kb.add', [KB, LIBRARY], {'all': True})
+    assert imported[0] == 'moodle.import.course' and list(imported[2]['module']) == MODULES and imported[2]['new_library'] == KB_NAME
+    # The reference resolved to the knowledge base that was really created, and the text arrived untouched.
+    assert created[0] == 'assistant.create' and created[2]['rag_collections'] == KB
     assert created[2]['system_prompt'] == PROMPT and created[1] == ["Transformers tutor (teacher's draft)"]
     assert read_back[:2] == ('assistant.get', ['12'])
-    assert result['data']['steps'][2]['result']['system_prompt'] == PROMPT, 'saved state was read back'
+    assert result['data']['steps'][4]['result']['system_prompt'] == PROMPT, 'saved state was read back'
     status = await a._execute_tool(tool('lamb plan status'))
     assert [(w['step_id'], w['operation'], w['status']) for w in status['data']['writes']] == [
-        ('import_docs', 'moodle.import.course', 'completed'), ('create_assistant', 'assistant.create', 'completed')]
+        ('import_docs', 'moodle.import.course', 'completed'), ('create_kb', 'kb.create', 'completed'),
+        ('add_docs', 'kb.add', 'completed'), ('create_assistant', 'assistant.create', 'completed')]
 
 
 @pytest.mark.parametrize('text', [
@@ -162,9 +178,10 @@ async def test_text_reaches_execution_exactly_as_given_without_any_escaping_by_t
 async def test_a_wrong_field_is_named_and_the_correction_keeps_the_content_and_writes_nothing_early():
     a, seen = moodle_agent()
     broken = course_plan()
-    broken['steps'][1]['options']['sytem_prompt'] = broken['steps'][1]['options'].pop('system_prompt')
-    broken['steps'][1]['options']['rag_collections'] = {'ref': 'import_documents.destination.kb_id'}
-    broken['steps'][2]['operation'] = 'assistant fetch'
+    options = step(broken, 'create_assistant')['options']
+    options['sytem_prompt'] = options.pop('system_prompt')
+    options['rag_collections'] = {'ref': 'create_base.kb_id'}
+    step(broken, 'verify')['operation'] = 'assistant fetch'
     broken['steps'][0]['arguments'] = []
 
     answer = await a._execute_tool(plan_tool(broken))
@@ -191,7 +208,7 @@ async def test_a_wrong_field_is_named_and_the_correction_keeps_the_content_and_w
 async def test_after_three_refused_proposals_legatus_must_stop_and_tell_the_user():
     a, seen = moodle_agent()
     wrong = course_plan()
-    wrong['steps'][1]['operation'] = 'assistant construct'
+    step(wrong, 'create_assistant')['operation'] = 'assistant construct'
     answers = [await a._execute_tool(plan_tool(wrong)) for _ in range(PLAN_ATTEMPTS)]
     assert [x['attempts_left'] for x in answers] == [2, 1, 0]
     assert 'Tell the user what is blocking' in answers[-1]['error']
@@ -223,19 +240,20 @@ async def test_a_partial_import_stops_the_assistant_and_only_a_declared_recovery
     assert 'Completed only in part' in steps['import_docs']['error'] and '"failed": 2' in steps['import_docs']['error']
     assert steps['inspect_import']['status'] == 'completed', 'the step declared as the answer to a failure could read the batch'
     assert seen.executed[-1][0] == 'moodle.folder.status' and seen.executed[-1][2]['batch_id'] == 'batch_1'
-    assert steps['create_assistant']['status'] == 'skipped' and steps['verify']['status'] == 'skipped'
+    assert all(steps[later]['status'] == 'skipped' for later in ('create_kb', 'add_docs', 'create_assistant', 'verify'))
     assert not any(key == 'assistant.create' for key, _, _ in seen.executed), 'no assistant was built on five of seven files'
     status = (await a._execute_tool(tool('lamb plan status')))['data']
-    assert [s['status'] for s in status['steps']] == ['failed', 'completed', 'skipped', 'skipped']
+    assert [s['status'] for s in status['steps']] == ['failed', 'completed'] + ['skipped'] * 4
 
     # A step that is not a recovery cannot read the partial result, even without `after`.
     a, seen = moodle_agent(batch_status='partial')
     independent = course_plan()
-    del independent['steps'][1]['after']
+    step(independent, 'create_kb').pop('after')
     assert (await a._execute_tool(plan_tool(independent))).get('awaiting_user_confirmation')
     await a._resolve_pending_action('yes')
     steps = {step['id']: step for step in (await a._execute_tool(tool('lamb plan execute')))['data']['steps']}
-    assert steps['create_assistant']['status'] == 'failed' and 'completed only in part' in steps['create_assistant']['error']
+    assert steps['create_kb']['status'] == 'completed', 'an empty knowledge base does not need the import'
+    assert steps['add_docs']['status'] == 'failed' and 'completed only in part' in steps['add_docs']['error']
     assert not any(key == 'assistant.create' for key, _, _ in seen.executed)
 
 
@@ -282,8 +300,8 @@ def test_a_step_is_written_as_the_command_the_cli_form_would_hold():
     command, problems = render_step({'id': 'a', 'operation': 'lamb assistant create', 'arguments': ['My Tutor'],
                                      'options': {'system_prompt': 'You are…', 'vision': True, 'random_filter': False, 'rag_collections': [3, 4]}}, set())
     assert problems == [] and prepare_command(command) == ('assistant.create', ['My Tutor'], {'system_prompt': 'You are…', 'vision': True, 'rag_collections': '3,4'}, False)
-    command, problems = render_step({'id': 'b', 'operation': 'kb.ingest', 'arguments': [5], 'options': {'plugin': 'url_ingest', 'param': ['depth=2', 'lang=ca']}}, set())
-    assert problems == [] and prepare_command(command)[2] == {'plugin': 'url_ingest', 'param': ['depth=2', 'lang=ca']}
+    command, problems = render_step({'id': 'b', 'operation': 'kb.add', 'arguments': [KB, LIBRARY, 'one', 'two']}, set())
+    assert problems == [] and prepare_command(command)[:3] == ('kb.add', [KB, LIBRARY, 'one', 'two'], {})
     plan, extend, problems = plan_from_structure({'title': 'More', 'extend': True, 'steps': [
         {'id': 'again', 'operation': 'test run', 'arguments': [7], 'options': {'case': {'ref': 'create.id'}}, 'after': 'create'}]})
     assert problems == [] and extend is True and plan['steps'] == [{'id': 'again', 'command': 'lamb test run 7 --case @create.id', 'after': 'create'}]

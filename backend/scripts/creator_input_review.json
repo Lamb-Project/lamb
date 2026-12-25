@@ -37,11 +37,17 @@
       "The browser starts or ends a support session and acknowledges notices.",
       "Derive acting and represented accounts from the session. Preserve delegated restrictions when reading a resource or applying a change."
     ],
-    "creator_interface.knowledges_router": [
-      "Knowledge bases",
+    "creator_interface.knowledge_router": [
+      "Knowledge Bases",
       "lib/services/knowledgeBaseService.js",
-      "Creator selects a plugin, hides advanced defaults and submits an upload as multipart or a base import as JSON. It repeats array fields and sends explicit booleans.",
-      "Check collection access, ownership of the job or file and the plugin's supported parameters. Treat remote job acceptance separately from the result. Recheck access for retries and reads."
+      "The browser sends a name and description, a Library with the documents selected in it, a question or a passage size.",
+      "Check access to the Knowledge Base and to the Library. Require that its owner can open that Library. Take the embedding model from the organization, never from the request."
+    ],
+    "creator_interface.legacy_move_router": [
+      "Move from the old KB Server",
+      "lib/services/legacyMove.js",
+      "The browser sends only the ID of the assistant or of the Knowledge Base, and whether the teacher accepts to continue without the files that failed.",
+      "Only the owner of the assistant moves it, and only the owner of a Knowledge Base copies its files. Read the old source from the saved assistant, never from the request. Check again that each new Knowledge Base is ready and open to the owner before switching."
     ],
     "creator_interface.organizations.orgs": [
       "Organization directory",
@@ -78,6 +84,12 @@
       "lib/services/apiKeysService.js",
       "The administrator lists keys and selects a record to issue or revoke. The service log has separate school and site views.",
       "Use the current role and selected organization for school operations. Check site access separately and restrict returned key information to the operation."
+    ],
+    "creator_interface.organizations.embeddings": [
+      "Embedding model",
+      "lib/components/admin/OrgEmbeddings.svelte",
+      "The administrator chooses one of the organization’s providers and a model for its new Knowledge Bases.",
+      "Resolve the selected organization and verify the administrator. Accept only a known provider, try the model with the organization’s own key and save it only if it answers."
     ],
     "creator_interface.organizations.media": [
       "Organization media and library choices",
@@ -298,7 +310,6 @@
     "PUT assistant/organizations/{slug}/assistant-defaults": "JSON assistant defaults, directly or under assistant_defaults. Text settings and rag_placeholders are checked.",
     "POST admin/users/{user_id}/takeover": "",
     "POST takeover/end": "",
-    "POST knowledgebases/kb/{kb_id}/ingestion-jobs/{job_id}/cancel": "",
     "POST admin/organizations/system/sync": "",
     "PUT admin/organizations/{slug}/assistant-defaults": "JSON assistant defaults. Known textual settings and the rag_placeholders list are checked. Extension keys survive.",
     "PUT admin/lti-global-config": "JSON with oauth_consumer_key and oauth_consumer_secret as nonblank text.",
@@ -332,6 +343,9 @@
     "POST moodle/connection/qr-image": "Raw QR image. Reject input larger than 5 MiB. Check the passport before connecting.",
     "POST moodle/connection/qr-command": "Raw QR image, 5 MiB limit. Decode for the requested platform without connecting.",
     "POST moodle/documents/sessions": "",
+    "POST knowledgebases/kb/{kb_id}/move": "",
+    "POST assistant/{assistant_id}/move/prepare": "",
+    "POST assistant/{assistant_id}/move/back": "",
     "POST moodle/batches/{batch_id}/stop": "",
     "POST private-storage/cleanup": "",
     "POST transcription/{provider_id}": "Raw audio bytes and the provider revision header. Check content type, size and current provider.",
@@ -339,7 +353,6 @@
     "POST teams/{team_id}/invitation": ""
   },
   "notes": {
-    "POST knowledgebases/kb/{kb_id}/plugin-ingest-file": "Additional multipart names come from the selected plugin. Repeated fields are collected, decimal strings and boolean strings are converted.",
     "PUT rubrics/{rubric_id}": "The server distinguishes omitted subject and gradeLevel fields from explicit edits.",
     "PUT admin/org-admin/settings/moodle": "The server validates the complete settings model, including the write groups.",
     "POST aac/files": "Check the selected conversation or workspace and the upload policy. A file reference is distinct from a request to import it.",
@@ -351,7 +364,6 @@
     "PUT admin/org-admin/settings/aac": "The agent preferences validator checks provider, model, language_fallbacks, pack_line, pack_dev_mode, utility_provider and utility_model against the configured choices.",
     "PUT libraries/{library_id}/import-config": "Plugin-dependent settings. Validate access locally and let the library service validate plugin-specific values.",
     "PUT admin/organizations/{slug}/config": "Site-level full organization configuration. This operation replaces the document. Use the narrower settings routes to change one section.",
-    "POST assistant/{assistant_id}/chat/completions": "On builds with temporary uploads, the chat attachment policy and multipart parser also apply.",
-    "POST knowledgebases/kb/{kb_id}/plugin-ingest-base": "The selected plugin defines the parameter object. Remote ingestion may be asynchronous. Read the resulting job status."
+    "POST assistant/{assistant_id}/chat/completions": "On builds with temporary uploads, the chat attachment policy and multipart parser also apply."
   }
 }

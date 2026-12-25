@@ -6,6 +6,8 @@
 #     -f docker-compose.next.dev.yaml \
 #     up -d
 #
+# Add --profile old-kb when the installation still has assistants on the old KB Server.
+#
 # The base stack remains production-like. This overlay only adds source bind
 # mounts, reload commands, and the Vite development server.
 

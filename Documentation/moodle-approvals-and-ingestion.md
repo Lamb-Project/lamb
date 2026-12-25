@@ -1,6 +1,6 @@
-# Moodle approvals and ingestion settings
+# Moodle approvals and imports
 
-Implemented on `feature/moodle-connector-487`, engine 0.7.8 and AAC pack 1.9.0.
+Moodle documents go to a Library. A Knowledge Base uses them after they are added to it, as a separate step.
 
 ## Approval presentation
 
@@ -8,7 +8,7 @@ The Moodle connection page includes a personal **Advanced mode** setting beside 
 
 For each pending action, the application asks the organization's **Small Fast Model** to explain the proposed change in one short sentence. This is the model configured under organization model settings, separate from the AAC driver and its translation utility model. OpenAI-compatible and Ollama configurations are supported. If absent, unsupported, unavailable or too slow, the deterministic review remains usable. There is no fallback to another provider. Configure the Small Fast Model if generated explanations are wanted.
 
-The call receives bounded proposed action values, not the conversation or retrieved documents. It has no tools, cannot change the queued command and cannot authorize execution. Its explanation supplements the exact review. Import source, destination, excluded files, conversion warnings and chunking remain visible; grade proposals retain the submission and proposed values. Action details may reach a hosted small/fast provider, as disclosed on the Moodle page.
+The call receives bounded proposed action values, not the conversation or retrieved documents. It has no tools, cannot change the queued command and cannot authorize execution. Its explanation supplements the exact review. Import source, destination, excluded files and conversion warnings remain visible; grade proposals retain the submission and proposed values. Action details may reach a hosted small/fast provider, as disclosed on the Moodle page.
 
 Explanations use the session's effective response language. They are cached with the pending action, including failures, so repeated approval discussions do not repeat the call. Changing the presentation setting does not rewrite prior conversation messages or the pinned system prompt. The auxiliary request has a 30-second overall limit. Provider errors never become approval errors.
 
@@ -16,59 +16,43 @@ Read-only Moodle commands are automatically authorized by the registered command
 
 A prepared action has **Create / Approve**, **Edit proposal**, and **Cancel** controls. Approval executes the exact reviewed action once, with no further yes/no question. Edit asks for your changes and prepares a new review without executing the old action. Typed yes/no is still supported. Reloading a conversation restores only its current pending approval. An old card from another tab cannot repeat an already handled action.
 
-When requesting a new KB containing a Moodle folder, use the combined import below. Its one review covers both creation and the selected files:
+## Importing course documents
+
+Give an existing Library with `--library LIBRARY_ID`, or create one with `--new-library NAME [--description TEXT]`. Folder and course imports accept both. One approval covers the new Library and the exact documents.
 
 ```text
-moodle import folder FOLDER_REF --new-kb "Teacher readings" --description "Sources for teachers" --chunk-size 2000 --chunk-overlap 100
+moodle import file FILE_ID --library LIBRARY_ID
+moodle import folder FOLDER_REF --new-library "Teacher readings" --description "Sources for teachers"
+moodle import course COURSE_ID --module MODULE_ID --module MODULE_ID --library LIBRARY_ID
 ```
 
-Choose `--new-kb NAME` or `--to kb KB_ID`. The terminal CLI adds `lamb`, `--session SESSION_ID`, and then `--confirm REVIEW_ID` to execute the review. Status returns the created `destination.kb_id`. Partial imports retain the KB and completed files; continue the same batch using `moodle folder finish BATCH_ID`. If KB creation has an unknown outcome, the batch reports that and will not create another KB automatically. Inspect the KB list before starting another batch.
+The terminal CLI adds `lamb`, `--session SESSION_ID`, and then `--confirm REVIEW_ID` to execute the review.
 
-## Ingestion choices
+You need to own the Library. A Library that a colleague shares with you is not accepted here.
 
-Both LiteShell and `lamb moodle` accept these options on `import file`, `import page`, `import book`, `import folder`, `import course` and `import refresh`.
-
-| Option | New import default | Meaning |
-|---|---|---|
-| `--chunk-size` | 1000 | 256 to 8192 characters or 128 to 4096 splitter tokens |
-| `--chunk-overlap` | 100 | Zero to half the chunk size, in the same units |
-| `--splitter-type` | `RecursiveCharacterTextSplitter` | Also supports `CharacterTextSplitter` and `TokenTextSplitter` |
-
-The character splitters use characters. TokenTextSplitter uses its own tokenizer's tokens, not a measurement of the assistant model's context window. The defaults preserve the existing Moodle import behavior; they are not a claim that every ingestion plugin has the same defaults. Converter selection remains automatic according to the supported file type. These options do not enable arbitrary plugins or unsupported formats.
-
-For example, in AAC LiteShell:
+The answer includes a `next_step` with the Library and document IDs. To let an assistant use the documents, add them to a Knowledge Base:
 
 ```text
-moodle import folder FOLDER_REF --to kb KB_ID --chunk-size 2000 --chunk-overlap 200
-moodle import refresh IMPORT_ID --chunk-size 3000
+kb add KB_ID LIBRARY_ID ITEM_ID ITEM_ID
 ```
 
-The terminal CLI uses `lamb moodle ...` and requires its owned `--session SESSION_ID`; the confirmation request also carries `--confirm REVIEW_ID` returned by the review endpoint.
+Each document keeps the address of its Moodle activity, so an answer that cites it links back to the course.
 
-The chosen settings are part of the exact approval, each file's receipt and the ingestion job. Folder settings apply to every included file. Changing options invalidates an existing approval. `finish` resumes the approved settings, without starting duplicate imports. Refresh reuses the original receipt's settings for omitted options, including a partial override such as changing only chunk size. Pre-option receipts retain the previous 1000/100 behavior. Single-file grounding keeps the full document and rejects chunking options.
-
-The AAC must use an explicit user request rather than silently substitute defaults, and inspect job parameters before claiming what was applied. An ingestion job completing does not itself prove useful retrieval; query the KB for that.
+The options `--to kb`, `--new-kb`, `--single-file`, `--chunk-size`, `--chunk-overlap` and `--splitter-type` were removed. LAMB answers with a message that points to `--library`.
 
 ## Preparing the import
 
-A review checks ownership of an existing destination before downloading its files. The teacher approves a maximum amount of work. Confirmation checks the sources, destination, conversion and split again. Request a fresh review after a change or for an approval issued before workload checks. On refresh, earlier settings remain in force unless explicitly overridden. An old setting outside the current limits requires a valid override.
-
-The review shows jobs, passages, converted bytes and total UTF-8 bytes after overlap. LAMB uses the actual selected splitter on converted text. The KB service checks the approved amounts before sending passages for embedding. A converter difference that produces more work stops that job. Verify the source and settings before trying again.
+A review checks the ownership of the Library before downloading files. Confirmation checks the sources and the conversion of Moodle pages again. Request a fresh review after a change.
 
 | Limit | Scope |
 |---|---|
 | 10 MiB | Original and converted text per document |
 | 20 documents and 20 MiB | Folder, for both source and conversion |
 | 30 documents and 30 MiB | Course selection, for both source and conversion |
-| 10,000 passages and 40 MiB of text after splitting | Whole import, including all files |
 | 100 selected entries | Folder path or course selection, including excluded files |
 | 4,096 entries | Folder inventory scanned even for a narrow path, or course module inventory |
 
-A smaller path can help when a folder exceeds the selection limit. Split a folder larger than the scan limit in Moodle. For excess passages, select fewer documents, increase chunk size or reduce overlap. An oversized paragraph with the paragraph-only splitter requires a larger size or recursive splitting. A provider can impose a smaller input limit.
-
-The limits keep reviewed batch work comparable to rebuilding one large KB file. In a local test with 1,048,542 bytes of repeated bilingual paragraphs, recursive splitting produced 1,135 passages at 1000/100. At 256/128 it produced 7,943 and at 128/64 it produced 15,887. The latter setting is outside the character range. At 1000/100 GPT-2 splitting produced 353. In a multilingual sample of 1,048,539 bytes the same token settings produced 632. These are sample counts. The review measures each document directly.
-
-Rebuild both the KB and LAMB images, deploying the KB first. Their builds cache the hash-verified GPT-2 vocabulary for offline splitting. For a native installation, install both updated requirements and run `python -c "import tiktoken; tiktoken.get_encoding('gpt2')"` in each service environment during setup with the same persistent `TIKTOKEN_CACHE_DIR` as the running service. The LAMB review process has a 30-second limit per document and uses a private temporary directory. Linux workers also limit memory, file size and CPU time.
+A smaller path can help when a folder exceeds the selection limit. Split a folder larger than the scan limit in Moodle.
 
 ## Continuing work after interruption
 
@@ -79,36 +63,25 @@ The existing `status` reports all files completed or partial. Use `outcome` to c
 | Outcome | What to do |
 |---|---|
 | `completed` | No further action. |
-| `running` | A KB job is pending. When it finishes, use the offered command to verify it. |
+| `running` | The Library is still converting a document. Use the offered command later. |
 | `retryable` | Resolve the temporary problem and continue the remaining approved files. |
-| `terminal_partial` | Some files completed. Review the reasons and start a fresh review for any corrected files only. |
-| `failed` | No work remains on this approval. Check the refusal and prepare a corrected selection. |
-| `reconciliation_needed` | The destination may have accepted a request. Inspect the KB and its job history before doing anything else. |
+| `terminal_partial` | Some files completed. Read the reasons. `moodle folder retry BATCH_ID` tries the failed files again. |
+| `failed` | No file was imported. Read the reasons, then retry or prepare a corrected selection. |
 
-One approval covers the whole reviewed list even after you close the browser. Choose Stop or run `moodle folder stop BATCH_ID` to stop before the next file. You keep completed uploads. If the server restarts, sign in again and check the batch status. Use `moodle folder retry BATCH_ID` for eligible failures before upload. Check uncertain deliveries before taking any further action.
+One approval covers the whole reviewed list even after you close the browser. Choose Stop or run `moodle folder stop BATCH_ID` to stop before the next file. You keep completed files. If the server restarts, sign in again and check the batch status.
 
-Only responses with `can_continue` set offer `moodle folder finish BATCH_ID`. A continuation rechecks ownership, reads pending files only and skips added or changed material. A changed proposal requires a fresh review. Check individual file results before choosing another selection.
+Only responses with `can_continue` set offer `moodle folder finish BATCH_ID`. A continuation rechecks ownership, reads pending files only and skips added or changed material. A changed document requires a fresh review.
 
-### When the new knowledge base may already exist
+### When a reply is lost
 
-If the reply to creation is lost, use `moodle folder reconcile BATCH_ID` in AAC or `lamb moodle folder reconcile BATCH_ID --session SESSION` in the CLI. This looks up a private request ID bound to the owner, collection and Chroma index. It can restore a missing local registration. It never creates a collection, sends a document or deletes content. If the receipt matches, inspect the recovered destination and continue the remaining approved documents.
+A Library keeps one copy of the same file. If the reply to an upload is lost, LAMB can send the file again: a batch does it with `moodle folder finish`, and a single document is imported again. Files that were already there are reported as duplicates.
 
-The KB upgrade adds a private `moodle_creations` table on startup. It holds a request ID, the collection ID, its Chroma ID and the owner ID. Removing a collection removes its receipt. Old KBs without receipts cannot be matched by name alone. If creation was the only uncertain operation, no files were sent. Check the directory and use a fresh `--to kb ID` review for the verified destination.
+If the reply to the creation of a Library is lost, the next `moodle folder finish` looks for your Library with the approved name and uses it. It creates one only if there is none.
 
-### When an upload or replacement may have succeeded
+## New versions of a document
 
-Use `moodle import list` to find your import ID, then `moodle import status IMPORT_ID`. Only records in courses you still teach are shown. In the CLI, prefix each command with `lamb` and supply `--session SESSION`. A new session is fine for the same Creator and Moodle account.
+`moodle import check IMPORT_ID` compares a document with Moodle. `moodle import refresh IMPORT_ID` imports its current version as a new document of the same Library, after approval. The earlier document stays. The answer names the Knowledge Bases that still use it, so that you can add the new document to them and take the earlier one out.
 
-For an uncertain KB transfer, use `moodle folder reconcile BATCH_ID` for the batch or `moodle import reconcile IMPORT_ID` for one file. LAMB checks up to 500 job records in the owned collection and verifies a single matching job again by ID. If the inventory is larger, incomplete or ambiguous, inspect the job list and use `moodle import reconcile IMPORT_ID --job-id JOB_ID`. The job must match the collection, import and attempt, including the reviewed content. Choosing a job ID alone cannot authorize an unrelated replacement.
+## Imports made before 1.0
 
-Reconciliation sends no files and removes no content. When a replacement succeeds, verify the proposed destination and confirm `moodle import finish IMPORT_ID` to retire the previous file. A failed replacement retains the previous completed revision. If the evidence is missing or inconsistent, keep the files and resolve the discrepancy with the KB administrator before starting any fresh review. Never repeat an uncertain upload as a recovery step.
-
-### When a direct single-file import is interrupted
-
-Use `moodle import reconcile IMPORT_ID` without a job ID. A new upload has one private receipt with a unique file reference. LAMB checks the owner's exact reference, byte count and hash. On refresh it checks the original reference. A matching new file restores its citation and completes the receipt. An unchanged original after an interrupted refresh retains its last completed revision. A different or missing file requires inspection. LAMB will not overwrite a local edit during refresh.
-
-New receipts keep source details and reviewed hashes. They omit the uploaded content and the original source bytes. Previously saved records stay in place. A direct upload from an older release without a recorded reference cannot be identified safely by its name alone.
-
-## LAMB 1.0 follow-through
-
-The library-based replacement must preserve user-selectable ingestion parameters across UI, CLI and AAC, with defaults only when omitted. Store effective plugin/chunking choices in library ingestion provenance; show them in approval and status; retain them on re-ingestion unless explicitly overridden. This is an acceptance requirement for the future library migration, not an implementation on the parked alpha branch.
+Imports that went to an old Knowledge Base or to a single-file assistant can still be listed and checked. They cannot be continued or refreshed. Import the document again into a Library.

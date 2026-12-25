@@ -198,7 +198,7 @@ def test_originals_shared_with_team_stay_read_only_and_remain_revocable(place):
         assert client.delete(f"/creator/assistant/delete_assistant/{aid}", headers=headers).status_code == 403
         assert client.patch(source, headers=headers, json={}).status_code == 403
         assert client.delete(source, headers=headers).status_code == 403
-        assert client.post(source + "/plugin-ingest-base", headers=headers, json={}).status_code == 403
+        assert client.post(source + "/rebuild", headers=headers, json={}).status_code == 403
         assert client.delete(source + "/files/file", headers=headers).status_code == 403
     assert client.put(visibility, headers=personal, json={"user_emails": []}).status_code == 200
     assert client.get(original, headers=member).status_code == 404
@@ -266,15 +266,3 @@ def test_admin_support_cannot_turn_a_takeover_into_independent_team_access(place
     with pytest.raises(workspace.HTTPException) as error:
         workspace.enter(place["db"], takeover, team)
     assert error.value.status_code == 403
-
-
-def test_a_team_keeps_collection_storage_private_even_when_the_owner_uses_lamb_sharing(place):
-    team, owner, member = pair(place)
-    client, db = place["client"], place["db"]
-    kb_id = uuid4().hex
-    assert db.register_kb(kb_id, "New", team, place["orgs"]["home"], is_shared=False)
-    for headers in (owner, member):
-        body = {"name": "Field notes", "access_control": "public"}
-        assert client.post("/creator/knowledgebases", headers=headers, json=body).status_code == 403
-        assert client.patch(f"/creator/knowledgebases/kb/{kb_id}", headers=headers, json=body).status_code == 403
-    assert not db.get_kb_registry_entry(kb_id)["is_shared"]

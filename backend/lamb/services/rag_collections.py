@@ -47,3 +47,21 @@ def resolve_for_user(raw: str, user_id: int, organization_id: int,
         from lamb.database_manager import LambDatabaseManager
         lookup = LambDatabaseManager().get_accessible_kbs
     return resolve_rag_collections(raw, lookup(user_id, organization_id))
+
+
+def _engines(raw: str) -> Dict[str, str]:
+    from lamb.database_manager import LambDatabaseManager
+    ids = [e.strip() for e in (raw or '').split(',') if e.strip()]
+    return LambDatabaseManager().get_kb_engines(ids) if ids else {}
+
+
+def kbs_inside_lamb(raw: str) -> List[str]:
+    """Those of RAG_collections that LAMB searches itself, in order."""
+    return [kb_id for kb_id, engine in _engines(raw).items() if engine == 'lamb']
+
+
+def engine_errors(raw: str, rag_processor: str) -> List[str]:
+    """context_aware_rag is the only processor of the Knowledge Bases inside LAMB (#763)."""
+    if kbs_inside_lamb(raw) and rag_processor != 'context_aware_rag':
+        return ["These Knowledge Bases need the context_aware_rag processor."]
+    return []

@@ -6,7 +6,7 @@ from moodle_cli.services.course import CourseContent, CourseService
 from .scope import MoodleScope
 from .documents import Download, download_file, session_scope, MAX_BYTES
 from .html_document import convert_html
-from .workload import MAX_INVENTORY, bounded
+from .destination import MAX_INVENTORY, bounded
 
 
 def digest(value):
@@ -173,24 +173,19 @@ def resolve_source(client, base_url, owner_moodle_id, context, kind, ref=None, s
     return found
 
 
-def materialize(proof, raw, base_url, token, single_file):
+def materialize(proof, raw, base_url, token):
     """Return a download, private originals and losses; never return these to AAC."""
     kind = proof['kind']
     originals, losses = {}, {}
     if kind in {'file', 'folder_file', 'course_file'}:
-        download = download_file(base_url, token, proof['file'], single_file=single_file)
+        download = download_file(base_url, token, proof['file'])
         originals[download.filename] = download.content
         if PurePosixPath(download.filename).suffix.lower() == '.html':
             text, losses = convert_html(download.content.decode('utf-8'), proof['source_url'])
             download = Download(PurePosixPath(download.filename).stem + '.md', text.encode(), 'text/markdown')
-        if kind in {'folder_file', 'course_file'}:
-            # Preserve stable, distinct destination names for duplicate basenames.
-            path = PurePosixPath(download.filename)
-            name = path.stem[:120] + '-' + digest([proof['module_id'], proof['source_path']])[:12] + path.suffix
-            download = Download(name, download.content, download.content_type)
     elif kind == 'page':
         if raw is None:
-            raw = download_file(base_url, token, proof['file'], single_file=True).content.decode('utf-8')
+            raw = download_file(base_url, token, proof['file'], text_only=True).content.decode('utf-8')
         originals['original.html'] = raw.encode()
         if len(originals['original.html']) > MAX_BYTES:
             raise ValueError('Page source exceeds the 10 MiB import limit')
@@ -200,7 +195,7 @@ def materialize(proof, raw, base_url, token, single_file):
         parts = ['# ' + proof['title']]
         converted = len(parts[0].encode())
         for chapter in proof['chapters']:
-            source = download_file(base_url, token, chapter, single_file=True)
+            source = download_file(base_url, token, chapter, text_only=True)
             originals[str(chapter['chapter_id']) + '.html'] = source.content
             if sum(map(len, originals.values())) > MAX_BYTES:
                 raise ValueError('Combined book exceeds the 10 MiB import limit')

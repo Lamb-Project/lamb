@@ -11,7 +11,6 @@ from fastapi import HTTPException
 import httpx
 import pytest
 
-from creator_interface.kb_server_manager import KBServerManager
 from lamb import service_log as log
 from lamb.completions import main as runner
 from tests.access_key_fixture import open_key
@@ -123,33 +122,21 @@ def test_busy_counter_preserves_the_request_error_and_recovers(tmp_path, caplog,
     assert row["occurrences"] == 1 and row["reason"] == "timeout"
 
 
-def test_health_may_succeed_before_the_real_request_fails(place):
-    org = place["orgs"]["home"]
-    manager = KBServerManager()
-    async def run():
-        user = {"organization_id": org, "email": "member@example.invalid"}
-        def handle(request):
-            if request.url.path == "/health":
-                return httpx.Response(200)
-            return httpx.Response(403, text="sensitive response")
-        cfg = {"url": "http://local.invalid", "token": "private-token"}
-        client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-        with patch.object(manager, "_get_kb_config_for_user", return_value=cfg), \
-             patch("creator_interface.kb_server_manager.httpx.AsyncClient", return_value=client):
-            assert await manager.is_kb_server_available(user)
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-            response = await log.kb_request(user, client.get, "http://local.invalid/collections/page")
-            assert response.status_code == 403
-        async def missing():
-            return httpx.Response(404)
-        await log.kb_request(user, missing)
-        def down(request):
-            raise httpx.ConnectError("sensitive address")
-        client = httpx.AsyncClient(transport=httpx.MockTransport(down))
-        with patch.object(manager, "_get_kb_config_for_user", return_value=cfg), \
-             patch("creator_interface.kb_server_manager.httpx.AsyncClient", return_value=client):
-            assert not await manager.is_kb_server_available(user)
-    asyncio.run(run())
+def test_each_failure_of_the_old_kb_server_is_counted_without_its_words(place, monkeypatch):
+    from creator_interface import legacy_knowledge
+    user = {"id": 1, "organization_id": place["orgs"]["home"], "email": "member@example.invalid"}
+    monkeypatch.setattr(legacy_knowledge, "connection", lambda user: {"url": "http://local.invalid", "token": "private-token"})
+    real = httpx.AsyncClient
+
+    def down(request):
+        raise httpx.ConnectError("sensitive address")
+
+    for handle in (lambda request: httpx.Response(403, text="sensitive response"), lambda request: httpx.Response(404), down):
+        with patch.object(legacy_knowledge.httpx, "AsyncClient",
+                          lambda **options: real(transport=httpx.MockTransport(handle), **options)):
+            with pytest.raises(HTTPException) as refused:
+                asyncio.run(legacy_knowledge.query("7", user, "owner", "sensitive question", 3, 0))
+        assert "sensitive" not in str(refused.value.detail)
     entries = view(place, "orgadmin").json()["items"]
     assert {row["reason"] for row in entries if row["service"] == "knowledge"} == {"connection", "credentials"}
     assert "sensitive" not in json.dumps(entries)
@@ -204,14 +191,17 @@ def test_instrumentation_failure_keeps_the_original_exception():
             raise RuntimeError("user request")
 
 
-def test_creator_page_and_assistant_retrieval_are_charged_to_their_own_organizations(place):
-    from tests.test_kb_pages import call
+def test_creator_page_and_assistant_retrieval_are_charged_to_their_own_organizations(place, monkeypatch):
+    from creator_interface import legacy_knowledge
     from lamb.completions.rag import simple_rag
     from tests.test_prompt_filters import assistant
     import requests
 
-    response, _ = call(place, 503)
-    assert response.status_code == 502
+    real = httpx.AsyncClient
+    monkeypatch.setattr(legacy_knowledge, "connection", lambda user: {"url": "http://local.invalid", "token": "fixture"})
+    with patch.object(legacy_knowledge.httpx, "AsyncClient", lambda **options: real(
+            transport=httpx.MockTransport(lambda request: httpx.Response(503, text="sensitive")), **options)):
+        assert view(place, "member", "/creator/knowledgebases/user").json()["kb_server_available"] is False
     with patch.object(simple_rag, "OrganizationConfigResolver") as config, \
          patch.object(simple_rag.requests, "post", side_effect=requests.Timeout("sensitive question")):
         config.return_value.get_knowledge_base_config.return_value = {"server_url": "http://local.invalid", "api_token": "fixture"}

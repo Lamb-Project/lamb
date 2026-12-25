@@ -2,6 +2,7 @@
 import re
 import unicodedata
 from difflib import SequenceMatcher
+from uuid import UUID
 
 
 def normalized(value, *, assistant=False):
@@ -68,6 +69,11 @@ async def assistants(http):
 async def resolve(http, kind, value):
     if str(value).isascii() and str(value).isdecimal():
         return str(int(value))
+    if kind in ('kb', 'library'):
+        try:
+            return str(UUID(str(value)))
+        except ValueError:
+            pass
     if kind == 'assistant':
         items = await assistants(http)
     elif kind == 'kb':
@@ -75,6 +81,8 @@ async def resolve(http, kind, value):
         items = raw if isinstance(raw, list) else raw.get('knowledge_bases', [])
         shared = unwrap(await http.get('/creator/knowledgebases/shared'))
         items = [*items, *(shared if isinstance(shared, list) else shared.get('knowledge_bases', []))]
+    elif kind == 'library':
+        items = unwrap(await http.get('/creator/libraries'))['libraries']
     else:
         raise ValueError('Unsupported resource type')
     item = choose(items, value, kind=kind)

@@ -7,9 +7,9 @@ from creator_interface.openai_connect import OpenAIConnector
 from lamb.database_manager import LambDatabaseManager
 # Replaced HTTP endpoint imports with service layer
 from lamb.services.assistant_service import AssistantService
-from lamb.services.rag_collections import RagCollectionsError, resolve_for_user
+from lamb.services.rag_collections import RagCollectionsError, engine_errors, resolve_for_user
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
-from lamb.services.assistant_config_rules import config_errors, rule_inputs
+from lamb.services.assistant_config_rules import config_errors, old_material, rule_inputs
 from lamb.attachment_rules import InvalidAttachmentLimit, validate_limit
 from lamb.completions.generation_options import InvalidTemperature, validate_temperature
 from lamb.assistant_model_config import InvalidModelRole, validate_model_role
@@ -578,7 +578,7 @@ def prepare_assistant_body(
         if ("prompt_template" not in original_body
                 and parsed_metadata.get("prompt_processor") == "simple_augment"
                 and parsed_metadata.get("rag_processor") in {
-                    "simple_rag", "single_file_rag", "context_aware_rag", "hierarchical_rag", "rubric_rag"}):
+                    "context_aware_rag", "rubric_rag"}):
             prompt_template = "Context:\n{context}\n\nUser: {user_input}"
 
         # Build the body according to Assistant class structure
@@ -758,12 +758,12 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
             raise HTTPException(status_code=400, detail=error)
 
         # What this RAG configuration needs to work (#335)
-        problems = config_errors(new_body["api_callback"], new_body.get("prompt_template"), new_body.get("RAG_collections"))
+        problems = old_material(new_body["api_callback"], new_body.get("RAG_collections")) or config_errors(
+            new_body["api_callback"], new_body.get("prompt_template"), new_body.get("RAG_collections"))
+        problems += engine_errors(new_body.get("RAG_collections"), rule_inputs(new_body["api_callback"], "", "")[1])
         if problems:
             raise HTTPException(status_code=400, detail=" ".join(problems))
 
-        from lamb.uploaded_files import validate_file_binding
-        validate_file_binding(new_body["api_callback"], creator_user["email"])
         from lamb.completions.prompt_filters import check_notepads
         check_notepads(new_body, creator_user, include_shared=allows_organization_shares(auth))
 
@@ -1331,8 +1331,9 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
         # prepare_assistant_body() sets owner to the calling user (correct for
         # create, an ownership-takeover hole on update); preserve the existing owner.
         new_body["owner"] = current.owner
-        from lamb.uploaded_files import validate_file_binding
-        validate_file_binding(new_body["api_callback"], current.owner)
+        frozen = old_material(new_body["api_callback"], new_body.get("RAG_collections"))
+        if frozen:
+            raise HTTPException(status_code=409, detail=frozen[0])
         from lamb.completions.prompt_filters import check_notepads
         check_notepads(new_body, creator_user, current, include_shared=allows_organization_shares(auth))
 
@@ -1343,6 +1344,7 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
             problems = config_errors(new_body["api_callback"], new_body.get("prompt_template"), new_body.get("RAG_collections"),
                                      saved_template=(current.prompt_template or '') if rule_inputs(
                                          current.api_callback, current.prompt_template, current.RAG_collections)[1] == 'rubric_rag' else None)
+            problems += engine_errors(new_body.get("RAG_collections"), rule_inputs(new_body["api_callback"], "", "")[1])
             if problems:
                 raise HTTPException(status_code=400, detail=" ".join(problems))
 

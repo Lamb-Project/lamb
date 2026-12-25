@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import os
+import time
 from typing import Optional
 
 import typer
 
+from lamb_cli import moves
 from lamb_cli.client import get_client
 from lamb_cli.config import get_output_format
 from lamb_cli.output import format_output, print_error, print_success
@@ -19,6 +20,7 @@ KB_LIST_COLUMNS = [
     ("description", "Description"),
     ("is_owner", "Owner"),
     ("is_shared", "Shared"),
+    ("legacy", "Old KB Server"),
 ]
 
 KB_DETAIL_FIELDS = [
@@ -28,27 +30,37 @@ KB_DETAIL_FIELDS = [
     ("is_owner", "Owner"),
     ("is_shared", "Shared"),
     ("can_modify", "Can Modify"),
-    ("owner", "Owner User"),
-    ("files", "Files"),
+    ("legacy", "Old KB Server"),
+    ("documents", "Documents"),
+    ("rebuild", "Rebuilding"),
+]
+
+DOCUMENT_COLUMNS = [
+    ("item_id", "Item ID"),
+    ("title", "Title"),
+    ("status", "Status"),
+    ("problem", "Problem"),
+    ("passage_count", "Passages"),
 ]
 
 FILE_COLUMNS = [
-    ("id", "ID"),
-    ("filename", "Filename"),
-    ("size", "Size"),
-    ("content_type", "Content Type"),
+    ("id", "File ID"),
+    ("filename", "File"),
+    ("status", "Status"),
+]
+
+PASSAGE_COLUMNS = [
+    ("position", "Position"),
+    ("first_page", "Page"),
+    ("text", "Text"),
 ]
 
 QUERY_RESULT_COLUMNS = [
     ("similarity", "Similarity"),
-    ("data", "Data"),
+    ("source", "Source"),
+    ("data", "Passage"),
 ]
 
-PLUGIN_COLUMNS = [
-    ("name", "Name"),
-    ("description", "Description"),
-    ("kind", "Kind"),
-]
 
 
 @app.command("list")
@@ -84,11 +96,10 @@ def get_kb(
     fmt = output or get_output_format()
     with get_client() as client:
         data = client.get(f"/creator/knowledgebases/kb/{kb_id}")
-    # For table display, show file count instead of full list
-    if fmt != "json" and isinstance(data.get("files"), list):
-        display = {**data, "files": len(data["files"])}
-    else:
-        display = data
+    display = data
+    if fmt != "json":
+        rows = data.get("documents", data.get("files")) or []
+        display = {**data, "documents": len(rows), "rebuild": bool(data.get("rebuild"))}
     format_output(display, KB_LIST_COLUMNS, fmt, detail_fields=KB_DETAIL_FIELDS)
 
 
@@ -96,17 +107,19 @@ def get_kb(
 def create_kb(
     name: str = typer.Argument(..., help="Knowledge base name."),
     description: str = typer.Option("", "--description", "-d", help="Description."),
-    access_control: Optional[str] = typer.Option(None, "--access-control", help="Access control JSON."),
+    passage_bytes: Optional[int] = typer.Option(None, "--passage-bytes", help="Size of its passages."),
     output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
 ) -> None:
-    """Create a new knowledge base."""
+    """Create an empty knowledge base. Fill it with 'lamb kb add'."""
     fmt = output or get_output_format()
     body: dict = {"name": name, "description": description}
-    if access_control is not None:
-        body["access_control"] = access_control
+    if passage_bytes is not None:
+        body["passage_bytes"] = passage_bytes
     with get_client() as client:
         data = client.post("/creator/knowledgebases", json=body)
-    print_success(f"Knowledge base created: {data.get('id', '')}")
+        data = {**data, "id": data["kb_id"], "description": description, "is_owner": True, "is_shared": False,
+                "legacy": False}
+    print_success(f"Knowledge base created: {data['id']}")
     format_output(data, KB_LIST_COLUMNS, fmt)
 
 
@@ -115,7 +128,6 @@ def update_kb(
     kb_id: str = typer.Argument(..., help="Knowledge base ID."),
     name: Optional[str] = typer.Option(None, "--name", "-n", help="New name."),
     description: Optional[str] = typer.Option(None, "--description", "-d", help="New description."),
-    access_control: Optional[str] = typer.Option(None, "--access-control", help="Access control JSON."),
     output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
 ) -> None:
     """Update a knowledge base."""
@@ -124,8 +136,6 @@ def update_kb(
         body["name"] = name
     if description is not None:
         body["description"] = description
-    if access_control is not None:
-        body["access_control"] = access_control
     if not body:
         print_error("No fields to update. Provide at least one option.")
         raise typer.Exit(1)
@@ -163,101 +173,171 @@ def share_kb(
     print_success(f"Sharing {state} for knowledge base {kb_id}.")
 
 
-@app.command("upload")
-def upload_files_cmd(
-    kb_id: str = typer.Argument(..., help="Knowledge base ID."),
-    files: list[str] = typer.Argument(..., help="File paths to upload."),
-    plugin: Optional[str] = typer.Option(None, "--plugin", help="Ingestion plugin for uploaded files, e.g. markitdown_ingest for PDF."),
-    output: str = typer.Option(None, "-o", "--output", help="Output format."),
-) -> None:
-    """Upload files to a knowledge base."""
-    # Validate files exist
-    for fp in files:
-        if not os.path.isfile(fp):
-            print_error(f"File not found: {fp}")
+def _rows(data: dict) -> list[dict]:
+    """Every document being prepared or in use, a rebuild included."""
+    return [*data.get("documents", []), *(data.get("rebuild") or {}).get("documents", [])]
+
+
+def _wait(client, kb_id: str, timeout: float, interval: float = 2.0) -> dict:
+    """Ask until nothing is being prepared."""
+    until = time.monotonic() + timeout
+    while True:
+        data = client.get(f"/creator/knowledgebases/kb/{kb_id}")
+        busy = [row for row in _rows(data) if row["status"] in ("importing", "pending", "processing")]
+        if not busy:
+            return data
+        if time.monotonic() >= until:
+            print_error(f"{len(busy)} documents are still being prepared. LAMB goes on without this command.")
             raise typer.Exit(1)
-
-    with get_client() as client:
-        if plugin:
-            data = [client.post_multipart_form(f"/creator/knowledgebases/kb/{kb_id}/plugin-ingest-file", fp,
-                    data={"plugin_name":plugin}) for fp in files]
-        else:
-            data = client.upload_files(f"/creator/knowledgebases/kb/{kb_id}/files", file_paths=files)
-    if (output or get_output_format()) == "json":
-        format_output({"ingestion_response":data,"verification_required":True},[],"json")
-    else:
-        print_success(f"Submitted {len(files)} file{'s' if len(files) != 1 else ''}. Verify ingestion in KB details and query results.")
+        time.sleep(interval)
 
 
-@app.command("ingest")
-def ingest_kb(
+def _report(data: dict, fmt: str) -> None:
+    """Show the documents. A failed one makes the command fail, so a script notices."""
+    format_output(data if fmt == "json" else data["documents"], DOCUMENT_COLUMNS, fmt)
+    failed = [row for row in _rows(data) if row["status"] == "failed"]
+    if failed:
+        print_error(f"{len(failed)} documents failed. Add them again to retry.")
+        raise typer.Exit(1)
+
+
+@app.command("documents")
+def list_documents(
     kb_id: str = typer.Argument(..., help="Knowledge base ID."),
-    plugin: str = typer.Option(..., "--plugin", "-p", help="Ingestion plugin name."),
-    url: Optional[str] = typer.Option(None, "--url", help="URL to ingest."),
-    youtube: Optional[str] = typer.Option(None, "--youtube", help="YouTube URL to ingest."),
-    param: Optional[list[str]] = typer.Option(None, "--param", help="Plugin parameter as key=value."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
 ) -> None:
-    """Ingest content into a knowledge base via a plugin."""
-    body: dict = {"plugin_name": plugin}
-    plugin_params: dict = {}
-
-    if url:
-        plugin_params["url"] = url
-    if youtube:
-        plugin_params["video_url"] = youtube
-    if param:
-        for p in param:
-            if "=" not in p:
-                print_error(f"Invalid parameter format: {p}. Use key=value.")
-                raise typer.Exit(1)
-            key, value = p.split("=", 1)
-            plugin_params[key] = value
-
-    if plugin_params:
-        body["parameters"] = plugin_params
-
+    """List its documents and their state."""
+    fmt = output or get_output_format()
     with get_client() as client:
-        data = client.post(f"/creator/knowledgebases/kb/{kb_id}/plugin-ingest-base", json=body)
-    if isinstance(data, dict) and data.get("job_id"):
-        print_success(f"Ingestion started. Job ID: {data['job_id']}")
+        data = client.get(f"/creator/knowledgebases/kb/{kb_id}")
+    if data.get("legacy"):
+        format_output(data.get("files", []), FILE_COLUMNS, fmt)
     else:
-        print_success("Ingestion request submitted.")
+        format_output(data["documents"], DOCUMENT_COLUMNS, fmt)
+
+
+@app.command("add")
+def add_documents(
+    kb_id: str = typer.Argument(..., help="Knowledge base ID."),
+    library_id: str = typer.Argument(..., help="Library that holds the documents."),
+    item_ids: Optional[list[str]] = typer.Argument(None, help="Item IDs, see 'lamb library items'."),
+    everything: bool = typer.Option(False, "--all", help="Add every document of the library."),
+    wait: bool = typer.Option(False, "--wait", help="Wait until they are ready."),
+    timeout: float = typer.Option(600, "--timeout", help="Seconds to wait."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
+) -> None:
+    """Add documents of a library. LAMB prepares them in the background."""
+    fmt = output or get_output_format()
+    if everything == bool(item_ids):
+        print_error("Name the items, or use --all.")
+        raise typer.Exit(1)
+    route = f"/creator/knowledgebases/kb/{kb_id}/documents"
+    with get_client(timeout=120.0) as client:
+        wanted = list(item_ids or [])
+        while everything:
+            page = client.get(f"/creator/libraries/{library_id}/items", params={"limit": 100, "offset": len(wanted)})
+            wanted += [item["id"] for item in page["items"]]
+            everything = bool(page["items"]) and len(wanted) < page["total"]
+        if not wanted:
+            print_error("The library is empty.")
+            raise typer.Exit(1)
+        for start in range(0, len(wanted), 100):
+            data = client.post(route, json={"library_id": library_id, "item_ids": wanted[start:start + 100]})
+        print_success(f"Added {len(wanted)} document{'s' if len(wanted) != 1 else ''}.")
+        if wait:
+            _report(_wait(client, kb_id, timeout), fmt)
+            return
+    format_output(data if fmt == "json" else data["documents"], DOCUMENT_COLUMNS, fmt)
+
+
+@app.command("wait")
+def wait_for_documents(
+    kb_id: str = typer.Argument(..., help="Knowledge base ID."),
+    timeout: float = typer.Option(600, "--timeout", help="Seconds to wait."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
+) -> None:
+    """Wait until its documents, or its rebuild, are ready."""
+    fmt = output or get_output_format()
+    with get_client() as client:
+        _report({"documents": [], **_wait(client, kb_id, timeout)}, fmt)
+
+
+@app.command("remove")
+def remove_document(
+    kb_id: str = typer.Argument(..., help="Knowledge base ID."),
+    item_id: str = typer.Argument(..., help="Item ID, see 'lamb kb documents'."),
+    confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation prompt."),
+) -> None:
+    """Remove a document from a knowledge base. It stays in its library."""
+    if not confirm:
+        typer.confirm(f"Remove document {item_id} from knowledge base {kb_id}?", abort=True)
+    with get_client() as client:
+        client.delete(f"/creator/knowledgebases/kb/{kb_id}/documents/{item_id}")
+    print_success("Document removed. It is still in its library.")
+
+
+@app.command("passages")
+def list_passages(
+    kb_id: str = typer.Argument(..., help="Knowledge base ID."),
+    item_id: str = typer.Argument(..., help="Item ID, see 'lamb kb documents'."),
+    limit: int = typer.Option(50, "--limit", "-l", help="Max results."),
+    offset: int = typer.Option(0, "--offset", help="Skip count."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
+) -> None:
+    """Show how a document was cut into passages."""
+    fmt = output or get_output_format()
+    with get_client() as client:
+        data = client.get(f"/creator/knowledgebases/kb/{kb_id}/documents/{item_id}/passages",
+                          params={"limit": limit, "offset": offset})
+    format_output(data if fmt == "json" else data["passages"], PASSAGE_COLUMNS, fmt)
+
+
+@app.command("rebuild")
+def rebuild_kb(
+    kb_id: str = typer.Argument(..., help="Knowledge base ID."),
+    passage_bytes: Optional[int] = typer.Option(None, "--passage-bytes", help="New size of its passages."),
+    cancel: bool = typer.Option(False, "--cancel", help="Stop a rebuild and keep the passages in use."),
+    wait: bool = typer.Option(False, "--wait", help="Wait until it is ready."),
+    timeout: float = typer.Option(600, "--timeout", help="Seconds to wait."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
+) -> None:
+    """Prepare every document again with the organization's current embedding model.
+
+    The knowledge base answers as before until the rebuild ends.
+    """
+    route = f"/creator/knowledgebases/kb/{kb_id}/rebuild"
+    with get_client() as client:
+        if cancel:
+            client.delete(route)
+            print_success("Rebuild stopped.")
+            return
+        client.post(route, json={} if passage_bytes is None else {"passage_bytes": passage_bytes})
+        print_success("Rebuild started.")
+        if wait:
+            _report(_wait(client, kb_id, timeout), output or get_output_format())
 
 
 @app.command("query")
 def query_kb(
     kb_id: str = typer.Argument(..., help="Knowledge base ID."),
     query_text: str = typer.Argument(..., help="Query text."),
-    plugin: Optional[str] = typer.Option(None, "--plugin", "-p", help="Query plugin name."),
-    top_k: Optional[int] = typer.Option(None, "--top-k", "-k", help="Number of results."),
-    threshold: Optional[float] = typer.Option(None, "--threshold", "-t", help="Similarity threshold."),
+    top_k: Optional[int] = typer.Option(None, "--top-k", "-k", help="Number of passages."),
     output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
 ) -> None:
-    """Query a knowledge base."""
+    """Show the passages closest to a question."""
     fmt = output or get_output_format()
     body: dict = {"query_text": query_text}
-    plugin_params: dict = {}
-
-    if plugin:
-        body["plugin_name"] = plugin
     if top_k is not None:
-        plugin_params["top_k"] = top_k
-    if threshold is not None:
-        plugin_params["threshold"] = threshold
-    if plugin_params:
-        body["plugin_params"] = plugin_params
-
-    with get_client() as client:
+        body["plugin_params"] = {"top_k": top_k}
+    with get_client(timeout=120.0) as client:
         data = client.post(f"/creator/knowledgebases/kb/{kb_id}/query", json=body)
-
     results = data if isinstance(data, list) else data.get("results", [])
-
-    # Truncate data field for table display
     if fmt != "json":
-        for r in results:
-            if isinstance(r.get("data"), str) and len(r["data"]) > 80:
-                r["data"] = r["data"][:77] + "..."
-
+        for row in results:
+            metadata = row.get("metadata") or {}
+            row["source"] = metadata.get("title") or metadata.get("filename") or ""
+            if isinstance(row.get("data"), str) and len(row["data"]) > 80:
+                row["data"] = row["data"][:77] + "..."
     format_output(results, QUERY_RESULT_COLUMNS, fmt)
 
 
@@ -267,7 +347,7 @@ def delete_file(
     file_id: str = typer.Argument(..., help="File ID to delete."),
     confirm: bool = typer.Option(False, "--confirm", "-y", help="Skip confirmation prompt."),
 ) -> None:
-    """Delete a file from a knowledge base."""
+    """Delete a file from a knowledge base on the old KB Server."""
     if not confirm:
         typer.confirm(f"Delete file {file_id} from knowledge base {kb_id}?", abort=True)
     with get_client() as client:
@@ -276,41 +356,24 @@ def delete_file(
     print_success(msg)
 
 
-@app.command("plugins")
-def list_plugins(
+@app.command("move")
+def show_move(
+    kb_id: str = typer.Argument(..., help="ID of a knowledge base on the old KB Server."),
     output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
 ) -> None:
-    """List available ingestion plugins."""
-    fmt = output or get_output_format()
+    """Show its files and the state of their copies in a new knowledge base."""
     with get_client() as client:
-        data = client.get("/creator/knowledgebases/ingestion-plugins")
-    plugins = data if isinstance(data, list) else data.get("plugins", [])
-    format_output(plugins, PLUGIN_COLUMNS, fmt)
+        moves.show(client.get(f"/creator/knowledgebases/kb/{kb_id}/move"), output or get_output_format())
 
 
-@app.command("query-plugins")
-def list_query_plugins(
+@app.command("move-prepare")
+def prepare_move(
+    kb_id: str = typer.Argument(..., help="ID of a knowledge base on the old KB Server."),
+    wait: bool = typer.Option(False, "--wait", help="Wait until the new one is ready."),
+    timeout: float = typer.Option(600, "--timeout", help="Seconds to copy and wait."),
     output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
 ) -> None:
-    """List available query plugins."""
-    fmt = output or get_output_format()
-    with get_client() as client:
-        data = client.get("/creator/knowledgebases/query-plugins")
-    plugins = data if isinstance(data, list) else data.get("plugins", [])
-    format_output(plugins, PLUGIN_COLUMNS, fmt)
-
-
-@app.command('jobs')
-def ingestion_jobs(kb_id: str = typer.Argument(...), output: str = typer.Option(None, '-o', '--output')):
-    """List ingestion jobs with status, progress and errors."""
-    with get_client() as client:
-        data=client.get(f'/creator/knowledgebases/kb/{kb_id}/ingestion-jobs')
-    format_output(data, [(key, key.replace('_', ' ').title()) for key in data] if isinstance(data, dict) else [('status', 'Status'), ('document_count', 'Documents')], output or 'json')
-
-
-@app.command('status')
-def ingestion_status(kb_id: str = typer.Argument(...), output: str = typer.Option(None, '-o', '--output')):
-    """Show ingestion readiness and failure summary."""
-    with get_client() as client:
-        data=client.get(f'/creator/knowledgebases/kb/{kb_id}/ingestion-status')
-    format_output(data, [(key, key.replace('_', ' ').title()) for key in data] if isinstance(data, dict) else [('status', 'Status'), ('document_count', 'Documents')], output or 'json')
+    """Copy its files to a library and build a new knowledge base. The old one stays."""
+    route = f"/creator/knowledgebases/kb/{kb_id}/move"
+    with get_client(timeout=180.0) as client:
+        moves.show(moves.prepare(client, route, route, wait, timeout), output or get_output_format())

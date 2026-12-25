@@ -14,20 +14,7 @@
     import FilterBar from './common/FilterBar.svelte';
     import { processListData } from '$lib/utils/listHelpers';
     
-    /**
-     * @typedef {Object} KnowledgeBase
-     * @property {string} id
-     * @property {string} name
-     * @property {string} [description]
-     * @property {string} owner
-     * @property {number} created_at
-     * @property {Object} [metadata]
-     * @property {string} [metadata.access_control]
-     * @property {boolean} [is_owner] - Whether user owns this KB
-     * @property {boolean} [is_shared] - Whether KB is shared
-     * @property {boolean} [can_modify] - Whether user can modify KB
-     * @property {string} [shared_by] - Name of user who shared this KB
-     */
+    /** @typedef {import('$lib/services/knowledgeBaseService').KnowledgeBase} KnowledgeBase */
     
     // Tab state
     let currentTab = $state('my'); // 'my' | 'shared'
@@ -43,7 +30,6 @@
     let displayKnowledgeBases = $state([]);
     let loading = $state(true);
     let error = $state('');
-    let serverOffline = $state(false);
     let successMessage = $state('');
     
     // Filter/sort state
@@ -76,7 +62,7 @@
     let ownedFailed = $state(false);
     let sharedFailed = $state(false);
     const unavailable = $derived(currentTab === 'my' ? ownedFailed : sharedFailed);
-    let pendingCreation = $state('');
+    let oldServerDown = $state(false);
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let successTimer;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -114,7 +100,6 @@
         loading = true;
         successMessage = '';
         error = '';
-        serverOffline = false;
         try {
             if (!$user.isLoggedIn) {
                 error = "You must be logged in to view knowledge bases.";
@@ -129,16 +114,12 @@
             sharedFailed = shared.status === 'rejected';
             ownedKnowledgeBases = owned.status === 'fulfilled' ? owned.value : [];
             sharedKnowledgeBases = shared.status === 'fulfilled' ? shared.value : [];
+            oldServerDown = [owned, shared].some((list) => list.status === 'fulfilled' && 'oldServerDown' in list.value && list.value.oldServerDown);
             allKnowledgeBases = [...ownedKnowledgeBases, ...sharedKnowledgeBases];
             if (owned.status === 'rejected' && sharedFailed) {
-                serverOffline = owned.reason instanceof Error && owned.reason.message.includes('server offline');
                 error = $_('knowledgeBases.list.bothFailed');
             }
             applyFiltersAndPagination();
-            if (pendingCreation && !ownedFailed) {
-                showSuccess($_('knowledgeBases.list.created', { values: { name: pendingCreation } }));
-                pendingCreation = '';
-            }
         } catch {
             if (!mounted || run !== loadId) return;
             error = $_('knowledgeBases.list.bothFailed');
@@ -213,7 +194,7 @@
     
     /**
      * Format timestamp to readable date
-     * @param {number} timestamp - Unix timestamp in seconds
+     * @param {number | undefined} timestamp - Unix timestamp in seconds
      * @returns {string} Formatted date string
      */
     function formatDate(timestamp) {
@@ -313,14 +294,10 @@
         }
     }
     
-    /**
-     * Handle successful knowledge base creation event
-     * @param {CustomEvent<{id: string, name: string, message?: string}>} event - The creation event
-     */
-    async function handleKnowledgeBaseCreated(event) {
-        pendingCreation = event.detail.name || event.detail.id;
-        handleTabSwitch('my');
-        await loadKnowledgeBases();
+    /** An empty one is of no use. Open it, to add its documents.
+     * @param {CustomEvent<{id: string}>} event */
+    function handleKnowledgeBaseCreated(event) {
+        viewKnowledgeBase(event.detail.id);
     }
 </script>
 
@@ -339,11 +316,6 @@
         </div>
     </div>
 
-    {#if pendingCreation && !loading && (ownedFailed || error)}
-        <p role="status" class="p-4 text-amber-900 bg-amber-50">
-            {$_('knowledgeBases.list.createdPending', { values: { name: pendingCreation } })}
-        </p>
-    {/if}
     {#if successMessage}
         <div role="status" class="p-4 bg-green-50 border-b border-green-100">
             <div class="text-sm text-green-700">
@@ -361,18 +333,7 @@
     {:else if error}
         <div role="alert" class="p-6 text-center">
             <div class="text-red-500">
-                {#if serverOffline}
-                    <div>
-                        <p class="font-bold mb-2">
-                            {$_('knowledgeBases.list.serverOffline', { default: 'Knowledge Base Server Offline' })}
-                        </p>
-                        <p>
-                            {$_('knowledgeBases.list.tryAgainLater', { default: 'Please try again later or contact an administrator.' })}
-                        </p>
-                    </div>
-                {:else}
-                    {error}
-                {/if}
+                {error}
             </div>
             <button
                 onclick={() => loadKnowledgeBases()}
@@ -391,7 +352,7 @@
                 >
                     {$_('knowledgeBases.list.myKBs', { default: 'My Knowledge Bases' })}
                     {#if currentTab === 'my' && !ownedFailed}
-                        <span class="ml-2 bg-white bg-opacity-30 text-white py-0.5 px-2 rounded-full text-xs">
+                        <span class="ml-2 bg-white/30 text-white py-0.5 px-2 rounded-full text-xs">
                             {ownedKnowledgeBases.length}
                         </span>
                     {/if}
@@ -402,7 +363,7 @@
                 >
                     {$_('knowledgeBases.list.sharedKBs', { default: 'Shared Knowledge Bases' })}
                     {#if currentTab === 'shared' && !sharedFailed}
-                        <span class="ml-2 bg-white bg-opacity-30 text-white py-0.5 px-2 rounded-full text-xs">
+                        <span class="ml-2 bg-white/30 text-white py-0.5 px-2 rounded-full text-xs">
                             {sharedKnowledgeBases.length}
                         </span>
                     {/if}
@@ -410,6 +371,12 @@
             </div>
         </div>
         
+        {#if oldServerDown}
+            <div class="mx-6 mt-4 mb-4 p-3 bg-amber-50 text-amber-900 rounded-md" role="alert">
+                {$_('knowledge.oldServerDown')}
+                <button class="ml-2 underline" onclick={() => loadKnowledgeBases()}>{$_('knowledgeBases.list.retry')}</button>
+            </div>
+        {/if}
         {#if ownedFailed || sharedFailed}
             <div class="mx-6 mt-4 mb-4 p-3 bg-amber-50 text-amber-900 rounded-md" role="alert">
                 {$_(ownedFailed ? 'knowledgeBases.list.ownedFailed' : 'knowledgeBases.list.sharedFailed')}
@@ -524,7 +491,7 @@
                                       {kb.name}
                                     </button>
                                 </div>
-                                <div class="text-sm text-gray-500">{kb.id}</div>
+                                {#if kb.legacy}<span class="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{$_('knowledge.legacy')}</span>{/if}
                                 {#if kb.shared_by && !kb.is_owner}
                                     <div class="text-xs text-gray-400 mt-1">
                                         {$_('knowledgeBases.list.sharedBy', { values: { name: kb.shared_by }, default: `Shared by ${kb.shared_by}` })}

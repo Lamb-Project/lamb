@@ -18,17 +18,17 @@ SERVER = "http://localhost:9099"
 SAMPLE_ASSISTANTS = {
     "assistants": [
         {
-            "assistant_id": "ast-1",
+            "id": 1,
             "name": "Math Tutor",
             "description": "Helps with algebra",
-            "publish_status": True,
+            "published": True,
             "owner": "user1",
         },
         {
-            "assistant_id": "ast-2",
+            "id": 2,
             "name": "History Helper",
             "description": "WWII study guide",
-            "publish_status": False,
+            "published": False,
             "owner": "user2",
         },
     ],
@@ -100,7 +100,7 @@ class TestAssistantList:
         assert result.exit_code == 0
         lines = result.output.strip().split("\n")
         assert len(lines) == 2
-        assert "ast-1" in lines[0]
+        assert lines[0] == "1\tMath Tutor\tHelps with algebra\tTrue"
 
     def test_list_with_limit_offset(self, httpx_mock, mock_token):
         httpx_mock.add_response(json={"assistants": [], "total_count": 0})
@@ -112,6 +112,13 @@ class TestAssistantList:
 
 
 class TestAssistantGet:
+    def test_get_shows_what_the_server_sends(self, httpx_mock, mock_token):
+        httpx_mock.add_response(json={"id": 7, "name": "Trip helper", "published": True, "RAG_Top_k": 4,
+                                      "RAG_collections": "e2f57fdf"})
+        shown = runner.invoke(app, ["assistant", "get", "7"]).output
+        for label, value in (("ID", "7"), ("Published", "True"), ("RAG Top-K", "4"), ("RAG Collections", "e2f57fdf")):
+            assert [line.split()[-1] for line in shown.splitlines() if line.startswith(label + "  ")] == [value]
+
     def test_get_table(self, httpx_mock, mock_token):
         httpx_mock.add_response(json=SAMPLE_ASSISTANT)
         result = runner.invoke(app, ["assistant", "get", "ast-1"])

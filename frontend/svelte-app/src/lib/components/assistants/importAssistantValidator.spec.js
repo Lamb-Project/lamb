@@ -141,17 +141,6 @@ describe('validateImportedAssistant', () => {
         expect(result.validationLog.some(log => log.startsWith('⚠️') && log.includes('rag_processor'))).toBe(true);
     });
 
-    test('reports missing file_path for single_file_rag', () => {
-        const result = validateImportedAssistant(
-            validAssistantJSON({
-                metadata: JSON.stringify({ prompt_processor: 'default_processor', connector: 'openai', llm: 'gpt-4', rag_processor: 'single_file_rag', file_path: '' })
-            }),
-            BASE_CAPABILITIES,
-            extractModelsFromConnectorData
-        );
-        expect(result.validationLog.some(log => log.startsWith('❌') && log.includes('file_path'))).toBe(true);
-    });
-
     test('warns about RAG_Top_k when KB-based RAG used without it', () => {
         const result = validateImportedAssistant(
             validAssistantJSON({

@@ -138,6 +138,19 @@ export async function updateLibrary(libraryId, data) {
 }
 
 /**
+ * The knowledge bases that use a library, or one of its documents.
+ * @param {string} libraryId
+ * @param {string} [itemId]
+ * @returns {Promise<{ knowledge_bases: string[], others: number }>}
+ */
+export async function getUses(libraryId, itemId) {
+    const response = await axios.get(getApiUrl(`/libraries/${libraryId}/uses`), {
+        headers: authHeaders(), params: itemId ? { item_id: itemId } : {}
+    });
+    return response.data;
+}
+
+/**
  * @param {number} receipt Creator audit reference for a pending deletion.
  * @param {AbortSignal} signal
  * @returns {Promise<'pending' | 'retrying' | 'complete'>}

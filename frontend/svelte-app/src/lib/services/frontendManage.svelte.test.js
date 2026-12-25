@@ -28,8 +28,9 @@ describe('frontend navigation contract', () => {
     });
     it('maps only valid resource IDs and tabs, never arbitrary URLs', () => {
         expect(destinationUrl({ resource: 'assistant', id: '80', tab: 'tests' })).toBe('/assistants?view=detail&id=80&aacTab=tests');
-        expect(destinationUrl({ resource: 'kb', id: '15', tab: 'ingest' })).toBe('/knowledgebases?view=detail&id=15&aacTab=ingest');
-        for (const target of [{ resource: 'url', id: '1', tab: 'tests' }, { resource: 'assistant', id: '../1', tab: 'tests' }, { resource: 'assistant', id: '1', tab: 'delete' }]) expect(() => destinationUrl(target)).toThrow();
+        for (const id of ['15', '11111111-1111-4111-8111-111111111111'])
+            expect(destinationUrl({ resource: 'kb', id, tab: 'query' })).toBe(`/knowledgebases?view=detail&id=${id}&aacTab=query`);
+        for (const target of [{ resource: 'url', id: '1', tab: 'tests' }, { resource: 'assistant', id: '../1', tab: 'tests' }, { resource: 'assistant', id: '1', tab: 'delete' }, { resource: 'kb', id: '15', tab: 'ingest' }]) expect(() => destinationUrl(target)).toThrow();
     });
     it('opens named pages, activity, edit and rubrics only after their ready marker appears', async () => {
         const cases = [

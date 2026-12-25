@@ -3,7 +3,7 @@ import { frontendDestination } from '$lib/stores/aacStore.svelte';
 import { goto } from '$app/navigation';
 import { base } from '$app/paths';
 import { apiJson } from '$lib/services/apiClient';
-export const tabs = { assistant: ['properties', 'tests', 'chat', 'activity', 'analysis', 'edit'], kb: ['files', 'ingest', 'query'], rubric: ['view'] };
+export const tabs = { assistant: ['properties', 'tests', 'chat', 'activity', 'analysis', 'edit'], kb: ['files', 'query'], rubric: ['view'] };
 const dirtyForms = new Set();
 let manualDirty = false;
 export function markWorkspaceDirty(event) {
@@ -75,7 +75,10 @@ export function destinationUrl(target) {
     if (['assistants', 'assistant-create'].includes(target.resource) && target.id === '' && target.tab === '') return `${base}/assistants?view=${target.resource === 'assistants' ? 'list' : 'create'}`;
     if (target.resource === 'rubric' && target.tab === 'view' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(target.id)) return `${base}/evaluaitor/${target.id}?aacTab=view`;
     if (target.resource === 'rubric') throw new Error('Unsupported rubric destination');
-    if (!tabs[target.resource]?.includes(target.tab) || !/^[1-9]\d*$/.test(String(target.id))) throw new Error('Unsupported frontend destination');
+    // Those of the old KB Server have a number.
+    const known = target.resource === 'kb' ? /^([1-9]\d*|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/ : /^[1-9]\d*$/;
+    const allowed = /** @type {Record<string, string[]>} */ (tabs)[target.resource];
+    if (!allowed?.includes(target.tab) || !known.test(String(target.id))) throw new Error('Unsupported frontend destination');
     const route = target.resource === 'assistant' ? 'assistants' : 'knowledgebases';
     return `${base}/${route}?view=detail&id=${target.id}&aacTab=${target.tab}`;
 }

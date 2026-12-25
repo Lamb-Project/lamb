@@ -304,7 +304,7 @@ def read_source(runtime, client, record, token, key, params, results, owner, *, 
         source, raw = resolve_source(client, record['base_url'], record['moodle_user_id'], runtime.context,
                                      kind, ref=params['source_ref'])
     check_cancelled(cancel)
-    download, originals, html_losses = materialize(source, raw, record['base_url'], token, single_file=False)
+    download, originals, html_losses = materialize(source, raw, record['base_url'], token)
     check_cancelled(cancel)
     blocks, losses, pages = convert(download)
     check_cancelled(cancel)

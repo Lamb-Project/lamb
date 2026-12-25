@@ -81,7 +81,6 @@ Permalinks have the form `/docs/{organization}/{library}/{item}/content/full.md`
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LAMB_LIBRARY_SERVER_ENABLE` | `DISABLE` | Any other value turns the Library on |
 | `LAMB_LIBRARY_PATH` | `library` under `LAMB_DB_PATH` | Database and content. The Compose file uses `/data/library` |
 | `LAMB_LIBRARY_CONCURRENT_IMPORTS` | `3` | Conversions at the same time |
 | `LAMB_LIBRARY_IMPORT_TIMEOUT_SECONDS` | `600` | Time limit of one conversion |

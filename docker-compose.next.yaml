@@ -13,7 +13,8 @@ services:
       PORT: "9099"
       LAMB_DB_PATH: /data/lamb
       LAMB_DB_PREFIX: ${LAMB_DB_PREFIX-LAMB_}
-      LAMB_KB_SERVER: ${LAMB_KB_SERVER:-http://kb:9090}
+      # The old KB Server. Setup leaves it empty in a new installation.
+      LAMB_KB_SERVER: ${LAMB_KB_SERVER-http://kb:9090}
       # Other addresses of that same KB server (its public address, for instance), comma-separated.
       # The deployment's KB token is sent only to LAMB_KB_SERVER and to these.
       LAMB_KB_SERVER_ALIASES: ${LAMB_KB_SERVER_ALIASES:-}
@@ -86,7 +87,6 @@ services:
       LAMB_ADMIN_NAME: ${LAMB_ADMIN_NAME?Set LAMB_ADMIN_NAME}
       LAMB_ADMIN_EMAIL: ${LAMB_ADMIN_EMAIL?Set LAMB_ADMIN_EMAIL}
       LAMB_ADMIN_PASSWORD: ${LAMB_ADMIN_PASSWORD?Set LAMB_ADMIN_PASSWORD}
-      LAMB_LIBRARY_SERVER_ENABLE: ${LAMB_LIBRARY_SERVER_ENABLE:-DISABLE}
       LAMB_LIBRARY_IMPORTS_PER_USER_MINUTE: ${LAMB_LIBRARY_IMPORTS_PER_USER_MINUTE:-10}
       LAMB_LIBRARY_IMPORTS_PER_ORG_HOUR: ${LAMB_LIBRARY_IMPORTS_PER_ORG_HOUR:-100}
       # The volume of the earlier separate Library Manager, so its libraries stay where they are.
@@ -102,8 +102,12 @@ services:
     depends_on:
       kb:
         condition: service_started
+        required: false
 
+  # The old KB Server answers only for the assistants that still use it. LAMB 1.2 removes it.
+  # scripts/deploy-native.sh adds this profile when the installation has its volumes.
   kb:
+    profiles: ["old-kb"]
     image: ghcr.io/lamb-project/lamb-kb:${LAMB_IMAGE_TAG:-latest}
     build:
       context: ./lamb-kb-server-stable

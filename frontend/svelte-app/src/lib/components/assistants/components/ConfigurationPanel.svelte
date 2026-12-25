@@ -36,11 +36,6 @@
 		selectedKnowledgeBases = $bindable([]),
 		loadingKnowledgeBases = false,
 		knowledgeBaseError = '',
-		userFiles = [],
-		selectedFilePath = $bindable(''),
-		loadingFiles = false,
-		fileError = '',
-		onFilesChanged,
 		onchange
 	} = $props();
 
@@ -260,13 +255,6 @@
 			bind:selectedKnowledgeBases
 			loadingKnowledgeBases={loadingKnowledgeBases}
 			knowledgeBaseError={knowledgeBaseError}
-			{userFiles}
-			{visionEnabled}
-			bind:selectedFilePath
-			loadingFiles={loadingFiles}
-			fileError={fileError}
-			{formState}
-			{onFilesChanged}
 		/>
 	{/if}
 </fieldset>

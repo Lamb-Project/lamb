@@ -85,11 +85,6 @@ describe('createAssistantFormState', () => {
 		expect(form.knowledgeBaseError).toBe('');
 		expect(form.kbFetchAttempted).toBe(false);
 		expect(form.pendingKBSelections).toBe(null);
-		expect(form.userFiles).toEqual([]);
-		expect(form.selectedFilePath).toBe('');
-		expect(form.loadingFiles).toBe(false);
-		expect(form.fileError).toBe('');
-		expect(form.filesFetchAttempted).toBe(false);
 		expect(form.accessibleRubrics).toEqual([]);
 		expect(form.selectedRubricId).toBe('');
 		expect(form.rubricFormat).toBe('markdown');
@@ -159,7 +154,6 @@ describe('resetFormFieldsToDefaults', () => {
 		expect(form.selectedRagProcessor).toBe('no_rag');
 		expect(form.selectedLlm).toBe('gpt-4');
 		expect(form.selectedKnowledgeBases).toEqual([]);
-		expect(form.selectedFilePath).toBe('');
 		expect(form.visionEnabled).toBe(false);
 		// name and description are not reset by this function
 		expect(form.name).toBe('existing');
@@ -362,18 +356,6 @@ describe('clearRagDependentState', () => {
 		expect(form.selectedKnowledgeBases).toEqual([]);
 		expect(form.knowledgeBaseError).toBe('');
 		expect(form.kbFetchAttempted).toBe(false);
-	});
-
-	test('clears file selection when called (caller ensures not on single_file_rag)', () => {
-		const form = createAssistantFormState();
-		form.selectedFilePath = '/path/to/file.pdf';
-		form.userFiles = [{ name: 'file.pdf', path: '/path/to/file.pdf' }];
-
-		clearRagDependentState(form);
-
-		expect(form.selectedFilePath).toBe('');
-		// userFiles are NOT cleared (to avoid refetching)
-		expect(form.userFiles.length).toBe(1);
 	});
 
 	test('clears rubric selection when called (caller ensures not on rubric_rag)', () => {

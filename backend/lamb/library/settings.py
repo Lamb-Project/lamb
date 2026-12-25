@@ -24,8 +24,6 @@ def _positive(name: str, default: int) -> int:
     return value
 
 
-ENABLED: bool = os.getenv("LAMB_LIBRARY_SERVER_ENABLE", "DISABLE").upper().strip() != "DISABLE"
-
 DATA_DIR: Path = _data_dir()
 CONTENT_DIR: Path = DATA_DIR / "content"
 UPLOAD_DIR: Path = DATA_DIR / "tmp-uploads"

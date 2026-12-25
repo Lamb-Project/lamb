@@ -36,19 +36,61 @@ def assistant_source(auth, identity):
 
 
 async def kb_files(auth, identity):
-    from creator_interface.kb_server_manager import KBServerManager
-    identity = positive(identity)
+    """The files of a Knowledge Base on the old KB Server, and how to reach that server."""
+    from fastapi import HTTPException
+    from creator_interface import legacy_knowledge
+    identity = str(positive(identity))
     db = LambDatabaseManager()
-    access, level = db.user_can_access_kb(str(identity), auth.user['id'])
+    access, level = db.user_can_access_kb(identity, auth.user['id'])
     if not access or level not in {'owner', 'shared'}:
         raise PermissionError('Knowledge base is not accessible')
-    manager = KBServerManager()
-    details = await manager.get_knowledge_base_details(
-        str(identity), auth.user, access_type=level, include_document_sources=True
-    )
-    if not isinstance(details, dict) or details.get('status') == 'error':
-        raise ValueError('Knowledge base is unavailable')
-    return details.get('files', []), manager._get_kb_config_for_user(auth.user)
+    try:
+        details = await legacy_knowledge.details(db.get_kb_registry_entry(identity), auth.user, level, sources=True)
+    except HTTPException as error:
+        raise ValueError('Knowledge base is unavailable') from error
+    return details['files'], legacy_knowledge.connection(auth.user)
+
+
+def library_source(library, item):
+    return {'kind': 'library', 'id': library, 'item_id': item['id'], 'title': item['title'],
+            'filename': item.get('original_filename') or item['title'],
+            'citation': {'library_id': library, 'item_id': item['id']}}
+
+
+async def library_documents(auth, library):
+    from lamb.library import operations
+    auth.require_library_access(library)
+    found = []
+    while True:
+        page = await asyncio.to_thread(operations.list_items, library, limit=100, offset=len(found), status='ready')
+        found += page['items']
+        if not page['items'] or len(found) >= page['total']:
+            return [library_source(library, item) for item in found]
+
+
+async def documents_of_ours(auth, base):
+    """Those of a Knowledge Base inside LAMB that this user can open in their Library."""
+    from lamb.knowledge import operations
+    auth.require_kb_access(base)
+    rows = (await asyncio.to_thread(operations.get, base))['documents']
+    can_open = {library for library in {row['library_id'] for row in rows} if auth.can_access_library(library) != 'none'}
+    return [library_source(row['library_id'], {'id': row['item_id'], 'title': row['title']})
+            for row in rows if row['library_id'] in can_open and row['status'] == 'ready']
+
+
+async def library_text(auth, source):
+    """Checked each time, since a Library can stop being shared between two reads."""
+    from fastapi import HTTPException
+    from lamb.library import operations
+    if auth.can_access_library(source['id']) == 'none':
+        raise PermissionError('Library document is no longer accessible')
+    try:
+        body = (await asyncio.to_thread(operations.read, source['id'], source['item_id'], 'content/full.md')).body
+    except HTTPException as error:
+        raise PermissionError('Library document is no longer available') from error
+    if len(body) > MAX_BYTES:
+        raise ValueError('Document exceeds 10 MiB')
+    return body
 
 
 async def list_sources(auth, kind, identity=None, course=None, user=None):
@@ -58,7 +100,11 @@ async def list_sources(auth, kind, identity=None, course=None, user=None):
     if kind == 'assistant':
         _, source = assistant_source(auth, identity)
         return [source]
+    if kind == 'library':
+        return await library_documents(auth, str(identity))
     if kind == 'kb':
+        if not str(identity).isdecimal():
+            return await documents_of_ours(auth, str(identity))
         files, _ = await kb_files(auth, identity)
         result = []
         for item in files:
@@ -83,7 +129,7 @@ async def list_sources(auth, kind, identity=None, course=None, user=None):
                 result.append({'kind': 'upload', 'reference': reference, 'title': p.name, 'filename': p.name,
                                'citation': {'upload': reference}})
         return result
-    raise ValueError('Document kinds: submission, moodle, kb, assistant, upload')
+    raise ValueError('Document kinds: submission, moodle, library, kb, assistant, upload')
 
 
 async def moodle_call(*args):
@@ -167,12 +213,12 @@ def moodle_sources(auth, kind, identity, course, user, download, selected, *, ca
             if 'editor' in source:
                 result = Download(source['filename'], raw['text'].encode(), 'text/html')
             else:
-                result = download_file(record['base_url'], token, {**raw, 'url': raw['fileurl']}, single_file=False)
+                result = download_file(record['base_url'], token, {**raw, 'url': raw['fileurl']})
         else:
             from lamb.moodle.document_sources import resolve_source
             actual, html = resolve_source(client, record['base_url'], record['moodle_user_id'],
                                          {'course_id': course}, raw['kind'], saved=raw)
-            result, _, _ = materialize(actual, html, record['base_url'], token, single_file=False)
+            result, _, _ = materialize(actual, html, record['base_url'], token)
         if runtime.result_binding() != binding:
             raise PermissionError('Moodle connection changed; document withheld')
         client.checkpoint()
@@ -188,6 +234,9 @@ async def resolve(auth, source, *, download=False):
         path, current = assistant_source(auth, source['id'])
         if current != source:
             raise PermissionError('Assistant source changed; list it again')
+    elif kind == 'library':
+        text = await library_text(auth, source)
+        return Download('document.md', text, 'text/markdown') if download else None
     elif kind == 'upload':
         from lamb.aac.files import owned_file
         path = owned_file(source['reference'], auth.user['id'])

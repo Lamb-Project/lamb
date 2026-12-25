@@ -1,6 +1,7 @@
 """Session-bound text reading and draft notebook API. No model calls or Moodle writes."""
 import asyncio
-from typing import Literal
+from typing import Annotated, Literal
+from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, ConfigDict
 from lamb.auth_context import AuthContext, get_auth_context
@@ -17,8 +18,8 @@ router = APIRouter(dependencies=[Depends(private_response)])
 
 class SourceRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    kind: Literal['submission', 'moodle', 'kb', 'assistant', 'upload']
-    id: int | None = Field(None, gt=0)
+    kind: Literal['submission', 'moodle', 'library', 'kb', 'assistant', 'upload']
+    id: Annotated[int, Field(gt=0)] | UUID | None = None
     course: int | None = Field(None, gt=0)
     user: int | None = Field(None, gt=0)
     offset: int = Field(0, ge=0)
