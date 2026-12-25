@@ -54,7 +54,7 @@ def main() -> None:
     # LAMB's own code can be unreadable afterwards (an image built from a private
     # checkout), so load it first. LAMB selects the module from its own registry.
     # No plugin path is read from a request, job parameter or uploaded file.
-    from lamb.library.plugins.base import PluginRegistry
+    from lamb.library.plugins.base import SOURCE_PROBLEMS, PluginRegistry, SourceProblem
     from lamb.library.services.item_writer import write_structured_content
 
     importlib.import_module(request["module"])
@@ -63,7 +63,10 @@ def main() -> None:
         raise RuntimeError("Import plugin is unavailable")
     params = PluginRegistry.sanitize_params(plugin.name, request["params"])
     give_up_privileges(request["user"])
-    convert(request, plugin, params, write_structured_content)
+    try:
+        convert(request, plugin, params, write_structured_content)
+    except SourceProblem as problem:
+        sys.exit(SOURCE_PROBLEMS[problem.code][0])
 
 
 if __name__ == "__main__":

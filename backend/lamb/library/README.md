@@ -40,11 +40,25 @@ A file already in the Library, with the same type and import settings, returns i
 |---|---|
 | `simple_import` | Text, markdown and HTML, read directly |
 | `markitdown_import` | PDF, Word, PowerPoint, Excel and more, converted to markdown |
-| `markitdown_plus_import` | The same, plus images and optional descriptions from a vision model |
+| `markitdown_plus_import` | The same, plus optional descriptions of the figures in a PDF from a vision model |
 | `url_import` | Web pages, through Firecrawl |
 | `youtube_transcript_import` | YouTube transcripts |
 
 Audio is not an import format. MarkItDown would send recordings to a public web service that nobody configured.
+
+### PDF
+
+Creator has one way to import a PDF. Teachers never choose a converter. `plugins/pdf.py` reads it, for both document plugins, and calls no model.
+
+- **Pages.** One file per physical page, blank pages included, so `page_012.md` is page 12 of the PDF. `full.md` holds the same text without page marks.
+- **Headings** come from the outline of the PDF. Without an outline a title is only a separate paragraph.
+- **Tables** become markdown tables when the page draws a grid, or at least three horizontal rules. A table that would cut or lose a word stays as text. A table with fewer rules also stays as text.
+- **Figures** are stored once each and linked where they appear. The caption in the document describes them. A picture repeated on most pages, such as a logo, is left out. Charts drawn with lines instead of a picture are not stored.
+- **Pages without text**, such as scans, are listed in `pages_without_text` of the metadata.
+
+A PDF with a password, without any text or damaged fails with `processing_stats.problem` set to `password`, `no_text` or `damaged`. Creator explains it to the teacher. A plugin reports such a case with `SourceProblem`.
+
+PDFs imported before this version keep the plain text they had. Delete the item and import the file again to get its pages and figures.
 
 To add a plugin, register an importable class in a module of `plugins/`. Keep its constructor cheap. Declare the keys it needs in `required_keys`. Return JSON-compatible metadata, write scratch files only in the folder it receives, wait for its own subprocesses and set short network timeouts. It can be stopped at any moment.
 

@@ -1,20 +1,24 @@
-"""MarkItDown import plugin for office and document formats.
+"""Import plugin for office and document formats.
 
-Uses the ``markitdown`` library to convert PDF, DOCX, PPTX, XLSX, and
-other formats into Markdown. No image extraction or LLM features — for
-those, use ``markitdown_plus_import``.
+A PDF keeps its pages, tables, figures and links. See ``pdf.py``. The
+``markitdown`` library converts the other formats. No model is called. For
+image descriptions use ``markitdown_plus_import``.
 """
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
 from lamb.library.plugins.base import (
+    ExtractedImage,
     ImportResult,
     LibraryImportPlugin,
+    PageContent,
     PluginParameter,
     PluginRegistry,
 )
+from lamb.library.plugins.pdf import read_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -55,27 +59,17 @@ class MarkItDownImportPlugin(LibraryImportPlugin):
 
         Raises:
             FileNotFoundError: If the source file does not exist.
+            SourceProblem: If a PDF is damaged, protected or has no text.
             RuntimeError: If MarkItDown conversion fails.
         """
-        from markitdown import MarkItDown  # noqa: PLC0415
-
         path = Path(source_path)
         if not path.is_file():
             raise FileNotFoundError(f"Source file not found: {source_path}")
 
         self.report_progress(kwargs, 0, 3, "Converting to Markdown...")
-
-        try:
-            md = MarkItDown()
-            result = md.convert(str(path))
-            content = result.text_content
-        except Exception as exc:
-            raise RuntimeError(
-                f"MarkItDown conversion failed for {path.name}: {exc}"
-            ) from exc
-
-        if not content or not content.strip():
-            logger.warning("MarkItDown produced empty content for %s", path.name)
+        content, pages, images, details = read_document(path)
+        if not content.strip():
+            logger.warning("MarkItDown produced empty content")
             content = f"*(No extractable text found in {path.name})*"
 
         self.report_progress(kwargs, 1, 3, "Building metadata...")
@@ -87,6 +81,7 @@ class MarkItDownImportPlugin(LibraryImportPlugin):
             "file_size": stat.st_size,
             "character_count": len(content),
             "import_plugin": self.name,
+            **details,
         }
 
         if kwargs.get("description"):
@@ -104,8 +99,8 @@ class MarkItDownImportPlugin(LibraryImportPlugin):
 
         return ImportResult(
             full_text=content,
-            pages=[],
-            images=[],
+            pages=pages,
+            images=images,
             metadata=metadata,
             source_ref=source_ref,
         )
@@ -130,6 +125,32 @@ class MarkItDownImportPlugin(LibraryImportPlugin):
                 advanced=True,
             ),
         ]
+
+
+def read_document(path: Path) -> tuple[str, list[PageContent], list[ExtractedImage], dict[str, Any]]:
+    """Convert a file to markdown. Return its text, pages, images and what to record about them."""
+    if path.suffix.lower() == ".pdf":
+        found = read_pdf(path)
+        details = {"page_count": len(found.pages), "image_count": len(found.images), "table_count": found.tables}
+        if found.without_text:
+            details["pages_without_text"] = found.without_text
+        return found.full_text, found.pages, found.images, details
+
+    from markitdown import MarkItDown  # noqa: PLC0415
+
+    try:
+        content = MarkItDown().convert(str(path)).text_content or ""
+    except Exception as exc:
+        raise RuntimeError(f"MarkItDown conversion failed for {path.name}: {exc}") from exc
+    pages = _slides(content) if path.suffix.lower() == ".pptx" else []
+    return content, pages, [], {"page_count": len(pages)} if pages else {}
+
+
+def _slides(content: str) -> list[PageContent]:
+    """MarkItDown writes the number of each slide in a comment. The text before the first has none."""
+    parts = re.split(r"<!-- Slide number: (\d+) -->", content)
+    return [PageContent(page_number=int(number), text=text.strip())
+            for number, text in zip(parts[1::2], parts[2::2], strict=True)]
 
 
 def _guess_mime(ext: str) -> str:

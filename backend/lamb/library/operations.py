@@ -181,9 +181,18 @@ def import_youtube(library_id: str, video_url: str, plugin_name: str, title: str
 
 
 def _summary(item: ContentItem) -> dict:
-    return {name: getattr(item, name) for name in (
+    return {**{name: getattr(item, name) for name in (
         "id", "title", "source_type", "original_filename", "content_type", "file_size",
-        "import_plugin", "status", "page_count", "image_count", "created_at", "updated_at")}
+        "import_plugin", "status", "page_count", "image_count", "created_at", "updated_at")},
+        "problem": _problem(item)}
+
+
+def _problem(item: ContentItem) -> str | None:
+    """Why an import failed, as a word that Creator can translate."""
+    if item.status != "failed":
+        return None
+    stats = _parsed(item.processing_stats) or {}
+    return stats.get("problem") or ("timeout" if stats.get("timed_out") else "other")
 
 
 def _item(db, library_id: str, item_id: str) -> ContentItem:
@@ -218,7 +227,8 @@ def get_item(library_id: str, item_id: str) -> dict:
 def get_item_status(library_id: str, item_id: str) -> dict:
     with get_session_direct() as db:
         item = _item(db, library_id, item_id)
-        return {"item_id": item.id, "status": item.status, "error_message": item.error_message,
+        return {"item_id": item.id, "status": item.status, "problem": _problem(item),
+                "error_message": item.error_message,
                 "processing_stats": _parsed(item.processing_stats)}
 
 

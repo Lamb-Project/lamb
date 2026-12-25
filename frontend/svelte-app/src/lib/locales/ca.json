@@ -2106,6 +2106,13 @@
     "uploadSuccess": "Fitxer pujat. Processant...",
     "uploadPresent": "Aquest fitxer ja era a la biblioteca amb el títol «{title}».",
     "statusInterrupted": "No s’ha pogut actualitzar l’estat dels fitxers. Torna-ho a provar.",
+    "problem": {
+      "password": "Aquest document està protegit amb contrasenya. Puja’n una còpia sense contrasenya.",
+      "no_text": "Aquest PDF no té text que es pugui llegir. Potser és un escaneig. Puja’n una versió amb text real.",
+      "damaged": "Aquest document està malmès o no és del tipus que indica el seu nom.",
+      "timeout": "La importació ha trigat massa i s’ha aturat.",
+      "other": "La importació ha fallat. Comprova el document i torna-ho a provar."
+    },
     "fileTooLarge": "El fitxer supera el límit de 500 MB.",
     "importContent": "Importar URL / YouTube",
     "importSuccess": "Importació iniciada.",
@@ -2339,6 +2346,7 @@
     "plugin": "Connector d’importació",
     "pages": "Pàgines",
     "images": "Imatges",
+    "pagesWithoutText": "No s’ha pogut llegir text en aquestes pàgines, que potser són escanejades: {pages}.",
     "permalinks": "Enllaços permanents",
     "original": "Descarrega l’original",
     "markdown": "Descarrega el Markdown",

@@ -21,6 +21,23 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+# Why a document cannot be read, in words for the person who uploaded it. The
+# converter reports only the number, never text that could come from the document.
+SOURCE_PROBLEMS = {
+    "password": (41, "This document is protected with a password. Upload a copy without one."),
+    "no_text": (42, "This PDF has no text that can be read. It may be a scan. Upload a version with real text."),
+    "damaged": (43, "This document is damaged or is not of the type its name says."),
+}
+
+
+class SourceProblem(Exception):
+    """Raise this when the document itself is the problem. ``code`` is a key of ``SOURCE_PROBLEMS``."""
+
+    def __init__(self, code: str):
+        super().__init__(SOURCE_PROBLEMS[code][1])
+        self.code = code
+
+
 # ---------------------------------------------------------------------------
 # Data classes returned by plugins
 # ---------------------------------------------------------------------------

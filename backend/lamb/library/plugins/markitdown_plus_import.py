@@ -1,33 +1,24 @@
-"""Enhanced MarkItDown import with image extraction and per-page breakdown.
+"""The document import of ``markitdown_import``, plus descriptions of the figures in a PDF.
 
-This is the richest import plugin. It produces:
-- Full markdown text
-- Per-page breakdown (for PDF, DOCX, PPTX)
-- Extracted images with optional LLM descriptions (via OpenAI Vision)
-
-The plugin outputs the common format without chunking — chunking is the
-KB Server's responsibility.
+With ``image_descriptions="llm"`` each figure is sent to OpenAI Vision, with the
+organization's key. In the other modes nothing leaves LAMB.
 """
 
 import base64
 import logging
-import re
 import time
 from pathlib import Path
 from typing import Any
 
 from lamb.library.plugins.base import (
-    ExtractedImage,
     ImportResult,
     LibraryImportPlugin,
-    PageContent,
     PluginParameter,
     PluginRegistry,
 )
+from lamb.library.plugins.markitdown_import import read_document
 
 logger = logging.getLogger(__name__)
-
-_PAGE_AWARE_TYPES = {"pdf", "docx", "pptx"}
 
 
 @PluginRegistry.register
@@ -64,60 +55,23 @@ class MarkItDownPlusPlugin(LibraryImportPlugin):
         Returns:
             ImportResult with full text, pages, images, and metadata.
         """
-        from markitdown import MarkItDown  # noqa: PLC0415
-
         path = Path(source_path)
         if not path.is_file():
             raise FileNotFoundError(f"Source file not found: {source_path}")
 
         image_mode = kwargs.get("image_descriptions", "none")
-        api_keys = api_keys or {}
-        stats: dict[str, Any] = {
-            "images_extracted": 0,
-            "images_with_llm_descriptions": 0,
-            "llm_calls": [],
-            "stage_timings": [],
-        }
-
         total_steps = 4
         self.report_progress(kwargs, 0, total_steps, "Converting to Markdown...")
+        content, pages, images, details = read_document(path)
 
-        t0 = time.monotonic()
-        try:
-            md = MarkItDown()
-            result = md.convert(str(path))
-            content = result.text_content or ""
-        except Exception as exc:
-            raise RuntimeError(
-                f"MarkItDown conversion failed for {path.name}: {exc}"
-            ) from exc
-        stats["stage_timings"].append({
-            "stage": "markitdown_conversion",
-            "duration_ms": int((time.monotonic() - t0) * 1000),
-        })
-
-        self.report_progress(kwargs, 1, total_steps, "Extracting images...")
-
-        images: list[ExtractedImage] = []
-        ext = path.suffix.lower().lstrip(".")
-        if ext in _PAGE_AWARE_TYPES and image_mode != "none":
-            t1 = time.monotonic()
-            images = _extract_images(path, image_mode, api_keys, stats)
-            stats["stage_timings"].append({
-                "stage": "image_extraction",
-                "duration_ms": int((time.monotonic() - t1) * 1000),
-            })
-
-        stats["images_extracted"] = len(images)
-
-        self.report_progress(kwargs, 2, total_steps, "Splitting pages...")
-
-        t2 = time.monotonic()
-        pages = _split_into_pages(content, ext)
-        stats["stage_timings"].append({
-            "stage": "page_splitting",
-            "duration_ms": int((time.monotonic() - t2) * 1000),
-        })
+        self.report_progress(kwargs, 1, total_steps, "Describing images...")
+        stats: dict[str, Any] = {"images_with_llm_descriptions": 0, "llm_calls": []}
+        for image in images:
+            # The document's own caption stays when there is no better description.
+            described = _describe_image(
+                image.data, image.filename, Path(image.filename).suffix, image_mode, api_keys or {}, stats)
+            if described and (image_mode == "llm" or not image.description):
+                image.description = described
 
         self.report_progress(kwargs, 3, total_steps, "Building metadata...")
 
@@ -127,10 +81,9 @@ class MarkItDownPlusPlugin(LibraryImportPlugin):
             "content_type": _guess_mime(path.suffix),
             "file_size": stat.st_size,
             "character_count": len(content),
-            "page_count": len(pages),
-            "image_count": len(images),
             "import_plugin": self.name,
             "image_descriptions_mode": image_mode,
+            **details,
         }
 
         if kwargs.get("description"):
@@ -165,9 +118,8 @@ class MarkItDownPlusPlugin(LibraryImportPlugin):
                 name="image_descriptions",
                 type="enum",
                 description=(
-                    "How to handle images: 'none' = ignore, "
-                    "'basic' = extract with filename descriptions, "
-                    "'llm' = extract + generate descriptions via OpenAI Vision."
+                    "The figures of a PDF are always kept. 'none' and 'basic' use the caption "
+                    "in the document, 'llm' sends each figure to OpenAI Vision for a description."
                 ),
                 default="none",
                 choices=["none", "basic", "llm"],
@@ -185,79 +137,6 @@ class MarkItDownPlusPlugin(LibraryImportPlugin):
                 advanced=True,
             ),
         ]
-
-
-# ---------------------------------------------------------------------------
-# Image extraction helpers
-# ---------------------------------------------------------------------------
-
-
-def _extract_images(
-    path: Path,
-    mode: str,
-    api_keys: dict[str, str],
-    stats: dict[str, Any],
-) -> list[ExtractedImage]:
-    """Extract images from a document using PyMuPDF.
-
-    Args:
-        path: Path to the document file.
-        mode: ``"basic"`` or ``"llm"``.
-        api_keys: May contain ``openai_vision`` for LLM descriptions.
-        stats: Mutable dict to record processing statistics.
-
-    Returns:
-        List of extracted images.
-    """
-    try:
-        import pymupdf  # noqa: PLC0415
-    except ImportError:
-        logger.warning("PyMuPDF not installed — skipping image extraction.")
-        return []
-
-    if path.suffix.lower() != ".pdf":
-        return []
-
-    images: list[ExtractedImage] = []
-    try:
-        doc = pymupdf.open(str(path))
-    except Exception:
-        logger.exception("Failed to open PDF for image extraction: %s", path.name)
-        return []
-
-    try:
-        img_counter = 0
-        for page_num in range(len(doc)):
-            page = doc[page_num]
-            for img_info in page.get_images(full=True):
-                xref = img_info[0]
-                try:
-                    base_image = doc.extract_image(xref)
-                except Exception:
-                    continue
-
-                if not base_image or not base_image.get("image"):
-                    continue
-
-                img_counter += 1
-                ext = base_image.get("ext", "png")
-                filename = f"img_{img_counter:03d}.{ext}"
-                img_data = base_image["image"]
-
-                description = _describe_image(
-                    img_data, filename, ext, mode, api_keys, stats
-                )
-
-                images.append(ExtractedImage(
-                    filename=filename,
-                    data=img_data,
-                    page_number=page_num + 1,
-                    description=description,
-                ))
-    finally:
-        doc.close()
-
-    return images
 
 
 def _describe_image(
@@ -290,7 +169,7 @@ def _describe_image(
     openai_key = api_keys.get("openai_vision")
     if not openai_key:
         logger.warning("LLM image description requested but no openai_vision key.")
-        return f"Image: {filename}"
+        return None
 
     try:
         from openai import OpenAI  # noqa: PLC0415
@@ -342,50 +221,7 @@ def _describe_image(
             "success": False,
             "error": str(exc)[:200],
         })
-        return f"Image: {filename}"
-
-
-# ---------------------------------------------------------------------------
-# Page-splitting helpers
-# ---------------------------------------------------------------------------
-
-# MarkItDown and PyMuPDF both tend to insert page-break markers.
-_PAGE_BREAK_PATTERNS = [
-    re.compile(r"^-{3,}\s*$", re.MULTILINE),          # --- (horizontal rule)
-    re.compile(r"^\f", re.MULTILINE),                  # form-feed character
-    re.compile(r"^<!--\s*page\s*break\s*-->", re.MULTILINE | re.IGNORECASE),
-]
-
-
-def _split_into_pages(content: str, file_ext: str) -> list[PageContent]:
-    """Split markdown content into per-page sections.
-
-    Uses page-break markers commonly inserted by MarkItDown. If no markers
-    are found, returns an empty list (single-page document).
-
-    Args:
-        content: Full markdown text.
-        file_ext: File extension without dot (e.g. ``"pdf"``).
-
-    Returns:
-        List of ``PageContent`` objects, or empty if no page breaks found.
-    """
-    if file_ext not in _PAGE_AWARE_TYPES:
-        return []
-
-    # Try each pattern until one produces multiple pages.
-    for pattern in _PAGE_BREAK_PATTERNS:
-        parts = pattern.split(content)
-        if len(parts) > 1:
-            pages = []
-            for i, text in enumerate(parts):
-                stripped = text.strip()
-                if stripped:
-                    pages.append(PageContent(page_number=i + 1, text=stripped))
-            if len(pages) > 1:
-                return pages
-
-    return []
+        return None
 
 
 def _image_mime(ext: str) -> str:

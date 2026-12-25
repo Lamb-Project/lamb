@@ -2106,6 +2106,13 @@
     "uploadSuccess": "Fitxategia igota. Prozesatzen...",
     "uploadPresent": "Fitxategi hau liburutegian zegoen jada, «{title}» izenburuarekin.",
     "statusInterrupted": "Ezin izan da fitxategien egoera eguneratu. Saiatu berriro.",
+    "problem": {
+      "password": "Dokumentu hau pasahitzez babestuta dago. Igo pasahitzik gabeko kopia bat.",
+      "no_text": "PDF honek ez du irakur daitekeen testurik. Agian eskaneatua da. Igo benetako testua duen bertsio bat.",
+      "damaged": "Dokumentu hau hondatuta dago edo ez da izenak dioen motakoa.",
+      "timeout": "Inportazioak denbora gehiegi behar izan du eta gelditu egin da.",
+      "other": "Inportazioak huts egin du. Egiaztatu dokumentua eta saiatu berriro."
+    },
     "fileTooLarge": "Fitxategiak 500 MB-ko muga gainditzen du.",
     "importContent": "Inportatu URL / YouTube",
     "importSuccess": "Inportazioa hasita.",
@@ -2339,6 +2346,7 @@
     "plugin": "Inportatzeko plugina",
     "pages": "Orriak",
     "images": "Irudiak",
+    "pagesWithoutText": "Ezin izan da testurik irakurri orrialde hauetan, agian eskaneatuak direlako: {pages}.",
     "permalinks": "Esteka iraunkorrak",
     "original": "Deskargatu jatorrizkoa",
     "markdown": "Deskargatu Markdown fitxategia",
