@@ -300,8 +300,8 @@ def test_a_step_is_written_as_the_command_the_cli_form_would_hold():
     command, problems = render_step({'id': 'a', 'operation': 'lamb assistant create', 'arguments': ['My Tutor'],
                                      'options': {'system_prompt': 'You are…', 'vision': True, 'random_filter': False, 'rag_collections': [3, 4]}}, set())
     assert problems == [] and prepare_command(command) == ('assistant.create', ['My Tutor'], {'system_prompt': 'You are…', 'vision': True, 'rag_collections': '3,4'}, False)
-    command, problems = render_step({'id': 'b', 'operation': 'kb.ingest', 'arguments': [5], 'options': {'plugin': 'url_ingest', 'param': ['depth=2', 'lang=ca']}}, set())
-    assert problems == [] and prepare_command(command)[2] == {'plugin': 'url_ingest', 'param': ['depth=2', 'lang=ca']}
+    command, problems = render_step({'id': 'b', 'operation': 'kb.add', 'arguments': [KB, LIBRARY, 'one', 'two']}, set())
+    assert problems == [] and prepare_command(command)[:3] == ('kb.add', [KB, LIBRARY, 'one', 'two'], {})
     plan, extend, problems = plan_from_structure({'title': 'More', 'extend': True, 'steps': [
         {'id': 'again', 'operation': 'test run', 'arguments': [7], 'options': {'case': {'ref': 'create.id'}}, 'after': 'create'}]})
     assert problems == [] and extend is True and plan['steps'] == [{'id': 'again', 'command': 'lamb test run 7 --case @create.id', 'after': 'create'}]

@@ -76,8 +76,7 @@
         try {
             const result = await createKnowledgeBase({
                 name: name.trim(),
-                description: description.trim() || undefined, // Don't send empty string
-                engine: 'lamb'
+                description: description.trim() || undefined // Don't send empty string
             });
             
             console.log('Knowledge base created:', result);
@@ -86,8 +85,7 @@
             isOpen = false;
             dispatch('created', {
                 id: result.kb_id,
-                name: result.name,
-                message: result.message
+                name: result.name
             });
             
             // Reset form

@@ -21,7 +21,7 @@ cp .env.sample .env   # edit with your credentials
 
 ```bash
 pytest tests/ -v -x              # all tests, stop on first failure
-pytest tests/ -v -x -m "not slow"  # skip ingestion-wait tests
+pytest tests/ -v -x -m "not slow"  # skip the tests that wait for passages
 pytest tests/test_01_auth.py -v  # single file
 pytest tests/ -v -x -k "test_login"  # single test by name
 ```

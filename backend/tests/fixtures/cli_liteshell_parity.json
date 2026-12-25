@@ -8309,16 +8309,6 @@
       0,
       ""
     ],
-    "kb.plugins": [
-      0,
-      0,
-      ""
-    ],
-    "kb.query-plugins": [
-      0,
-      0,
-      ""
-    ],
     "kb.update": [
       1,
       1,
@@ -8338,26 +8328,6 @@
       1,
       1,
       "enable disable"
-    ],
-    "kb.ingest": [
-      1,
-      1,
-      "plugin p url youtube param"
-    ],
-    "job.get": [
-      2,
-      2,
-      ""
-    ],
-    "job.retry": [
-      2,
-      2,
-      ""
-    ],
-    "job.cancel": [
-      2,
-      2,
-      ""
     ],
     "rubric.delete": [
       1,
@@ -8448,16 +8418,6 @@
       1,
       2,
       "tab"
-    ],
-    "kb.jobs": [
-      1,
-      1,
-      ""
-    ],
-    "kb.status": [
-      1,
-      1,
-      ""
     ],
     "kb.create": [
       1,
@@ -8897,14 +8857,6 @@
     "frontend-manage.open",
     "glossary",
     "help",
-    "job.cancel",
-    "job.get",
-    "job.retry",
-    "kb.ingest",
-    "kb.jobs",
-    "kb.plugins",
-    "kb.query-plugins",
-    "kb.status",
     "notebook.list",
     "notebook.read",
     "notebook.write",

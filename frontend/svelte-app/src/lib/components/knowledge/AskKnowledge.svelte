@@ -44,7 +44,7 @@
     {:else if found}
         <ol class="mt-3 space-y-2">
             {#each found as hit, index (index)}
-                <PassageText title={hit.metadata.title} text={hit.data} first={hit.metadata.first_page} last={hit.metadata.last_page} />
+                <PassageText title={hit.metadata.title ?? hit.metadata.filename ?? ''} text={hit.data} first={hit.metadata.first_page} last={hit.metadata.last_page} />
             {/each}
         </ol>
     {/if}

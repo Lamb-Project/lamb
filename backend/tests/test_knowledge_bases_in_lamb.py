@@ -29,7 +29,7 @@ def vectors(texts):
 
 @pytest.fixture
 def school(place, monkeypatch):  # noqa: F811
-    from creator_interface import knowledges_router as legacy
+    from creator_interface import legacy_knowledge
 
     monkeypatch.setattr(settings, "ENABLED", True)
     settings.ensure_directories()
@@ -44,11 +44,11 @@ def school(place, monkeypatch):  # noqa: F811
             raise embeddings.EmbeddingError("unavailable", retry=True, status=503)
         return vectors(texts)
 
-    async def offline(*args, **kwargs):
-        return False
+    async def offline(user):
+        return {}, False
 
     monkeypatch.setattr(embeddings, "_request", model)
-    monkeypatch.setattr(legacy.kb_server_manager, "is_kb_server_available", offline)
+    monkeypatch.setattr(legacy_knowledge, "owned", offline)
     place["asked"], place["down"] = asked, False
     return place
 
@@ -87,7 +87,7 @@ def prepare():
 
 
 def base(place, who="member"):  # noqa: F811
-    made = call(place, who, "POST", "", name="Rivers", description="Unit 1", engine="lamb")
+    made = call(place, who, "POST", "", name="Rivers", description="Unit 1")
     assert made.status_code == 200, made.text
     return made.json()["kb_id"]
 
@@ -199,11 +199,11 @@ def test_it_answers_only_from_libraries_its_owner_can_open(school):
 
 def test_without_a_provider_or_a_library(school, monkeypatch):
     school["db"].update_organization_config(school["orgs"]["home"], {"setups": {"default": {"providers": {}}}})
-    refused = call(school, "member", "POST", "", name="Rivers", engine="lamb")
+    refused = call(school, "member", "POST", "", name="Rivers")
     assert refused.status_code == 409 and "administrator" in refused.json()["detail"]
     monkeypatch.setattr(settings, "ENABLED", False)
     school["db"].update_organization_config(school["orgs"]["home"], PROVIDERS)
-    assert call(school, "member", "POST", "", name="Rivers", engine="lamb").status_code == 503
+    assert call(school, "member", "POST", "", name="Rivers").status_code == 503
 
 
 def test_what_the_assistant_receives(school):

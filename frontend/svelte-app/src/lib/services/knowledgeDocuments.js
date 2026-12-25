@@ -10,7 +10,9 @@ import { activeToken } from '$lib/session/team';
  * @typedef {{ id: string, name: string, description: string, is_owner: boolean, can_modify: boolean, is_shared: boolean,
  *   shared_by: string | null, rebuild: KnowledgeBuild | null } & KnowledgeBuild} KnowledgeBase
  * @typedef {{ position: number, text: string, headings: string[], first_page: number | null, last_page: number | null }} Passage
- * @typedef {{ similarity: number, data: string, metadata: { title: string, first_page: number | null, last_page: number | null } }} Found
+ * @typedef {{ similarity: number, data: string, metadata: { title?: string, filename?: string, first_page?: number | null, last_page?: number | null } }} Found
+ * @typedef {{ id: string, filename: string, citation: string, file_url: string }} OldFile
+ * @typedef {{ id: string, name: string, description: string, is_owner: boolean, shared_by: string | null, files: OldFile[] }} OldKnowledgeBase
  */
 
 /** Those of the old KB Server have a number.
@@ -37,6 +39,12 @@ async function call(method, path, options = {}) {
 
 /** @param {string} id @param {AbortSignal} [signal] @returns {Promise<KnowledgeBase>} */
 export const getKnowledgeBase = (id, signal) => call('get', id, { signal });
+
+/** @param {string} id @param {AbortSignal} [signal] @returns {Promise<OldKnowledgeBase>} */
+export const getOldKnowledgeBase = (id, signal) => call('get', id, { signal });
+
+/** @param {string} id @param {string} file */
+export const deleteOldFile = (id, file) => call('delete', `${id}/files/${file}`);
 
 /** @param {string} id @param {{ name?: string, description?: string }} data */
 export const describe = (id, data) => call('patch', id, { data });

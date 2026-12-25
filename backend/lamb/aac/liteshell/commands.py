@@ -168,7 +168,6 @@ async def assistant_debug(ctx: "CommandContext", args: list[str], kwargs: dict) 
                            "Does not evaluate answer quality or expose ranks/scores of omitted chunks."}
 
 
-
 @register("assistant.create")
 async def assistant_create(ctx: "CommandContext", args: list[str], kwargs: dict) -> Any:
     """Create an assistant. Use --model-role default or fast, or select a specific --connector and --llm."""
@@ -849,7 +848,7 @@ def help_cmd(ctx: "CommandContext", args: list[str], kwargs: dict) -> dict[str, 
 async def kb_create(ctx, args, kwargs):
     """Create an empty knowledge base: kb create NAME [--description TEXT]. Fill it with kb add."""
     return _unwrap(await ctx.http.post('/creator/knowledgebases', json={
-        'name': args[0], 'description': kwargs.get('description', kwargs.get('d', '')), 'engine': 'lamb'}))
+        'name': args[0], 'description': kwargs.get('description', kwargs.get('d', ''))}))
 
 
 @register("kb.query")
@@ -966,18 +965,6 @@ async def rubric_update(ctx, args, kwargs):
     return await ctx.http.put(f'/creator/rubrics/{args[0]}', data=form)
 
 
-@register("kb.jobs")
-async def kb_jobs(ctx, args, kwargs):
-    """List ingestion jobs, terminal status and errors: kb jobs KB_ID."""
-    return await ctx.http.get(f'/creator/knowledgebases/kb/{args[0]}/ingestion-jobs')
-
-
-@register("kb.status")
-async def kb_status(ctx, args, kwargs):
-    """Inspect ingestion status and failures: kb status KB_ID."""
-    return await ctx.http.get(f'/creator/knowledgebases/kb/{args[0]}/ingestion-status')
-
-
 @register("frontend-manage.current")
 async def frontend_current(ctx, args, kwargs):
     """Read the connected browser's current workspace; unavailable without a frontend turn."""
@@ -988,7 +975,7 @@ async def frontend_current(ctx, args, kwargs):
 
 @register("frontend-manage.open")
 async def frontend_open(ctx, args, kwargs):
-    """Open assistants, assistant-create, assistant ID --tab properties|tests|chat|activity|edit, kb ID --tab files|ingest|query, or rubric UUID. Waits for the browser."""
+    """Open assistants, assistant-create, assistant ID --tab properties|tests|chat|activity|edit, kb ID --tab files|query, or rubric UUID. Waits for the browser."""
     from lamb.aac.frontend import destination
     target = destination(args, kwargs)
     if ctx.frontend is None:
@@ -1056,24 +1043,6 @@ async def kb_list_shared(ctx, args, kwargs):
     return _unwrap(await ctx.http.get('/creator/knowledgebases/shared'))
 
 
-@register("kb.plugins")
-async def kb_plugins(ctx, args, kwargs):
-    """List ingestion plugins before selecting a non-file ingestion workflow."""
-    return _unwrap(await ctx.http.get('/creator/knowledgebases/ingestion-plugins'))
-
-
-@register("kb.query-plugins")
-async def kb_query_plugins(ctx, args, kwargs):
-    """List available query plugins."""
-    return _unwrap(await ctx.http.get('/creator/knowledgebases/query-plugins'))
-
-
-@register("job.get")
-async def job_get(ctx, args, kwargs):
-    """Read an ingestion job: job get KB_ID JOB_ID."""
-    return _unwrap(await ctx.http.get(f'/creator/knowledgebases/kb/{args[0]}/ingestion-jobs/{args[1]}'))
-
-
 @register("test.scenario-detail")
 @register("test.case-detail")
 async def test_scenario_detail(ctx, args, kwargs):
@@ -1110,18 +1079,6 @@ async def template_delete(ctx, args, kwargs):
 async def test_delete_scenario(ctx, args, kwargs):
     """Delete a saved test case: test delete-case CASE_ID ASSISTANT_ID."""
     return _unwrap(await ctx.http.delete(f'/creator/assistant/{args[1]}/tests/scenarios/{args[0]}'))
-
-
-@register("job.retry")
-async def job_retry(ctx, args, kwargs):
-    """Retry an ingestion job: job retry KB_ID JOB_ID."""
-    return _unwrap(await ctx.http.post(f'/creator/knowledgebases/kb/{args[0]}/ingestion-jobs/{args[1]}/retry'))
-
-
-@register("job.cancel")
-async def job_cancel(ctx, args, kwargs):
-    """Cancel an ingestion job: job cancel KB_ID JOB_ID."""
-    return _unwrap(await ctx.http.post(f'/creator/knowledgebases/kb/{args[0]}/ingestion-jobs/{args[1]}/cancel'))
 
 
 @register("kb.update")
@@ -1200,29 +1157,6 @@ async def template_duplicate(ctx, args, kwargs):
 async def template_export(ctx, args, kwargs):
     """Return template JSON without writing a file: template export ID [ID ...]."""
     return _unwrap(await ctx.http.post('/creator/prompt-templates/export', json={'template_ids': [int(x) for x in args]}))
-
-
-@register("kb.ingest")
-async def kb_ingest(ctx, args, kwargs):
-    """Run non-file ingestion: kb ingest KB_ID --plugin NAME [--url URL] [--youtube URL] [--param key=value ...]."""
-    params = {}
-    if kwargs.get('url'): params['url'] = kwargs['url']
-    if kwargs.get('youtube'): params['video_url'] = kwargs['youtube']
-    for value in kwargs.get('param', []):
-        if '=' not in value: raise ValueError('Use --param key=value')
-        key, value = value.split('=', 1)
-        params[key] = value
-    body = {'plugin_name': kwargs.get('plugin', kwargs.get('p'))}
-    if not body['plugin_name']: raise ValueError('Provide --plugin NAME')
-    catalogue = _unwrap(await ctx.http.get('/creator/knowledgebases/ingestion-plugins'))
-    plugins = catalogue if isinstance(catalogue, list) else catalogue.get('plugins', [])
-    selected = next((plugin for plugin in plugins if plugin.get('name') == body['plugin_name']), None)
-    if not selected: raise ValueError('Ingestion plugin is not available; inspect lamb kb plugins')
-    if selected.get('kind') not in {'base-ingest', 'remote-ingest'}:
-        from lamb.aac.liteshell.shell import FILESYSTEM_MESSAGE
-        raise ValueError(FILESYSTEM_MESSAGE)
-    if params: body['parameters'] = params
-    return _unwrap(await ctx.http.post(f'/creator/knowledgebases/kb/{args[0]}/plugin-ingest-base', json=body))
 
 
 @register('learning-scenario.list')

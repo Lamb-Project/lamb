@@ -59,8 +59,8 @@ describe('fetchKnowledgeBases', () => {
 	beforeEach(() => { vi.clearAllMocks(); });
 
 	test('fetches and sorts owned + shared KBs', async () => {
-		getUserKnowledgeBases.mockResolvedValue([{ id: '2', name: 'Zeta' }, { id: '1', name: 'Alpha' }]);
-		getSharedKnowledgeBases.mockResolvedValue([{ id: '3', name: 'Beta' }]);
+		vi.mocked(getUserKnowledgeBases).mockResolvedValue([{ id: '2', name: 'Zeta' }, { id: '1', name: 'Alpha' }]);
+		vi.mocked(getSharedKnowledgeBases).mockResolvedValue([{ id: '3', name: 'Beta' }]);
 		const form = createMockForm();
 
 		await fetchKnowledgeBases(form);
@@ -93,8 +93,8 @@ describe('fetchKnowledgeBases', () => {
 	});
 
 	test('handles errors gracefully', async () => {
-		getUserKnowledgeBases.mockRejectedValue(new Error('Network error'));
-		getSharedKnowledgeBases.mockResolvedValue([]);
+		vi.mocked(getUserKnowledgeBases).mockRejectedValue(new Error('Network error'));
+		vi.mocked(getSharedKnowledgeBases).mockResolvedValue([]);
 		const form = createMockForm();
 
 		await fetchKnowledgeBases(form);

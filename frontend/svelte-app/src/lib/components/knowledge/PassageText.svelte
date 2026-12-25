@@ -1,7 +1,7 @@
 <script>
     import { _ } from '$lib/i18n';
 
-    /** @type {{ title?: string, text: string, first: number | null, last: number | null }} */
+    /** @type {{ title?: string, text: string, first?: number | null, last?: number | null }} */
     let { title = '', text, first, last } = $props();
 </script>
 

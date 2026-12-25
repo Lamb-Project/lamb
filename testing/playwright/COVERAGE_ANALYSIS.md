@@ -12,26 +12,12 @@
 |---|---|
 | Crear Knowledge Base | ✅ |
 | Abrir detalle de KB | ✅ |
-| Ingestar fichero (fixture txt) | ✅ |
+| Importar fichero (fixture txt) en una Library y añadirlo a la KB | ✅ |
 | Query a KB (smoke) | ✅ |
 | Eliminar KB | ✅ |
 | Crear assistant (smoke) | ✅ |
 | Eliminar assistant | ✅ |
 | Chat con assistant (respuesta esperada) | ✅ |
-
-### ✅ `url_ingest.spec.js`
-| Funcionalidad | Estado |
-|---|---|
-| Crear KB para ingesta URL | ✅ |
-| Ingestar contenido vía URL | ✅ |
-| Verificar JSON response (Firecrawl, condicional) | ✅ |
-| Eliminar KB | ✅ |
-
-### ✅ `youtube_titles.spec.js`
-| Funcionalidad | Estado |
-|---|---|
-| Ingestar vídeo YouTube vía plugin | ✅ |
-| Verificar título descriptivo del fichero generado | ✅ |
 
 ### ✅ `admin_and_sharing_flow.spec.js`
 | Funcionalidad | Estado |
@@ -99,15 +85,6 @@
 | Cancel cierra modal sin borrar | ✅ |
 | Escape cierra modal | ✅ |
 | Confirm elimina la KB | ✅ |
-
-### ✅ `kb_detail_modals.spec.js`
-| Funcionalidad | Estado |
-|---|---|
-| Crear KB con fichero para tests de modales | ✅ |
-| Modal de borrado de fichero aparece | ✅ |
-| Cancel cierra modal sin borrar fichero | ✅ |
-| Confirm elimina el fichero | ✅ |
-| Cleanup: eliminar KB de test | ✅ |
 
 ### ✅ `access_control_and_user_dashboard.spec.js`
 | Funcionalidad | Estado |
@@ -208,11 +185,9 @@ A continuación se listan las funcionalidades identificadas en el código fuente
 
 | Funcionalidad | Archivo(s) Relevante(s) |
 |---|---|
-| **Editar KB** (nombre, descripción) | `knowledges_router.py::update_knowledge_base` |
-| **Compartir/des-compartir KB** (toggle sharing) | `knowledges_router.py::toggle_kb_sharing`, `knowledgeBaseService.js::toggleKBSharing` |
+| **Editar KB** (nombre, descripción) | `knowledge_router.py::update` |
+| **Compartir/des-compartir KB** (toggle sharing) | `knowledge_router.py::share`, `knowledgeBaseService.js::toggleKBSharing` |
 | **KB compartidas visibles** | `knowledgeBaseService.js::getSharedKnowledgeBases` |
-| **Ingestion jobs: listado, estado, retry, cancelar** | `knowledges_router.py`, `knowledgeBaseService.js` |
-| **Query con plugins** | `knowledges_router.py::get_query_plugins` |
 | **Crear KB modal (componente `CreateKnowledgeBaseModal`)** | `CreateKnowledgeBaseModal.svelte` |
 
 ### 🔴 Assistants — Funcionalidades Avanzadas

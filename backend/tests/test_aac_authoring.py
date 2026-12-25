@@ -23,7 +23,7 @@ class Authoring(unittest.IsolatedAsyncioTestCase):
     async def test_kb_create_query_evaluations(self):
         s,h=self.shell()
         self.assertTrue((await s.execute('lamb kb create "My KB" --description "A source"')).success)
-        self.assertEqual(h.post.call_args.kwargs['json'],{'name':'My KB','description':'A source','engine':'lamb'})
+        self.assertEqual(h.post.call_args.kwargs['json'],{'name':'My KB','description':'A source'})
         self.assertTrue((await s.execute('lamb kb query 3 "català fact" --top-k 4')).success)
         self.assertEqual(h.post.call_args.kwargs['json']['plugin_params'],{'top_k':4})
         self.assertTrue((await s.execute('lamb test evaluations 3')).success)
@@ -111,10 +111,6 @@ class Authoring(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r.data['chat_id'],'saved-chat')
         await s.execute('lamb assistant chat 3 --message hello')
         self.assertFalse(h.post.call_args.kwargs['json']['persist_chat'])
-        for command,endpoint in [('jobs','ingestion-jobs'),('status','ingestion-status')]:
-            r=await s.execute('lamb kb '+command+' 3')
-            self.assertTrue(r.success,r.error)
-            self.assertEqual(h.get.call_args.args[0],'/creator/knowledgebases/kb/3/'+endpoint)
 
     async def test_expected_behavior_sent_with_approved_scenario(self):
         s,h=self.shell()

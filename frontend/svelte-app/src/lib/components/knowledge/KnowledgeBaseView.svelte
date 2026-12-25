@@ -1,4 +1,4 @@
-<!-- A Knowledge Base inside LAMB. KnowledgeBaseDetail shows those of the old KB Server. -->
+<!-- A Knowledge Base inside LAMB. OldKnowledgeBase shows those of the old KB Server. -->
 <script>
     import { onMount } from 'svelte';
     import { workspace } from '$lib/session/team';
@@ -9,8 +9,8 @@
     import AskKnowledge from './AskKnowledge.svelte';
     import DocumentPassages from './DocumentPassages.svelte';
 
-    /** @type {{ kbId: string }} */
-    let { kbId } = $props();
+    /** @type {{ kbId: string, tab?: string }} */
+    let { kbId, tab = 'files' } = $props();
     let base = $state(/** @type {import('$lib/services/knowledgeDocuments').KnowledgeBase | null} */ (null));
     let error = $state('');
     let busy = $state(false);
@@ -108,6 +108,7 @@
 {#if !base && !error}
     <p class="p-6 text-center text-gray-500">{$_('common.loading')}</p>
 {:else if base}
+    <span hidden data-aac-resource="kb" data-aac-id={kbId} data-aac-tab={tab}></span>
     <div class="space-y-6">
         <section aria-label={base.name} class="rounded-lg bg-white p-6 shadow">
             {#if editing}

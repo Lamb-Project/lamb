@@ -53,17 +53,6 @@ async def capability_map(auth, routes=()):
         note = getattr(importlib.import_module(f"lamb.completions.rag.{item['id']}"), 'aac_organization_note', None)
         if note:
             item['in_this_organization'] = note(small_fast_model, provider_ready)
-    # The KB's own plugin registry is authoritative, including module-owned descriptions.
-    from creator_interface.knowledges_router import kb_server_manager
-    try:
-        plugins = await kb_server_manager.get_ingestion_plugins()
-        if isinstance(plugins, dict):
-            plugins = plugins.get('plugins', [])
-        result['ingestion_plugins'] = {'status':'available', 'items':[
-            {'id':item['name'], 'description':item.get('description', '')}
-            for item in plugins if isinstance(item, dict) and item.get('name')]}
-    except Exception:
-        result['ingestion_plugins'] = {'status':'unavailable', 'items':[]}
     result['lti'] = {'available':any('lti' in path.lower() for path in route_paths(routes))}
     return result
 

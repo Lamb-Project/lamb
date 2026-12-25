@@ -61,16 +61,10 @@ COMMAND_CONTRACTS = {
     'translate': (0, 1, 'reason command blocker topic section'),
     'assistant.export': (1, 1, ''),
     'kb.list-shared': (0, 0, ''),
-    'kb.plugins': (0, 0, ''),
-    'kb.query-plugins': (0, 0, ''),
     'kb.update': (1, 1, 'name n description d'),
     'kb.delete': (1, 1, ''),
     'kb.delete-file': (2, 2, ''),
     'kb.share': (1, 1, 'enable disable'),
-    'kb.ingest': (1, 1, 'plugin p url youtube param'),
-    'job.get': (2, 2, ''),
-    'job.retry': (2, 2, ''),
-    'job.cancel': (2, 2, ''),
     'rubric.delete': (1, 1, ''),
     'rubric.duplicate': (1, 1, ''),
     'rubric.share': (1, 1, 'enable disable'),
@@ -89,7 +83,6 @@ COMMAND_CONTRACTS = {
     'test.delete-scenario': (2, 2, ''),
 
     "frontend-manage.current": (0, 0, ""), "frontend-manage.open": (1, 2, "tab"),
-    "kb.jobs": (1, 1, ""), "kb.status": (1, 1, ""),
     "kb.create": (1, 1, "description d"),
     "kb.query": (2, 2, "top_k k"),
     "test.evaluations": (1, 1, ""),
@@ -187,15 +180,6 @@ def validate_command(key, args, kwargs):
         import math
         if not math.isfinite(float(kwargs['timeout'])) or float(kwargs['timeout']) < 1:
             raise ValueError('timeout must be a finite number of seconds >= 1')
-    if key == 'kb.ingest':
-        if not kwargs.get('plugin', kwargs.get('p')):
-            raise ValueError('Provide --plugin NAME')
-        for value in kwargs.get('param', []):
-            if not isinstance(value, str) or '=' not in value:
-                raise ValueError('Use --param key=value')
-            name = value.split('=', 1)[0].lower()
-            if name in {'file', 'files', 'file_path', 'path', 'filename', 'directory'}:
-                raise ValueError(FILESYSTEM_MESSAGE)
     if key == 'test.evaluate':
         from lamb.aac.liteshell.commands import evaluation_fields
         evaluation_fields(args, kwargs)

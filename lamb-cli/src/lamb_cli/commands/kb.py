@@ -111,7 +111,7 @@ def create_kb(
 ) -> None:
     """Create an empty knowledge base. Fill it with 'lamb kb add'."""
     fmt = output or get_output_format()
-    body: dict = {"name": name, "description": description, "engine": "lamb"}
+    body: dict = {"name": name, "description": description}
     if passage_bytes is not None:
         body["passage_bytes"] = passage_bytes
     with get_client() as client:

@@ -6,6 +6,7 @@ import KnowledgeBaseSelector from '$lib/components/assistants/components/Knowled
 import KnowledgeBasesList from '$lib/components/KnowledgeBasesList.svelte';
 import { user } from '$lib/stores/userStore';
 import KnowledgeBaseView from './KnowledgeBaseView.svelte';
+import OldKnowledgeBase from './OldKnowledgeBase.svelte';
 
 const api = vi.hoisted(() => ({ request: vi.fn(), get: vi.fn() }));
 vi.mock('$lib/services/apiClient', async (original) => ({ ...(await original()), apiAxios: api }));
@@ -114,4 +115,31 @@ it('lists the new ones when the old KB Server is down', async () => {
     render(KnowledgeBasesList);
     expect(await screen.findByRole('button', { name: 'Biology' })).toBeInTheDocument();
     expect(screen.getByText(text.oldServerDown)).toBeInTheDocument();
+});
+
+it('reads one of the old KB Server, asks it and deletes a file only after confirmation', async () => {
+    const files = [{ id: '3', filename: 'notes.md', citation: 'Unit 1', file_url: 'http://kb.test//static/notes.md' }];
+    answers['get 7'] = { id: '7', name: 'Physics', description: 'Old', is_owner: true, shared_by: null, files };
+    answers['post 7/query'] = { results: [{ similarity: 1, data: 'Force is mass times acceleration.', metadata: { filename: 'notes.md' } }] };
+    render(OldKnowledgeBase, { kbId: '7', tab: 'query' });
+    expect(await screen.findByRole('link', { name: 'notes.md' })).toHaveAttribute('href', 'http://kb.test/static/notes.md');
+    expect(screen.getByText(text.legacyHelp)).toBeInTheDocument();
+    expect(document.querySelector('[data-aac-resource="kb"][data-aac-id="7"][data-aac-tab="query"]')).not.toBeNull();
+    await fireEvent.input(screen.getByLabelText(text.question), { target: { value: 'Newton' } });
+    await fireEvent.click(screen.getByRole('button', { name: text.search }));
+    expect(await screen.findByText('Force is mass times acceleration.')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete: notes.md' }));
+    expect(sent('delete', '7/files/3')).toHaveLength(0);
+    answers['get 7'] = { ...answers['get 7'], files: [] };
+    await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(sent('delete', '7/files/3')).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'notes.md' })).toBeNull());
+});
+
+it('offers a colleague no way to delete the files of an old one', async () => {
+    answers['get 7'] = { id: '7', name: 'Physics', description: '', is_owner: false, shared_by: 'Ana',
+        files: [{ id: '3', filename: 'notes.md', citation: '', file_url: '' }] };
+    render(OldKnowledgeBase, { kbId: '7' });
+    expect(await screen.findByText('notes.md')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete: notes.md' })).toBeNull();
 });

@@ -14,21 +14,7 @@
     import FilterBar from './common/FilterBar.svelte';
     import { processListData } from '$lib/utils/listHelpers';
     
-    /**
-     * @typedef {Object} KnowledgeBase
-     * @property {string} id
-     * @property {string} name
-     * @property {string} [description]
-     * @property {string} owner
-     * @property {number} created_at
-     * @property {Object} [metadata]
-     * @property {string} [metadata.access_control]
-     * @property {boolean} [is_owner] - Whether user owns this KB
-     * @property {boolean} [is_shared] - Whether KB is shared
-     * @property {boolean} [can_modify] - Whether user can modify KB
-     * @property {string} [shared_by] - Name of user who shared this KB
-     * @property {boolean} [legacy] - On the old KB Server
-     */
+    /** @typedef {import('$lib/services/knowledgeBaseService').KnowledgeBase} KnowledgeBase */
     
     // Tab state
     let currentTab = $state('my'); // 'my' | 'shared'
@@ -44,7 +30,6 @@
     let displayKnowledgeBases = $state([]);
     let loading = $state(true);
     let error = $state('');
-    let serverOffline = $state(false);
     let successMessage = $state('');
     
     // Filter/sort state
@@ -115,7 +100,6 @@
         loading = true;
         successMessage = '';
         error = '';
-        serverOffline = false;
         try {
             if (!$user.isLoggedIn) {
                 error = "You must be logged in to view knowledge bases.";
@@ -133,7 +117,6 @@
             oldServerDown = [owned, shared].some((list) => list.status === 'fulfilled' && 'oldServerDown' in list.value && list.value.oldServerDown);
             allKnowledgeBases = [...ownedKnowledgeBases, ...sharedKnowledgeBases];
             if (owned.status === 'rejected' && sharedFailed) {
-                serverOffline = owned.reason instanceof Error && owned.reason.message.includes('server offline');
                 error = $_('knowledgeBases.list.bothFailed');
             }
             applyFiltersAndPagination();
@@ -211,7 +194,7 @@
     
     /**
      * Format timestamp to readable date
-     * @param {number} timestamp - Unix timestamp in seconds
+     * @param {number | undefined} timestamp - Unix timestamp in seconds
      * @returns {string} Formatted date string
      */
     function formatDate(timestamp) {
@@ -350,18 +333,7 @@
     {:else if error}
         <div role="alert" class="p-6 text-center">
             <div class="text-red-500">
-                {#if serverOffline}
-                    <div>
-                        <p class="font-bold mb-2">
-                            {$_('knowledgeBases.list.serverOffline', { default: 'Knowledge Base Server Offline' })}
-                        </p>
-                        <p>
-                            {$_('knowledgeBases.list.tryAgainLater', { default: 'Please try again later or contact an administrator.' })}
-                        </p>
-                    </div>
-                {:else}
-                    {error}
-                {/if}
+                {error}
             </div>
             <button
                 onclick={() => loadKnowledgeBases()}

@@ -11,7 +11,7 @@ SAFE_LOCAL = frozenset({'help', 'docs.index', 'docs.read', 'skill.list', 'skill.
 TEST_LISTS = frozenset({'test.cases', 'test.scenarios', 'test.runs', 'test.evaluations'})
 TEST_DETAILS = frozenset({'test.case-detail', 'test.scenario-detail', 'test.run-detail'})
 ASSISTANT_READS = frozenset({'assistant.get', 'assistant.export'}) | TEST_LISTS | TEST_DETAILS
-KB_READS = frozenset({'kb.get', 'kb.query', 'kb.jobs', 'kb.status', 'kb.documents', 'kb.passages'})
+KB_READS = frozenset({'kb.get', 'kb.query', 'kb.documents', 'kb.passages'})
 LIBRARY_READS = frozenset({'library.get', 'library.items', 'library.item'})
 ANALYSIS_READS = frozenset({'analytics.analysis-context', 'analytics.reports', 'analytics.report', 'analytics.chat-detail', 'analytics.chats'})
 

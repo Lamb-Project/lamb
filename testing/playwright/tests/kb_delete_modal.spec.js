@@ -68,11 +68,10 @@ test.describe.serial("Knowledge Base Delete Modal", () => {
     });
     await submitKnowledgeBaseCreation(page, submitButton);
 
-    // First confirm the KB appears in the table, then the modal closes.
-    // This ordering is more resilient when backend/API is slower.
-    const kbRow = page.locator("tr").filter({ hasText: kbName });
-    await expect(kbRow).toBeVisible({ timeout: UI_LONG });
-    await expect(dialog).not.toBeVisible({ timeout: UI_MEDIUM });
+    // It opens, to add its documents. Go back to the list for the next tests.
+    await expect(page.getByRole("heading", { name: kbName })).toBeVisible({ timeout: UI_LONG });
+    await page.goto("knowledgebases");
+    await expect(page.locator("tr").filter({ hasText: kbName })).toBeVisible({ timeout: UI_LONG });
   });
 
   test("Delete modal shows when clicking Delete button", async ({ page }) => {

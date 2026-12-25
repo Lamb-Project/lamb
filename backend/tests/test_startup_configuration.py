@@ -257,12 +257,11 @@ async def test_connector_never_uses_environment_after_saved_clear(monkeypatch, c
 
 def test_knowledge_client_rejects_saved_clear_without_environment_fallback(monkeypatch):
     from types import SimpleNamespace
-    from creator_interface.kb_server_manager import KBServerManager
+    from creator_interface import legacy_knowledge
     from lamb.completions import org_config_resolver
     resolver = SimpleNamespace(get_knowledge_base_config=lambda: {"server_url": "", "api_token": ""})
     monkeypatch.setattr(org_config_resolver, 'OrganizationConfigResolver', lambda _: resolver)
-    with pytest.raises(ValueError, match="this organization"):
-        KBServerManager()._get_kb_config_for_user({'email': 'teacher@example.test'})
+    assert legacy_knowledge.connection({'email': 'teacher@example.test'}) is None
 
 
 def test_recovery_preserves_existing_membership_and_name(installation, monkeypatch):

@@ -122,7 +122,7 @@ class TestKbCreate:
         assert result.exit_code == 0
         assert json.loads(result.stdout)["id"] == "kb-new"
         assert json.loads(httpx_mock.get_request().content) == {
-            "name": "New KB", "description": "test", "engine": "lamb"}
+            "name": "New KB", "description": "test"}
 
 
 class TestKbUpdate:

@@ -10,7 +10,7 @@ from tests.test_aac_authoring import Authoring
 
 class FrontendTests(unittest.IsolatedAsyncioTestCase):
     async def test_contract_and_absent_browser(self):
-        for command in ('frontend-manage open assistant 80 --tab properties', 'frontend-manage open kb 15 --tab ingest', 'frontend-manage current'):
+        for command in ('frontend-manage open assistant 80 --tab properties', 'frontend-manage open kb 15 --tab query', 'frontend-manage current'):
             prepare_command(command)
             s,h=Authoring().shell();r=await s.execute(command)
             self.assertFalse(r.success);self.assertIn('No connected frontend',r.error);h.get.assert_not_awaited()

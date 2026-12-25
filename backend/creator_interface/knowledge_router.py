@@ -1,27 +1,28 @@
 """Knowledge Bases for the Creator: built inside LAMB from Library documents.
 
 The Knowledge Bases of the old KB Server appear in the same lists. The functions
-in ``knowledges_router`` serve those.
+in ``legacy_knowledge`` read and delete those. Nothing new is ingested there.
 """
 import uuid
-from typing import Any, Literal
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from lamb import service_log
 from lamb.auth_context import AuthContext, allows_organization_shares, get_auth_context
 from lamb.knowledge import access, embeddings, operations, search
+from lamb.database_manager import LambDatabaseManager
 from lamb.library import settings as library_settings
 from lamb.logging_config import get_logger
 
-from . import knowledges_router as legacy
+from . import legacy_knowledge as legacy
 from .knowledgebase_classes import KnowledgeBaseCreate, KnowledgeBaseQuery, KnowledgeBaseUpdate
 
 logger = get_logger(__name__, component="KB")
 router = APIRouter(tags=["Knowledge Base Management"])
-_db = legacy.db_manager
+_db = LambDatabaseManager()
 
 PROBLEMS = {
     "not_configured": "Your organization has no provider for embeddings. Ask its administrator to configure one.",
@@ -36,9 +37,11 @@ PROBLEMS = {
 
 
 class NewKnowledgeBase(KnowledgeBaseCreate):
-    # Until the pages and commands of Creator use the new ones (#792).
-    engine: Literal["kb_server", "lamb"] = "kb_server"
     passage_bytes: int | None = None
+
+
+class Sharing(BaseModel):
+    is_shared: bool
 
 
 class Documents(BaseModel):
@@ -56,12 +59,12 @@ def _audit(auth: AuthContext, action: str, kb_id: str, details: dict | None = No
                         details=details)
 
 
-async def _ours(kb_id: str) -> dict | None:
-    """Its record, or None when it is on the old KB Server."""
+async def _entry(kb_id: str) -> dict:
+    """Its record. The engine says where it is: inside LAMB or on the old KB Server."""
     entry = await run_in_threadpool(_db.get_kb_registry_entry, kb_id)
     if entry is None:
         raise HTTPException(404, "Knowledge base not found")
-    return entry if entry["engine"] == "lamb" else None
+    return entry
 
 
 async def _run(action, *args):
@@ -83,11 +86,11 @@ def _problem(auth: AuthContext, error: embeddings.EmbeddingError) -> HTTPExcepti
 
 
 async def _owned(kb_id: str, auth: AuthContext) -> dict:
-    """The writing routes exist only for the Knowledge Bases inside LAMB."""
+    """Only the Knowledge Bases inside LAMB can be changed."""
     auth.require_kb_access(kb_id, level="owner")
-    entry = await _ours(kb_id)
-    if entry is None:
-        raise HTTPException(409, "This Knowledge Base is on the old KB Server. Its documents cannot be changed here.")
+    entry = await _entry(kb_id)
+    if entry["engine"] != "lamb":
+        raise HTTPException(409, legacy.FROZEN)
     return entry
 
 
@@ -99,42 +102,39 @@ def _summary(entry: dict, owner: bool, count: int | None) -> dict:
             "created_at": entry["created_at"], "updated_at": entry["updated_at"]}
 
 
-async def _listing(found: list[dict], owner: bool, old: dict) -> dict:
-    ours = [entry for entry in found if entry["engine"] == "lamb"]
+async def _listing(found: list[dict], owner: bool, old: dict | None = None, answered: bool = True) -> dict[str, Any]:
+    ours = [entry["kb_id"] for entry in found if entry["engine"] == "lamb"]
     counted: dict[str, int] = {}
     if ours:
         try:
-            counted = await _run(operations.counts, [entry["kb_id"] for entry in ours])
+            counted = await _run(operations.counts, ours)
         except HTTPException:
             logger.warning("Listing Knowledge Bases without their number of documents")
-    rows = [_summary(entry, owner, counted.get(entry["kb_id"])) for entry in ours]
-    if "knowledge_bases" not in old:
-        # The old KB Server does not answer. That hides nothing of LAMB's own.
-        return {"knowledge_bases": rows, "kb_server_available": False}
-    return {"knowledge_bases": rows + [{**kb, "legacy": True} for kb in old["knowledge_bases"]]}
+    rows = [_summary(entry, owner, counted.get(entry["kb_id"])) if entry["engine"] == "lamb"
+            else legacy.summary(entry, owner, (old or {}).get(entry["kb_id"])) for entry in found]
+    return {"knowledge_bases": rows, **({} if answered else {"kb_server_available": False})}
 
 
 @router.get("/user")
-async def owned_knowledge_bases(request: Request, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
+async def owned_knowledge_bases(auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
     """The Knowledge Bases of the current user."""
+    old, answered = await legacy.owned(auth.user)
     found = await run_in_threadpool(_db.get_owned_kbs, auth.user["id"], auth.organization["id"])
-    return await _listing(found, True, await legacy.get_user_knowledge_bases(request))
+    return await _listing(found, True, old, answered)
 
 
 @router.get("/shared")
-async def shared_knowledge_bases(request: Request, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
+async def shared_knowledge_bases(auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
     """Those that colleagues share with the organization."""
     if not allows_organization_shares(auth):
         return {"knowledge_bases": []}
-    found = await run_in_threadpool(_db.get_shared_kbs, auth.user["id"], auth.organization["id"])
-    return await _listing(found, False, await legacy.get_shared_knowledge_bases(request))
+    return await _listing(
+        await run_in_threadpool(_db.get_shared_kbs, auth.user["id"], auth.organization["id"]), False)
 
 
 @router.post("")
-async def create(body: NewKnowledgeBase, request: Request, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
+async def create(body: NewKnowledgeBase, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
     """Create an empty Knowledge Base. It keeps its passage size and embedding model until it is rebuilt."""
-    if body.engine == "kb_server":
-        return await legacy.create_knowledge_base(body, request)
     name = body.name.strip()
     if not name:
         raise HTTPException(422, "Give the Knowledge Base a name")
@@ -155,13 +155,12 @@ async def create(body: NewKnowledgeBase, request: Request, auth: AuthContext = D
 
 
 @router.get("/kb/{kb_id}")
-async def details(kb_id: str, request: Request, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
-    """Its settings and its documents, each with its state."""
-    entry = await _ours(kb_id)
-    if entry is None:
-        found = await legacy.get_knowledge_base(kb_id, request)
-        return {**found, "legacy": True} if "id" in found else found
+async def details(kb_id: str, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
+    """Its settings and its documents, each with its state. One of the old KB Server has files instead."""
     level = auth.require_kb_access(kb_id)
+    entry = await _entry(kb_id)
+    if entry["engine"] != "lamb":
+        return await legacy.details(entry, auth.user, level)
     found = await _run(operations.get, kb_id)
     open_libraries = await run_in_threadpool(
         access.readable, kb_id, [row["library_id"] for row in found["documents"]])
@@ -172,12 +171,10 @@ async def details(kb_id: str, request: Request, auth: AuthContext = Depends(get_
 
 
 @router.patch("/kb/{kb_id}")
-async def update(kb_id: str, body: KnowledgeBaseUpdate, request: Request,
+async def update(kb_id: str, body: KnowledgeBaseUpdate,
                  auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
     """Change its name or description."""
-    if await _ours(kb_id) is None:
-        return await legacy.update_knowledge_base(kb_id, body, request)
-    auth.require_kb_access(kb_id, level="owner")
+    await _owned(kb_id, auth)
     name = None if body.name is None else body.name.strip()
     if name == "" or (name is None and body.description is None):
         raise HTTPException(422, "Give a name or a description")
@@ -188,18 +185,32 @@ async def update(kb_id: str, body: KnowledgeBaseUpdate, request: Request,
 
 
 @router.put("/kb/{kb_id}/share")
-async def share(kb_id: str, body: legacy.KBShareToggle, request: Request) -> legacy.KBShareToggleResponse:
-    """Share it with the organization, or stop sharing it. Both kinds keep this in LAMB."""
-    return await legacy.toggle_kb_sharing(kb_id, body, request)
+async def share(kb_id: str, body: Sharing, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
+    """Share it with the organization, or stop sharing it. LAMB keeps this for both kinds."""
+    auth.require_kb_access(kb_id, level="owner")
+    if body.is_shared:
+        if not auth.features.get("sharing_enabled", True):
+            raise HTTPException(403, "Sharing is not enabled for your organization")
+    elif used := await run_in_threadpool(_db.check_kb_used_by_other_users, kb_id, auth.user["id"]):
+        names = ", ".join(f"{row['name']} (by {row['owner_name']})" for row in used[:3])
+        more = f" and {len(used) - 3} more" if len(used) > 3 else ""
+        raise HTTPException(409, f"Colleagues use it in {len(used)} assistant(s): {names}{more}. "
+                                 "Ask them to remove it from those assistants first.")
+    if not await run_in_threadpool(_db.toggle_kb_sharing, kb_id, body.is_shared):
+        raise HTTPException(503, "The change could not be saved")
+    _audit(auth, "share" if body.is_shared else "unshare", kb_id)
+    return {"kb_id": kb_id, "is_shared": body.is_shared,
+            "message": f"KB is now {'shared with organization' if body.is_shared else 'private'}"}
 
 
 @router.delete("/kb/{kb_id}")
-async def delete(kb_id: str, request: Request, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
-    """Delete it and its passages. The documents stay in their Library."""
-    if await _ours(kb_id) is None:
-        return await legacy.delete_knowledge_base(kb_id, request)
+async def delete(kb_id: str, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
+    """Delete it and its passages. The documents stay in their Library. The old KB Server deletes its files too."""
     auth.require_kb_access(kb_id, level="owner")
-    await _run(operations.delete_base, kb_id)
+    if (await _entry(kb_id))["engine"] == "lamb":
+        await _run(operations.delete_base, kb_id)
+    else:
+        await legacy.delete(kb_id, auth.user)
     if not await run_in_threadpool(_db.delete_kb_registry_entry, kb_id):
         raise HTTPException(503, "Its passages are deleted, but not its name. Try again.")
     _audit(auth, "delete", kb_id)
@@ -207,21 +218,34 @@ async def delete(kb_id: str, request: Request, auth: AuthContext = Depends(get_a
 
 
 @router.post("/kb/{kb_id}/query")
-async def query(kb_id: str, body: KnowledgeBaseQuery, request: Request,
-                auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
+async def query(kb_id: str, body: KnowledgeBaseQuery, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
     """The passages that an assistant would receive for this question."""
-    if await _ours(kb_id) is None:
-        return await legacy.query_knowledge_base(kb_id, body, request)
-    auth.require_kb_access(kb_id)
+    level = auth.require_kb_access(kb_id)
     top_k = body.plugin_params.get("top_k", 5)
     if type(top_k) is not int or not 1 <= top_k <= 50:
         raise HTTPException(422, "Use top_k from 1 to 50")
+    if (await _entry(kb_id))["engine"] != "lamb":
+        threshold = body.plugin_params.get("threshold", 0.0)
+        if type(threshold) not in (int, float) or not 0 <= threshold <= 1:
+            raise HTTPException(422, "Use a threshold from 0 to 1")
+        return await legacy.query(kb_id, auth.user, level, body.query_text, top_k, threshold)
     await _run(operations.counts, [kb_id])  # Says so when the storage is unavailable.
     found = await search.search([kb_id], body.query_text, top_k)
     if kb_id in found.problems:
         raise await run_in_threadpool(_problem, auth, found.problems[kb_id])
     return {"status": "success", "kb_id": kb_id, "query": body.query_text, "results": [
         {"similarity": hit.similarity, "data": hit.text, "metadata": hit.metadata()} for hit in found.hits]}
+
+
+@router.delete("/kb/{kb_id}/files/{file_id}")
+async def delete_file(kb_id: str, file_id: str, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
+    """Delete a file, with its passages, from a Knowledge Base of the old KB Server."""
+    auth.require_kb_access(kb_id, level="owner")
+    if (await _entry(kb_id))["engine"] == "lamb":
+        raise HTTPException(409, "This Knowledge Base has documents of a Library. Remove the document instead.")
+    await legacy.delete_file(kb_id, file_id, auth.user)
+    _audit(auth, "delete_file", kb_id, {"file_id": file_id})
+    return {"kb_id": kb_id, "file_id": file_id, "status": "success", "message": "File deleted successfully"}
 
 
 @router.post("/kb/{kb_id}/documents", status_code=202)

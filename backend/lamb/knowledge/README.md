@@ -8,7 +8,8 @@ Knowledge Bases on the old KB Server still work for the assistants that use them
 
 | Part | Work |
 |---|---|
-| `creator_interface/knowledge_router.py` | Routes under `/creator/knowledgebases`. Checks access. Passes the old ones to `knowledges_router.py` |
+| `creator_interface/knowledge_router.py` | Routes under `/creator/knowledgebases`. Checks access |
+| `creator_interface/legacy_knowledge.py` | Reads, asks and deletes the ones on the old KB Server. LAMB 1.2 removes it |
 | `operations.py` | What can be done with a Knowledge Base. It trusts its caller |
 | `chunking.py` | Cuts markdown into passages |
 | `embeddings.py` | Calls the organization's provider |

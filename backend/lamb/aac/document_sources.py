@@ -36,19 +36,19 @@ def assistant_source(auth, identity):
 
 
 async def kb_files(auth, identity):
-    from creator_interface.kb_server_manager import KBServerManager
-    identity = positive(identity)
+    """The files of a Knowledge Base on the old KB Server, and how to reach that server."""
+    from fastapi import HTTPException
+    from creator_interface import legacy_knowledge
+    identity = str(positive(identity))
     db = LambDatabaseManager()
-    access, level = db.user_can_access_kb(str(identity), auth.user['id'])
+    access, level = db.user_can_access_kb(identity, auth.user['id'])
     if not access or level not in {'owner', 'shared'}:
         raise PermissionError('Knowledge base is not accessible')
-    manager = KBServerManager()
-    details = await manager.get_knowledge_base_details(
-        str(identity), auth.user, access_type=level, include_document_sources=True
-    )
-    if not isinstance(details, dict) or details.get('status') == 'error':
-        raise ValueError('Knowledge base is unavailable')
-    return details.get('files', []), manager._get_kb_config_for_user(auth.user)
+    try:
+        details = await legacy_knowledge.details(db.get_kb_registry_entry(identity), auth.user, level, sources=True)
+    except HTTPException as error:
+        raise ValueError('Knowledge base is unavailable') from error
+    return details['files'], legacy_knowledge.connection(auth.user)
 
 
 def library_source(library, item):

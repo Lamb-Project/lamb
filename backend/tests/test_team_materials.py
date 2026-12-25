@@ -32,7 +32,7 @@ def read(place, route, headers):
 
 
 def test_libraries_and_kbs_in_a_workshop(place, class_group, monkeypatch):
-    from creator_interface import knowledges_router as kb, library_router as lib
+    from creator_interface import legacy_knowledge as kb, library_router as lib
 
     team, home, visitors = class_group
     db, org = place["db"], place["orgs"]["home"]
@@ -47,7 +47,7 @@ def test_libraries_and_kbs_in_a_workshop(place, class_group, monkeypatch):
     async def offline(*args, **kwargs):
         pytest.fail("A restricted catalogue should not send any request to a server")
 
-    monkeypatch.setattr(kb.kb_server_manager, "is_kb_server_available", offline)
+    monkeypatch.setattr(kb, "_ask", offline)
     monkeypatch.setattr(lib._client, "export_library", offline)
     assert colleague in read(place, "libraries", home).text
     for headers in visitors:

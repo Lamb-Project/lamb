@@ -48,7 +48,6 @@ from .assistant_router import router as assistant_router
 from .api_keys_router import router as api_keys_router
 from .takeover_router import router as takeover_router
 from .knowledge_router import router as knowledge_router
-from .knowledges_router import router as knowledges_router
 from creator_interface.request_data import (
     bulk_user_ids as bulk_user_ids,
     positive_id as positive_id,
@@ -241,9 +240,8 @@ router.include_router(api_keys_router, prefix="/api-keys")
 # Administrators acting as a creator (#523)
 router.include_router(takeover_router)
 
-# Include the knowledges router
+# Knowledge Bases
 router.include_router(knowledge_router, prefix="/knowledgebases")
-router.include_router(knowledges_router, prefix="/knowledgebases")
 
 # Include the organization management router
 router.include_router(organization_router, prefix="/admin")
@@ -277,21 +275,6 @@ router.include_router(aac_router)
 router.include_router(test_router)
 
 router.include_router(library_router, prefix="/libraries")
-
-
-@router.get("/config/ingestion")
-async def get_ingestion_config():
-    """Get ingestion configuration values.
-
-    Returns configuration such as:
-    - refresh_rate: How often (in seconds) the frontend should poll job status
-
-    Returns:
-        Dictionary with configuration values
-    """
-    return {
-        "refresh_rate": int(os.getenv("INGESTION_JOB_REFRESH_RATE", "3"))
-    }
 
 
 # Set up translations
