@@ -526,11 +526,11 @@ Only the owner of the assistant moves it, and only the owner of a Knowledge Base
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `GET assistant/{assistant_id}/move` | `path assistant_id integer` | [`assistant_move`](../backend/creator_interface/legacy_move_router.py#L317) |
+| `GET assistant/{assistant_id}/move` | `path assistant_id integer` | [`assistant_move`](../backend/creator_interface/legacy_move_router.py#L319) |
 | `GET knowledgebases/kb/{kb_id}/move` | `path kb_id string` | [`base_move`](../backend/creator_interface/legacy_move_router.py#L210) |
-| `POST assistant/{assistant_id}/move/back` | `path assistant_id integer`<br>No body | [`back`](../backend/creator_interface/legacy_move_router.py#L364) |
-| `POST assistant/{assistant_id}/move/prepare` | `path assistant_id integer`<br>No body | [`prepare`](../backend/creator_interface/legacy_move_router.py#L323) |
-| `POST assistant/{assistant_id}/move/switch` | `path assistant_id integer`<br>JSON `Switch` | [`switch`](../backend/creator_interface/legacy_move_router.py#L342) |
+| `POST assistant/{assistant_id}/move/back` | `path assistant_id integer`<br>No body | [`back`](../backend/creator_interface/legacy_move_router.py#L366) |
+| `POST assistant/{assistant_id}/move/prepare` | `path assistant_id integer`<br>No body | [`prepare`](../backend/creator_interface/legacy_move_router.py#L325) |
+| `POST assistant/{assistant_id}/move/switch` | `path assistant_id integer`<br>JSON `Switch` | [`switch`](../backend/creator_interface/legacy_move_router.py#L344) |
 | `POST knowledgebases/kb/{kb_id}/move` | `path kb_id string`<br>No body | [`move_base`](../backend/creator_interface/legacy_move_router.py#L216) |
 
 ## Notepads

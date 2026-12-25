@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from lamb.knowledge.operations import settle_all
 from lamb.library.settings import CONTENT_DIR, DATA_DIR, UPLOAD_DIR
 from lamb.library.database.connection import get_session_direct
 from lamb.library.database.models import ContentItem, FileCleanup, ImportJob, Library
@@ -89,6 +90,7 @@ def remove(
 
     org = row.organization_id
     _target(org, library, item)
+    settle_all(db, org)
     jobs = delete(ImportJob).where(
         ImportJob.library_id == library, ImportJob.organization_id == org
     )

@@ -2497,6 +2497,7 @@
       "copying": "S’està copiant…",
       "waiting": "LAMB està preparant els documents.",
       "leftOut": "No inclòs",
+      "theirFailed": "Fitxers que no s’han pogut copiar: {count}. {name} ho pot tornar a provar.",
       "switch": "Fer servir les bases de coneixement noves",
       "back": "Tornar al material antic",
       "moved": "Aquest assistent es va passar a les bases de coneixement noves.",
