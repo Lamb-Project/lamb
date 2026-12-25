@@ -18,18 +18,6 @@
     {}
   ],
   [
-    "kb plugins",
-    "get",
-    "/creator/knowledgebases/ingestion-plugins",
-    {}
-  ],
-  [
-    "kb query-plugins",
-    "get",
-    "/creator/knowledgebases/query-plugins",
-    {}
-  ],
-  [
     "kb update 4 -n Renamed -d Notes",
     "patch",
     "/creator/knowledgebases/kb/4",
@@ -63,21 +51,90 @@
     }
   ],
   [
-    "job get 4 abc",
+    "library delete 6f1c2a3e-0000-4000-8000-000000000002",
+    "delete",
+    "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002",
+    {}
+  ],
+  [
+    "library share 6f1c2a3e-0000-4000-8000-000000000002 --enable",
+    "put",
+    "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002/share",
+    {
+      "json": {
+        "is_shared": true
+      }
+    }
+  ],
+  [
+    "library item 6f1c2a3e-0000-4000-8000-000000000002 i1",
     "get",
-    "/creator/knowledgebases/kb/4/ingestion-jobs/abc",
+    "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002/items/i1",
     {}
   ],
   [
-    "job retry 4 abc",
-    "post",
-    "/creator/knowledgebases/kb/4/ingestion-jobs/abc/retry",
+    "library items 6f1c2a3e-0000-4000-8000-000000000002 --status failed",
+    "get",
+    "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002/items",
+    {
+      "params": {
+        "limit": 20,
+        "offset": 0,
+        "status": "failed"
+      }
+    }
+  ],
+  [
+    "library delete-item 6f1c2a3e-0000-4000-8000-000000000002 i1",
+    "delete",
+    "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002/items/i1",
     {}
   ],
   [
-    "job cancel 4 abc",
+    "kb add 6f1c2a3e-0000-4000-8000-000000000001 6f1c2a3e-0000-4000-8000-000000000002 i1 i2",
     "post",
-    "/creator/knowledgebases/kb/4/ingestion-jobs/abc/cancel",
+    "/creator/knowledgebases/kb/6f1c2a3e-0000-4000-8000-000000000001/documents",
+    {
+      "json": {
+        "library_id": "6f1c2a3e-0000-4000-8000-000000000002",
+        "item_ids": [
+          "i1",
+          "i2"
+        ]
+      }
+    }
+  ],
+  [
+    "kb remove 6f1c2a3e-0000-4000-8000-000000000001 i1",
+    "delete",
+    "/creator/knowledgebases/kb/6f1c2a3e-0000-4000-8000-000000000001/documents/i1",
+    {}
+  ],
+  [
+    "kb passages 6f1c2a3e-0000-4000-8000-000000000001 i1 --limit 50",
+    "get",
+    "/creator/knowledgebases/kb/6f1c2a3e-0000-4000-8000-000000000001/documents/i1/passages",
+    {
+      "params": {
+        "limit": 50,
+        "offset": 0
+      }
+    }
+  ],
+  [
+    "kb rebuild 6f1c2a3e-0000-4000-8000-000000000001 --passage-bytes 600",
+    "post",
+    "/creator/knowledgebases/kb/6f1c2a3e-0000-4000-8000-000000000001/rebuild",
+    {
+      "json": {
+        "passage_bytes": 600
+      }
+    }
+  ],
+  [
+    "kb rebuild 6f1c2a3e-0000-4000-8000-000000000001 --cancel",
+    "delete",
+    "/creator/knowledgebases/kb/6f1c2a3e-0000-4000-8000-000000000001/rebuild",
     {}
   ],
   [

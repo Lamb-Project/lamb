@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import unicodedata
 
+from lamb.aac.liteshell.libraries import POLICY as LIBRARY_POLICY
 from lamb.logging_config import get_logger
 
 logger = get_logger(__name__, component="AAC")
@@ -30,6 +31,7 @@ def allowed_commands(layers) -> set[str]:
 
 # Default policy: which commands need confirmation
 DEFAULT_POLICY: dict[str, str] = {
+    **LIBRARY_POLICY,
     'plan.prepare': 'ask', 'plan.execute': 'auto', 'plan.status': 'auto', 'plan.finish': 'auto',
     'plan.allow-calls': 'ask', 'report.save': 'ask', 'report.get': 'auto',
     'plan.cancel': 'auto', 'plan.reconcile': 'auto',

@@ -197,25 +197,91 @@ def card_of_a_test(action, key, args, values, language, labels, steps=None):
     return '\n'.join([f'**{plain(verbs.get(operation, operation))}**', *human_values(fields)])
 
 
+# Knowledge Bases and Libraries: what is done, and the words for a Library, a Knowledge Base, a document,
+# every document, and what an earlier step of a plan returns.
+LIBRARY_LABELS = {
+    'en': ({'kb.create': 'Create a knowledge base', 'kb.update': 'Change a knowledge base', 'kb.delete': 'Delete a knowledge base',
+            'kb.delete-file': 'Delete a file', 'kb.share': 'Change sharing', 'kb.ingest': 'Ingest content',
+            'kb.add': 'Add documents to a knowledge base', 'kb.remove': 'Remove a document from a knowledge base',
+            'kb.rebuild': 'Prepare a knowledge base again', 'library.create': 'Create a library', 'library.share': 'Change sharing',
+            'library.delete': 'Delete a library and its documents', 'library.delete-item': 'Delete a document',
+            'library.import-url': 'Import a web page', 'library.import-youtube': 'Import a video transcript'},
+           'Library', 'Knowledge base', 'Document', 'All of them', 'The result of step {n}'),
+    'es': ({'kb.create': 'Crear una base de conocimiento', 'kb.update': 'Cambiar una base de conocimiento',
+            'kb.delete': 'Eliminar una base de conocimiento', 'kb.delete-file': 'Eliminar un archivo',
+            'kb.share': 'Cambiar acceso compartido', 'kb.ingest': 'Ingerir contenido',
+            'kb.add': 'Añadir documentos a una base de conocimiento', 'kb.remove': 'Quitar un documento de una base de conocimiento',
+            'kb.rebuild': 'Volver a preparar una base de conocimiento', 'library.create': 'Crear una biblioteca',
+            'library.share': 'Cambiar acceso compartido', 'library.delete': 'Eliminar una biblioteca y sus documentos',
+            'library.delete-item': 'Eliminar un documento', 'library.import-url': 'Importar una página web',
+            'library.import-youtube': 'Importar la transcripción de un vídeo'},
+           'Biblioteca', 'Base de conocimiento', 'Documento', 'Todos', 'El resultado del paso {n}'),
+    'ca': ({'kb.create': 'Crear una base de coneixement', 'kb.update': 'Canviar una base de coneixement',
+            'kb.delete': 'Eliminar una base de coneixement', 'kb.delete-file': 'Eliminar un fitxer',
+            'kb.share': 'Canviar accés compartit', 'kb.ingest': 'Ingerir contingut',
+            'kb.add': 'Afegir documents a una base de coneixement', 'kb.remove': 'Treure un document d’una base de coneixement',
+            'kb.rebuild': 'Tornar a preparar una base de coneixement', 'library.create': 'Crear una biblioteca',
+            'library.share': 'Canviar accés compartit', 'library.delete': 'Eliminar una biblioteca i els seus documents',
+            'library.delete-item': 'Eliminar un document', 'library.import-url': 'Importar una pàgina web',
+            'library.import-youtube': 'Importar la transcripció d’un vídeo'},
+           'Biblioteca', 'Base de coneixement', 'Document', 'Tots', 'El resultat del pas {n}'),
+    'eu': ({'kb.create': 'Ezagutza-base bat sortu', 'kb.update': 'Ezagutza-base bat aldatu', 'kb.delete': 'Ezagutza-base bat ezabatu',
+            'kb.delete-file': 'Fitxategi bat ezabatu', 'kb.share': 'Partekatzea aldatu', 'kb.ingest': 'Edukia inportatu',
+            'kb.add': 'Ezagutza-base bati dokumentuak gehitu', 'kb.remove': 'Ezagutza-base batetik dokumentu bat kendu',
+            'kb.rebuild': 'Ezagutza-base bat berriro prestatu', 'library.create': 'Liburutegi bat sortu',
+            'library.share': 'Partekatzea aldatu', 'library.delete': 'Liburutegi bat eta bere dokumentuak ezabatu',
+            'library.delete-item': 'Dokumentu bat ezabatu', 'library.import-url': 'Web-orri bat inportatu',
+            'library.import-youtube': 'Bideo baten transkripzioa inportatu'},
+           'Liburutegia', 'Ezagutza-basea', 'Dokumentua', 'Denak', '{n}. urratsaren emaitza'),
+}
+
+
+def card_of_a_library(key, args, values, names, language, steps=None):
+    """Names instead of identifiers. One that could not be read stays as it is: nothing is approved unseen."""
+    verbs, library, base, document, every, earlier = LIBRARY_LABELS.get(language, LIBRARY_LABELS['en'])
+    labels = FIELD_LABELS.get(language, FIELD_LABELS['en'])
+
+    def named(value):
+        step = str(value)[1:].split('.')[0] if str(value).startswith('@') else None
+        return earlier.format(n=steps[step]) if steps and step in steps else names.get(str(value), value)
+
+    kinds = [library] if key.startswith('library.') else [base, library] if key == 'kb.add' else [base]
+    if key.endswith('.create'):
+        kinds = [labels[0]]
+    fields = {kind: named(value) for kind, value in zip(kinds, args)}
+    documents = [named(value) for value in args[len(kinds):]]
+    if documents:
+        fields[document if len(documents) == 1 else labels[4]] = one_or_all(documents)
+    values = dict(values)
+    if values.pop('all', None):
+        fields[labels[4]] = every
+    for name, label in (('name', labels[0]), ('n', labels[0]), ('description', labels[1]), ('d', labels[1])):
+        if name in values:
+            fields[label] = values.pop(name)
+    fields.update(values)
+    return '\n'.join([f'**{plain(verbs.get(key, key))}**', *human_values(fields)])
+
+
 def basic_values(action, language):
     parsed = action_values(action)
     key, args, values = parsed['action'], parsed.get('arguments', []), parsed.get('values', {})
     labels = FIELD_LABELS.get(language, FIELD_LABELS['en'])
     if key.startswith('test.'):
         return card_of_a_test(action, key, args, values, language, labels)
-    if key.startswith(('assistant.', 'kb.')):
+    if key.startswith(('kb.', 'library.')):
+        return card_of_a_library(key, args, values, action.get('names') or {}, language)
+    if key.startswith('assistant.'):
         verbs = {
-            'en': {'create':'Create', 'update':'Update', 'delete':'Delete', 'delete-file':'Delete file', 'publish':'Publish', 'unpublish':'Unpublish', 'share':'Change sharing', 'ingest':'Ingest content'},
-            'es': {'create':'Crear', 'update':'Actualizar', 'delete':'Eliminar', 'delete-file':'Eliminar archivo', 'publish':'Publicar', 'unpublish':'Retirar publicación', 'share':'Cambiar acceso compartido', 'ingest':'Ingerir contenido'},
-            'ca': {'create':'Crear', 'update':'Actualitzar', 'delete':'Eliminar', 'delete-file':'Eliminar fitxer', 'publish':'Publicar', 'unpublish':'Retirar publicació', 'share':'Canviar accés compartit', 'ingest':'Ingerir contingut'},
-            'eu': {'create':'Sortu', 'update':'Eguneratu', 'delete':'Ezabatu', 'delete-file':'Fitxategia ezabatu', 'publish':'Argitaratu', 'unpublish':'Argitalpena kendu', 'share':'Partekatzea aldatu', 'ingest':'Edukia inportatu'},
+            'en': {'create':'Create', 'update':'Update', 'delete':'Delete', 'publish':'Publish', 'unpublish':'Unpublish', 'share':'Change sharing'},
+            'es': {'create':'Crear', 'update':'Actualizar', 'delete':'Eliminar', 'publish':'Publicar', 'unpublish':'Retirar publicación', 'share':'Cambiar acceso compartido'},
+            'ca': {'create':'Crear', 'update':'Actualitzar', 'delete':'Eliminar', 'publish':'Publicar', 'unpublish':'Retirar publicació', 'share':'Canviar accés compartit'},
+            'eu': {'create':'Sortu', 'update':'Eguneratu', 'delete':'Ezabatu', 'publish':'Argitaratu', 'unpublish':'Argitalpena kendu', 'share':'Partekatzea aldatu'},
         }
         operation = key.split('.')[-1]
         heading = verbs.get(language, verbs['en']).get(operation, operation)
         fields = {}
         if args:
-            label = labels[0] if key.endswith('.create') else labels[2 if key.startswith('assistant.') else 3]
-            fields[label] = args[0]
+            fields[labels[0] if key.endswith('.create') else labels[2]] = args[0]
         for names, label in [(('name', 'n'), labels[0]), (('description', 'd'), labels[1]),
                              (('rag_collections',), labels[3]), (('file_reference',), labels[4]), (('rubric_id',), labels[5])]:
             for name in names:
@@ -272,6 +338,9 @@ def render_details(action, language, advanced):
                 # title, nothing left out (#588).
                 rows.append(card_of_a_test({'subjects': action.get('subjects')}, key['action'], key.get('arguments', []),
                                            key.get('values', {}), language, FIELD_LABELS.get(language, FIELD_LABELS['en']), numbers))
+            elif str(key.get('action', '')).startswith(('kb.', 'library.')) and not advanced:
+                rows.append(card_of_a_library(key['action'], key.get('arguments', []), key.get('values', {}),
+                                              action.get('names') or {}, language, numbers))
             else:
                 rows.extend(human_values({'action': key.get('action'), 'arguments': key.get('arguments'), 'values': key.get('values')}))
             if step.get('after'):

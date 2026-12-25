@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from lamb.aac.liteshell import libraries
 from lamb.aac.liteshell.commands import COMMAND_REGISTRY, LOCAL_COMMANDS
 from lamb.logging_config import get_logger
 
@@ -24,6 +25,7 @@ logger = get_logger(__name__, component="AAC")
 # Explicit supported shell surface. Unsupported CLI options fail instead of being ignored.
 # key: (minimum positional arguments, maximum, accepted option names)
 COMMAND_CONTRACTS = {
+    **libraries.CONTRACTS,
     'plan.prepare': (0, 0, 'json'),
     'plan.extend': (0, 0, 'json'),
     'plan.execute': (0, 0, ''),
@@ -61,7 +63,7 @@ COMMAND_CONTRACTS = {
     'kb.list-shared': (0, 0, ''),
     'kb.plugins': (0, 0, ''),
     'kb.query-plugins': (0, 0, ''),
-    'kb.update': (1, 1, 'name n description d access_control'),
+    'kb.update': (1, 1, 'name n description d'),
     'kb.delete': (1, 1, ''),
     'kb.delete-file': (2, 2, ''),
     'kb.share': (1, 1, 'enable disable'),
@@ -88,8 +90,8 @@ COMMAND_CONTRACTS = {
 
     "frontend-manage.current": (0, 0, ""), "frontend-manage.open": (1, 2, "tab"),
     "kb.jobs": (1, 1, ""), "kb.status": (1, 1, ""),
-    "kb.create": (1, 1, "description d access_control"),
-    "kb.query": (2, 2, "plugin p top_k k threshold t"),
+    "kb.create": (1, 1, "description d"),
+    "kb.query": (2, 2, "top_k k"),
     "test.evaluations": (1, 1, ""),
     "rubric.create": (1, 1, "criteria description subject grade_level scoring_type max_score"),
     "rubric.update": (1, 1, "title criteria weights description subject grade_level scoring_type max_score"),
@@ -235,6 +237,8 @@ def validate_command(key, args, kwargs):
     if key == "frontend-manage.open":
         from lamb.aac.frontend import destination
         destination(args, kwargs)
+    if key in libraries.COMMANDS:
+        libraries.validate(key, args, kwargs)
     if key.startswith("notepad."):
         from .notepads import validate
         validate(key, args, kwargs)
@@ -450,6 +454,13 @@ class LiteShell:
         record = data.get('assistant') if isinstance(data, dict) and isinstance(data.get('assistant'), dict) else data
         name = record.get('name') if isinstance(record, dict) else None
         return name.strip() if isinstance(name, str) and name.strip() else None
+
+    async def resource_names(self, key, args) -> dict:
+        """The names behind the IDs of a Library or Knowledge Base command, read like ``assistant_name``."""
+        try:
+            return await libraries.names(self._get_http(), key, args)
+        except Exception:
+            return {}
 
     async def execute(self, command_str: str, *, confirmed: bool = False, review: dict | None = None) -> ShellResult:
         """Parse and execute a CLI-like command string.
@@ -667,7 +678,7 @@ class CommandContext:
 
 
 BOOLEAN_OPTIONS = {'random_filter', 'no_random_filter', 'debug', 'bypass', 'b', 'persist', 'enable', 'disable', 'vision', 'no_vision',
-                   'shared', 'help', 'h'}
+                   'shared', 'help', 'h', 'all', 'cancel'}
 
 
 def _parse_args(tokens: list[str]) -> tuple[list[str], dict[str, Any]]:

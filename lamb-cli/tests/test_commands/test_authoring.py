@@ -36,15 +36,6 @@ def test_file_and_rubric_binding(httpx_mock,mock_token,option):
     md=json.loads(json.loads(httpx_mock.get_requests()[-1].content)['metadata']);assert md['file_path']=='7/doc.md';assert md['rubric_id']=='r1';assert md['rubric_format']=='json'
 
 
-def test_kb_upload_plugin_returns_evidence(httpx_mock,mock_token,tmp_path):
-    file=tmp_path/'source.pdf';file.write_bytes(b'%PDF-example')
-    httpx_mock.add_response(json={'job_id':'j1'})
-    result=runner.invoke(app,['kb','upload','3',str(file),'--plugin','markitdown_ingest','-o','json'])
-    assert result.exit_code==0,result.output
-    data=json.loads(result.stdout);assert data['verification_required'];assert data['ingestion_response']==[{'job_id':'j1'}]
-    assert b'%PDF-example' in httpx_mock.get_request().content
-
-
 def test_attach_json(httpx_mock,mock_token,tmp_path):
     file=tmp_path/'source.md';file.write_text('fact')
     httpx_mock.add_response(json={'path':'7/abc.md','name':'source.md','size':4})

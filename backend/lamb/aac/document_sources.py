@@ -51,6 +51,48 @@ async def kb_files(auth, identity):
     return details.get('files', []), manager._get_kb_config_for_user(auth.user)
 
 
+def library_source(library, item):
+    return {'kind': 'library', 'id': library, 'item_id': item['id'], 'title': item['title'],
+            'filename': item.get('original_filename') or item['title'],
+            'citation': {'library_id': library, 'item_id': item['id']}}
+
+
+async def library_documents(auth, library):
+    from lamb.library import operations
+    auth.require_library_access(library)
+    found = []
+    while True:
+        page = await asyncio.to_thread(operations.list_items, library, limit=100, offset=len(found), status='ready')
+        found += page['items']
+        if not page['items'] or len(found) >= page['total']:
+            return [library_source(library, item) for item in found]
+
+
+async def documents_of_ours(auth, base):
+    """Those of a Knowledge Base inside LAMB that this user can open in their Library."""
+    from lamb.knowledge import operations
+    auth.require_kb_access(base)
+    rows = (await asyncio.to_thread(operations.get, base))['documents']
+    can_open = {library for library in {row['library_id'] for row in rows} if auth.can_access_library(library) != 'none'}
+    return [library_source(row['library_id'], {'id': row['item_id'], 'title': row['title']})
+            for row in rows if row['library_id'] in can_open and row['status'] == 'ready']
+
+
+async def library_text(auth, source):
+    """Checked each time, since a Library can stop being shared between two reads."""
+    from fastapi import HTTPException
+    from lamb.library import operations
+    if auth.can_access_library(source['id']) == 'none':
+        raise PermissionError('Library document is no longer accessible')
+    try:
+        body = (await asyncio.to_thread(operations.read, source['id'], source['item_id'], 'content/full.md')).body
+    except HTTPException as error:
+        raise PermissionError('Library document is no longer available') from error
+    if len(body) > MAX_BYTES:
+        raise ValueError('Document exceeds 10 MiB')
+    return body
+
+
 async def list_sources(auth, kind, identity=None, course=None, user=None):
     if kind in {'submission', 'moodle'}:
         return await moodle_call(auth, kind, positive(identity), positive(course),
@@ -58,7 +100,11 @@ async def list_sources(auth, kind, identity=None, course=None, user=None):
     if kind == 'assistant':
         _, source = assistant_source(auth, identity)
         return [source]
+    if kind == 'library':
+        return await library_documents(auth, str(identity))
     if kind == 'kb':
+        if not str(identity).isdecimal():
+            return await documents_of_ours(auth, str(identity))
         files, _ = await kb_files(auth, identity)
         result = []
         for item in files:
@@ -83,7 +129,7 @@ async def list_sources(auth, kind, identity=None, course=None, user=None):
                 result.append({'kind': 'upload', 'reference': reference, 'title': p.name, 'filename': p.name,
                                'citation': {'upload': reference}})
         return result
-    raise ValueError('Document kinds: submission, moodle, kb, assistant, upload')
+    raise ValueError('Document kinds: submission, moodle, library, kb, assistant, upload')
 
 
 async def moodle_call(*args):
@@ -188,6 +234,9 @@ async def resolve(auth, source, *, download=False):
         path, current = assistant_source(auth, source['id'])
         if current != source:
             raise PermissionError('Assistant source changed; list it again')
+    elif kind == 'library':
+        text = await library_text(auth, source)
+        return Download('document.md', text, 'text/markdown') if download else None
     elif kind == 'upload':
         from lamb.aac.files import owned_file
         path = owned_file(source['reference'], auth.user['id'])

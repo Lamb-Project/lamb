@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, TYPE_CHECKING
 
+from lamb.aac.liteshell import libraries
 from lamb.logging_config import get_logger
 
 if TYPE_CHECKING:
@@ -846,14 +847,14 @@ def help_cmd(ctx: "CommandContext", args: list[str], kwargs: dict) -> dict[str, 
 
 @register("kb.create")
 async def kb_create(ctx, args, kwargs):
-    """Create a knowledge base: kb create NAME [--description TEXT]."""
+    """Create an empty knowledge base: kb create NAME [--description TEXT]. Fill it with kb add."""
     return _unwrap(await ctx.http.post('/creator/knowledgebases', json={
-        'name': args[0], 'description': kwargs.get('description', kwargs.get('d', '')), **_fields(kwargs, ('access_control',))}))
+        'name': args[0], 'description': kwargs.get('description', kwargs.get('d', '')), 'engine': 'lamb'}))
 
 
 @register("kb.query")
 async def kb_query(ctx, args, kwargs):
-    """Query actual KB content: kb query KB_ID TEXT [--top-k N] [--threshold N] [--plugin NAME]."""
+    """Query actual KB content: kb query KB_ID TEXT [--top-k N]."""
     body = {'query_text': args[1]}
     params = {}
     top = kwargs.get('top_k', kwargs.get('k'))
@@ -861,14 +862,7 @@ async def kb_query(ctx, args, kwargs):
         top = int(top)
         if top < 1: raise ValueError('top-k must be positive')
         params['top_k'] = top
-    threshold = kwargs.get('threshold', kwargs.get('t'))
-    if threshold is not None:
-        import math
-        threshold = float(threshold)
-        if not math.isfinite(threshold): raise ValueError('threshold must be finite')
-        params['threshold'] = threshold
     if params: body['plugin_params'] = params
-    if kwargs.get('plugin', kwargs.get('p')): body['plugin_name'] = kwargs.get('plugin', kwargs.get('p'))
     result = _unwrap(await ctx.http.post(f'/creator/knowledgebases/kb/{args[0]}/query', json=body))
     evidence = {"type": "direct_kb_query", "query": body,
                 "limitations": "Separate KB probe, not proof of an assistant's injected context. "
@@ -1132,8 +1126,8 @@ async def job_cancel(ctx, args, kwargs):
 
 @register("kb.update")
 async def kb_update(ctx, args, kwargs):
-    """Update selected KB fields: kb update ID --name TEXT --description TEXT --access-control private|public."""
-    body = _fields(kwargs, ('name', 'description', 'access_control'))
+    """Update selected KB fields: kb update ID --name TEXT --description TEXT."""
+    body = _fields(kwargs, ('name', 'description'))
     if not body: raise ValueError('Provide at least one field to update')
     return _unwrap(await ctx.http.patch(f'/creator/knowledgebases/kb/{args[0]}', json=body))
 
@@ -1334,10 +1328,11 @@ def _workspace_url(ctx):
 
 @register('document.list')
 async def document_list(ctx, args, kwargs):
-    """List text sources: KIND [ID], kinds submission/moodle/kb/assistant/upload; Moodle needs --course, submissions also --user."""
+    """List text sources: KIND [ID], kinds submission/moodle/library/kb/assistant/upload; Moodle needs --course, submissions also --user."""
     body = {'kind': args[0], **{k: int(v) for k, v in kwargs.items() if k in {'course', 'user', 'offset'}}}
     if len(args) > 1:
-        body['id'] = int(args[1])
+        from lamb.aac.resource_names import resolve
+        body['id'] = await resolve(ctx.http, args[0], args[1]) if args[0] in ('kb', 'library') else int(args[1])
     return await ctx.http.post(_workspace_url(ctx) + '/documents/sources', json=body)
 
 
@@ -1448,3 +1443,15 @@ async def notepad_add(ctx, args, kwargs):
     """Append one page using --revision N --title TITLE --text TEXT."""
     from .notepads import execute
     return await execute(ctx, "notepad.add-page", args, kwargs)
+
+
+def _library_command(key):
+    async def handler(ctx, args, kwargs):
+        return await libraries.execute(ctx, key, args, kwargs)
+
+    handler.__doc__ = libraries.DESCRIPTIONS[key]
+    register(key)(handler)
+
+
+for _key in libraries.COMMANDS:
+    _library_command(_key)

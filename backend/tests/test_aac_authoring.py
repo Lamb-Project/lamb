@@ -23,12 +23,12 @@ class Authoring(unittest.IsolatedAsyncioTestCase):
     async def test_kb_create_query_evaluations(self):
         s,h=self.shell()
         self.assertTrue((await s.execute('lamb kb create "My KB" --description "A source"')).success)
-        self.assertEqual(h.post.call_args.kwargs['json'],{'name':'My KB','description':'A source'})
-        self.assertTrue((await s.execute('lamb kb query 3 "català fact" --top-k 4 --threshold 0.2')).success)
-        self.assertEqual(h.post.call_args.kwargs['json']['plugin_params'],{'top_k':4,'threshold':0.2})
+        self.assertEqual(h.post.call_args.kwargs['json'],{'name':'My KB','description':'A source','engine':'lamb'})
+        self.assertTrue((await s.execute('lamb kb query 3 "català fact" --top-k 4')).success)
+        self.assertEqual(h.post.call_args.kwargs['json']['plugin_params'],{'top_k':4})
         self.assertTrue((await s.execute('lamb test evaluations 3')).success)
         self.assertEqual(h.get.call_args.args[0],'/creator/assistant/3/tests/evaluations')
-        for command in ['kb query 3 x --top-k 0','kb query 3 x --threshold nan','kb create x --unknown y','rubric create x --criteria null','rubric create x --criteria []']:
+        for command in ['kb query 3 x --top-k 0','kb query 3 x --threshold 0.2','kb create x --unknown y','rubric create x --criteria null','rubric create x --criteria []']:
             h.post.reset_mock();self.assertFalse((await s.execute('lamb '+command)).success);h.post.assert_not_awaited()
 
     async def test_plan_binds_the_created_rubric_by_public_id(self):

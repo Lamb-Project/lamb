@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import json
-import os
-from unittest.mock import patch
 
 import pytest
-from rich.text import Text
 from typer.testing import CliRunner
 
 from lamb_cli.main import app
@@ -46,15 +43,6 @@ SAMPLE_KB_DETAIL = {
         {"id": "f-2", "filename": "notes.txt", "size": 256, "content_type": "text/plain"},
     ],
 }
-
-SAMPLE_PLUGINS = [
-    {"name": "file_upload", "description": "Upload files", "kind": "ingestion"},
-    {"name": "web_scraper", "description": "Scrape web pages", "kind": "ingestion"},
-]
-
-SAMPLE_QUERY_PLUGINS = [
-    {"name": "default", "description": "Default vector search", "kind": "query"},
-]
 
 SAMPLE_QUERY_RESULTS = {
     "results": [
@@ -129,24 +117,12 @@ class TestKbGet:
 
 class TestKbCreate:
     def test_create_success(self, httpx_mock, mock_token):
-        httpx_mock.add_response(
-            json={"id": "kb-new", "name": "New KB", "description": "test", "is_owner": True, "is_shared": False}
-        )
-        result = runner.invoke(app, ["kb", "create", "New KB", "--description", "test"])
+        httpx_mock.add_response(json={"kb_id": "kb-new", "name": "New KB", "status": "success"})
+        result = runner.invoke(app, ["kb", "create", "New KB", "--description", "test", "-o", "json"])
         assert result.exit_code == 0
-        assert "created" in result.output.lower() or "kb-new" in result.output
-
-    def test_create_with_access_control(self, httpx_mock, mock_token):
-        httpx_mock.add_response(
-            json={"id": "kb-ac", "name": "AC KB", "description": "", "is_owner": True, "is_shared": False}
-        )
-        result = runner.invoke(
-            app, ["kb", "create", "AC KB", "--access-control", '{"groups": ["staff"]}']
-        )
-        assert result.exit_code == 0
-        req = httpx_mock.get_request()
-        body = json.loads(req.content)
-        assert body["access_control"] == '{"groups": ["staff"]}'
+        assert json.loads(result.stdout)["id"] == "kb-new"
+        assert json.loads(httpx_mock.get_request().content) == {
+            "name": "New KB", "description": "test", "engine": "lamb"}
 
 
 class TestKbUpdate:
@@ -212,75 +188,6 @@ class TestKbShare:
         assert result.exit_code == 1
 
 
-class TestKbUpload:
-    def test_upload_single_file(self, httpx_mock, mock_token, tmp_path):
-        f1 = tmp_path / "doc.pdf"
-        f1.write_bytes(b"%PDF-1.4 test content")
-        httpx_mock.add_response(json={"uploaded": 1})
-        result = runner.invoke(app, ["kb", "upload", "kb-1", str(f1)])
-        assert result.exit_code == 0
-        assert "1 file" in Text.from_ansi(result.output).plain
-
-    def test_upload_multiple_files(self, httpx_mock, mock_token, tmp_path):
-        f1 = tmp_path / "a.txt"
-        f2 = tmp_path / "b.txt"
-        f1.write_text("hello")
-        f2.write_text("world")
-        httpx_mock.add_response(json={"uploaded": 2})
-        result = runner.invoke(app, ["kb", "upload", "kb-1", str(f1), str(f2)])
-        assert result.exit_code == 0
-        assert "2 files" in Text.from_ansi(result.output).plain
-
-    def test_upload_file_not_found(self, mock_token):
-        result = runner.invoke(app, ["kb", "upload", "kb-1", "/nonexistent/file.pdf"])
-        assert result.exit_code == 1
-        assert "not found" in result.output.lower()
-
-
-class TestKbIngest:
-    def test_ingest_url(self, httpx_mock, mock_token):
-        httpx_mock.add_response(json={"job_id": "job-1"})
-        result = runner.invoke(
-            app, ["kb", "ingest", "kb-1", "--plugin", "web_scraper", "--url", "https://example.com"]
-        )
-        assert result.exit_code == 0
-        assert "job-1" in Text.from_ansi(result.output).plain
-        req = httpx_mock.get_request()
-        body = json.loads(req.content)
-        assert body["plugin_name"] == "web_scraper"
-        assert body["parameters"]["url"] == "https://example.com"
-
-    def test_ingest_youtube(self, httpx_mock, mock_token):
-        httpx_mock.add_response(json={"job_id": "job-2"})
-        result = runner.invoke(
-            app,
-            ["kb", "ingest", "kb-1", "--plugin", "youtube", "--youtube", "https://youtube.com/watch?v=abc"],
-        )
-        assert result.exit_code == 0
-        assert "job-2" in Text.from_ansi(result.output).plain
-        req = httpx_mock.get_request()
-        body = json.loads(req.content)
-        assert body["parameters"]["video_url"] == "https://youtube.com/watch?v=abc"
-
-    def test_ingest_with_params(self, httpx_mock, mock_token):
-        httpx_mock.add_response(json={"job_id": "job-3"})
-        result = runner.invoke(
-            app,
-            ["kb", "ingest", "kb-1", "--plugin", "custom", "--param", "key1=val1", "--param", "key2=val2"],
-        )
-        assert result.exit_code == 0
-        req = httpx_mock.get_request()
-        body = json.loads(req.content)
-        assert body["parameters"]["key1"] == "val1"
-        assert body["parameters"]["key2"] == "val2"
-
-    def test_ingest_invalid_param_format(self, mock_token):
-        result = runner.invoke(
-            app, ["kb", "ingest", "kb-1", "--plugin", "test", "--param", "badformat"]
-        )
-        assert result.exit_code == 1
-
-
 class TestKbQuery:
     def test_query_table(self, httpx_mock, mock_token):
         httpx_mock.add_response(json=SAMPLE_QUERY_RESULTS)
@@ -295,18 +202,13 @@ class TestKbQuery:
         data = json.loads(result.output)
         assert len(data) == 2
 
-    def test_query_with_plugin_params(self, httpx_mock, mock_token):
-        httpx_mock.add_response(json=SAMPLE_QUERY_RESULTS)
-        result = runner.invoke(
-            app,
-            ["kb", "query", "kb-1", "search text", "--plugin", "custom_search", "--top-k", "5", "--threshold", "0.7"],
-        )
+    def test_query_shows_where_a_passage_is_from(self, httpx_mock, mock_token):
+        httpx_mock.add_response(json={"results": [
+            {"similarity": 0.9, "data": "Text", "metadata": {"title": "Chapter 1", "filename": "c1.pdf"}}]})
+        result = runner.invoke(app, ["kb", "query", "kb-1", "search text", "--top-k", "5", "-o", "plain"])
         assert result.exit_code == 0
-        req = httpx_mock.get_request()
-        body = json.loads(req.content)
-        assert body["plugin_name"] == "custom_search"
-        assert body["plugin_params"]["top_k"] == 5
-        assert body["plugin_params"]["threshold"] == 0.7
+        assert result.stdout.strip() == "0.9\tChapter 1\tText"
+        assert json.loads(httpx_mock.get_request().content)["plugin_params"] == {"top_k": 5}
 
 
 class TestKbDeleteFile:
@@ -326,38 +228,81 @@ class TestKbDeleteFile:
         assert result.exit_code != 0
 
 
-class TestKbPlugins:
-    def test_plugins_table(self, httpx_mock, mock_token):
-        httpx_mock.add_response(json=SAMPLE_PLUGINS)
-        result = runner.invoke(app, ["kb", "plugins"])
-        assert result.exit_code == 0
-        assert "file_upload" in result.output
-        assert "web_scraper" in result.output
-
-    def test_plugins_json(self, httpx_mock, mock_token):
-        httpx_mock.add_response(json=SAMPLE_PLUGINS)
-        result = runner.invoke(app, ["kb", "plugins", "-o", "json"])
-        assert result.exit_code == 0
-        data = json.loads(result.output)
-        assert len(data) == 2
-
-    def test_plugins_with_wrapper(self, httpx_mock, mock_token):
-        httpx_mock.add_response(json={"plugins": SAMPLE_PLUGINS})
-        result = runner.invoke(app, ["kb", "plugins"])
-        assert result.exit_code == 0
-        assert "file_upload" in result.output
+def documents(*states, rebuild=None):
+    """What LAMB says about a knowledge base with a document in each state."""
+    rows = [{"item_id": f"i{n}", "title": f"D{n}", "status": state, "problem": None, "passage_count": n}
+            for n, state in enumerate(states)]
+    return {"id": "kb-1", "documents": rows, "rebuild": rebuild}
 
 
-class TestKbQueryPlugins:
-    def test_query_plugins_table(self, httpx_mock, mock_token):
-        httpx_mock.add_response(json=SAMPLE_QUERY_PLUGINS)
-        result = runner.invoke(app, ["kb", "query-plugins"])
-        assert result.exit_code == 0
-        assert "default" in result.output
+@pytest.fixture
+def no_pause(monkeypatch):
+    monkeypatch.setattr("lamb_cli.commands.kb.time.sleep", lambda seconds: None)
 
-    def test_query_plugins_json(self, httpx_mock, mock_token):
-        httpx_mock.add_response(json=SAMPLE_QUERY_PLUGINS)
-        result = runner.invoke(app, ["kb", "query-plugins", "-o", "json"])
+
+class TestKbDocuments:
+    def test_add_named_items(self, httpx_mock, mock_token):
+        httpx_mock.add_response(json=documents("pending", "pending"))
+        result = runner.invoke(app, ["kb", "add", "kb-1", "lib", "i0", "i1", "-o", "json"])
         assert result.exit_code == 0
-        data = json.loads(result.output)
-        assert len(data) == 1
+        assert len(json.loads(result.stdout)["documents"]) == 2
+        assert json.loads(httpx_mock.get_request().content) == {"library_id": "lib", "item_ids": ["i0", "i1"]}
+
+    def test_add_a_whole_library(self, httpx_mock, mock_token):
+        items = [{"id": f"i{n}"} for n in range(130)]
+        httpx_mock.add_response(method="GET", json={"items": items[:100], "total": 130})
+        httpx_mock.add_response(method="GET", json={"items": items[100:], "total": 130})
+        httpx_mock.add_response(method="POST", json=documents("pending"), is_reusable=True)
+        assert runner.invoke(app, ["kb", "add", "kb-1", "lib", "--all"]).exit_code == 0
+        sent = [json.loads(request.content)["item_ids"] for request in httpx_mock.get_requests(method="POST")]
+        assert [len(ids) for ids in sent] == [100, 30] and sent[1][-1] == "i129"
+
+    def test_an_empty_library_or_no_choice(self, httpx_mock, mock_token):
+        assert runner.invoke(app, ["kb", "add", "kb-1", "lib"]).exit_code == 1
+        assert runner.invoke(app, ["kb", "add", "kb-1", "lib", "i0", "--all"]).exit_code == 1
+        httpx_mock.add_response(method="GET", json={"items": [], "total": 0})
+        assert runner.invoke(app, ["kb", "add", "kb-1", "lib", "--all"]).exit_code == 1
+
+    def test_wait_until_ready(self, httpx_mock, mock_token, no_pause):
+        httpx_mock.add_response(method="POST", json=documents("pending"))
+        for state in ("importing", "processing", "ready"):
+            httpx_mock.add_response(method="GET", json=documents(state))
+        result = runner.invoke(app, ["kb", "add", "kb-1", "lib", "i0", "--wait", "-o", "plain"])
+        assert result.exit_code == 0 and "ready" in result.stdout
+
+    def test_wait_reports_a_failure_and_a_rebuild(self, httpx_mock, mock_token, no_pause):
+        httpx_mock.add_response(json=documents("ready", rebuild=documents("processing")))
+        httpx_mock.add_response(json=documents("ready", rebuild=documents("failed")))
+        result = runner.invoke(app, ["kb", "wait", "kb-1"])
+        assert result.exit_code == 1 and "1 documents failed" in result.output
+
+    def test_wait_gives_up(self, httpx_mock, mock_token):
+        httpx_mock.add_response(json=documents("processing"))
+        result = runner.invoke(app, ["kb", "wait", "kb-1", "--timeout", "0"])
+        assert result.exit_code == 1 and "still being prepared" in result.output
+
+    def test_list_of_either_kind(self, httpx_mock, mock_token):
+        httpx_mock.add_response(json=documents("ready"))
+        assert "D0" in runner.invoke(app, ["kb", "documents", "kb-1", "-o", "plain"]).stdout
+        httpx_mock.add_response(json={**SAMPLE_KB_DETAIL, "legacy": True})
+        assert "chapter1.pdf" in runner.invoke(app, ["kb", "documents", "7", "-o", "plain"]).stdout
+
+    def test_remove_passages_and_rebuild(self, httpx_mock, mock_token):
+        httpx_mock.add_response(json={"status": "success"})
+        assert "still in its library" in runner.invoke(app, ["kb", "remove", "kb-1", "i0", "-y"]).output
+        httpx_mock.add_response(json={"total": 1, "passages": [{"position": 0, "first_page": 3, "text": "Mills"}]})
+        assert runner.invoke(app, ["kb", "passages", "kb-1", "i0", "-o", "plain"]).stdout == "0\t3\tMills\n"
+        httpx_mock.add_response(json=documents("ready"))
+        assert runner.invoke(app, ["kb", "rebuild", "kb-1", "--passage-bytes", "600"]).exit_code == 0
+        httpx_mock.add_response(json={"status": "success"})
+        assert runner.invoke(app, ["kb", "rebuild", "kb-1", "--cancel"]).exit_code == 0
+        sent = [(request.method, request.url.path.removeprefix("/creator/knowledgebases/kb/kb-1"))
+                for request in httpx_mock.get_requests()]
+        assert sent == [("DELETE", "/documents/i0"), ("GET", "/documents/i0/passages"), ("POST", "/rebuild"),
+                        ("DELETE", "/rebuild")]
+
+
+@pytest.mark.parametrize("command", ["upload", "ingest", "plugins", "query-plugins", "jobs", "status"])
+def test_nothing_writes_to_the_old_kb_server(command):
+    assert runner.invoke(app, ["kb", command, "--help"]).exit_code != 0
+    assert runner.invoke(app, ["job", "--help"]).exit_code != 0

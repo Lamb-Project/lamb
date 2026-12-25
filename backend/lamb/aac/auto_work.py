@@ -162,8 +162,11 @@ class AutoWork:
             if key == 'test.evaluate' and len(args) > 1 and args[1] in {'good', 'bad', 'mixed'}:
                 # RUN VERDICT ASSISTANT, or RUN VERDICT --assistant ID: the verdict is never a name.
                 index = 2 if len(args) > 2 else None
-        elif key.startswith('kb.') and args and key not in {'kb.create'}:
-            kind, index = 'kb', 0
+        elif key.startswith(('kb.', 'library.')) and args and key not in {'kb.create', 'library.create'}:
+            kind, index = key.split('.')[0], 0
+            if key == 'kb.add' and not REF.fullmatch(str(args[1])):
+                args[1] = await resolve(self.agent.shell._get_http(), 'library', args[1])
+                command = render(key, args, kwargs)
         if index is not None and not str(args[index]).isdigit() and not REF.fullmatch(str(args[index])):
             args[index] = await resolve(self.agent.shell._get_http(), kind, args[index])
             command = render(key, args, kwargs)

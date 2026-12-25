@@ -213,3 +213,90 @@ def test_an_assistant_uses_one_kind_of_knowledge_base(school):
     lib, items = library(school, "member", MILLS)
     assert call(school, "member", "POST", f"/kb/{old}/documents", library_id=lib, item_ids=items).status_code == 409
     operations.delete_base(kb)
+
+
+def legatus(place, who="member"):  # noqa: F811
+    """LEGATUS's shell, signed in as somebody."""
+    from lamb.aac.liteshell.shell import LiteShell
+
+    user, headers = place["people"][who]
+
+    class Creator:
+        def __getattr__(self, method):
+            async def send(path, **kwargs):
+                answer = place["client"].request(method.upper(), path, headers=headers, **kwargs)
+                if answer.status_code >= 400:
+                    raise ValueError(f"API error ({answer.status_code}): {answer.text}")
+                return answer.json()
+            return send
+
+    return LiteShell("unused", "token", user["email"], user["id"], _http_client=Creator())
+
+
+def test_legatus_works_with_names(school):
+    from lamb.aac.approvals import basic_values
+
+    shell = legatus(school)
+    lib, items = library(school, "member", MILLS, BIRDS)
+    name = school["db"].get_library(lib)["name"]
+
+    def run(command):
+        result = asyncio.run(shell.execute("lamb " + command))
+        assert result.success, result.error
+        return result.data
+
+    kb = run('kb create "River course"')["kb_id"]
+    assert len(run(f'kb add "River course" "{name}" --all')["documents"]) == 2
+    prepare()
+    assert [row["status"] for row in run('kb documents "river course"')["documents"]] == ["ready", "ready"]
+    assert run(f'library items "{name}" --status ready')["total"] == 2
+    assert run(f"kb query {kb} swallow --top-k 1")["results"][0]["metadata"]["title"] == "Birds"
+
+    command = f"lamb kb remove {kb} {items[0]}"
+    names = asyncio.run(shell.resource_names("kb.remove", [kb, items[0]]))
+    card = basic_values({"command": command, "names": names}, "ca")
+    assert "Treure un document d’una base de coneixement" in card and "River course" in card and "Mills" in card
+    assert kb not in card and items[0] not in card
+    unread = basic_values({"command": command}, "en")
+    assert items[0].replace("-", "") in unread.replace("\\", "").replace("-", "")
+
+    for refused in (f"kb add {kb} {lib}", f"kb add {kb} {lib} {items[0]} --all", f"library import-url {lib}",
+                    f"library import-url {lib} --url file:///etc/passwd", f"kb rebuild {kb} --passage-bytes many"):
+        assert not asyncio.run(shell.execute("lamb " + refused)).success
+
+
+def test_legatus_reads_documents_and_saved_results_with_current_access(school):
+    from fastapi import HTTPException
+    from lamb.aac import document_sources
+    from lamb.aac.result_authority import authority, require_current_authority
+    from lamb.auth_context import AuthContext, _build_auth_context
+
+    kb = base(school)
+    lib, items = library(school, "member", MILLS)
+    call(school, "member", "POST", f"/kb/{kb}/documents", library_id=lib, item_ids=items)
+    prepare()
+    call(school, "member", "PUT", f"/kb/{kb}/share", is_shared=True)
+
+    def auth(who) -> AuthContext:
+        return _build_auth_context(school["people"][who][1]["Authorization"].split()[1])
+
+    async def read(who):
+        (source,) = await document_sources.list_sources(auth(who), "kb", kb)
+        return source, (await document_sources.resolve(auth(who), source, download=True)).content
+
+    source, text = asyncio.run(read("member"))
+    assert b"waterwheel" in text and source["title"] == "Mills"
+    # A colleague can use the shared Knowledge Base, but cannot open the private Library.
+    assert call(school, "colleague", "POST", f"/kb/{kb}/query", query_text="waterwheel").json()["results"]
+    assert asyncio.run(document_sources.list_sources(auth("colleague"), "kb", kb)) == []
+    with pytest.raises(PermissionError):
+        asyncio.run(document_sources.resolve(auth("colleague"), source, download=True))
+    with pytest.raises(HTTPException):
+        asyncio.run(document_sources.list_sources(auth("stranger"), "kb", kb))
+
+    for command, identity in (("kb.query", kb), ("library.items", lib)):
+        origin = {"command": command, "authority": authority(command, [identity], {"success": True, "data": {}})}
+        require_current_authority(auth("member"), origin)
+        with pytest.raises(PermissionError):
+            require_current_authority(auth("stranger"), origin)
+    assert authority("kb.query", ["../7"], {}) is None

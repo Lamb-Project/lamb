@@ -135,25 +135,19 @@ lamb
   kb
     list                   List your knowledge bases
     list-shared            List shared knowledge bases
-    get <id>               Get KB details (files, owner, sharing)
-    create <name>          Create a new knowledge base
-    update <id>            Update a knowledge base
-    delete <id>            Delete a knowledge base (with confirmation)
+    get <id>               Get its settings and state
+    create <name>          Create an empty knowledge base
+    update <id>            Change its name or description
+    delete <id>            Delete it (with confirmation)
     share <id>             Enable/disable sharing
-    upload <id> <files>    Upload files to a KB (with progress bar)
-    ingest <id>            Ingest content via plugin (URL, YouTube, etc.)
-    query <id> <text>      Query a knowledge base
-    delete-file <id> <fid> Delete a file from a KB
-    plugins                List available ingestion plugins
-    query-plugins          List available query plugins
-
-  job
-    list <kb-id>           List ingestion jobs for a KB
-    get <kb-id> <job-id>   Get job details and progress
-    retry <kb-id> <job-id> Retry a failed job
-    cancel <kb-id> <job-id> Cancel a running job
-    watch <kb-id> <job-id> Watch job progress live
-    status <kb-id>         Ingestion status summary
+    documents <id>         List its documents and their state
+    add <id> <lib> <items> Add documents of a library (--all, --wait)
+    wait <id>              Wait until its documents are ready
+    remove <id> <item>     Remove a document. It stays in its library
+    passages <id> <item>   Show how a document was cut
+    rebuild <id>           Prepare every document again (--cancel, --wait)
+    query <id> <text>      Show the passages closest to a question
+    delete-file <id> <fid> Delete a file from one on the old KB Server
 
   org
     list                   List all organizations
@@ -305,7 +299,7 @@ Permissions are enforced by the backend. The CLI stores role info locally so fut
 | Phase | Scope                                  | Status  |
 |-------|----------------------------------------|---------|
 | 1     | Core + Assistants + Models             | Done    |
-| 2     | Knowledge Bases + Ingestion Jobs       | Done    |
+| 2     | Knowledge Bases                        | Done    |
 | 3     | Organizations + Users (admin commands) | Done    |
 | 4     | Templates + Analytics + Chat           | Done    |
 | 5     | Rubrics (EvaluAItor)                   | Done    |
@@ -385,8 +379,7 @@ The server injects saved history for a request containing exactly one new messag
 a multi-message request supplies its own history. Chat's `--timeout` controls read
 inactivity (default 300 seconds); connection/pool waits are 10 seconds and writes 30.
 
-`kb upload` reports files **submitted** for ingestion. Submission is not completed
-ingestion; inspect jobs/status before querying. Rubric `--weights` accepts multiple
+`kb add` queues documents. Use `--wait`, or `kb wait`, before querying. Rubric `--weights` accepts multiple
 named changes atomically. Valid totals must remain 100; existing invalid totals may
 be repaired incrementally, preserving criterion and level IDs.
 
