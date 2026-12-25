@@ -3,6 +3,7 @@
 Used for bounded side work (approval sentences, reading a Moodle document) so the main
 conversation never carries the source. Credentials stay here; callers get provider/model only.
 """
+import re
 
 
 def small_fast_target(owner):
@@ -49,5 +50,13 @@ def helper_target(owner):
 
 
 def request_options(model):
-    # Same reasoning setting the approval sentence uses for this model family.
-    return {'reasoning_effort': 'none'} if model.lower().startswith('gpt-5.6') else {}
+    """Side work without tools. Reasoning is off where the family allows it, so that it cannot use up a short answer."""
+    return {'reasoning_effort': 'none'} if re.match(r'gpt-(5\.6|6(\.\d+)?-(terra|luna))(-|$)', model.lower()) else {}
+
+
+def tool_options(model):
+    """OpenAI models from GPT-5.6 refuse function tools on Chat Completions unless reasoning is off.
+
+    A few of them (gpt-6-astra, gpt-6.1-sol and later Astra and Sol) cannot turn it off. They refuse tools either way.
+    """
+    return {'reasoning_effort': 'none'} if re.match(r'gpt-(5\.[6-9]|6)([.-]|$)', model.lower()) else {}

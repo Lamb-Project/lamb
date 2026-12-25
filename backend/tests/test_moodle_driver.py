@@ -45,8 +45,9 @@ def test_brief_appends_actual_provider_changes_without_rewriting_prefix(stores):
 
 
 @pytest.mark.parametrize('streaming', [False, True])
-@pytest.mark.parametrize('provider,model,expected', [('openai','gpt-5.6-terra','none'),('openai','gpt-4o-mini',None),('ollama','gpt-5.6-terra',None)])
-def test_tools_compatibility_scoped_to_openai_56(provider,model,expected,streaming):
+@pytest.mark.parametrize('provider,model,expected', [('openai','gpt-5.6-terra','none'),('openai','gpt-6.1-terra','none'),('openai','gpt-6-luna','none'),
+    ('openai','gpt-5.5',None),('openai','gpt-4o-mini',None),('ollama','gpt-6.1-terra',None)])
+def test_tools_compatibility_scoped_to_newer_openai_models(provider,model,expected,streaming):
     import asyncio
     from unittest.mock import AsyncMock
     from lamb.aac.agent.loop import AgentLoop
@@ -63,3 +64,10 @@ def test_tools_compatibility_scoped_to_openai_56(provider,model,expected,streami
     asyncio.run(run())
     assert create.call_args.kwargs.get('reasoning_effort') == expected
     assert create.call_args.kwargs['tools']
+
+
+@pytest.mark.parametrize('model,expected', [('gpt-5.6-terra', 'none'), ('gpt-6.1-terra', 'none'), ('gpt-6-luna', 'none'),
+                                            ('gpt-6.1-sol', None), ('gpt-6.3-astra', None), ('gpt-4o-mini', None)])
+def test_side_work_turns_reasoning_off_only_where_openai_allows_it(model, expected):
+    from lamb.aac.helper_model import request_options
+    assert request_options(model).get('reasoning_effort') == expected
