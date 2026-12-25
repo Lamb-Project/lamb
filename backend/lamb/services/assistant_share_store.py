@@ -26,6 +26,7 @@ def directory(db, organization_id, except_user):
             SELECT id, user_email, COALESCE(NULLIF(user_name, ''), user_email),
                    CASE WHEN auth_provider='team' THEN 'team' ELSE user_type END
             FROM {p}Creator_users WHERE organization_id=? AND id<>?
+              AND COALESCE(user_type,'creator')<>'end_user'
             ORDER BY 3 COLLATE NOCASE, id
         """, (organization_id, except_user))
         return [{"id": uid, "email": email, "name": name, "user_type": kind or "creator"}
@@ -70,9 +71,10 @@ def replace(db, assistant_id, actor, recipients, *, by_email, expected_user_ids=
         desired = set()
         column = "user_email" if by_email else "id"
         for recipient in set(recipients):
-            user = c.execute(f"SELECT id FROM {p}Creator_users WHERE {column}=? AND organization_id=?",
+            user = c.execute(f"SELECT id, user_type FROM {p}Creator_users WHERE {column}=? AND organization_id=?",
                              (recipient, row[0])).fetchone()
-            if not user:
+            # A retired account keeps an earlier share, but cannot receive a new one.
+            if not user or (user[1] == "end_user" and user[0] not in current):
                 raise PermissionError("Choose sharing recipients from this organization")
             desired.add(user[0])
 

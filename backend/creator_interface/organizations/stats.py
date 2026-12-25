@@ -71,8 +71,9 @@ async def get_organization_dashboard(request: Request, org: Optional[str] = None
         # Get organization statistics
         org_users = school.db_manager.get_organization_users(org_id)
 
-        active_users = len([u for u in org_users if u.get('enabled', True)])
-        disabled_users = len(org_users) - active_users
+        # A retired account can no longer sign in, so it is not active even while enabled.
+        active_users = len([u for u in org_users if u.get('enabled', True) and u.get('user_type') != 'end_user'])
+        disabled_users = len([u for u in org_users if not u.get('enabled', True)])
 
         # Get organization configuration
         config = organization.get('config', {})
@@ -236,11 +237,12 @@ async def get_system_stats(request: Request):
             table_prefix = school.db_manager.table_prefix
 
             # Match the user directory. A Team identity exists to own resources.
-            cursor.execute(f"""SELECT COUNT(*), COUNT(*) FILTER (WHERE enabled=1),
+            cursor.execute(f"""SELECT COUNT(*), COUNT(*) FILTER (WHERE enabled=1 AND COALESCE(user_type,'creator')!='end_user'),
+                    COUNT(*) FILTER (WHERE enabled=0),
                     COUNT(*) FILTER (WHERE user_type='creator')
                 FROM {table_prefix}Creator_users
                 WHERE COALESCE(auth_provider,'password')!='team'""")
-            total_users, enabled_users, creator_users = cursor.fetchone()
+            total_users, enabled_users, disabled_users, creator_users = cursor.fetchone()
 
             # Organization statistics
             cursor.execute(f"SELECT COUNT(*) FROM {table_prefix}organizations")
@@ -286,7 +288,7 @@ async def get_system_stats(request: Request):
                 "users": {
                     "total": total_users,
                     "enabled": enabled_users,
-                    "disabled": total_users - enabled_users,
+                    "disabled": disabled_users,
                     "creators": creator_users
                 },
                 "organizations": {
