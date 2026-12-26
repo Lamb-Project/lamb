@@ -135,8 +135,9 @@ async def search(kb_ids: list[str], question: str, top_k: int, leave_out: str | 
         except embeddings.EmbeddingError as error:
             found.problems[kb_id] = error
     # The same document can be in two Knowledge Bases. Send each of its passages once.
+    # Compare the exact text: the indentation of an example of code can change what it does.
     once: dict[tuple[str, str], Hit] = {}
     for hit in found.hits:
-        once.setdefault((hit.item_id, " ".join(hit.text.split())), hit)
+        once.setdefault((hit.item_id, hit.text), hit)
     found.hits = list(once.values())
     return found

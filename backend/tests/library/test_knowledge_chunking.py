@@ -4,6 +4,7 @@ import re
 import pytest
 
 from lamb.knowledge.chunking import CONTEXT_BYTES, for_embedding, size, split
+from lamb.library.services.content_service import FIGURE
 
 LOREM = "The river carries cold water from the mountains to the plain, and the mills use it. "
 
@@ -68,3 +69,25 @@ def test_the_model_reads_words_not_addresses():
     assert text.startswith("Rivers.pdf > Water\n\n") and "Diagram of a mill" in text and "the guide" in text
     assert "/docs/" not in text and "example.org" not in text
     assert "/docs/1/2/3" in passage.text
+
+
+@pytest.mark.parametrize("limit, caption", [
+    (300, "Water enters by the upper channel and leaves by the lower one after turning the wheel. " * 7),
+    (1200, "水從上渠流入，轉動水輪後由下渠流出。" * 40),
+    (300, "short"),
+])
+@pytest.mark.parametrize("around", ["", LOREM * 4])
+def test_a_long_description_does_not_lose_its_figure(limit, caption, around):
+    address = "/docs/11111111-2222-3333-4444-555555555555/content/images/img_001.png"
+    text = f"{around}![{caption}]({address}) {around}"
+    found = split([(1, text)], limit)
+    assert [match[3] for p in found for match in FIGURE.finditer(p.text)] == ["img_001.png"]
+    assert all(size(p.text) <= limit + CONTEXT_BYTES for p in found)
+    shown = next(match for p in found for match in FIGURE.finditer(p.text))
+    assert shown[1] and caption.strip().startswith(shown[1])
+    assert "".join(words(" ".join(p.text for p in found).replace(address, ""))) == "".join(words(text.replace(address, "")))
+
+
+def test_an_example_of_code_about_pictures_stays_code():
+    code = "```\n" + "![x](images/img_001.png) and more text here\n" * 20 + "```"
+    assert "".join(p.text for p in split([(None, code)], 300)).count("![x](images/img_001.png)") >= 18
