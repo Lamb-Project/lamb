@@ -499,8 +499,7 @@ class AutoWork:
                     step['status'] = 'pending'
                     self.save()
                     return self.answer(plan, success=False, pending_approval=True)
-                uncertain = any(e.get('step_id') == step['id'] and e['task_id'] == self.task['id'] and e['status'] == 'uncertain'
-                                for e in self.state['journal'])
+                uncertain = any(e['status'] == 'uncertain' and belongs(e, step, plan) for e in self.state['journal'])
                 data = result.get('data')
                 # An import that ingested some files and not others did not succeed: nothing is built on it (#568).
                 partial = bool(result.get('success')) and isinstance(data, dict) and data.get('status') == 'partial'
@@ -619,6 +618,8 @@ class AutoWork:
                  'created_at': stamp(), 'status': 'running', 'before': before, 'after': None}
         if writes:
             self.state['journal'].append(entry)
+            if self.executing:
+                self.executing['entry_id'] = entry['id']
         if key == 'test.run':
             self.agent.shell.knowledge['test_request_id'] = entry['id']
             entry['request_ids'] = []
@@ -864,7 +865,7 @@ class AutoWork:
                     result = candidates[0]
             if result is not None:
                 entry.update(status='completed', result=result, after=current, reconciled_at=stamp())
-            step = next((s for s in plan.get('steps', []) if s['id'] == entry.get('step_id')), None)
+            step = next((s for s in plan.get('steps', []) if belongs(entry, s, plan)), None)
             if step and entry['status'] in {'completed', 'failed'}:
                 step.update(status=entry['status'], result=result)
         if plan.get('status') == 'uncertain' and not any(s['status'] in {'running', 'uncertain'} for s in plan['steps']):
@@ -878,6 +879,13 @@ PARTIAL_REVIEW = ('Not saved yet: this analysis provided {provided} conversation
                   '(each page names the next one in next_command) and add their labels to reviewed_labels. '
                   'If you stop at {reviewed}, the report must say that {reviewed} of {provided} were reviewed and must not '
                   'describe the others as reviewed. Then save again; this check runs once per report.')
+
+
+def belongs(entry, step, plan):
+    """Is this the saved record of this step? Another plan can use the same name for a different step."""
+    if step.get('entry_id'):
+        return step['entry_id'] == entry['id']
+    return entry.get('step_id') == step['id'] and entry.get('plan_id') == plan.get('id')  # Saved before 1.0.
 
 
 IDENTIFIERS = ('id', 'name', 'title', 'status', 'kb_id', 'library_id', 'assistant_id', 'batch_id', 'import_id', 'count', 'total')

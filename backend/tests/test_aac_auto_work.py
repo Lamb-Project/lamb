@@ -251,6 +251,59 @@ async def test_uncertain_plan_does_not_replay_creation_on_resume():
     assert not result['success'] and len(h.cases) == 1
 
 
+def edit(value):
+    return {'title': 'Edit', 'steps': [{'id': 'edit', 'title': 'Edit', 'command': 'lamb assistant update 7 ' + value}]}
+
+
+async def interrupted_edit(a, h):
+    """The change arrives, and its answer does not."""
+    put = h.put
+
+    async def lost(*args, **kwargs):
+        await put(*args, **kwargs)
+        raise ValueError('Request timed out')
+    h.put = lost
+    await prepare(a, edit('--system-prompt New'))
+    await a._resolve_pending_action('yes')
+    await a._execute_tool(tool('lamb plan execute'))
+    h.put = put
+    entry = a.auto_work.state['journal'][-1]
+    assert entry['status'] == a.auto_work.task['plan']['status'] == 'uncertain'
+    return entry
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('new_task', [False, True])
+async def test_a_step_never_takes_the_outcome_of_an_earlier_plan(new_task):
+    from lamb.aac.auto_work import task_state
+    a, h, _ = agent()
+    old = await interrupted_edit(a, h)
+    await a._execute_tool(tool('lamb plan cancel'))
+    if new_task:
+        a.auto_work.state.pop('task')
+        task_state(a.skill_state)
+    await prepare(a, edit('--description Other'))
+    await a._resolve_pending_action('yes')
+    await a.auto_work.reconcile()
+    step = a.auto_work.task['plan']['steps'][0]
+    assert old['status'] == 'completed' and step['status'] == 'pending'
+
+    old['status'] = 'uncertain'
+    result = await a._execute_tool(tool('lamb plan execute'))
+    step = a.auto_work.task['plan']['steps'][0]
+    assert result['success'] and step['status'] == 'completed' and h.assistant['description'] == 'Other'
+
+
+@pytest.mark.asyncio
+async def test_a_step_keeps_its_own_record_when_the_plan_grows():
+    a, h, _ = agent()
+    entry = await interrupted_edit(a, h)
+    plan = a.auto_work.task['plan']
+    plan['id'] = 'the-id-of-the-longer-plan'
+    await a.auto_work.reconcile()
+    assert entry['status'] == plan['steps'][0]['status'] == 'completed' and plan['status'] == 'running'
+
+
 @pytest.mark.asyncio
 async def test_declared_calls_cannot_understate_conditional_steps():
     a, _, _ = agent()
