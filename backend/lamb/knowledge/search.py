@@ -133,4 +133,9 @@ async def search(kb_ids: list[str], question: str, top_k: int, leave_out: str | 
             found.hits.extend(await asyncio.to_thread(_find, kb_id, vector, top_k, leave_out))
         except embeddings.EmbeddingError as error:
             found.problems[kb_id] = error
+    # The same document can be in two Knowledge Bases. Send each of its passages once.
+    once: dict[tuple[str, str], Hit] = {}
+    for hit in found.hits:
+        once.setdefault((hit.item_id, " ".join(hit.text.split())), hit)
+    found.hits = list(once.values())
     return found

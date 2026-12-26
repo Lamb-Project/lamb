@@ -6,6 +6,7 @@ access of the assistant's owner. A document that cannot be used stops the answer
 import asyncio
 from contextlib import closing
 from dataclasses import dataclass
+import json
 import re
 
 from fastapi import HTTPException
@@ -57,6 +58,12 @@ class Document:
 def chosen(metadata) -> str | None:
     value = parsed_metadata(metadata).get(KEY)
     return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def with_document(assistant, item_id: str | None):
+    """The assistant with the document that its conversation started with."""
+    metadata = {**parsed_metadata(assistant.metadata), KEY: item_id}
+    return assistant.model_copy(update={"api_callback": json.dumps(metadata)})
 
 
 def without_pictures(text: str) -> str:
@@ -124,18 +131,31 @@ def used_by(item_ids) -> list[dict]:
 
 
 async def for_completion(config: dict, assistant) -> Document | None:
-    """The document for this answer, or an error that a student may read."""
-    item_id = chosen(config)
+    """The document for this answer, or an error that a student may read. ``config`` is how the assistant is now."""
+    item_id = chosen(assistant.metadata)
     if item_id is None:
         return None
     document = await asyncio.to_thread(lambda: look(item_id, owner_id(assistant.owner)))
+    if document.problem and item_id != chosen(config):
+        raise RequiredSourceError("The document of this conversation is no longer available. Start a new conversation.", KEY)
     if document.problem:
         raise RequiredSourceError("The document of this assistant is unavailable. Ask the assistant owner to check it.", KEY)
-    if config.get("connector") == "ollama" and len(document.text) > CHARS_PER_TOKEN * await asyncio.to_thread(
-            _ollama_window, config.get("llm"), assistant.owner):
-        raise RequiredSourceError("The document of this assistant is too long for its model. "
-                                  "Ask the assistant owner to check it.", KEY)
     return document
+
+
+async def check_window(config: dict, assistant, messages: list[dict]) -> None:
+    """Ollama leaves out earlier turns that do not fit, but never the system prompt or the last message.
+
+    If those two do not fit, it cuts them and says nothing. Other providers refuse the request themselves.
+    """
+    if config.get("connector") != "ollama":
+        return
+    kept = [message for message in messages if message.get("role") == "system"] + messages[-1:]
+    size = sum(len(part if isinstance(part, str) else part.get("text") or "") for message in kept
+               for part in (message["content"] if isinstance(message.get("content"), list) else [message.get("content") or ""]))
+    if size > CHARS_PER_TOKEN * await asyncio.to_thread(_ollama_window, config.get("llm"), assistant.owner):
+        raise RequiredSourceError("The document of this assistant is too long for its model, with the instructions and "
+                                  "this question. Ask the assistant owner to check it.", KEY)
 
 
 def _ollama_window(model, owner) -> int:

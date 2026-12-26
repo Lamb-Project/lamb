@@ -2,6 +2,7 @@
 import json
 from dataclasses import dataclass
 from fastapi import HTTPException
+from .fixed_document import chosen, with_document
 from .prompt_filters import run_filters, validated_items
 
 
@@ -54,6 +55,10 @@ def resolve(connection, prefix, context, assistant, config, request):
             raise HTTPException(404, "Conversation scenario not found.")
         if row and row[3] != "null":
             result = row[0]
+            # The document of the first turn, or none, whatever the teacher chose later (#663).
+            document = chosen(row[3])
+            if document != chosen(config):
+                assistant = with_document(assistant, document)
         else:
             history = chat.get("history", {}).get("messages", {})
             continuing = bool(row) or has_prior_answer(history.values()) or has_prior_answer(request.get("messages", []))
@@ -65,7 +70,8 @@ def resolve(connection, prefix, context, assistant, config, request):
                                  org=org, cursor=cursor, prefix=prefix, assigned=assigned)
             # Only the completed draw can create an assignment. Store its label
             # beside the frozen prompt so page edits never rewrite past draws.
-            definition = json.dumps({"version": 1, "items": items, **({"assigned_pages": assigned} if assigned else {})})
+            definition = json.dumps({"version": 1, "items": items, **({"assigned_pages": assigned} if assigned else {}),
+                                     **({"fixed_document": chosen(config)} if chosen(config) else {})})
             if row:
                 cursor.execute(f"UPDATE {table} SET system_prompt=?, definition=? WHERE chat_id=? AND assistant_id=?",
                                (result, definition, context.id, assistant.id))

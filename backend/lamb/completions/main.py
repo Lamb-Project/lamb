@@ -513,6 +513,8 @@ async def run_lamb_assistant(
         document = await fixed_document.for_completion(plugin_config, assistant_details)
         rag_context = await get_rag_context(request, rag_processors, plugin_config["rag_processor"], assistant_details)
         messages = process_completion_request(request, assistant_details, plugin_config, rag_context, pps, document)
+        if document:
+            await fixed_document.check_window(plugin_config, assistant_details, messages)
         stream = request.get("stream", False)
         llm = plugin_config.get("llm") # Get LLM from config
 
