@@ -44,6 +44,8 @@ A file already in the Library, with the same type and import settings, returns i
 | `url_import` | Web pages, through Firecrawl |
 | `youtube_transcript_import` | YouTube transcripts |
 
+A teacher can correct the title of an item and the description of each figure (`PUT /creator/libraries/{library}/items/{item}`). Descriptions go to `corrections.json` in the folder of the item. The converted text stays as it was, `content_service` applies them on every read, and an exported Library carries both. An empty description leaves the figure out of what an assistant reads. The Knowledge Bases with the document prepare it again, and its earlier passages answer until then.
+
 Audio is not an import format. MarkItDown would send recordings to a public web service that nobody configured.
 
 ### PDF

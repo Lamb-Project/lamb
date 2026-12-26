@@ -19,6 +19,11 @@ from lamb.library.settings import CONTENT_DIR
 
 logger = logging.getLogger(__name__)
 
+# What a teacher corrected. The converted text stays as it was, and an exported Library carries both.
+CORRECTIONS = "corrections.json"
+MAX_FIGURE_DESCRIPTION = 500
+FIGURE = re.compile(r"!\[([^\]]*)\]\(((?:(?:\.\./)?|/docs/[^)\s]*/content/)images/([^)\s/]+))\)")
+
 
 # ---------------------------------------------------------------------------
 # Reading content from disk
@@ -61,7 +66,7 @@ def _safe_resolve(path: Path, expected_parent: Path) -> Path | None:
 
 
 def read_full_markdown(
-    organization_id: str, library_id: str, item_id: str
+    organization_id: str, library_id: str, item_id: str, *, corrected: bool = True
 ) -> str | None:
     """Read the full.md file for a content item.
 
@@ -77,11 +82,11 @@ def read_full_markdown(
     path = _safe_resolve(base / "content" / "full.md", base)
     if path is None or not path.is_file():
         return None
-    return path.read_text(encoding="utf-8")
+    return _corrected(path.read_text(encoding="utf-8"), read_corrections(base) if corrected else {})
 
 
 def read_page_markdown(
-    organization_id: str, library_id: str, item_id: str, page_name: str
+    organization_id: str, library_id: str, item_id: str, page_name: str, *, corrected: bool = True
 ) -> str | None:
     """Read a specific page markdown file.
 
@@ -102,7 +107,56 @@ def read_page_markdown(
     path = _safe_resolve(base / "content" / "pages" / page_name, base)
     if path is None or not path.is_file():
         return None
-    return path.read_text(encoding="utf-8")
+    return _corrected(path.read_text(encoding="utf-8"), read_corrections(base) if corrected else {})
+
+
+def figure_text(value: str) -> str:
+    """One line that fits between the brackets of a Markdown picture."""
+    return " ".join(value.replace("[", "(").replace("]", ")").split())
+
+
+def read_corrections(base: Path) -> dict[str, str]:
+    """The descriptions a teacher wrote, by the name of the figure. An empty one leaves the figure out."""
+    path = _safe_resolve(base / CORRECTIONS, base)
+    if path is None or not path.is_file():
+        return {}
+    try:
+        figures = json.loads(path.read_text(encoding="utf-8"))["figures"]
+        # The file may come from an imported ZIP.
+        return {name: figure_text(value)[:MAX_FIGURE_DESCRIPTION] for name, value in figures.items()
+                if isinstance(value, str)}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        logger.warning("Unreadable corrections of the document in %s", base.name)
+        return {}
+
+
+def write_corrections(base: Path, figures: dict[str, str]) -> None:
+    """Replace them in one step, so that a reader never finds half a file."""
+    fresh = base / f".{CORRECTIONS}.new"
+    fresh.write_text(json.dumps({"figures": figures}, ensure_ascii=False, indent=2), encoding="utf-8")
+    fresh.replace(base / CORRECTIONS)
+
+
+def _corrected(text: str, figures: dict[str, str]) -> str:
+    if not figures:
+        return text
+    return FIGURE.sub(lambda found: f"![{figures[found[3]]}]({found[2]})" if found[3] in figures else found[0], text)
+
+
+def list_figures(organization_id: str, library_id: str, item_id: str) -> list[dict]:
+    """The pictures that the text shows, in reading order, each one once."""
+    where = (organization_id, library_id, item_id)
+    stored = set(list_images(*where))
+    corrected = read_corrections(get_item_base_path(*where))
+    pages = [(_number(name)[0], read_page_markdown(*where, name, corrected=False)) for name in list_pages(*where)]
+    found: dict[str, dict] = {}
+    for page, text in pages or [(None, read_full_markdown(*where, corrected=False))]:
+        for description, _, name in FIGURE.findall(text or ""):
+            original = description.strip()
+            if name in stored:
+                found.setdefault(name, {"name": name, "page": page, "description": corrected.get(name, original),
+                                        "original": original, "corrected": name in corrected})
+    return list(found.values())
 
 
 def read_metadata_json(

@@ -2198,6 +2198,19 @@
     "downloading": "Deskargatzen…",
     "downloadError": "Ezin izan da fitxategia deskargatu. Egiaztatu baimenak eta saiatu berriro."
   },
+  "documentCorrections": {
+    "heading": "Dokumentu hau zuzendu",
+    "title": "Izenburua",
+    "figures": "Irudiak",
+    "help": "Laguntzaile batek ez ditu irudiak ikusten. Horien ordez deskribapen hauek irakurtzen ditu. Zuzendu, edo utzi hutsik garrantzirik ez duen irudiarena.",
+    "leftOut": "Laguntzaileek ez dute ezer irakurriko irudi honi buruz.",
+    "original": "Inportazioko deskribapena erabili",
+    "noImage": "Ezin izan da irudia kargatu.",
+    "more": "Irudi gehiago erakutsi",
+    "saved": "Gordeta. Dokumentu hau erabiltzen duten ezagutza-baseak berez eguneratzen dira.",
+    "saveFailed": "Ezin izan dira zuzenketak gorde. Saiatu berriro.",
+    "loadFailed": "Ezin izan dira irudiak kargatu."
+  },
   "assistantTestCases": {
     "adhoc": "Gorde gabeko kasua",
     "normal": "Arrunta",
@@ -2505,7 +2518,9 @@
         "colleague": "{name} da jabea. Berak kopiatu behar du lehenago, eta berria partekatu."
       }
     },
-    "oldMaterial": "Laguntzaile honek aurreko LAMB baten materiala erabiltzen du. Erantzuten jarraitzen du, baina ezin dituzu aldaketak gorde material horrekin. Propietateak atalean ezagutza-base berri batera kopia dezakezu. Hemen ezagutza-base berriak ere aukera ditzakezu, context_aware_rag erabiliz."
+    "oldMaterial": "Laguntzaile honek aurreko LAMB baten materiala erabiltzen du. Erantzuten jarraitzen du, baina ezin dituzu aldaketak gorde material horrekin. Propietateak atalean ezagutza-base berri batera kopia dezakezu. Hemen ezagutza-base berriak ere aukera ditzakezu, context_aware_rag erabiliz.",
+    "updating": "Dokumentua zuzendu da. Aurreko zatiek erantzuten dute berriak prest egon arte.",
+    "updateFailed": "Dokumentua zuzendu da, baina ezin izan dira zatiak eguneratu. Aurrekoek erantzuten jarraitzen dute."
   },
   "fixedDocument": {
     "title": "Beti duen dokumentua",

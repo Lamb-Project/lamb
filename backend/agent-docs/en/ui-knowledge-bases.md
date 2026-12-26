@@ -19,6 +19,17 @@ A Knowledge Base marked **Old KB Server** takes no new documents. Copy it to a n
 2. Under **Upload file**, press the button to choose a file and select the document on your computer. Your browser names that button in its own language. LEGATUS cannot select a file on your computer. For a web page or a video use **Import URL / YouTube**. If the video gives no subtitles, upload its subtitle file (`.srt` or `.vtt`) here.
 3. Check the name and click **Upload**.
 
+<a id="correct-a-document"></a>
+## Correct the document
+
+An assistant does not see the pictures of a document. It reads a description in place of each one, usually its caption.
+
+1. In the Library, click the title of the document.
+2. Under **Correct this document**, change the title or the description of a figure. Leave a description empty if the figure does not matter.
+3. Click **Save**. The Knowledge Bases that already use the document are updated by themselves.
+
+To change the text of a document, correct your file, upload it as a new document and delete the earlier one.
+
 <a id="start-ingestion"></a>
 ## Add it to the Knowledge Base
 

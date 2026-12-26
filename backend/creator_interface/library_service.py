@@ -120,6 +120,13 @@ class LibraryService:
     async def get_item_status(self, library_id: str, item_id: str) -> Dict:
         return await self._call("get_item_status", library_id, item_id)
 
+    async def list_figures(self, library_id: str, item_id: str) -> Dict:
+        return await self._call("list_figures", library_id, item_id)
+
+    async def correct_item(self, library_id: str, item_id: str, title: str | None,
+                           figures: Dict[str, str | None] | None) -> Dict:
+        return await self._call("correct_item", library_id, item_id, title, figures)
+
     async def delete_item(self, library_id: str, item_id: str) -> Dict:
         return await self._call("delete_item", library_id, item_id)
 

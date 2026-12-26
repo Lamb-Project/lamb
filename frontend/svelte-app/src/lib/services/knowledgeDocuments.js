@@ -5,7 +5,8 @@ import { getApiUrl } from '$lib/config';
 import { activeToken } from '$lib/session/team';
 
 /**
- * @typedef {{ item_id: string, library_id: string, title: string, status: string, problem: string | null, passage_count: number }} KnowledgeDocument
+ * @typedef {{ item_id: string, library_id: string, title: string, status: string, problem: string | null, passage_count: number,
+ *   update?: 'running' | 'failed' | null }} KnowledgeDocument
  * @typedef {{ settings: { passage_bytes: number, embedding: { provider: string, model: string } }, documents: KnowledgeDocument[] }} KnowledgeBuild
  * @typedef {{ id: string, name: string, description: string, is_owner: boolean, can_modify: boolean, is_shared: boolean,
  *   shared_by: string | null, rebuild: KnowledgeBuild | null } & KnowledgeBuild} KnowledgeBase

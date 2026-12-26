@@ -10,7 +10,7 @@ import re
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, insert, or_, select, update
+from sqlalchemy import and_, case, delete, insert, or_, select, update
 
 from lamb.knowledge import access, chunking, embeddings, operations
 from lamb.library.database.connection import get_session_direct
@@ -23,6 +23,8 @@ POLL_SECONDS = 1.0
 CONCURRENT = 2
 # After a provider failure. The document fails when no delay is left.
 RETRY_SECONDS = (10, 60, 300, 1800)
+# A corrected document keeps answering while it is prepared again. Without a result by then, it is tried again.
+UPDATE_SECONDS = 900
 
 _task: asyncio.Task | None = None
 _stop: asyncio.Event | None = None
@@ -35,6 +37,8 @@ def recover() -> None:
         db.execute(unfinished.where(KnowledgeSource.attempts > len(RETRY_SECONDS)).values(
             status="failed", problem="other"))
         db.execute(unfinished.values(status="pending"))
+        db.execute(update(KnowledgeSource).where(KnowledgeSource.changed_at.is_not(None)).values(
+            next_attempt=datetime.now(UTC)))
         db.commit()
 
 
@@ -45,7 +49,10 @@ def _claim() -> dict | None:
             select(KnowledgeSource, KnowledgeBuild, ContentItem)
             .join(KnowledgeBuild, KnowledgeSource.build_id == KnowledgeBuild.id)
             .join(ContentItem, KnowledgeSource.item_id == ContentItem.id)
-            .where(KnowledgeSource.status == "pending", KnowledgeSource.next_attempt <= datetime.now(UTC),
+            .where(or_(KnowledgeSource.status == "pending", and_(
+                       KnowledgeSource.status == "ready", KnowledgeSource.changed_at.is_not(None),
+                       KnowledgeSource.attempts < operations.MAX_ATTEMPTS)),
+                   KnowledgeSource.next_attempt <= datetime.now(UTC),
                    or_(ContentItem.status == "ready", ContentItem.status == "failed"))
             .order_by(KnowledgeSource.next_attempt, KnowledgeSource.id).limit(1)).one_or_none()
         if row is None:
@@ -56,12 +63,17 @@ def _claim() -> dict | None:
             operations.settle(db, build.knowledge_base_id)
             db.commit()
             return {}
-        source.status, source.problem = "processing", None
+        if source.status == "ready":
+            source.next_attempt = datetime.now(UTC) + timedelta(seconds=UPDATE_SECONDS)
+        else:
+            source.status = "processing"
+        source.problem = None
         source.attempts += 1
         source.updated_at = claimed = datetime.now(UTC)
         organization = db.get(KnowledgeBase, build.knowledge_base_id).organization_id
         db.commit()
-        return {"source": source.id, "item": item.id, "claimed": claimed, "kb": build.knowledge_base_id,
+        return {"source": source.id, "item": item.id, "claimed": claimed, "status": source.status,
+                "changed": source.changed_at, "kb": build.knowledge_base_id,
                 "settings": json.loads(build.settings), "attempts": source.attempts,
                 "organization": organization, "title": item.title,
                 "library": item.library_id, "where": (item.organization_id, item.library_id, item.id)}
@@ -70,7 +82,7 @@ def _claim() -> dict | None:
 def _still_mine(job: dict):
     """SQLite can give the number of a removed document to a new one, so the number alone is not enough."""
     return and_(KnowledgeSource.id == job["source"], KnowledgeSource.item_id == job["item"],
-                KnowledgeSource.status == "processing", KnowledgeSource.updated_at == job["claimed"])
+                KnowledgeSource.status == job["status"], KnowledgeSource.updated_at == job["claimed"])
 
 
 def _read(job: dict) -> list[chunking.Passage]:
@@ -89,9 +101,13 @@ def _store(job: dict, found: list[chunking.Passage], vectors) -> None:
         # Take the write lock first. The document may have been removed meanwhile.
         kept = db.execute(update(KnowledgeSource).where(_still_mine(job)).values(
             status="ready", problem=None, passage_count=len(found), dimensions=vectors.shape[1],
-            vectors=vectors.tobytes(), updated_at=datetime.now(UTC))).rowcount
+            vectors=vectors.tobytes(), updated_at=datetime.now(UTC),
+            # A correction made meanwhile still waits for its turn.
+            changed_at=case((KnowledgeSource.changed_at == job["changed"], None), else_=KnowledgeSource.changed_at),
+        )).rowcount
         if not kept:
             return
+        db.execute(delete(KnowledgePassage).where(KnowledgePassage.source_id == job["source"]))
         db.execute(insert(KnowledgePassage), [
             {"source_id": job["source"], "position": position, "text": passage.text,
              "headings": json.dumps(passage.headings, ensure_ascii=False) if passage.headings else None,
@@ -103,9 +119,17 @@ def _store(job: dict, found: list[chunking.Passage], vectors) -> None:
 
 def _fail(job: dict, problem: str, *, retry: bool = False) -> None:
     delay = RETRY_SECONDS[job["attempts"] - 1] if retry and job["attempts"] <= len(RETRY_SECONDS) else None
-    values = {"problem": problem, "status": "failed", "updated_at": datetime.now(UTC)}
+    values = {"problem": problem, "updated_at": datetime.now(UTC)}
     if delay is not None:
-        values.update(status="pending", next_attempt=datetime.now(UTC) + timedelta(seconds=delay))
+        values["next_attempt"] = datetime.now(UTC) + timedelta(seconds=delay)
+    if job["status"] == "ready" and problem != "no_text":
+        # The earlier passages keep answering.
+        if delay is None:
+            values["attempts"] = operations.MAX_ATTEMPTS
+    else:
+        values["status"] = "pending" if delay is not None else "failed"
+        if job["status"] == "ready":
+            values.update(changed_at=None, vectors=None, passage_count=0)
     with get_session_direct() as db:
         if not db.execute(update(KnowledgeSource).where(_still_mine(job)).values(**values)).rowcount:
             return

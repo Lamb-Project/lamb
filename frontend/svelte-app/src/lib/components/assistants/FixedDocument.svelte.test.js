@@ -2,7 +2,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { assistantConfigStore } from '$lib/stores/assistantConfigStore';
-import { getFixedDocument, updateAssistant } from '$lib/services/assistantService';
+import { createAssistant, getFixedDocument, updateAssistant } from '$lib/services/assistantService';
 import { getItems, getLibraries, uploadFile } from '$lib/services/libraryService';
 import AssistantForm from './AssistantForm.svelte';
 import FixedDocument from './components/FixedDocument.svelte';
@@ -135,4 +135,25 @@ it('says when LAMB could not check it, and shows it without controls in Properti
 	await waitFor(() => expect(panel().getByText('Title of saved')).toBeInTheDocument());
 	expect(panel().queryAllByRole('button')).toEqual([]);
 	expect(panel().queryByRole('link')).toBeNull();
+});
+
+it('explains an imported assistant whose document is not here, and saves it once another one is chosen', async () => {
+	problems.elsewhere = 'missing';
+	vi.mocked(createAssistant).mockResolvedValue(/** @type {any} */ ({ assistant_id: 7 }));
+	const { container } = render(AssistantForm, { props: { assistant: null } });
+	await waitFor(() => expect(screen.getByTestId('fixed-document')).toBeInTheDocument());
+	const exported = new File([JSON.stringify({
+		name: 'tutor', system_prompt: 'Be brief.', prompt_template: '{user_input}', RAG_collections: '', RAG_Top_k: 3,
+		metadata: JSON.stringify({ connector: 'openai', llm: 'model', prompt_processor: 'simple_augment', rag_processor: 'no_rag', fixed_document: 'elsewhere' })
+	})], 'tutor.json', { type: 'application/json' });
+	await fireEvent.change(/** @type {HTMLElement} */ (container.querySelector('input[type=file][accept*=json]')), { target: { files: [exported] } });
+	await waitFor(() => expect(panel().getByText('fixedDocument.problem.missing')).toBeInTheDocument());
+	await save();
+	expect(createAssistant).not.toHaveBeenCalled();
+	await fireEvent.click(button('change'));
+	await fireEvent.change(await panel().findByLabelText(/fixedDocument.document/), { target: { value: 'c' } });
+	await waitFor(() => expect(panel().getByText('Title of c')).toBeInTheDocument());
+	await save();
+	await waitFor(() => expect(createAssistant).toHaveBeenCalled());
+	expect(JSON.parse(/** @type {any} */ (vi.mocked(createAssistant).mock.lastCall?.[0]).metadata).fixed_document).toBe('c');
 });

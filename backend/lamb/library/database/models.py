@@ -238,6 +238,8 @@ class KnowledgeSource(Base):
     next_attempt = Column(DateTime, nullable=False, default=_utcnow)
     passage_count = Column(Integer, nullable=False, default=0)
     dimensions = Column(Integer, nullable=True)
+    # Set when the document was corrected after these passages, which answer until new ones replace them.
+    changed_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, nullable=False, default=_utcnow)
     updated_at = Column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
     # One float32 row for each passage, in order. Last, so that listing sources does not read it.

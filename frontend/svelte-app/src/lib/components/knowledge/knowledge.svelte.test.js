@@ -50,6 +50,18 @@ it('explains what happens to each document and follows those being prepared', as
     expect(api.request.mock.calls).toHaveLength(calls);
 });
 
+it('says that a corrected document is being updated, and lets the teacher try again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answers['get kb-1'] = kb({ documents: [{ ...row('a', 'ready'), update: 'running' }] });
+    render(KnowledgeBaseView, { kbId: 'kb-1' });
+    expect(await screen.findByText(text.updating)).toBeInTheDocument();
+    answers['get kb-1'] = kb({ documents: [{ ...row('a', 'ready', 'unavailable'), update: 'failed' }] });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await screen.findByText(new RegExp(text.updateFailed))).toHaveTextContent(text.problem.unavailable);
+    await fireEvent.click(screen.getByRole('button', { name: en.knowledgeBases.list.retry }));
+    await waitFor(() => expect(sent('post', '/documents')).toEqual([{ library_id: 'lib', item_ids: ['a'] }]));
+});
+
 it('adds the chosen documents of a Library and offers only what is missing', async () => {
     answers['get kb-1'] = kb({ documents: [row('a', 'ready')] });
     render(KnowledgeBaseView, { kbId: 'kb-1' });

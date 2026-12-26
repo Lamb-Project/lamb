@@ -292,6 +292,29 @@ export async function getItemStatus(libraryId, itemId) {
 }
 
 /**
+ * A picture of a document, with what an assistant reads for it.
+ * @typedef {{ name: string, page: number | null, description: string, original: string, corrected: boolean }} Figure
+ */
+
+/** @param {string} libraryId @param {string} itemId @returns {Promise<Figure[]>} */
+export async function getFigures(libraryId, itemId) {
+    const response = await axios.get(getApiUrl(`/libraries/${libraryId}/items/${itemId}/figures`), { headers: authHeaders() });
+    return response.data.figures;
+}
+
+/**
+ * Correct the title of a document or the descriptions of its figures. `null` brings back the one of the import.
+ * @param {string} libraryId
+ * @param {string} itemId
+ * @param {{ title?: string, figures?: Record<string, string | null> }} changes
+ * @returns {Promise<LibraryItem>}
+ */
+export async function correctItem(libraryId, itemId, changes) {
+    const response = await axios.put(getApiUrl(`/libraries/${libraryId}/items/${itemId}`), changes, { headers: authHeaders() });
+    return response.data;
+}
+
+/**
  * Delete an item from a library.
  * @param {string} libraryId
  * @param {string} itemId

@@ -7,6 +7,9 @@
 <a id="select-your-local-file"></a>
 <!-- fallback: en -->
 
+<a id="correct-a-document"></a>
+<!-- fallback: en -->
+
 <a id="start-ingestion"></a>
 <!-- fallback: en -->
 

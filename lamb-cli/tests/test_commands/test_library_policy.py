@@ -49,3 +49,19 @@ def test_upload_says_when_the_document_was_already_there(tmp_path, mock_token, m
     output = captured.out + captured.err
     assert "new.md → item i1\n" in output and "same.md → item i2 (already in this library)" in output
     assert "Uploaded 1 file to library lib." in output
+
+
+@pytest.mark.parametrize("options,sent", [
+    (["--title", "Mills"], {"title": "Mills"}),
+    (["--figure", "img_001.png", "--description", ""], {"figures": {"img_001.png": ""}}),
+    (["--figure", "img_001.png", "--original"], {"figures": {"img_001.png": None}}),
+    ([], None), (["--figure", "img_001.png"], None), (["--description", "x"], None),
+])
+def test_correct_a_document(options, sent, mock_token, mock_server_url, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(LambClient, "put", lambda _self, path, **body: calls.append((path, body["json"])) or {})
+    monkeypatch.setattr(sys, "argv", ["lamb", "library", "update-item", "lib", "one", *options])
+    with pytest.raises(SystemExit) as exc:
+        _cli()
+    assert bool(exc.value.code) == (sent is None)
+    assert calls == ([] if sent is None else [("/creator/libraries/lib/items/one", sent)])
