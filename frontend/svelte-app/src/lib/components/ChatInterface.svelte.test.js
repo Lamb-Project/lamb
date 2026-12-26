@@ -29,7 +29,7 @@ beforeEach(async () => {
         if (url.startsWith('/chats?')) return Response.json({chats:[
             {id:'saved', title:'Saved chat', updated_at:1700000000, message_count:2}
         ]});
-        if (url === '/chats/saved') return Response.json({id:'saved', title:'Saved chat', messages:[
+        if (url === '/chats/saved?figures=true') return Response.json({id:'saved', title:'Saved chat', messages:[
             {id:'a', role:'user', content:'One question'},
             {id:'b', role:'assistant', content:'Partial response', interrupted:true}
         ]});
@@ -82,4 +82,50 @@ it.each([
     expect(!!screen.queryByText(en.analytics.incompleteReply)).toBe(interrupted);
     expect(screen.queryByText(/private diagnostic/)).toBeNull();
     expect(!!screen.queryByRole('alert')).toBe(interrupted);
+});
+
+it('shows the figures of a reopened answer and forgets them in a new chat', async () => {
+    const code = '3fa9c21b77d0';
+    const usual = vi.mocked(apiFetch).getMockImplementation();
+    URL.createObjectURL = vi.fn(() => 'blob:http://localhost/one');
+    URL.revokeObjectURL = vi.fn();
+    vi.mocked(apiFetch).mockImplementation(async (url, options) => {
+        if (url === '/chats/saved?figures=true') return Response.json({id:'saved', title:'Saved chat', messages:[
+            {id:'b', role:'assistant', content:`See ![A wheel](figure:${code}) and ![A mill](figure:000000000000)`,
+                figures:[{code, source:'Mills, p. 2'}, {code:'000000000000', source:'Gone'}]}
+        ]});
+        if (url === `/chats/saved/figures/${code}`) return new Response('picture');
+        if (url.includes('/figures/')) return new Response('', {status:404});
+        return usual?.(url, options) ?? Response.error();
+    });
+    render(ChatInterface, {props:{assistantId:'7'}});
+    await fireEvent.click(await screen.findByText('Saved chat'));
+    const picture = await screen.findByAltText('A wheel');
+    expect(picture).toHaveAttribute('src', 'blob:http://localhost/one');
+    // The words of a figure that no longer opens stay.
+    expect(picture.closest('p')).toHaveTextContent('See (Mills, p. 2) and [A mill]');
+    await ask();
+    expect(requests[0]).toMatchObject({show_figures:true, chat_id:'saved'});
+    await fireEvent.click(screen.getByRole('button', {name:/^\W*new$/i}));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/one');
+});
+
+it('reads the figures of a new answer when it is complete', async () => {
+    const code = '3fa9c21b77d0';
+    const usual = vi.mocked(apiFetch).getMockImplementation();
+    URL.createObjectURL = vi.fn(() => 'blob:http://localhost/two');
+    URL.revokeObjectURL = vi.fn();
+    const content = `Look: ![A wheel](figure:${code})`;
+    vi.mocked(apiFetch).mockImplementation(async (url, options) => {
+        if (url.endsWith('/completions')) return new Response(
+            'data: ' + JSON.stringify({choices:[{delta:{content}}]}) + '\n\n' + done,
+            {headers:{'Content-Type':'text/event-stream','X-Chat-Id':'new'}});
+        if (url === '/chats/new?figures=true') return Response.json({id:'new', title:'New', messages:[
+            {id:'b', role:'assistant', content, figures:[{code, source:'Mills'}]}]});
+        if (url === `/chats/new/figures/${code}`) return new Response('picture');
+        return usual?.(url, options) ?? Response.error();
+    });
+    render(ChatInterface, {props:{assistantId:'7'}});
+    await ask();
+    expect(await screen.findByAltText('A wheel')).toHaveAttribute('src', 'blob:http://localhost/two');
 });

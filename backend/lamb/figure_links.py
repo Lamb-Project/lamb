@@ -1,7 +1,7 @@
 """The link that an assistant copies into its answer to show a figure of a passage (#652).
 
 ``![A sand filter](figure:3fa9c21b77d0)`` names the figure and gives no access to it. The student chat
-opens it through the conversation. Every other reader gets the description.
+and Creator's test chat open it through the saved conversation. Every other reader gets the description.
 """
 import hashlib
 import re

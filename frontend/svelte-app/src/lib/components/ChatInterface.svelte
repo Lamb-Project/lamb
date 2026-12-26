@@ -9,7 +9,8 @@
     import { readReply } from '$lib/utils/creatorReply';
     import { onMount, onDestroy } from 'svelte';
     import { marked } from 'marked';
-    import { renderMarkdownWithMath } from '$lib/utils/renderMarkdown.js';
+    import { renderMarkdownWithMath, withFigures } from '$lib/utils/renderMarkdown.js';
+    import { ChatFigures } from '$lib/utils/chatFigures.svelte.js';
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
     import { apiFetch } from '$lib/services/apiClient';
     import { logger } from '$lib/utils/logger.js';
@@ -24,7 +25,9 @@
         isMounted = false;
         streamAbort?.abort();
         streamAbort = null;
+        figures.clear();
     });
+    const figures = new ChatFigures();
 
     /**
      * Treat a "Session expired" error from apiFetch as a no-op for UI
@@ -55,6 +58,7 @@
      * @property {('user'|'assistant')} role - Role of the message sender
      * @property {string} content - Content of the message
      * @property {boolean} [interrupted] - Partial answer after an interruption
+     * @property {{code: string, source: string}[]|null} [figures] - Figures that the answer shows
      */
 
     /**
@@ -201,7 +205,7 @@
         isLoading = true;
 
         try {
-            const response = await apiFetch(`/chats/${chatId}`);
+            const response = await apiFetch(`/chats/${chatId}?figures=true`);
 
             if (!isMounted) return;
             if (!response.ok) {
@@ -228,6 +232,8 @@
             messages = history;
             currentChatId = data.id;
             currentChatTitle = data.title;
+            figures.clear();
+            void figures.show(chatId, received);
 
             logWithTime(`Loaded chat with ${messages.length} messages`);
 
@@ -251,6 +257,7 @@
         loadFailed = false;
         logWithTime('Starting new chat');
         messages = [];
+        figures.clear();
         currentChatId = null;
         currentChatTitle = 'New Chat';
         isEditingTitle = false;
@@ -422,7 +429,8 @@
             messages: messages.map(({ role, content }) => ({ role, content })),
             stream: true,
             chat_id: currentChatId,  // Include chat_id for persistence
-            persist_chat: !workspace
+            persist_chat: !workspace,
+            show_figures: !workspace
         };
 
         logWithTime(`Using model: ${payload.model}, chat_id: ${currentChatId || 'new'}`);
@@ -513,6 +521,8 @@
                 );
             }
 
+            if (currentChatId && currentAssistantContent.includes('](figure:')) void figures.read(currentChatId);
+
             // Update chat title if this was the first message
             if (messages.length === 2 && currentChatTitle === 'New Chat') {
                 // Auto-generate title from first message
@@ -548,6 +558,12 @@
             }
             logWithTime('Chat submission finished.');
         }
+    }
+
+    /** An answer with the figures that are already here. @param {Message} message */
+    function readable(message) {
+        if (message.role !== 'assistant') return message.content;
+        return figures.known.length ? withFigures(message.content, figures.known, figures.address) : withFigures(message.content);
     }
 
     /** Download generated image */
@@ -777,9 +793,9 @@
                                     </div>
                                 {:else}
                                     {#if renderMarkdown}
-                                        <div class="prose prose-sm {message.role === 'user' ? 'prose-invert' : ''}">{@html renderMarkdownWithMath(message.content)}</div>
+                                        <div class="prose prose-sm {message.role === 'user' ? 'prose-invert' : ''}">{@html renderMarkdownWithMath(readable(message), { blobs: true })}</div>
                                     {:else}
-                                        <p class="whitespace-pre-wrap">{message.content}</p>
+                                        <p class="whitespace-pre-wrap">{message.role === 'assistant' ? withFigures(message.content) : message.content}</p>
                                     {/if}
                                 {/if}
                             {/if}

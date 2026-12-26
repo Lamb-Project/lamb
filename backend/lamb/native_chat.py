@@ -254,7 +254,7 @@ def transcript_items(chat):
     return list(nodes.items())
 
 
-def add_creator_message(chat, key, role, content, timestamp, *, interrupted=False, reply_to=None):
+def add_creator_message(chat, key, role, content, timestamp, *, interrupted=False, reply_to=None, figures=None):
     """Keep the answer by its own question when another tab has already posted a new one."""
     history = chat.setdefault("history", {})
     messages = history.setdefault("messages", {})
@@ -283,6 +283,8 @@ def add_creator_message(chat, key, role, content, timestamp, *, interrupted=Fals
                      "role": role, "content": content, "timestamp": timestamp}
     if interrupted:
         messages[key]["interrupted"] = True
+    if figures:
+        messages[key]["figures"] = figures
     if not following and "currentId" in history:
         history["currentId"] = key
 
@@ -299,7 +301,21 @@ def attachment_types(query, prefix, chat_id):
     return result
 
 
-def transcript(chat, *, iso=False, links=False, attachments=None):
+def shown_figures(message):
+    """The text with its links and the figures behind them, for a reader that opens them through ``figure``."""
+    if not message.get("figures") or not isinstance(message.get("content"), str):
+        return {}
+    return {"content": message["content"], "figures": [
+        {"code": code, "source": figure["source"]} for code, figure in message["figures"].items()]}
+
+
+def figure(chat, code):
+    """Where the figure is that an answer of this conversation shows, or ``None``."""
+    return next((message["figures"][code] for _, message in transcript_items(chat)
+                 if code in (message.get("figures") or {})), None)
+
+
+def transcript(chat, *, iso=False, links=False, attachments=None, figures=False):
     """One view of the selected dialogue for the dashboard, analytics and Creator."""
     result = []
     for key, node in transcript_items(chat):
@@ -309,7 +325,7 @@ def transcript(chat, *, iso=False, links=False, attachments=None):
         if iso and stamp is not None:
             stamp = datetime.fromtimestamp(stamp).isoformat()
         message = {"id": key, "role": node["role"], "timestamp": stamp,
-                   "content": message_text(node.get("content"))}
+                   "content": message_text(node.get("content")), **(shown_figures(node) if figures else {})}
         if node.get("interrupted"):
             message["interrupted"] = True
         if attachments and attachments.get(key):

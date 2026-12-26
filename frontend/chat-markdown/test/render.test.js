@@ -20,7 +20,7 @@ if (module.registerHooks) {
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://lamb.test/' });
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
-const { renderMarkdownWithMath } = await import('../index.js');
+const { renderMarkdownWithMath, withFigures } = await import('../index.js');
 
 /** Rendered HTML as a DOM fragment, plus the text a reader sees (formulas left out). */
 function show(markdown, options) {
@@ -446,4 +446,29 @@ test('a video file plays only from a listed site', () => {
 	assert.equal(show('https://evil.example/clip.webm', { video: true, sites }).root.querySelector('video'), null);
 	assert.equal(show('<video src="https://evil.example/clip.mp4"></video>', { video: true, sites }).root.querySelector('video'), null);
 	assert.ok(show('https://evil.example/clip.webm', { video: true }).root.querySelector('video'));   // no list: as before
+});
+
+const figure = '3fa9c21b77d0';
+const known = [{ code: figure, source: 'Guide *2*, p. 3' }];
+
+test('an answer opens the figures of its conversation and leaves the words of any other', () => {
+	const answer = `See ![A sand filter](figure:${figure}) and ![Invented](figure:000000000000).`;
+	assert.equal(withFigures(answer, known, (code) => '/figures/' + code),
+		`See ![A sand filter](/figures/${figure}) (Guide \\*2\\*, p. 3) and [Invented].`);
+	assert.equal(withFigures('![x](https://example.org/a.png)', known, (code) => code), '![x](https://example.org/a.png)');
+});
+
+test('a figure shows only words while the answer arrives', () => {
+	const finished = `See ![A sand filter](figure:${figure})`;
+	for (let end = 6; end < finished.length; end++) assert.equal(withFigures(finished.slice(0, end)), 'See ');
+	assert.equal(withFigures(finished), 'See [A sand filter]');
+	assert.equal(withFigures('Wow! [link](https://example.org)'), 'Wow! [link](https://example.org)');
+});
+
+test('a picture held in memory shows only where the page asks for it', () => {
+	const markdown = '![A sand filter](blob:https://lamb.test/1-2) [no](javascript:alert(1))';
+	const { root } = show(markdown, { blobs: true });
+	assert.equal(root.querySelector('img').getAttribute('src'), 'blob:https://lamb.test/1-2');
+	assert.equal(root.querySelector('a').getAttribute('href'), null);
+	assert.equal(show(markdown).root.querySelector('img').getAttribute('src'), null);
 });

@@ -124,3 +124,47 @@ def test_other_readers_are_not_offered_links(lesson):
     asyncio.run(turn())
     prompt = lesson["state"]["asked"][-1][-1]["content"]
     assert "[Figure: A wheel]" in prompt and "figure:" not in prompt
+
+
+def test_a_teacher_sees_the_figure_in_their_own_test_chat(lesson):
+    client, code, people = lesson["client"], lesson["code"], lesson["people"]
+    member = people["member"][1]
+    ask_url = f"/creator/assistant/{lesson['assistant']}/chat/completions"
+
+    def test_chat(**more):
+        body = {"messages": [{"role": "user", "content": "Which waterwheel?"}], "stream": True, **more}
+        answer = client.post(ask_url, headers=member, json=body)
+        assert answer.status_code == 200, answer.text
+        return answer.headers.get("x-chat-id"), lesson["state"]["asked"][-1][-1]["content"]
+
+    cid, prompt = test_chat(show_figures=True)
+    assert f"![A wheel](figure:{code})" in prompt
+    chat = f"/creator/chats/{cid}"
+    said = client.get(chat, headers=member, params={"figures": True}).json()["messages"][-1]
+    assert said["content"] == lesson["answer"] and said["figures"] == [{"code": code, "source": "Mills"}]
+    # The command line and LEGATUS read the description.
+    plain = client.get(chat, headers=member).json()["messages"][-1]
+    assert "[Figure: A wheel]" in plain["content"] and "figure:" not in plain["content"] and not plain["figures"]
+
+    seen = client.get(f"{chat}/figures/{code}", headers=member)
+    assert (seen.status_code, seen.content, seen.headers["content-type"]) == (200, PICTURE, "image/png")
+    assert (seen.headers["x-content-type-options"], seen.headers["cache-control"]) == ("nosniff", "no-store")
+    assert client.get(f"{chat}/figures/{'0' * 12}", headers=member).status_code == 404
+    for name, (_, headers) in people.items():
+        if name != "member":
+            assert client.get(f"{chat}/figures/{code}", headers=headers).status_code == 404, name
+    assert client.get(f"{chat}/figures/{code}").status_code in (401, 403)
+
+    # Nobody else is offered links: a caller that did not ask, or whose conversation is not kept.
+    for more in ({}, {"show_figures": True, "persist_chat": False}):
+        _, prompt = test_chat(**more)
+        assert "[Figure: A wheel]" in prompt and "figure:" not in prompt
+
+
+def test_a_student_reads_the_name_without_the_account_number():
+    from lamb.modules.chat.student import named
+    names = lambda *full: [item["name"] for item in named([{"id": n, "name": name} for n, name in enumerate(full)])]
+    assert names("12_mill_tutor", "guide") == ["mill_tutor", "guide"]
+    # Two teachers can use the same name in one activity.
+    assert names("12_tutor", "15_tutor", "15_lab") == ["12_tutor", "15_tutor", "lab"]
+    assert names("12_") == ["12_"]
