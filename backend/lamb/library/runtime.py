@@ -16,6 +16,11 @@ _task: asyncio.Task | None = None
 _stop: asyncio.Event | None = None
 
 
+def ready() -> bool:
+    """Whether the Library opened its storage when LAMB started."""
+    return _task is not None
+
+
 def _prepare() -> None:
     settings.ensure_directories()
     init_db()

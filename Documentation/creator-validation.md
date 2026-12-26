@@ -129,7 +129,7 @@ Resolve defaults for the owner, check assistant access and sanitize new names. M
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE assistant/delete_assistant/{assistant_id}` | `path assistant_id integer` | [`delete_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1399)<br>`require_assistant_access` |
+| `DELETE assistant/delete_assistant/{assistant_id}` | `path assistant_id integer`<br>In a Team or workshop, only the draft author or a Team owner can delete, and only while the assistant is unpublished. | [`delete_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1399)<br>`require_assistant_access` |
 | `GET assistant/capabilities` | No declared inputs | [`get_assistant_capabilities`](../backend/creator_interface/assistant_router.py#L362) |
 | `GET assistant/defaults` | No declared inputs | [`get_assistant_defaults_for_current_user`](../backend/creator_interface/assistant_router.py#L1721) |
 | `GET assistant/export/{assistant_id}` | `path assistant_id integer` | [`export_assistant_proxy`](../backend/creator_interface/assistant_router.py#L1490)<br>`require_assistant_access`, `sanitize_filename` |
@@ -526,11 +526,11 @@ Only the owner of the assistant moves it, and only the owner of a Knowledge Base
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `GET assistant/{assistant_id}/move` | `path assistant_id integer` | [`assistant_move`](../backend/creator_interface/legacy_move_router.py#L317) |
+| `GET assistant/{assistant_id}/move` | `path assistant_id integer` | [`assistant_move`](../backend/creator_interface/legacy_move_router.py#L319) |
 | `GET knowledgebases/kb/{kb_id}/move` | `path kb_id string` | [`base_move`](../backend/creator_interface/legacy_move_router.py#L210) |
-| `POST assistant/{assistant_id}/move/back` | `path assistant_id integer`<br>No body | [`back`](../backend/creator_interface/legacy_move_router.py#L364) |
-| `POST assistant/{assistant_id}/move/prepare` | `path assistant_id integer`<br>No body | [`prepare`](../backend/creator_interface/legacy_move_router.py#L323) |
-| `POST assistant/{assistant_id}/move/switch` | `path assistant_id integer`<br>JSON `Switch` | [`switch`](../backend/creator_interface/legacy_move_router.py#L342) |
+| `POST assistant/{assistant_id}/move/back` | `path assistant_id integer`<br>No body | [`back`](../backend/creator_interface/legacy_move_router.py#L366) |
+| `POST assistant/{assistant_id}/move/prepare` | `path assistant_id integer`<br>No body | [`prepare`](../backend/creator_interface/legacy_move_router.py#L325) |
+| `POST assistant/{assistant_id}/move/switch` | `path assistant_id integer`<br>JSON `Switch` | [`switch`](../backend/creator_interface/legacy_move_router.py#L344) |
 | `POST knowledgebases/kb/{kb_id}/move` | `path kb_id string`<br>No body | [`move_base`](../backend/creator_interface/legacy_move_router.py#L216) |
 
 ## Notepads
@@ -708,7 +708,7 @@ Validate rubric content, scope and visibility. Preserve omitted metadata on part
 | `POST rubrics` | Form `title string`, `description? string = ""`, `subject? string = ""`, `gradeLevel? string = ""`, `scoringType? string = "points"`, `maxScore? number = 10.0`, `criteria string` | [`create_rubric`](../backend/creator_interface/evaluaitor_router.py#L53) |
 | `PUT rubrics/{rubric_id}/showcase` | `path rubric_id string`<br>Form `is_showcase boolean` | [`update_rubric_showcase`](../backend/creator_interface/evaluaitor_router.py#L309) |
 | `PUT rubrics/{rubric_id}/visibility` | `path rubric_id string`<br>Form `is_public boolean` | [`update_rubric_visibility`](../backend/creator_interface/evaluaitor_router.py#L278) |
-| `PUT rubrics/{rubric_id}` | `path rubric_id string`<br>Form `title string`, `description? string = ""`, `subject? string = ""`, `gradeLevel? string = ""`, `scoringType? string = "points"`, `maxScore? number = 10.0`, `criteria string`<br>The server distinguishes omitted subject and gradeLevel fields from explicit edits. | [`update_rubric`](../backend/creator_interface/evaluaitor_router.py#L205) |
+| `PUT rubrics/{rubric_id}` | `path rubric_id string`<br>Form `title string`, `description? string = ""`, `subject? string = ""`, `gradeLevel? string = ""`, `scoringType? string = "points"`, `maxScore? number = 10.0`, `criteria string`<br>The server distinguishes omitted subject and gradeLevel fields from explicit edits. An optional revision form field refuses a save over a newer version. | [`update_rubric`](../backend/creator_interface/evaluaitor_router.py#L205) |
 
 ## Saved chats
 
@@ -778,11 +778,11 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `GET admin/cost-overview` | No declared inputs | [`get_cost_overview`](../backend/creator_interface/organizations/stats.py#L399)<br>`verify_admin_access` |
+| `GET admin/cost-overview` | No declared inputs | [`get_cost_overview`](../backend/creator_interface/organizations/stats.py#L401)<br>`verify_admin_access` |
 | `GET admin/org-admin/dashboard` | `org? string or null` | [`get_organization_dashboard`](../backend/creator_interface/organizations/stats.py#L19)<br>`check_organization_api_status`, `verify_organization_admin_access` |
-| `GET admin/system-stats` | No declared inputs | [`get_system_stats`](../backend/creator_interface/organizations/stats.py#L165)<br>`verify_admin_access` |
-| `GET admin/users/{user_id}/profile` | `path user_id integer` | [`get_user_profile`](../backend/creator_interface/organizations/stats.py#L326) |
-| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organizations/stats.py#L502)<br>`verify_admin_access` |
+| `GET admin/system-stats` | No declared inputs | [`get_system_stats`](../backend/creator_interface/organizations/stats.py#L166)<br>`verify_admin_access` |
+| `GET admin/users/{user_id}/profile` | `path user_id integer` | [`get_user_profile`](../backend/creator_interface/organizations/stats.py#L328) |
+| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organizations/stats.py#L504)<br>`verify_admin_access` |
 
 ## Body models
 

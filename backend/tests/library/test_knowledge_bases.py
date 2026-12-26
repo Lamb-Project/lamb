@@ -12,10 +12,13 @@ import numpy as np
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException
+from sqlalchemy import update
 
 from lamb.knowledge import access, embeddings, operations, worker
 from lamb.knowledge.search import search
 from lamb.library import operations as library_operations
+from lamb.library.database.connection import get_session_direct
+from lamb.library.database.models import ContentItem
 
 DIMENSIONS = 512
 
@@ -38,6 +41,8 @@ class Provider(BaseHTTPRequestHandler):
         if state["delay"]:
             time.sleep(state["delay"])
         status = state["status"].pop(0) if state["status"] else 200
+        if state["refuse"] and any(state["refuse"] in text for text in body["input"]):
+            status = 400
         rows = [vector(text, state["dimensions"]) for text in body["input"]]
         answer = {"embeddings": rows} if self.path == "/api/embed" else {
             "data": [{"index": index, "embedding": row} for index, row in reversed(list(enumerate(rows)))]}
@@ -54,7 +59,7 @@ class Provider(BaseHTTPRequestHandler):
 @pytest.fixture
 def provider(monkeypatch):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
-    server.state = {"requests": [], "status": [], "dimensions": DIMENSIONS, "delay": 0}
+    server.state = {"requests": [], "status": [], "dimensions": DIMENSIONS, "delay": 0, "refuse": None}
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = f"http://127.0.0.1:{server.server_port}"
     server.state["organization"] = {"config": {"setups": {"default": {"providers": {
@@ -190,6 +195,55 @@ async def test_a_rebuild_replaces_the_passages_only_when_complete(queue, library
     assert operations.get(kb)["settings"] == ollama
     assert "Africa" in (await search([kb], "swallow Africa", 1)).hits[0].text
     assert provider["requests"][-1]["path"] == "/api/embed" and provider["requests"][-1]["truncate"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_late_result_does_not_touch_another_document(client, library, provider, _library_store):
+    """SQLite gives the number of a removed document to the next one."""
+    kb = new_base(provider)
+    items = [await document(client, library, "rivers.md", RIVERS), await document(client, library, "birds.md", BIRDS)]
+    with get_session_direct() as db:
+        db.execute(update(ContentItem).where(ContentItem.id.in_(items)).values(status="ready"))
+        db.commit()
+    first, second = items
+    for item in (second, first):  # The same document again is another job too.
+        operations.add(kb, [first])
+        late = worker._claim()
+        operations.remove(kb, first)
+        operations.add(kb, [item])
+        current = worker._claim()
+        assert late["source"] == current["source"]
+        found = worker.chunking.split([(None, RIVERS)], 400)
+        vectors = np.array([vector(passage.text) for passage in found], dtype=np.float32)
+        worker._store(late, found, vectors)
+        worker._fail(late, "key_refused")
+        (row,) = operations.get(kb)["documents"]
+        assert (row["item_id"], row["status"], row["problem"], row["passage_count"]) == (item, "processing", None, 0)
+        worker._store(current, found, vectors)
+        assert operations.get(kb)["documents"][0]["status"] == "ready"
+        operations.remove(kb, item)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("whole", (False, True))
+async def test_deleting_from_the_library_can_complete_a_rebuild(queue, library, provider, whole):
+    other = library_operations.create_library(str(uuid.uuid4()), "org-test", f"Other {uuid.uuid4()}")
+    kb = new_base(provider)
+    kept = await document(queue, library, "rivers.md", RIVERS)
+    gone = await document(queue, other, "birds.md", BIRDS)
+    operations.add(kb, [kept, gone])
+    await settled(kb)
+    provider["dimensions"] = 64
+    provider["refuse"] = "swallow"
+    wanted = operations.settings_for({"provider": "ollama", "model": "nomic-embed-text"}, 300)
+    operations.rebuild(kb, wanted)
+    assert sorted(row["status"] for row in (await settled(kb, "rebuild")).values()) == ["failed", "ready"]
+    library_operations.delete_library(other["id"]) if whole else library_operations.delete_item(other["id"], gone)
+    found = operations.get(kb)
+    assert found["rebuild"] is None and found["settings"] == wanted
+    assert [row["item_id"] for row in found["documents"]] == [kept]
+    provider["refuse"] = None
+    assert [hit.item_id for hit in (await search([kb], "swallow Africa", 5)).hits] == [kept]
 
 
 @pytest.mark.asyncio

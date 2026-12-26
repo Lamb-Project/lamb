@@ -2,6 +2,7 @@
 import asyncio
 import io
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -181,11 +182,58 @@ def test_uploading_a_failed_document_again_retries_the_same_item(people, monkeyp
     monkeypatch.setattr(worker, "_run_plugin", run)
     second = send(people, library)
     assert second["item_id"] == first["item_id"] and second["job_id"] != first["job_id"]
-    assert not second["already_present"] and second["title"] == "First title"
+    assert not second["already_present"] and second["retried"] and second["title"] == "First title"
     convert_waiting()
     detail = people("member", "GET", base).json()
     assert detail["status"] == "ready" and not detail["error_message"]
     assert people("member", "GET", detail["metadata"]["permalinks"]["full_markdown"]).text == TEXT
+
+
+def test_files_left_by_a_crash_do_not_block_the_document(people):
+    from lamb.library.database.connection import get_session_direct
+    from lamb.library.database.models import ContentItem, ImportJob
+    library = people("member", "POST", "/creator/libraries", json={"name": "Power cut"}).json()["id"]
+    sent = send(people, library)
+    # LAMB stopped after it moved the files into place and before it recorded them.
+    with get_session_direct() as db:
+        folder = Path(db.get(ContentItem, sent["item_id"]).base_path)
+        db.get(ImportJob, sent["job_id"]).status = "processing"
+        db.commit()
+    (folder / "content").mkdir(parents=True)
+    (folder / "content/unrecorded.md").write_text("half")
+    worker.recover_stale_jobs()
+    convert_waiting()
+    detail = people("member", "GET", f"/creator/libraries/{library}/items/{sent['item_id']}").json()
+    assert detail["status"] == "ready", detail["error_message"]
+    assert not (folder / "content/unrecorded.md").exists() and (folder / "content/full.md").read_text() == TEXT
+
+
+def test_the_first_upload_is_not_recorded_as_a_retry(people, place, monkeypatch):  # noqa: F811
+    """A colleague's identical file can reach the catalogue while the first upload is still answering."""
+    from creator_interface import library_router
+    library = people("member", "POST", "/creator/libraries", json={"name": "At once"}).json()["id"]
+    imported_file, recorded = library_router._client.import_file, []
+
+    async def overtaken(**options):
+        result = await imported_file(**options)
+        place["db"].register_library_item(result["item_id"], library, place["orgs"]["home"], "Lliçó 3", "file",
+                                          "simple_import", options["creator_user"]["id"])
+        return result
+
+    monkeypatch.setattr(library_router._client, "import_file", overtaken)
+    monkeypatch.setattr(library_router, "_audit", lambda auth, action, *_: recorded.append(action))
+    assert not send(people, library)["retried"]
+    assert recorded == []
+    convert_waiting()
+
+
+def test_no_address_leaves_the_folder_of_the_document(people):
+    library, item, base = imported(people, "Fences")
+    organization = people("member", "GET", base).json()["metadata"]["permalinks"]["full_markdown"].split("/")[2]
+    for path in ("original/%2e%2e/metadata.json", "content/pages/%2e%2e/%2e%2e/metadata.json",
+                 "content/images/..%2f..%2fmetadata.json", "original/..%2F..%2F..%2F..%2Flibrary-manager.db"):
+        response = people("member", "GET", f"/docs/{organization}/{library}/{item}/{path}")
+        assert response.status_code in (400, 404), (path, response.status_code)
 
 
 def test_an_item_from_before_the_digest_is_recognised(people):

@@ -136,10 +136,12 @@ def _deletable_drafts(c, p, auth, ids):
         return set(ids)
     # Older drafts with no recorded creation remain manageable by the Team owners.
     placeholders = ",".join("?" for _ in ids)
-    rows = c.execute(f"""SELECT resource FROM {p}team_events
-        WHERE team_id=? AND member_id=? AND event='create_assistant_directly'
-        AND status BETWEEN 200 AND 299 AND resource IN ({placeholders})""",
-        (auth.team["team_id"], auth.team["member_id"], *ids))
+    # A workshop student has a separate log, already tied to one activity.
+    student = auth.team["kind"] == "student"
+    log = f"{p}workshop_events WHERE student_id=?" if student else f"{p}team_events WHERE team_id=? AND member_id=?"
+    author = (auth.team["student_id"],) if student else (auth.team["team_id"], auth.team["member_id"])
+    rows = c.execute(f"""SELECT resource FROM {log} AND event='create_assistant_directly'
+        AND status BETWEEN 200 AND 299 AND resource IN ({placeholders})""", (*author, *ids))
     return {row[0] for row in rows}
 
 

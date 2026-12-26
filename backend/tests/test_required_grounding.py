@@ -96,7 +96,8 @@ async def test_saved_chat_releases_failed_turn_without_an_answer(lab):
         c.row_factory = sqlite3.Row
         row = conversations.load(c, db.table_prefix, key, cid)
         assert row["pending_key"] is None and row["pending_since"] is None
-        assert [m["role"] for m in conversations.messages(row)] == ["user"]
+        # Refused before the model was called: the question is still the writer's draft.
+        assert conversations.messages(row) == []
 
 
 @pytest.mark.asyncio

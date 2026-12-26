@@ -155,11 +155,19 @@ async def test_delete_item_removes_content(client: AsyncClient, library: dict):
 async def test_items_filter_by_status(client: AsyncClient, library: dict):
     """Listing items with status filter should work."""
     lib_id = library["id"]
-    await _upload_md(client, lib_id, "# Ready Item")
+    item = await _upload_md(client, lib_id, "# Ready Item")
 
-    resp = await client.get(
-        f"/libraries/{lib_id}/items",
-        params={"status": "ready"},
-    )
-    assert resp.status_code == 200
-    assert all(i["status"] == "ready" for i in resp.json()["items"])
+    for status, expected in (("ready", [item]), ("failed", [])):
+        resp = await client.get(f"/libraries/{lib_id}/items", params={"status": status})
+        assert resp.status_code == 200
+        assert [i["id"] for i in resp.json()["items"]] == expected
+
+
+def test_images_follow_their_number_whatever_the_extension(tmp_path, monkeypatch):
+    from lamb.library.services import content_service
+    images = tmp_path / "content/images"
+    images.mkdir(parents=True)
+    for name in ("img_1000.png", "img_002.png", "img_001.jpeg", "img_010.jpg"):
+        (images / name).touch()
+    monkeypatch.setattr(content_service, "get_item_base_path", lambda *_: tmp_path)
+    assert content_service.list_images("o", "l", "i") == ["img_001.jpeg", "img_002.png", "img_010.jpg", "img_1000.png"]

@@ -68,6 +68,24 @@ it('shows nothing for an assistant without old material, and says who has to act
     render(MoveFromOld, { kind: 'assistant', id: 4 });
     expect(await screen.findByText(/It belongs to Ada/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
+    cleanup();
+    const source = { owner_name: 'Ada', new_kb_id: 'new', ready: 1, failed: 2 };
+    answers = { 'get /assistant/5/move': [move(source, { can_switch: true, missing: true })] };
+    render(MoveFromOld, { kind: 'assistant', id: 5 });
+    expect(await screen.findByText(/could not be moved: 2. Ada can try/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: text.switch })).toBeInTheDocument();
+});
+
+it('keeps asking while a document is being prepared', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const working = move({ files: [file('processing')], new_kb_id: 'new', waiting: 1 });
+    answers = { 'get /assistant/3/move': [working, working, move({ files: [file('ready')], new_kb_id: 'new', ready: 1 }, { can_switch: true })] };
+    render(MoveFromOld, { kind: 'assistant', id: 3 });
+    expect(await screen.findByText(new RegExp(en.knowledge.status.processing))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: text.switch })).toBeNull();
+    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await screen.findByRole('button', { name: text.switch })).toBeInTheDocument();
 });
 
 it('copies a knowledge base without touching any assistant', async () => {

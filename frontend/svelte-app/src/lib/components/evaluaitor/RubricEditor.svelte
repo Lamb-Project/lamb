@@ -241,7 +241,7 @@
       window.location.assign(base + '/evaluaitor/' + encodeURIComponent(id));
     } catch {
       if (request === active) error = $locale ? $_('rubrics.editor.copyUnconfirmed')
-        : 'Not saved yet. Try again.';
+        : 'LAMB could not confirm the save. Try again. It will not create a second copy.';
     } finally {
       if (request === active) {
         clearTimeout(expiry);

@@ -210,10 +210,10 @@ def from_bearer(db, token: Optional[str]) -> Optional[Key]:
             return None
         if row["expires_at"] and _now() > int(row["expires_at"]):
             return None
-        owner = c.execute(f"SELECT id, user_email, organization_id, enabled, role FROM {p}Creator_users WHERE id=?",
+        owner = c.execute(f"SELECT id, user_email, organization_id, enabled, role, user_type FROM {p}Creator_users WHERE id=?",
                           (row["owner_user_id"],)).fetchone()
-        if not owner or not owner["enabled"]:
-            return None          # a disabled account's keys stop at once, like its sessions (#256)
+        if not owner or not owner["enabled"] or owner["user_type"] == "end_user":
+            return None          # a disabled or retired account's keys stop at once, like its sessions (#256)
         organization = c.execute(f"SELECT id, config FROM {p}organizations WHERE id=?", (row["organization_id"],)).fetchone()
         if not organization:
             return None

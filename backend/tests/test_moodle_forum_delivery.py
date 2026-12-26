@@ -381,3 +381,30 @@ def test_old_pins_favourites_and_short_pages_cannot_hide_recent_discussions():
                          {'discussion': 4, 'created': 65, 'pinned': False}]}]
     assert [r['discussion'] for r in recent_discussions(reader, 19, 100)] == [3]
     assert all(call.kwargs['sortorder'] == 3 for call in reader.call.call_args_list)
+
+
+@pytest.mark.parametrize("refusal", ["service", "token"])
+def test_a_refused_resend_keeps_the_unconfirmed_first_attempt(forum, monkeypatch, refusal):
+    from lamb.moodle import forum_delivery
+    from lamb.moodle.client import MoodleAPIError
+    _, fresh, _, _, root = forum
+    session = fresh().moodle
+    attempts = []
+
+    def write(*_):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise httpx.ReadTimeout("Reply lost")
+        if refusal == "service":
+            raise forum_delivery.MoodleRefused("Refused")
+        raise MoodleAPIError("Refused", error_code="invalidtoken")
+
+    monkeypatch.setattr(forum_delivery, "write_forum", write)
+    monkeypatch.setattr(forum_delivery, "RECHECK_SECONDS", 0)
+    record = {"moodle_user_id": 70, "base_url": "https://moodle.test"}
+    with pytest.raises((ValueError, forum_delivery.MoodleRefused)):
+        forum_delivery.deliver(session, None, record, "forum.reply", {"post_id": 31, "subject": "Subject", "message": "Approved"},
+                               lambda: None, check=lambda started: None)
+    assert len(attempts) == 2
+    pending = next((root / "forum-outcomes").rglob("pending.json"))
+    assert forum_delivery.forum_records.pending(pending)

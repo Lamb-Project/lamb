@@ -55,7 +55,7 @@ def queue_import(
         url: The address, for ``url`` and ``youtube``. For ``file``, the page it comes from.
 
     Returns:
-        The item ID, its job ID and whether the document was already there.
+        The item ID, its job ID, whether the document was already there and whether a failed import is tried again.
     """
     params = json.dumps(plugin_params) if plugin_params else None
     ensure_organization(db, organization_id)
@@ -68,7 +68,7 @@ def queue_import(
                            .order_by(ImportJob.created_at.desc()).limit(1))
         item_id = known.id
         db.commit()
-        return {"item_id": item_id, "job_id": job_id, "already_present": True}
+        return {"item_id": item_id, "job_id": job_id, "already_present": True, "retried": False}
     item_id = known.id if known is not None else str(uuid.uuid4())
     job_id = str(uuid.uuid4())
     if known is not None:
@@ -108,7 +108,7 @@ def queue_import(
     ))
     db.commit()
     logger.info("Queued %s import: item=%s, job=%s, plugin=%s", source_type, item_id, job_id, plugin_name)
-    return {"item_id": item_id, "job_id": job_id, "already_present": False}
+    return {"item_id": item_id, "job_id": job_id, "already_present": False, "retried": known is not None}
 
 
 def _same_document(db: Session, library_id: str, plugin_name: str, params: str | None, filename: str | None,
@@ -187,7 +187,10 @@ def publish_import(db: Session, job_id: str, stage: Path, source: Path | None = 
             raise ValueError("Invalid content location")
     directory.parent.mkdir(parents=True, exist_ok=True)
     if directory.exists():
-        raise FileExistsError("An existing item directory needs review.")
+        if item.status == "ready":
+            raise FileExistsError("An existing item directory needs review.")
+        # LAMB stopped between the rename and the commit below. Nobody has seen these files.
+        directory.rename(stage / "unfinished")
 
     for image, link in zip(summary["images"], metadata["permalinks"]["images"], strict=True):
         db.add(

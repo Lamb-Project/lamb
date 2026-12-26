@@ -367,3 +367,26 @@ def test_repair_respects_new_opening_date_and_an_explicit_closure(svc, previous,
     service.configure_activity(1, 'class', 'teacher', ['m'], future, slot_tokens=4000)
     assert task.store.get_activity(aid)['override'] == expected
     assert task.store.get_sync_state(f'key:{kid}')['applied'] == 'closed'
+
+
+def test_the_gateway_follows_a_model_chosen_while_the_default_was_applied(institution, monkeypatch):
+    from dataclasses import replace
+    s = institution
+    settings = replace(s.task.settings_for(1), models=['m', 'chosen'], default_model='m')
+    s.task.settings_for = lambda org: settings
+    monkeypatch.setattr(s.proxy, 'list_models', lambda: ['m', 'chosen'], raising=False)
+    s.task.store.update_activity(s.aid, models=['withdrawn'])
+    team = s.task.store.get_activity(s.aid)['proxy_team_id']
+    at_gateway, update = [], s.proxy.update_team
+
+    def teacher_saves_first(team_id, **fields):
+        update(team_id, **fields)
+        if team_id == team:
+            if not at_gateway:
+                s.task.store.update_activity(s.aid, models=['chosen'])
+            at_gateway.append(fields['models'])
+
+    monkeypatch.setattr(s.proxy, 'update_team', teacher_saves_first)
+    assert s.task.reconcile(during)['errors'] == 1
+    assert s.task.store.get_activity(s.aid)['models'] == ['chosen']
+    assert at_gateway == [['m'], ['chosen']]

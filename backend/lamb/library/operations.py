@@ -107,6 +107,7 @@ def update_import_config(library_id: str, import_config: dict) -> dict:
 
 
 def list_plugins() -> dict:
+    get_session_direct().close()  # Without its storage the Library has nothing to offer.
     return {"plugins": PluginRegistry.list_plugins()}
 
 

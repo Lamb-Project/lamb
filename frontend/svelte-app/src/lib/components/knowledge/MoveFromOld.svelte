@@ -95,6 +95,9 @@
                 {#if source.problem}
                     <p>{$_(`knowledge.move.problem.${source.problem}`, { values: { name: source.owner_name ?? '' } })}</p>
                 {/if}
+                {#if source.owner_name && source.new_kb_id && source.failed}
+                    <p class="text-red-800">{$_('knowledge.move.theirFailed', { values: { count: source.failed, name: source.owner_name } })}</p>
+                {/if}
                 {#if started && source.files}
                     <ul class="mt-1 max-h-64 space-y-1 overflow-y-auto">
                         {#each source.files as file (file.id)}
