@@ -30,8 +30,11 @@ def get(url):
         return response.read()
 
 host = 'http://127.0.0.1:9099'
-if json.loads(get(host + '/status')).get('status') is not True:
+status = json.loads(get(host + '/status'))
+if status.get('status') is not True:
     raise SystemExit(1)
+if status.get('library') is not True:
+    raise SystemExit('The Library could not open its storage')
 for page in ('/', '/m/chat/', '/m/file-eval/'):
     expected = (root / page.strip('/') / 'index.html').read_bytes()
     if not expected or get(host + page) != expected:
@@ -102,7 +105,8 @@ def verify(command, expected, wait, services=SERVICES):
             check = subprocess.run([*command, "exec", "-T", "lamb", "python", "-c", probe],
                                    cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40)
             if check.returncode:
-                raise ValueError("A service endpoint or a packaged frontend did not pass the internal checks.")
+                raise ValueError("A service endpoint, the Library or a packaged frontend did not pass the internal "
+                                 "checks. Look at the LAMB log.")
             if inspect_services(command, expected, services) != running:
                 raise ValueError("The containers changed during verification.")
             break

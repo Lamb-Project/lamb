@@ -263,3 +263,13 @@ def test_it_stops_with_a_reason(school, tmp_path, capsys, case):
     error = capsys.readouterr().err
     assert "Inventory stopped" in error and ("Prefixes in this copy: LAMB_" in error) == (case == "prefix")
     assert (tmp_path / "old.json").read_text() == "keep"
+
+
+def test_two_problems_of_one_knowledge_base_are_both_reported(school):
+    with closing(sqlite3.connect(school / "lamb/lamb_v4.db")) as c:
+        # Its organization uses another KB server, and the two records name different owners.
+        c.execute("UPDATE LAMB_kb_registry SET owner_user_id=8, organization_id=2 WHERE kb_id='1'")
+        c.commit()
+    report = inventory.Inventory(inventory.open_copy(school), prefix="LAMB_", kb_addresses=[]).run()
+    [found] = [entry for entry in report["objects"] if (entry["kind"], entry["id"]) == ("knowledge_base", "1")]
+    assert {"owners_differ", "organization_uses_another_kb_server"} <= set(found["reasons"])

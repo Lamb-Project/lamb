@@ -8,6 +8,7 @@ import textwrap
 from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
+from itertools import groupby
 from pathlib import Path
 
 from lamb.library.plugins.base import ExtractedImage, PageContent, SourceProblem
@@ -141,12 +142,14 @@ def _page(page, headings, figures, result) -> tuple[str, bool]:
     parts: list[tuple[pymupdf.Rect, str]] = []
     written = set()
     for box, lines in blocks:
-        table = next((index for index, (area, _) in enumerate(tables) if _inside(box, area)), None)
-        if table is None:
-            parts += [(box, text) for run in _runs(lines) if (text := _paragraph(run, links, headings))]
-        elif table not in written:
-            written.add(table)
-            parts.append(tables[table])
+        pieces = _apart(lines, tables)
+        for table, piece in pieces:
+            if table is None:
+                place = box if len(pieces) == 1 else _around(piece)
+                parts += [(place, text) for run in _runs(piece) if (text := _paragraph(run, links, headings))]
+            elif table not in written:
+                written.add(table)
+                parts.append(tables[table])
     readable = bool(parts)
 
     for info in sorted(page.get_image_info(xrefs=True), key=lambda info: (info["bbox"][1], info["bbox"][0])):
@@ -163,6 +166,35 @@ def _page(page, headings, figures, result) -> tuple[str, bool]:
 
 def _inside(box, area) -> bool:
     return area.contains((box.tl + box.br) / 2)
+
+
+def _around(pieces):
+    import pymupdf  # noqa: PLC0415
+
+    box = pymupdf.Rect(pieces[0]["bbox"])
+    for piece in pieces[1:]:
+        box |= pymupdf.Rect(piece["bbox"])
+    return box
+
+
+def _apart(lines, tables) -> list[tuple[int | None, list]]:
+    """Part a block where a table begins or ends. The file can hold a table and the note under it as one."""
+    import pymupdf  # noqa: PLC0415
+
+    def table_of(span):
+        box = pymupdf.Rect(span["bbox"])
+        return next((index for index, (area, _) in enumerate(tables) if _inside(box, area)), None)
+
+    parts: list[tuple[int | None, list]] = []
+    for line in lines:
+        groups = [(table, list(spans)) for table, spans in groupby(line["spans"], key=table_of)]
+        for table, spans in groups:
+            piece = line if len(groups) == 1 else {**line, "spans": spans, "bbox": tuple(_around(spans))}
+            if parts and parts[-1][0] == table:
+                parts[-1][1].append(piece)
+            else:
+                parts.append((table, [piece]))
+    return parts
 
 
 def _tables(page) -> list:

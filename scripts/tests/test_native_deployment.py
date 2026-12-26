@@ -234,6 +234,22 @@ class RecoveryCopy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mounts differ"):
             self.discover(self.names, containers=True, before_the_move=True, library_volume="another-school")
 
+    def test_a_library_outside_its_volume_is_not_taken_for_an_earlier_release(self):
+        installed = [{"Destination": target, "Type": "volume", "Name": "custom-" + label}
+                     for target, label in backup.STORES["lamb"].items() if target != "/data/library"]
+        for mounts, environment in ((installed + [{"Destination": "/data/library", "Type": "bind"}], []),
+                                    (installed, ["LAMB_LIBRARY_PATH=/data/library"])):
+            def read(*cmd):
+                if "config" in cmd:
+                    return json.dumps(self.config)
+                if "volume" in cmd:
+                    return "\n".join(self.names)
+                if "inspect" in cmd:
+                    return json.dumps(environment if "{{json .Config.Env}}" in cmd else mounts)
+                return "lamb" if cmd[-1] == "lamb" else ""
+            with patch.object(backup, "read", side_effect=read), self.assertRaisesRegex(ValueError, "mounts differ"):
+                backup.existing_school(self.command)
+
     def test_the_separate_library_service_stops_for_the_copy_and_returns_only_after_a_failure(self):
         for failed in (False, True):
             with self.subTest(failed=failed), tempfile.TemporaryDirectory() as root, \
