@@ -70,7 +70,7 @@ for resource, identify in (("named-seminar", True), ("anonymous-seminar", False)
     module.on_activity_configured(
         activity["id"], {"identify_chat_originator": identify}
     )
-# A deterministic rejection after the question is recorded, without a model service.
+# A deterministic refusal before any answer, without a model service.
 unavailable = db.add_assistant(Assistant(
     name="Unavailable tutor", organization_id=owner["organization_id"], owner=owner["email"],
     api_callback=json.dumps({"prompt_processor": "absent_fixture_processor", "rag_processor": "no_rag",

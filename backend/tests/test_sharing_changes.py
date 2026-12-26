@@ -108,3 +108,26 @@ def test_unavailable_read_is_not_reported_as_empty(place, monkeypatch):
     monkeypatch.setattr(store, "_snapshot", offline)
     response = place["client"].get(resource(place), headers=place["people"]["member"][1])
     assert response.status_code == 500 and 'fixture' not in response.text
+
+
+def test_a_retired_account_keeps_a_share_but_receives_no_new_one(place):
+    db, admin = place["db"], place["people"]["orgadmin"][0]
+    listed = lambda: {row["email"] for row in place["client"].get(
+        ROOT + "/organization-users", headers=place["people"]["member"][1]).json()}
+
+    def kind(value):
+        with closing(db.get_connection()) as c, c:
+            c.execute(f"UPDATE {db.table_prefix}Creator_users SET user_type=? WHERE id=?", (value, admin["id"]))
+
+    assert admin["email"] in listed()
+    try:
+        kind("end_user")
+        assert admin["email"] not in listed()
+        assert save(place, [admin["email"]]).status_code == 403
+        kind("creator")
+        assert save(place, [admin["email"]]).status_code == 200
+        kind("end_user")
+        kept = save(place, [admin["email"]], expected_user_ids=[admin["id"]])
+        assert kept.status_code == 200 and kept.json()[0]["user_id"] == admin["id"]
+    finally:
+        kind("creator")

@@ -29,6 +29,7 @@ from . import timing
 from .heartbeat import Heartbeat
 from .interval import prior_in_slot
 from .service import teacher_stop, teacher_usage
+from .store import KeyChanged
 from .service import desired_state, discard_retired, finish_revocation, prior_spend, reconcile_key
 
 log = logging.getLogger('lamb.token_dealer.worker')
@@ -119,7 +120,12 @@ class Worker:
                 if a['models'] != list(models):
                     return 'The model selection changed.'
                 client_for(org).update_team(a['proxy_team_id'], models=updated)
-                self.store.update_activity(aid, models=updated, expected_models=a['models'], sync_key_policy=True)
+                try:
+                    self.store.update_activity(aid, models=updated, expected_models=a['models'], sync_key_policy=True)
+                except KeyChanged:
+                    # The instructor's newer choice wins at the gateway too.
+                    client_for(org).update_team(a['proxy_team_id'], models=self.store.get_activity(aid)['models'])
+                    raise
                 log.warning('Activity %s switched to the organization default model.', aid)
                 # Re-read pending policies for this batch, including previously idle keys.
                 pending[aid] = self.store.pending_policies(aid)

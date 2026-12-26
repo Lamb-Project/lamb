@@ -265,3 +265,25 @@ def test_retry_selects_only_a_definite_refusal(folder):
     assert again['outcome'] == 'completed' and 'retry_command' not in again
     run(shell, data['retry_command'])
     assert len(http.uploads) == 4
+
+
+@pytest.mark.parametrize('new', [True, False])
+def test_a_slow_terminal_import_returns_the_number_to_follow_it(folder, monkeypatch, new):
+    from lamb.moodle import batch_worker
+    rt, _, _ = folder
+    rt.document_endpoint = True
+    cmd, approved = prepare(rt) if new else reviewed(rt, listed(rt))
+    shell, http = client(rt)
+    monkeypatch.setattr(batch_worker, 'REPLY_SECONDS', 0)
+
+    async def follow():
+        started = await shell.execute(cmd, confirmed=True, review=approved)
+        assert started.success, started.error
+        assert started.data['status'] == 'running' and started.data['batch_id'] == approved['review_id']
+        assert started.result_binding['course_id'] == 10
+        await asyncio.gather(*batch_worker._tasks)
+        return await shell.execute(started.data['next_command'])
+
+    result = asyncio.run(follow())
+    assert result.success, result.error
+    assert result.data['outcome'] == 'completed' and len(http.uploads) == 3
