@@ -37,7 +37,13 @@ Save and verify the selected source in **Properties**. If the selection does not
 <a id="use-a-single-local-file"></a>
 ## Use a single local file
 
-Import the file into a Library, add it to a Knowledge Base and select that Knowledge Base in the assistant. The guide `ui-knowledge-bases` has the steps. An assistant that already uses **Single File Rag** keeps answering. To change it, its owner first copies the file to a new Knowledge Base in **Properties**.
+An assistant can always have one document of a Library. It receives the whole text with every question.
+
+1. In the assistant form, find **Document it always has** and press **Choose a document**.
+2. Choose the **Library** and then the **Document**. If the file is not in LAMB yet, use **Or upload a new one to this library**.
+3. Wait until the form shows the number of characters. Press **Save**.
+
+The prompt template needs no `{context}` for it. Open **Try an example** to see where the document goes. For a long document, or for many, use a Knowledge Base: the guide `ui-knowledge-bases` has the steps. An assistant can use both. An assistant that already uses **Single File Rag** keeps answering. To change it, its owner first copies the file to a new Knowledge Base in **Properties**.
 
 <a id="view-and-explain-saved-properties"></a>
 ## View and explain saved properties

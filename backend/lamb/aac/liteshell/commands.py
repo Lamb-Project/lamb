@@ -170,7 +170,7 @@ async def assistant_debug(ctx: "CommandContext", args: list[str], kwargs: dict) 
 
 @register("assistant.create")
 async def assistant_create(ctx: "CommandContext", args: list[str], kwargs: dict) -> Any:
-    """Create an assistant. Use --model-role default or fast, or select a specific --connector and --llm."""
+    """Create an assistant. Use --model-role default or fast, or select a specific --connector and --llm. --fixed-document ITEM_ID adds a library document that every answer receives whole."""
     if not args:
         raise ValueError("Usage: lamb assistant create <name> [--system-prompt ...] [--model-role default|fast | --connector ... --llm ...] [--temperature lowest|standard|high]")
     name = args[0]
@@ -184,6 +184,7 @@ async def assistant_create(ctx: "CommandContext", args: list[str], kwargs: dict)
             metadata[key] = kwargs[key]
 
     _capabilities(metadata, kwargs)
+    _fixed_document(metadata, kwargs)
     _prompt_filters(metadata, kwargs)
     body: dict[str, Any] = {"name": name}
     if kwargs.get("system_prompt"):
@@ -204,7 +205,7 @@ async def assistant_create(ctx: "CommandContext", args: list[str], kwargs: dict)
 
 @register("assistant.update")
 async def assistant_update(ctx: "CommandContext", args: list[str], kwargs: dict) -> Any:
-    """Edit an assistant. Set --model-role default or fast, or switch to a specific --connector and --llm."""
+    """Edit an assistant. Set --model-role default or fast, or switch to a specific --connector and --llm. --fixed-document ITEM_ID sets the library document that every answer receives whole, and --no-fixed-document takes it out."""
     if not args:
         raise ValueError("Usage: lamb assistant update <id> [--name ...] [--system-prompt ...]")
     assistant_id = args[0]
@@ -262,6 +263,7 @@ async def assistant_update(ctx: "CommandContext", args: list[str], kwargs: dict)
         if key in kwargs:
             existing_meta[key] = kwargs[key]
     _capabilities(existing_meta, kwargs)
+    _fixed_document(existing_meta, kwargs)
     _prompt_filters(existing_meta, kwargs)
     body["metadata"] = json.dumps(existing_meta)
 
@@ -996,6 +998,17 @@ def _capabilities(metadata, kwargs):
         values['vision'] = 'vision' in kwargs and kwargs['vision'] not in (False, 'false')
     if values:
         metadata['capabilities'] = values
+
+
+def _fixed_document(metadata, kwargs):
+    """A null takes the saved one out. Without either option it stays."""
+    if kwargs.get('no_fixed_document') in (True, 'true'):
+        metadata['fixed_document'] = None
+    elif 'fixed_document' in kwargs:
+        value = kwargs['fixed_document']
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError('Provide the ID of a library document: --fixed-document ITEM_ID')
+        metadata['fixed_document'] = value.strip()
 
 
 def _messages(kwargs):

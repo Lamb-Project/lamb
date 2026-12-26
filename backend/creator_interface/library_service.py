@@ -111,6 +111,9 @@ class LibraryService:
     async def get_items(self, library_id: str, **params: Any) -> Dict:
         return await self._call("list_items", library_id, **params)
 
+    async def item_ids(self, library_id: str) -> list[str]:
+        return await self._call("item_ids", library_id)
+
     async def get_item(self, library_id: str, item_id: str) -> Dict:
         return await self._call("get_item", library_id, item_id)
 

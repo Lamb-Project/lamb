@@ -138,10 +138,10 @@ export async function updateLibrary(libraryId, data) {
 }
 
 /**
- * The knowledge bases that use a library, or one of its documents.
+ * The knowledge bases that use a library, or one of its documents, and the assistants that always have it.
  * @param {string} libraryId
  * @param {string} [itemId]
- * @returns {Promise<{ knowledge_bases: string[], others: number }>}
+ * @returns {Promise<{ knowledge_bases: string[], others: number, assistants?: string[], other_assistants?: number }>}
  */
 export async function getUses(libraryId, itemId) {
     const response = await axios.get(getApiUrl(`/libraries/${libraryId}/uses`), {

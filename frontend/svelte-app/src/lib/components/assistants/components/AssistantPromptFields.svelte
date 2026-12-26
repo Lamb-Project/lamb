@@ -135,7 +135,7 @@
 	{#if missingContext}
 		<div class="mt-2 text-sm text-amber-900" role="status" data-testid="missing-context">
 			<p>{$_('assistants.form.promptTemplate.missingContext', {
-				default: 'LAMB puts the document or the Knowledge Base passages where the template says {slot}. This template does not say it yet.',
+				default: 'LAMB puts the Knowledge Base passages where the template says {slot}. This template does not say it yet.',
 				values: { slot: '{context}' }
 			})}</p>
 			<button

@@ -217,7 +217,7 @@
         "label": "Plantilla de Prompt",
         "suggestion": "Ver la plantilla sugerida",
         "useSuggestion": "Sustituir la plantilla por la sugerida",
-        "missingContext": "LAMB coloca el documento o los fragmentos de la base de conocimiento donde la plantilla dice {slot}. Esta plantilla todavía no lo dice.",
+        "missingContext": "LAMB coloca los fragmentos de la base de conocimiento donde la plantilla dice {slot}. Esta plantilla todavía no lo dice.",
         "addContext": "Añadir {slot} a la plantilla",
         "rubricFixed": "Fijo en un asistente con rúbrica: LAMB añade la rúbrica al final del prompt de sistema. Escribe el enunciado y cualquier otra instrucción en el prompt de sistema.",
         "help": "Este procesador requiere una plantilla de prompt válida.",
@@ -2018,7 +2018,9 @@
     "uses": {
       "mine": "Estas bases de conocimiento lo usan y perderán su contenido: {names}.",
       "others": "{count, plural, one {También lo usa una base de conocimiento de otro docente.} other {También lo usan # bases de conocimiento de otros docentes.}}",
-      "unknown": "LAMB no ha podido comprobar qué bases de conocimiento lo usan."
+      "unknown": "LAMB no ha podido comprobar quién lo usa.",
+      "assistants": "Estos asistentes lo tienen siempre y dejarán de responder: {names}.",
+      "otherAssistants": "{count, plural, one {Un asistente de otro docente lo tiene siempre y dejará de responder.} other {# asistentes de otros docentes lo tienen siempre y dejarán de responder.}}"
     }
   },
   "libraryCleanup": {
@@ -2503,5 +2505,54 @@
       }
     },
     "oldMaterial": "Este asistente usa material de un LAMB anterior. Sigue respondiendo, pero no puedes guardar cambios con ese material. En Propiedades puedes copiarlo a una base de conocimiento nueva. También puedes elegir aquí bases de conocimiento nuevas con context_aware_rag."
+  },
+  "fixedDocument": {
+    "title": "Documento que tiene siempre",
+    "help": "El asistente recibe este documento entero con cada pregunta. Para documentos largos o para muchos usa bases de conocimiento, donde se busca. Puedes usar las dos cosas.",
+    "none": "Ningún documento.",
+    "choose": "Elegir un documento",
+    "change": "Elegir otro",
+    "remove": "Quitar",
+    "close": "Cerrar",
+    "library": "Biblioteca",
+    "document": "Documento",
+    "pick": "Elige…",
+    "upload": "O sube uno nuevo a esta biblioteca",
+    "emptyLibrary": "Esta biblioteca todavía no tiene documentos.",
+    "noLibraries": "Todavía no tienes bibliotecas. Crea una primero:",
+    "loading": "Cargando…",
+    "checking": "Comprobando el documento…",
+    "where": "En la biblioteca {library}",
+    "size": "{count} caracteres",
+    "unknown": "LAMB no ha podido comprobar este documento.",
+    "retry": "Volver a intentar",
+    "loadFailed": "LAMB no ha podido leer tus bibliotecas. Vuelve a intentarlo.",
+    "uploadFailed": "No se ha podido subir.",
+    "problem": {
+      "missing": "Este documento no existe, o quien tiene el asistente ya no puede abrir su biblioteca. El asistente no responde sin él.",
+      "processing": "LAMB todavía está importando este documento. Guarda cuando esté listo.",
+      "failed": "La importación de este documento ha fallado.",
+      "empty": "Este documento no tiene texto.",
+      "too_long": "Este documento es demasiado largo para enviarlo entero. El límite es de {limit} caracteres. Añádelo a una base de conocimiento."
+    }
+  },
+  "promptExample": {
+    "title": "Probar un ejemplo",
+    "help": "Una muestra hecha aquí. No se envía a ningún modelo y no cambia nada.",
+    "question": "La pregunta de un estudiante",
+    "sample": "Todas las aves vuelan.",
+    "system": "Mensaje de sistema, igual en todas las preguntas",
+    "user": "Mensaje con la pregunta",
+    "empty": "Nada",
+    "whole": "El texto entero de «{title}»",
+    "found": "Los fragmentos que LAMB encuentra en las bases de conocimiento para esta pregunta, con sus fuentes",
+    "rubric": "La rúbrica y cómo dar la nota",
+    "kind": {
+      "teacher": "Tu texto",
+      "question": "La pregunta del estudiante",
+      "passages": "Fragmentos de las bases de conocimiento",
+      "document": "Documento que tiene siempre",
+      "rubric": "Rúbrica"
+    }
   }
 }

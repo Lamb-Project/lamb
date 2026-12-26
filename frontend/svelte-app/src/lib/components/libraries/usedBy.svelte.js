@@ -2,7 +2,7 @@ import { getUses } from '$lib/services/libraryService';
 
 /** What a removal would affect, for its confirmation. */
 export function usedBy() {
-    let found = $state(/** @type {{ knowledge_bases: string[], others: number } | null} */ (null));
+    let found = $state(/** @type {Awaited<ReturnType<typeof getUses>> | null} */ (null));
     let failed = $state(false);
     let request = 0;
     return {
@@ -23,7 +23,9 @@ export function usedBy() {
             if (failed) return translate('libraries.uses.unknown');
             return [
                 found?.knowledge_bases.length && translate('libraries.uses.mine', { values: { names: found.knowledge_bases.join(', ') } }),
-                found?.others && translate('libraries.uses.others', { values: { count: found.others } })
+                found?.others && translate('libraries.uses.others', { values: { count: found.others } }),
+                found?.assistants?.length && translate('libraries.uses.assistants', { values: { names: found.assistants.join(', ') } }),
+                found?.other_assistants && translate('libraries.uses.otherAssistants', { values: { count: found.other_assistants } })
             ].filter(Boolean).join(' ');
         }
     };

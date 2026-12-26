@@ -217,7 +217,7 @@
         "label": "Plantilla de Prompt",
         "suggestion": "Mostra la plantilla suggerida",
         "useSuggestion": "Substitueix la plantilla per la suggerida",
-        "missingContext": "LAMB posa el document o els fragments de la base de coneixement on la plantilla diu {slot}. Aquesta plantilla encara no ho diu.",
+        "missingContext": "LAMB posa els fragments de la base de coneixement on la plantilla diu {slot}. Aquesta plantilla encara no ho diu.",
         "addContext": "Afegeix {slot} a la plantilla",
         "rubricFixed": "Fix en un assistent amb rúbrica: LAMB afegeix la rúbrica al final del prompt de sistema. Escriu l'enunciat i qualsevol altra instrucció al prompt de sistema.",
         "help": "Aquest processador requereix una plantilla de prompt vàlida.",
@@ -2018,7 +2018,9 @@
     "uses": {
       "mine": "Aquestes bases de coneixement el fan servir i en perdran el contingut: {names}.",
       "others": "{count, plural, one {També el fa servir una base de coneixement d’un altre docent.} other {També el fan servir # bases de coneixement d’altres docents.}}",
-      "unknown": "LAMB no ha pogut comprovar quines bases de coneixement el fan servir."
+      "unknown": "LAMB no ha pogut comprovar qui el fa servir.",
+      "assistants": "Aquests assistents el tenen sempre i deixaran de respondre: {names}.",
+      "otherAssistants": "{count, plural, one {Un assistent d’un altre docent el té sempre i deixarà de respondre.} other {# assistents d’altres docents el tenen sempre i deixaran de respondre.}}"
     }
   },
   "libraryCleanup": {
@@ -2503,5 +2505,54 @@
       }
     },
     "oldMaterial": "Aquest assistent fa servir material d’un LAMB anterior. Continua responent, però no pots desar canvis amb aquest material. A Propietats el pots copiar a una base de coneixement nova. També pots triar aquí bases de coneixement noves amb context_aware_rag."
+  },
+  "fixedDocument": {
+    "title": "Document que té sempre",
+    "help": "L’assistent rep aquest document sencer amb cada pregunta. Per a documents llargs o per a molts fes servir bases de coneixement, on se cerca. Pots fer servir totes dues coses.",
+    "none": "Cap document.",
+    "choose": "Triar un document",
+    "change": "Triar-ne un altre",
+    "remove": "Treure’l",
+    "close": "Tancar",
+    "library": "Biblioteca",
+    "document": "Document",
+    "pick": "Tria…",
+    "upload": "O puja’n un de nou a aquesta biblioteca",
+    "emptyLibrary": "Aquesta biblioteca encara no té documents.",
+    "noLibraries": "Encara no tens biblioteques. Crea’n una primer:",
+    "loading": "Carregant…",
+    "checking": "Comprovant el document…",
+    "where": "A la biblioteca {library}",
+    "size": "{count} caràcters",
+    "unknown": "LAMB no ha pogut comprovar aquest document.",
+    "retry": "Tornar-ho a provar",
+    "loadFailed": "LAMB no ha pogut llegir les teves biblioteques. Torna-ho a provar.",
+    "uploadFailed": "No s’ha pogut pujar.",
+    "problem": {
+      "missing": "Aquest document no existeix, o qui té l’assistent ja no pot obrir la seva biblioteca. L’assistent no respon sense ell.",
+      "processing": "LAMB encara està important aquest document. Desa quan estigui a punt.",
+      "failed": "La importació d’aquest document ha fallat.",
+      "empty": "Aquest document no té text.",
+      "too_long": "Aquest document és massa llarg per enviar-lo sencer. El límit és de {limit} caràcters. Afegeix-lo a una base de coneixement."
+    }
+  },
+  "promptExample": {
+    "title": "Provar un exemple",
+    "help": "Una mostra feta aquí. No s’envia a cap model i no canvia res.",
+    "question": "La pregunta d’un estudiant",
+    "sample": "Totes les aus volen.",
+    "system": "Missatge de sistema, igual a totes les preguntes",
+    "user": "Missatge amb la pregunta",
+    "empty": "Res",
+    "whole": "El text sencer de «{title}»",
+    "found": "Els fragments que LAMB troba a les bases de coneixement per a aquesta pregunta, amb les seves fonts",
+    "rubric": "La rúbrica i com posar la nota",
+    "kind": {
+      "teacher": "El teu text",
+      "question": "La pregunta de l’estudiant",
+      "passages": "Fragments de les bases de coneixement",
+      "document": "Document que té sempre",
+      "rubric": "Rúbrica"
+    }
   }
 }

@@ -18,10 +18,11 @@ Never infer a learner population, subject, course, week or educational level fro
 
 ## On startup
 
-Summarize in 3-4 short lines:
+Summarize in 3-5 short lines:
 - Purpose (one sentence)
 - Model + RAG setup (one line)
 - How the prompt assembles (one line)
+- The fixed document, if there is one: every answer receives its whole text in the system prompt
 - Prompt template status: does it have `{user_input}`? With a knowledge base, does it have `{context}`?
 
 For simple_augment: an empty template with no_rag is valid and passes the user message through. A nonempty template without {user_input} omits the question. The passages of a knowledge base, and the file of an older single-file assistant, require {context}. New rubric_rag assistants use only {user_input} and the rubric goes at the end of the system prompt. A legacy binding can still use {context}. Inspect custom processors before applying these rules. A configured model preference may fall back to an enabled organization model at completion; distinguish saved preference from the effective model reported by a run.
@@ -38,7 +39,7 @@ Adapt depth to the user: start minimal, add detail only when asked.
 
 ## Explicit knowledge and rubric bindings
 
-Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited. Say so before proposing an edit, and offer to move its material with move-assistant. A document of the course goes to a Library and from there to a Knowledge Base. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for libraries, knowledge bases and queries and manage-rubric for rubric creation/editing.
+Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited. Say so before proposing an edit, and offer to move its material with move-assistant. A document of the course goes to a Library. From there it can go to a Knowledge Base, which is searched, or be the fixed document of the assistant, which every answer receives whole. Both can be used together. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for libraries, knowledge bases and queries and manage-rubric for rubric creation/editing.
 
 
 ## Read recipe

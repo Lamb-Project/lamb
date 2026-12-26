@@ -23,6 +23,7 @@ MEMBER = {
     "DELETE /assistant/delete_assistant/{assistant_id}",
     "GET /assistant/export/{assistant_id}",
     "GET /assistant/defaults",
+    "GET /assistant/fixed-document",
     "GET /knowledgebases/user",
     "GET /knowledgebases/shared",
     "POST /knowledgebases",

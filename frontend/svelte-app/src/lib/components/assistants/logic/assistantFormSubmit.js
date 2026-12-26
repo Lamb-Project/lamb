@@ -96,6 +96,8 @@ export function buildAssistantPayload(form) {
 		...modelSelection(form),
 		rag_processor: form.selectedRagProcessor,
 		file_path: '',
+		// The server keeps a saved one that the request does not mention.
+		fixed_document: form.fixedDocument || null,
 		capabilities: {
 			vision: form.visionEnabled,
 		}

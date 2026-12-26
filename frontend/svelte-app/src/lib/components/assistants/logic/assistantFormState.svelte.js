@@ -75,8 +75,10 @@ export function createAssistantFormState() {
 		/** @type {string[] | null} */
 		pendingKBSelections: null,
 
-		// --- File state ---
-		/** @type {Array<{name: string, path: string}>} */
+		// --- The Library document it always has ---
+		fixedDocument: '',
+		/** @type {any} */
+		fixedDocumentFound: null,
 
 		// --- Rubric state ---
 		/** @type {Array<{rubric_id: string, title: string, description: string, is_mine: boolean, is_showcase: boolean, is_public: boolean}>} */
@@ -137,6 +139,7 @@ export function resetFormFieldsToDefaults(form, getAvailableModels) {
 	form.ragPlaceholders = loadRagPlaceholders(defaults);
 
 	form.selectedKnowledgeBases = [];
+	form.fixedDocument = '';
 	form.visionEnabled = false;
 }
 
@@ -154,6 +157,8 @@ export function populateFormFields(form, data, getAvailableModels, preserveDescr
 	form.temperature = metadata.temperature ?? 'standard';
 	form.attachmentLimit = metadata.attachment_limit_bytes ? metadata.attachment_limit_bytes / 1048576 : undefined;
 	form.promptFilters = metadata.prompt_filters ? JSON.parse(JSON.stringify(metadata.prompt_filters)) : null;
+
+	form.fixedDocument = metadata.fixed_document || '';
 
 	form.enabled = data.enabled !== false;
 	form.name = data.name?.replace(/^\d+_/, '') || '';

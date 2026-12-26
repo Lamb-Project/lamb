@@ -55,12 +55,14 @@ def _setup(kb_ids: list[str]) -> dict[str, tuple[str, dict]]:
     return {kb_id: (organization, json.loads(settings)) for kb_id, organization, settings in rows}
 
 
-def _find(kb_id: str, question: np.ndarray, top_k: int) -> list[Hit]:
+def _find(kb_id: str, question: np.ndarray, top_k: int, leave_out: str | None) -> list[Hit]:
     with get_session_direct() as db:
         ready = select(KnowledgeSource.id, ContentItem.library_id, KnowledgeSource.dimensions).join(
             KnowledgeBuild, KnowledgeSource.build_id == KnowledgeBuild.id).join(
             ContentItem, KnowledgeSource.item_id == ContentItem.id).where(
             KnowledgeBuild.knowledge_base_id == kb_id, KnowledgeBuild.active, KnowledgeSource.status == "ready")
+        if leave_out:
+            ready = ready.where(KnowledgeSource.item_id != leave_out)
         sources = db.execute(ready).all()
         allowed = access.readable(kb_id, [row.library_id for row in sources]) if sources else set()
         best: list[tuple[float, int, int]] = []
@@ -97,8 +99,8 @@ def _hit(kb_id: str, score: float, passage: KnowledgePassage, item: ContentItem)
                filename=item.original_filename)
 
 
-async def search(kb_ids: list[str], question: str, top_k: int) -> Found:
-    """Up to ``top_k`` passages from each Knowledge Base, best first within each one."""
+async def search(kb_ids: list[str], question: str, top_k: int, leave_out: str | None = None) -> Found:
+    """Up to ``top_k`` passages from each Knowledge Base, best first within each one. None from ``leave_out``, a document."""
     found = Found()
     question = " ".join(question.split())[:MAX_QUESTION]
     kb_ids = list(dict.fromkeys(kb_ids))
@@ -125,7 +127,7 @@ async def search(kb_ids: list[str], question: str, top_k: int) -> Found:
             found.problems[kb_id] = vector
             continue
         try:
-            found.hits.extend(await asyncio.to_thread(_find, kb_id, vector, top_k))
+            found.hits.extend(await asyncio.to_thread(_find, kb_id, vector, top_k, leave_out))
         except embeddings.EmbeddingError as error:
             found.problems[kb_id] = error
     return found

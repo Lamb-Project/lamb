@@ -288,7 +288,8 @@ def test_legatus_works_with_names(school):
                          "names": asyncio.run(shell.resource_names("library.delete-item", [lib, items[0]]))}, "ca")
     assert "Bases de coneixement que en perden el contingut:** River course" in card and "Mills" in card
     assert "LAMB could not check it" in basic_values({"command": "lamb " + gone}, "en")
-    assert run(f'library item "{name}" {items[0]}')["used_by"] == {"knowledge_bases": ["River course"], "others": 0}
+    assert run(f'library item "{name}" {items[0]}')["used_by"] == {
+        "knowledge_bases": ["River course"], "others": 0, "assistants": [], "other_assistants": 0}
     assert run(f'library get "{name}"')["used_by"]["knowledge_bases"] == ["River course"]
     assert run(f"kb query {kb} swallow --top-k 1")["results"][0]["metadata"]["title"] == "Birds"
 
@@ -382,6 +383,8 @@ def test_the_teacher_sees_what_a_removal_would_affect(school):
     def uses(who, query=""):
         return school["client"].get(f"/creator/libraries/{lib}/uses{query}", headers=school["people"][who][1])
 
-    assert uses("member").json() == uses("member", f"?item_id={item}").json() == {"knowledge_bases": ["Rivers"], "others": 1}
-    assert uses("member", f"?item_id={unused}").json() == {"knowledge_bases": [], "others": 0}
+    assert uses("member").json() == uses("member", f"?item_id={item}").json() == {
+        "knowledge_bases": ["Rivers"], "others": 1, "assistants": [], "other_assistants": 0}
+    assert uses("member", f"?item_id={unused}").json() == {
+        "knowledge_bases": [], "others": 0, "assistants": [], "other_assistants": 0}
     assert uses("colleague").status_code == 403

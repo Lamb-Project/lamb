@@ -3,6 +3,7 @@ import json
 import requests
 from typing import Dict, Any, List
 from lamb.lamb_classes import Assistant
+from lamb.completions.fixed_document import chosen
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.logging_config import get_logger
 from lamb.services.rag_collections import kbs_inside_lamb
@@ -190,7 +191,8 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
         if isinstance(question, list):
             question = " ".join(part.get("text", "") for part in question if part.get("type") == "text")
         found = await retrieve(ours, question, int(getattr(assistant, 'RAG_Top_k', None) or 3),
-                               getattr(assistant, 'organization_id', None))
+                               getattr(assistant, 'organization_id', None),
+                               leave_out=chosen(getattr(assistant, 'metadata', None)))
         return {**found, "assistant_data": assistant_dict}
 
     # Generate optimal query from full conversation context

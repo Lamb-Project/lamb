@@ -270,33 +270,50 @@ LIBRARY_LABELS = {
 
 # Who loses the content of what is deleted: the user's own by name, those of colleagues by their number.
 USES = {
-    'en': ('Knowledge bases that lose its content', 'Of colleagues', 'None', 'LAMB could not check it'),
-    'es': ('Bases de conocimiento que pierden su contenido', 'De otros docentes', 'Ninguna', 'LAMB no ha podido comprobarlo'),
-    'ca': ('Bases de coneixement que en perden el contingut', 'D’altres docents', 'Cap', 'LAMB no ho ha pogut comprovar'),
-    'eu': ('Edukia galduko duten ezagutza-baseak', 'Beste irakasleenak', 'Bat ere ez', 'LAMBek ezin izan du egiaztatu'),
+    'en': ('Knowledge bases that lose its content', 'Of colleagues', 'None', 'LAMB could not check it',
+           'Assistants that stop answering'),
+    'es': ('Bases de conocimiento que pierden su contenido', 'De otros docentes', 'Ninguna', 'LAMB no ha podido comprobarlo',
+           'Asistentes que dejan de responder'),
+    'ca': ('Bases de coneixement que en perden el contingut', 'D’altres docents', 'Cap', 'LAMB no ho ha pogut comprovar',
+           'Assistents que deixen de respondre'),
+    'eu': ('Edukia galduko duten ezagutza-baseak', 'Beste irakasleenak', 'Bat ere ez', 'LAMBek ezin izan du egiaztatu',
+           'Erantzuteari utziko dioten laguntzaileak'),
 }
+# The Library document that an assistant always receives.
+FIXED_DOCUMENT = {'en': 'Document it always has', 'es': 'Documento que tiene siempre', 'ca': 'Document que té sempre',
+                  'eu': 'Beti duen dokumentua'}
+NO_DOCUMENT = {'en': 'None from now on', 'es': 'Ninguno a partir de ahora', 'ca': 'Cap a partir d’ara', 'eu': 'Hemendik aurrera bat ere ez'}
 
 
 def lost_by(uses, language):
-    title, colleagues, none, unknown = USES.get(language, USES['en'])
+    title, colleagues, none, unknown, assistants = USES.get(language, USES['en'])
     if not isinstance(uses, dict):
         return {title: unknown}
-    named, others = uses.get('knowledge_bases') or [], uses.get('others') or 0
-    shown = {title: ', '.join(named) or (None if others else none)}
-    if others:
-        shown[f'{title} ({colleagues.lower()})'] = others
+    shown = {}
+    for label, named, others in ((title, uses.get('knowledge_bases') or [], uses.get('others') or 0),
+                                 (assistants, uses.get('assistants') or [], uses.get('other_assistants') or 0)):
+        if label == title or named or others:
+            shown[label] = ', '.join(named) or (None if others else none)
+        if others:
+            shown[f'{label} ({colleagues.lower()})'] = others
     return shown
 
 
-def card_of_a_library(key, args, values, names, language, steps=None):
-    """Names instead of identifiers. One that could not be read stays as it is: nothing is approved unseen."""
-    verbs, library, base, document, every, earlier = LIBRARY_LABELS.get(language, LIBRARY_LABELS['en'])
-    labels = FIELD_LABELS.get(language, FIELD_LABELS['en'])
+def named_with(names, language, steps):
+    """Reads an ID of a command as its name or, in a plan, as the step that will return it."""
+    earlier = LIBRARY_LABELS.get(language, LIBRARY_LABELS['en'])[5]
 
     def named(value):
         step = str(value)[1:].split('.')[0] if str(value).startswith('@') else None
         return earlier.format(n=steps[step]) if steps and step in steps else names.get(str(value), value)
+    return named
 
+
+def card_of_a_library(key, args, values, names, language, steps=None):
+    """Names instead of identifiers. One that could not be read stays as it is: nothing is approved unseen."""
+    verbs, library, base, document, every, _ = LIBRARY_LABELS.get(language, LIBRARY_LABELS['en'])
+    labels = FIELD_LABELS.get(language, FIELD_LABELS['en'])
+    named = named_with(names, language, steps)
     kinds = [library] if key.startswith('library.') else [base, library] if key == 'kb.add' else [base]
     if key.endswith('.create'):
         kinds = [labels[0]]
@@ -316,7 +333,7 @@ def card_of_a_library(key, args, values, names, language, steps=None):
     return '\n'.join([f'**{plain(verbs.get(key, key))}**', *human_values(fields)])
 
 
-def basic_values(action, language):
+def basic_values(action, language, steps=None):
     parsed = action_values(action)
     key, args, values = parsed['action'], parsed.get('arguments', []), parsed.get('values', {})
     labels = FIELD_LABELS.get(language, FIELD_LABELS['en'])
@@ -340,24 +357,33 @@ def basic_values(action, language):
         operation = key.split('.')[-1]
         heading = verbs.get(language, verbs['en']).get(operation, operation)
         fields = {}
+        named = named_with(action.get('names') or {}, language, steps)
         if args:
             known = (action.get('subject') or {}).get('assistant') or (action.get('subjects') or {}).get(str(args[0]))
-            fields[labels[0] if key.endswith('.create') else labels[2]] = known or args[0]
+            fields[labels[0] if key.endswith('.create') else labels[2]] = known or named(args[0])
         for names, label in [(('name', 'n'), labels[0]), (('description', 'd'), labels[1]),
                              (('rag_collections',), labels[3]), (('rubric_id',), labels[5])]:
             for name in names:
                 if name in values:
                     fields[label] = values[name]
                     break
+        if isinstance(values.get('rag_collections'), str):
+            fields[labels[3]] = ', '.join(str(named(part.strip())) for part in values['rag_collections'].split(','))
+        label = FIXED_DOCUMENT.get(language, FIXED_DOCUMENT['en'])
+        if 'fixed_document' in values:
+            fields[label] = named(values['fixed_document'])
+        elif 'no_fixed_document' in values:
+            fields[label] = NO_DOCUMENT.get(language, NO_DOCUMENT['en'])
         # Other meaningful choices (permissions, publication, deletion) remain
-        # explicit. Only implementation configuration is hidden in basic mode.
-        hidden = {'system_prompt', 's', 'prompt_template', 'connector', 'llm', 'prompt_processor',
-                  'rag_processor', 'rag_top_k', 'rubric_format', 'name', 'n', 'description', 'd',
-                  'rag_collections', 'rubric_id'}
+        # explicit. Only implementation configuration is hidden in basic mode, and a plan shows that too.
+        hidden = {'name', 'n', 'description', 'd', 'rag_collections', 'rubric_id', 'fixed_document', 'no_fixed_document'}
+        if steps is None:
+            hidden |= {'system_prompt', 's', 'prompt_template', 'connector', 'llm', 'prompt_processor',
+                       'rag_processor', 'rag_top_k', 'rubric_format'}
         fields.update({k: v for k, v in values.items() if k not in hidden})
         if len(args) > 1: fields[labels[4]] = args[1:]
         lines = [f'**{plain(heading)}**', *human_values(fields)]
-        if key == 'assistant.update' and any(k in values for k in ('system_prompt', 's')):
+        if steps is None and key == 'assistant.update' and any(k in values for k in ('system_prompt', 's')):
             lines.append(plain(labels[6]))
         return '\n'.join(lines)
     # Published message bodies, grades, rubric criteria and scenario text must
@@ -402,8 +428,9 @@ def render_details(action, language, advanced):
             elif str(key.get('action', '')).startswith(('kb.', 'library.')) and not advanced:
                 rows.append(card_of_a_library(key['action'], key.get('arguments', []), key.get('values', {}),
                                               action.get('names') or {}, language, numbers))
-            elif str(key.get('action', '')).startswith('assistant.move') and not advanced:
-                rows.append(basic_values({'command': step['command'], 'subjects': action.get('subjects')}, language))
+            elif str(key.get('action', '')).startswith('assistant.') and not advanced:
+                rows.append(basic_values({'command': step['command'], 'subjects': action.get('subjects'),
+                                          'names': action.get('names')}, language, numbers))
                 rows.extend(plain(SENTENCES[name].get(language, SENTENCES[name]['en'])) for name in [key['action']] if name in SENTENCES)
             else:
                 rows.extend(human_values({'action': key.get('action'), 'arguments': key.get('arguments'), 'values': key.get('values')}))

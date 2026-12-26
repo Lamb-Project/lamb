@@ -8,6 +8,7 @@ from lamb.database_manager import LambDatabaseManager
 # Replaced HTTP endpoint imports with service layer
 from lamb.services.assistant_service import AssistantService
 from lamb.services.rag_collections import RagCollectionsError, engine_errors, resolve_for_user
+from lamb.completions import fixed_document
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.services.assistant_config_rules import config_errors, old_material, rule_inputs
 from lamb.attachment_rules import InvalidAttachmentLimit, validate_limit
@@ -378,6 +379,23 @@ async def get_assistant_capabilities(auth: AuthContext = Depends(get_auth_contex
                                for kind in ("random", "page")]}
 
 
+@router.get("/fixed-document")
+def get_fixed_document(item_id: str = Query(..., min_length=1, max_length=64), assistant_id: Optional[int] = Query(None),
+                       auth: AuthContext = Depends(get_auth_context)):
+    """Whether a Library document can be sent whole to an assistant, with ``problem`` as one word if it cannot.
+    With ``assistant_id``, the document that this assistant already has, as its owner can use it."""
+    if assistant_id is not None:
+        auth.require_assistant_access(assistant_id)
+        assistant = db_manager.get_assistant_by_id(assistant_id)
+        if fixed_document.chosen(assistant.metadata) != item_id:
+            raise HTTPException(404, "This assistant has another document or none.")
+        return fixed_document.look(item_id, fixed_document.owner_id(assistant.owner)).summary()
+    found = fixed_document.look(item_id, auth.user["id"])
+    if found.library_id and auth.can_access_library(found.library_id) == "none":
+        found = fixed_document.Document(item_id, "missing")
+    return found.summary()
+
+
 def _older_lti_link(assistant_id: int) -> bool:
     from lamb.modules.chat.student import database
     from lamb.native_chat import older_link_used
@@ -508,10 +526,11 @@ def _merge_partial_metadata(stored_raw, incoming_raw):
     if incoming is None:
         return incoming_raw
     stored = as_dict(stored_raw) or {}
-    # Old API/CLI editors do not know about filters. Omission must preserve them;
-    # send prompt_filters=null or an empty items list to remove them explicitly.
-    if 'prompt_filters' not in incoming and 'prompt_filters' in stored:
-        incoming['prompt_filters'] = stored['prompt_filters']
+    # Old API/CLI editors do not know about these. Omission must preserve them;
+    # send null (or an empty items list for the filters) to remove them explicitly.
+    for key in ('prompt_filters', fixed_document.KEY):
+        if key not in incoming and key in stored:
+            incoming[key] = stored[key]
     required = ("prompt_processor", "rag_processor", "model_role") if "model_role" in incoming else REQUIRED_PLUGIN_METADATA_KEYS
     if all(isinstance(incoming.get(k), str) and incoming[k].strip() for k in required):
         return json.dumps(incoming) if isinstance(incoming_raw, str) else incoming
@@ -766,6 +785,7 @@ async def create_assistant_directly(request: Request, auth: AuthContext = Depend
 
         from lamb.completions.prompt_filters import check_notepads
         check_notepads(new_body, creator_user, include_shared=allows_organization_shares(auth))
+        fixed_document.check_saved(new_body["api_callback"], auth, creator_user["email"])
 
         # 6. Create Assistant in DB
         assistant_id = None
@@ -1336,6 +1356,7 @@ async def update_assistant_proxy(assistant_id: int, request: Request, auth: Auth
             raise HTTPException(status_code=409, detail=frozen[0])
         from lamb.completions.prompt_filters import check_notepads
         check_notepads(new_body, creator_user, current, include_shared=allows_organization_shares(auth))
+        fixed_document.check_saved(new_body["api_callback"], auth, current.owner, current.api_callback)
 
         # Checked only when the configuration changes, so an unrelated edit never fails
         # on settings saved before these rules existed (#335).

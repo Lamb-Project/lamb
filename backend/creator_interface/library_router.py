@@ -17,6 +17,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from lamb import library_import_limit
+from lamb.completions import fixed_document
 from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_context
 from lamb.database_manager import LambDatabaseManager, LibraryStoreError
 
@@ -190,6 +191,8 @@ async def list_libraries(
     libraries = _db.get_accessible_libraries(user_id=uid, organization_id=auth.organization["id"])
     if not allows_organization_shares(auth):
         libraries = [item for item in libraries if item["owner_user_id"] == uid]
+    for item in libraries:
+        item["is_owner"] = item["owner_user_id"] == uid
     return {"libraries": libraries}
 
 
@@ -308,7 +311,8 @@ async def cleanup_status(
 @router.get("/{library_id}/uses")
 async def library_uses(library_id: str, item_id: Optional[str] = Query(None, max_length=64),
                        auth: AuthContext = Depends(get_auth_context)):
-    """The Knowledge Bases that lose content if this Library, or one of its documents, is deleted."""
+    """What loses content if this Library, or one of its documents, is deleted: Knowledge Bases, and the
+    assistants that always receive the document, which stop answering."""
     auth.require_library_access(library_id, level="owner")
     used = await _client.used_by(library_id, item_id)
 
@@ -317,8 +321,12 @@ async def library_uses(library_id: str, item_id: Optional[str] = Query(None, max
         return [_db.get_kb_registry_entry(kb_id)["kb_name"] for kb_id in visible]
 
     names = await asyncio.to_thread(named)
-    # A colleague's own Knowledge Base stays unnamed.
-    return {"knowledge_bases": sorted(names), "others": len(used) - len(names)}
+    items = [item_id] if item_id else await _client.item_ids(library_id)
+    assistants = await asyncio.to_thread(fixed_document.used_by, items)
+    own = [row["name"] for row in assistants if row["owner"] == auth.user["email"]]
+    # What belongs to a colleague stays unnamed.
+    return {"knowledge_bases": sorted(names), "others": len(used) - len(names),
+            "assistants": sorted(own), "other_assistants": len(assistants) - len(own)}
 
 
 @router.delete("/{library_id}")

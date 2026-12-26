@@ -1,14 +1,12 @@
 """What an assistant receives from the Knowledge Bases inside LAMB."""
-import re
-
 from lamb import service_log
+from lamb.completions.fixed_document import without_pictures
 from lamb.completions.passage_sources import one_line
 from lamb.knowledge.search import Hit, search
 from lamb.logging_config import get_logger
 
 logger = get_logger(__name__, component="RAG")
 
-PICTURE = re.compile(r"!\[([^\]]*)\]\([^)\s]*(?:\s+\"[^\"]*\")?\)")
 # The model must not take a failed search for an empty one.
 UNAVAILABLE = "[Some documents could not be searched just now. Say so if the answer depends on them.]"
 
@@ -19,15 +17,14 @@ def _name(hit: Hit) -> str:
 
 
 def _text(hit: Hit) -> str:
-    # The address of a picture opens only for the teacher. Its description is for everyone.
-    text = PICTURE.sub(lambda found: f"[Figure: {found[1]}]" if found[1].strip() else "", hit.text)
-    return f"[Source: {_name(hit)}]\n{text.strip()}"
+    return f"[Source: {_name(hit)}]\n{without_pictures(hit.text).strip()}"
 
 
-async def retrieve(kb_ids: list[str], question: str, top_k: int, organization_id: int | None) -> dict:
-    """The context, and its sources as the prompt lists them."""
+async def retrieve(kb_ids: list[str], question: str, top_k: int, organization_id: int | None,
+                   leave_out: str | None = None) -> dict:
+    """The context, and its sources as the prompt lists them. ``leave_out`` is a document the model already has."""
     try:
-        found = await search(kb_ids, question, top_k)
+        found = await search(kb_ids, question, top_k, leave_out)
         hits, problems = found.hits, list(found.problems.values())
     except Exception as error:
         logger.error("Knowledge Base search failed (%s)", type(error).__name__)

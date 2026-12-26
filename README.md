@@ -112,7 +112,7 @@ Comprehensive documentation is available in the [`/Documentation`](Documentation
 
 - [Chat attachments for teachers, administrators and API clients](Documentation/chat-attachments.md)
 - [Architecture Reference](Documentation/architecture/lamb_architecture_v2.md)
-- [Single-file assistants with documents or pictures](Documentation/single-file-sources.md)
+- [A document that an assistant always has](Documentation/fixed-document.md)
 - [0.9 native chat deployment and migration](Documentation/native-student-chat-upgrade.md)
 - [First installation, HTTPS and revision checks](Documentation/installation/native-09.md)
 - [Development overlay](Documentation/installation/native-09.md#development)

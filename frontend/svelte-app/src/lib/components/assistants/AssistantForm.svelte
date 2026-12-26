@@ -14,11 +14,14 @@
 	import { createAssistantFormState, resetFormFieldsToDefaults, populateFormFields, revertToInitial, restoreSavedSource, clearRagDependentState, handleFieldChange } from './logic/assistantFormState.svelte.js';
 	import { fetchKnowledgeBases, fetchRubricsList } from './logic/assistantFormFetchers.js';
 	import { isLegacy } from '$lib/services/knowledgeDocuments';
+	import { getAssistantMetadataObject } from '$lib/utils/assistantData';
 	import { validateSubmission, buildAssistantPayload } from './logic/assistantFormSubmit.js';
 	import AssistantFormHeader from './components/AssistantFormHeader.svelte';
 	import AssistantNameField from './components/AssistantNameField.svelte';
 	import AssistantDescriptionField from './components/AssistantDescriptionField.svelte';
 	import AssistantPromptFields from './components/AssistantPromptFields.svelte';
+	import FixedDocument from './components/FixedDocument.svelte';
+	import PromptExample from './components/PromptExample.svelte';
 	import RubricSelector from './components/RubricSelector.svelte';
 	import ConfigurationPanel from './components/ConfigurationPanel.svelte';
 	import FormActions from './components/FormActions.svelte';
@@ -262,6 +265,15 @@
 		onCancel();
 	}
 
+	const savedDocument = $derived(getAssistantMetadataObject(form.initialAssistantData).fixed_document || '');
+
+	/** The server checks a new choice too. This says it in the teacher's language. */
+	function documentProblem() {
+		const problem = form.fixedDocument && form.fixedDocument !== savedDocument && form.fixedDocumentFound?.problem;
+		return problem ? $_(`fixedDocument.problem.${problem}`, {
+			values: { limit: form.fixedDocumentFound.limit.toLocaleString($locale || 'en') } }) : null;
+	}
+
 	// --- Event Handlers ---
 
 	/**
@@ -294,7 +306,7 @@
 		try {
 			const validationError = form.modelRole === 'named' && (!form.selectedConnector || !form.selectedLlm)
 				? $_('modelChoice.select') : usesOldMaterial(form.selectedRagProcessor, form.selectedKnowledgeBases)
-				? $_('knowledge.oldMaterial') : validateSubmission(form);
+				? $_('knowledge.oldMaterial') : documentProblem() || validateSubmission(form);
 			if (validationError) {
 				form.formError = validationError;
 				return;
@@ -399,6 +411,7 @@
 							form.selectedPromptProcessor = callbackData.prompt_processor || (form.promptProcessors.length > 0 ? form.promptProcessors[0] : '');
 							Object.assign(form, savedChoice(callbackData, storeState, true));
 							form.visionEnabled = callbackData.capabilities?.vision === true;
+							form.fixedDocument = typeof callbackData.fixed_document === 'string' ? callbackData.fixed_document : '';
 							form.selectedRagProcessor = callbackData.rag_processor || (form.ragProcessors.length > 0 ? form.ragProcessors[0] : '');
 
 						// Populate RAG specific fields
@@ -523,6 +536,23 @@
 						form.formDirty = true;
 					}}
 				/>
+
+				<FixedDocument
+					bind:value={form.fixedDocument}
+					bind:found={form.fixedDocumentFound}
+					assistantId={form.initialAssistantData?.id ?? null}
+					savedValue={savedDocument}
+					onchange={() => handleFieldChange(form)}
+				/>
+
+				{#if form.selectedPromptProcessor === 'simple_augment'}
+					<PromptExample
+						systemPrompt={form.system_prompt}
+						promptTemplate={form.prompt_template}
+						rag={form.selectedRagProcessor}
+						document={form.fixedDocument && (form.fixedDocumentFound?.title || $_('fixedDocument.title'))}
+					/>
+				{/if}
 
 				{#if showRubricSelector}
 					<RubricSelector

@@ -92,3 +92,22 @@ def test_rubric_retry_reuses_one_number(httpx_mock, mock_token):
     first, second = httpx_mock.get_requests()
     assert uuid.UUID(first.headers['Idempotency-Key']) == uuid.UUID(second.headers['Idempotency-Key'])
     assert first.content == second.content
+
+
+ITEM = '0b9e1c1e-6f0d-4a57-9a38-3f5f0d1f4a11'
+
+
+def test_a_fixed_document_is_set_and_taken_out(httpx_mock, mock_token):
+    httpx_mock.add_response(method='POST', json={'assistant_id': 1})
+    made = runner.invoke(app, ['assistant', 'create', 'x', '--model-role', 'default', '--fixed-document', ITEM])
+    assert made.exit_code == 0, made.output
+    metadata = json.loads(json.loads(httpx_mock.get_requests()[-1].content)['metadata'])
+    assert metadata['fixed_document'] == ITEM and metadata['rag_processor'] == 'no_rag'
+    for option, expected in ((['--no-fixed-document'], None), (['--fixed-document', 'other'], 'other')):
+        httpx_mock.add_response(method='GET', json={'name': 'x', 'metadata': json.dumps(metadata)})
+        httpx_mock.add_response(method='PUT', json={'message': 'ok'})
+        saved = runner.invoke(app, ['assistant', 'update', '1', *option])
+        assert saved.exit_code == 0, saved.output
+        sent = json.loads(json.loads(httpx_mock.get_requests()[-1].content)['metadata'])
+        assert sent == {**metadata, 'fixed_document': expected}
+    assert runner.invoke(app, ['assistant', 'update', '1', '--fixed-document', 'a', '--no-fixed-document']).exit_code != 0

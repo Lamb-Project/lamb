@@ -36,13 +36,13 @@ CONTRACTS = {key: row[:3] for key, row in COMMANDS.items()}
 POLICY = {key: row[3] for key, row in COMMANDS.items()}
 DESCRIPTIONS = {
     "library.list": "List your libraries of documents and those shared with you.",
-    "library.get": "Read a library and which knowledge bases use it: library get LIBRARY.",
+    "library.get": "Read a library and what uses it: library get LIBRARY.",
     "library.create": "Create a library: library create NAME [--description TEXT].",
     "library.share": "Change organization sharing: library share LIBRARY --enable|--disable.",
-    "library.delete": "Delete a library and its documents. They stop answering in every knowledge base: library delete LIBRARY.",
+    "library.delete": "Delete a library and its documents. They stop answering in every knowledge base, and an assistant that has one as its fixed document stops working: library delete LIBRARY.",
     "library.items": "List the documents of a library and their import: library items LIBRARY [--status ready|failed] [--limit N] [--offset N].",
-    "library.item": "Read the details of a document and which knowledge bases use it, not its text: library item LIBRARY ITEM_ID. Read the text with document list library LIBRARY.",
-    "library.delete-item": "Delete a document. It stops answering in every knowledge base: library delete-item LIBRARY ITEM_ID.",
+    "library.item": "Read the details of a document and what uses it, not its text: library item LIBRARY ITEM_ID. Read the text with document list library LIBRARY.",
+    "library.delete-item": "Delete a document. It stops answering in every knowledge base, and an assistant that has it as its fixed document stops working: library delete-item LIBRARY ITEM_ID.",
     "library.import-url": "Import a web page into a library: library import-url LIBRARY --url URL [--title TEXT] [--depth N].",
     "library.import-youtube": "Import a video transcript into a library: library import-youtube LIBRARY --url URL [--language en] [--title TEXT].",
     "kb.documents": "List the documents of a knowledge base, their state and any problem: kb documents KB_ID.",
@@ -95,7 +95,7 @@ async def _every_item(http, library):
 
 
 async def _used_by(http, root, **document):
-    """The knowledge bases that lose content if it is deleted. Only its owner can delete it, and see them."""
+    """What loses content if it is deleted. Only its owner can delete it, and see this."""
     try:
         return {"used_by": await http.get(root + "/uses", params=document)}
     except ValueError:
@@ -184,12 +184,13 @@ async def execute(ctx, key, args, options):
     return await http.post(root + "/rebuild", json={} if size is None else {"passage_bytes": size})
 
 
-async def names(http, key, args):
+async def names(http, key, args, options=None):
     """The names behind the IDs of a command, for the person who has to approve it."""
     kind = key.split(".")[0]
     if key == "library.create" or key == "kb.create" or not args:
         return {}
     found = {}
+    options = options or {}
 
     async def look(route, identity, *fields):
         try:
@@ -200,6 +201,13 @@ async def names(http, key, args):
         if isinstance(name, str):
             found[identity] = name[:200]
 
+    if kind == "assistant":
+        document = str(options.get("fixed_document") or "")
+        if document:
+            await look(f"/creator/assistant/fixed-document?item_id={quote(document, safe='')}", document, "title")
+        for base in filter(None, map(str.strip, str(options.get("rag_collections") or "").split(","))):
+            await look(f"{BASES}/{quote(base, safe='')}", base, "name")
+        return found
     library = args[0] if kind == "library" else args[1] if key == "kb.add" and len(args) > 1 else None
     if kind == "kb":
         try:
