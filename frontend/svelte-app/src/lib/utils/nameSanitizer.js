@@ -9,6 +9,7 @@
  * Sanitize a name according to LAMB naming rules
  * 
  * Rules:
+ * - Turn accented letters into plain ones
  * - Convert to lowercase
  * - Replace spaces with underscores
  * - Remove all non-ASCII letters, numbers, and underscores
@@ -28,8 +29,8 @@ export function sanitizeName(name, maxLength = 50) {
     
     const originalName = name;
     
-    // 1. Trim whitespace
-    name = name.trim();
+    // 1. Split accents from their letters (step 4 drops the accents) and trim
+    name = name.normalize('NFKD').trim();
     
     // 2. Convert to lowercase
     name = name.toLowerCase();

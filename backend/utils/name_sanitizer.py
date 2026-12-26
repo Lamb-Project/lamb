@@ -4,6 +4,7 @@ Name Sanitization Utility for LAMB
 Provides functions to sanitize and validate names for Assistants and Knowledge Bases.
 Ensures names conform to the naming rules:
 - Only ASCII letters, numbers, and underscores
+- Accented letters become plain ones
 - Spaces are converted to underscores
 - Converted to lowercase
 - Max 50 characters
@@ -11,6 +12,7 @@ Ensures names conform to the naming rules:
 """
 
 import re
+import unicodedata
 from typing import Tuple, Callable
 import logging
 
@@ -50,6 +52,9 @@ def sanitize_name(
         >>> sanitize_name("Test@Name!")
         ('testname', True)
         
+        >>> sanitize_name("Química orgànica")
+        ('quimica_organica', True)
+        
         >>> sanitize_name("My  Multiple   Spaces")
         ('my_multiple_spaces', True)
         
@@ -61,8 +66,8 @@ def sanitize_name(
     
     original_name = name
     
-    # 1. Trim whitespace
-    name = name.strip()
+    # 1. Split accents from their letters (step 4 drops the accents) and trim
+    name = unicodedata.normalize('NFKD', name).strip()
     
     # 2. Convert to lowercase if requested
     if to_lowercase:
