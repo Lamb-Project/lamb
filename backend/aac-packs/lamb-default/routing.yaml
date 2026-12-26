@@ -127,6 +127,7 @@
       "library.items",
       "library.share",
       "library.summarize",
+      "library.describe-figure",
       "library.update-item"
     ],
     "design-evaluator": [
@@ -675,6 +676,7 @@
     "library.items": "manage-knowledge-base",
     "library.share": "manage-knowledge-base",
     "library.summarize": "manage-knowledge-base",
+    "library.describe-figure": "manage-knowledge-base",
     "library.update-item": "manage-knowledge-base",
     "assistant.move": "move-assistant",
     "assistant.move-back": "move-assistant",

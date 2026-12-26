@@ -8,6 +8,7 @@ import textwrap
 from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
+from io import BytesIO
 from itertools import groupby
 from pathlib import Path
 
@@ -106,11 +107,9 @@ class _Figures:
                 pixels = pymupdf.Pixmap(self.document, xref)
                 if pixels.colorspace is None or pixels.n - pixels.alpha > 3:
                     pixels = pymupdf.Pixmap(pymupdf.csRGB, pixels)
-                if info.get("smask"):
-                    mask = pymupdf.Pixmap(self.document, info["smask"])
-                    if (mask.width, mask.height) == (pixels.width, pixels.height) and not pixels.alpha:
-                        pixels = pymupdf.Pixmap(pixels, mask)
                 data, kind = pixels.tobytes("png"), "png"
+                if info.get("smask"):
+                    data = _on_white(data, pymupdf.Pixmap(self.document, info["smask"]).tobytes("png"))
         except Exception:
             return None  # One broken picture does not lose the page.
         digest = sha256(data).hexdigest()
@@ -119,6 +118,18 @@ class _Figures:
             self.images.append(ExtractedImage(filename=name, data=data, page_number=page, description=caption))
             self.digests[digest] = name
         return self.digests[digest]
+
+
+def _on_white(picture: bytes, mask: bytes) -> bytes:
+    """As the page shows it. Black lines on a transparent background are a black square for a model."""
+    from PIL import Image  # noqa: PLC0415
+
+    drawn, seen = Image.open(BytesIO(picture)).convert("RGB"), Image.open(BytesIO(mask)).convert("L")
+    if seen.size != drawn.size:
+        seen = seen.resize(drawn.size)
+    flat = BytesIO()
+    Image.composite(drawn, Image.new("RGB", drawn.size, "white"), seen).save(flat, "PNG")
+    return flat.getvalue()
 
 
 def _page(page, headings, figures, result) -> tuple[str, bool]:

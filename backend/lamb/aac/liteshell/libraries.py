@@ -19,6 +19,7 @@ COMMANDS = {
     "library.items": (1, 1, "status limit offset", "auto"),
     "library.item": (2, 2, "", "auto"),
     "library.figures": (2, 2, "", "auto"),
+    "library.describe-figure": (3, 3, "", "ask"),
     "library.update-item": (2, 2, "title summary figure description original", "ask"),
     "library.summarize": (2, 2, "", "ask"),
     "library.delete-item": (2, 2, "", "ask"),
@@ -46,7 +47,8 @@ DESCRIPTIONS = {
     "library.delete": "Delete a library and its documents. They stop answering in every knowledge base, and an assistant that has one as its fixed document stops working: library delete LIBRARY.",
     "library.items": "List the documents of a library and their import: library items LIBRARY [--status ready|failed] [--limit N] [--offset N].",
     "library.item": "Read the details of a document and what uses it, not its text: library item LIBRARY ITEM_ID. Read the text with document list library LIBRARY.",
-    "library.figures": "List the figures of a document with the description that an assistant reads for each one: library figures LIBRARY ITEM_ID. A figure without a description is left out.",
+    "library.figures": "List the figures of a document with the description that an assistant reads for each one: library figures LIBRARY ITEM_ID. A figure without a description is left out. service names the model that can describe them, and is null when the administrator has not chosen one.",
+    "library.describe-figure": "Send one figure to the organization's model for figures and read the description it suggests: library describe-figure LIBRARY ITEM_ID NAME. Nothing is saved. Show it to the user, and save what they accept with library update-item.",
     "library.summarize": "Ask the organization's fast model for a new summary of a document: library summarize LIBRARY ITEM_ID. It works only if the administrator allows it. Read the result with library item.",
     "library.update-item": "Correct the title or the summary of a document, or what an assistant reads for one figure: library update-item LIBRARY ITEM_ID [--title TEXT] [--summary TEXT] [--figure NAME --description TEXT]. An empty description leaves the figure out and --original brings back the one of the import. The knowledge bases that use the document are updated by themselves.",
     "library.delete-item": "Delete a document. It stops answering in every knowledge base, and an assistant that has it as its fixed document stops working: library delete-item LIBRARY ITEM_ID.",
@@ -161,6 +163,8 @@ async def execute(ctx, key, args, options):
             return {**await http.get(f"{root}/items/{item}"), **await _used_by(http, root, item_id=args[1])}
         if action == "figures":
             return await http.get(f"{root}/items/{item}/figures")
+        if action == "describe-figure":
+            return await http.post(f"{root}/items/{item}/figures/{quote(args[2], safe='')}/description")
         if action == "update-item":
             body = {name: options[name] for name in ("title", "summary") if name in options}
             if "figure" in options:
@@ -242,13 +246,17 @@ async def names(http, key, args, options=None):
     if library:
         root = f"{LIBRARIES}/{quote(library, safe='')}"
         await look(root, library, "name")
-        for item in args[1 if kind == "library" else 2:][:20]:
+        for item in args[1:2] if kind == "library" else args[2:22]:
             await look(f"{root}/items/{quote(item, safe='')}", item, "title")
         if options.get("figure") and len(args) > 1:
             with suppress(Exception):
                 listed = await http.get(f"{root}/items/{quote(args[1], safe='')}/figures")
                 found |= {f"figure {row['name']}": row["description"] for row in listed["figures"]
                           if row["name"] == options["figure"]}
+        if key == "library.describe-figure":
+            with suppress(Exception):
+                model = (await http.get(f"{root}/items/{quote(args[1], safe='')}/figures"))["service"]
+                found["figures go to"] = f"{model['model']} ({model['provider']})"
         if key in ("library.delete", "library.delete-item"):
             document = {"item_id": args[1]} if key == "library.delete-item" else {}
             found |= {f"uses {args[-1]}": uses for uses in (await _used_by(http, root, **document)).values()}

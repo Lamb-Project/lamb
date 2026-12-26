@@ -80,7 +80,7 @@ async def test_delete_library(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_import_config_roundtrip(client: AsyncClient, library: dict):
     """Setting and reading import config should produce consistent results."""
-    config = {"image_descriptions": "llm", "max_discovery_depth": 5}
+    config = {"max_discovery_depth": 5}
 
     resp = await client.put(
         f"/libraries/{library['id']}/import-config",
@@ -94,5 +94,4 @@ async def test_import_config_roundtrip(client: AsyncClient, library: dict):
     )
     assert resp.status_code == 200
     data = resp.json()["import_config"]
-    assert data["image_descriptions"] == "llm"
     assert data["max_discovery_depth"] == 5

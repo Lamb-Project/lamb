@@ -2227,7 +2227,12 @@
       "no_text": "Dokumentuak ez du testurik.",
       "too_long": "Dokumentua luzeegia da.",
       "other": "Saiatu berriro."
-    }
+    },
+    "suggest": "Deskribapen bat proposatu",
+    "suggestAll": "{n} irudi hauetarako deskribapenak proposatu",
+    "figureSentTo": "Irudi bakoitza eta inguruko testua {model} ereduari bidaltzen zaizkio ({provider}). Berrikusi proposamen bakoitza gorde aurretik.",
+    "asking": "Eredua irudiari begira ari da…",
+    "suggested": "Eredu batek proposatua. Berrikusi gorde aurretik."
   },
   "documentSummaries": {
     "title": "Dokumentuen laburpenak",
@@ -2236,6 +2241,23 @@
     "service": "Oraingo eredu azkarra: {model} ({provider}). API ezarpenetan eredu azkarra aldatzen baduzu, testua jasotzen duena ere aldatzen da.",
     "none": "Erakundeak ez du erabil daitekeen eredu azkarrik. Aukeratu bat API ezarpenetan. Ordura arte ez da laburpenik idatziko.",
     "failed": "Ezin izan da ezarpen hau irakurri edo gorde. Saiatu berriro."
+  },
+  "figureDescriptions": {
+    "title": "Irudien deskribapenak",
+    "help": "Laguntzaile batek ez ditu dokumentu baten irudiak ikusten, bakoitzaren deskribapena baizik. Irudiak ikus ditzakeen eredu bat aukeratzen baduzu, irakasleak deskribapen bat eska diezaioke, zuzendu eta gorde. LAMBek irudi hori eta inguruko testua bidaltzen dizkio ereduari, irakasleak eskatzen duenean bakarrik.",
+    "none": "Bat ere ez. Irudirik ez da LAMBetik ateratzen",
+    "failed": "Ezin izan da ezarpen hau irakurri edo gorde. Saiatu berriro.",
+    "problem": {
+      "not_configured": "Erakundeak ezin du jada irudietarako aukeratutako hornitzailea erabili. Administratzaileak beste bat aukera dezake.",
+      "key_refused": "Hornitzaileak erakundearen gakoa baztertu du. Esan administratzaileari.",
+      "model_missing": "Hornitzaileak ez du eredu hau.",
+      "no_pictures": "Eredu honek ez du irudi bat irakurri. Aukeratu irudiak ikus ditzakeen bat.",
+      "unavailable": "Hornitzaileak ez du erantzun. Saiatu geroago.",
+      "refused": "Hornitzaileak irudi hau baztertu du.",
+      "unreadable": "Irudi hau ezin da bidali. Handiegia da edo beste formatu bat du.",
+      "bad_answer": "Hornitzaileak LAMBek erabili ezin duen erantzuna itzuli du.",
+      "other": "Ezin izan da deskribapena idatzi. Saiatu berriro."
+    }
   },
   "assistantTestCases": {
     "adhoc": "Gorde gabeko kasua",

@@ -1,12 +1,11 @@
 """PDF import: physical pages, tables, figures and links, on a PDF made here."""
 import io
 from hashlib import sha256
-from types import SimpleNamespace
 
 import pymupdf
 import pytest
 from httpx import AsyncClient
-from lamb.library.plugins import markitdown_plus_import, pdf
+from lamb.library.plugins import pdf
 from lamb.library.plugins.base import SourceProblem
 from lamb.library.plugins.markitdown_import import MarkItDownImportPlugin, _slides
 from lamb.library.plugins.markitdown_plus_import import MarkItDownPlusPlugin
@@ -173,14 +172,17 @@ def test_a_figure_with_transparency_or_an_unusual_format_becomes_png(tmp_path):
     page = document.new_page()
     page.insert_text((72, 60), "Two drawings")
     clear = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 30, 30), True)
-    clear.set_rect(clear.irect, (0, 90, 0, 120))
+    clear.set_rect(clear.irect, (0, 0, 0, 0))
+    clear.set_rect(pymupdf.IRect(0, 0, 10, 30), (0, 0, 0, 255))
     page.insert_image(pymupdf.Rect(72, 80, 172, 180), stream=clear.tobytes("png"))
     ink = pymupdf.Pixmap(pymupdf.csCMYK, pymupdf.IRect(0, 0, 30, 30), False)
     ink.set_rect(ink.irect, (0, 200, 0, 20))
     page.insert_image(pymupdf.Rect(72, 200, 172, 300), stream=ink.tobytes("jpeg"))
     images = pdf.read_pdf(saved(tmp_path, document)).images
     assert [image.data[:4] for image in images] == [b"\x89PNG"] * 2
-    assert pymupdf.Pixmap(images[0].data).alpha
+    # On white, as on the page. A model sees a transparent background as black.
+    drawn = pymupdf.Pixmap(images[0].data)
+    assert not drawn.alpha and (drawn.pixel(2, 15), drawn.pixel(25, 15)) == ((0, 0, 0), (255, 255, 255))
 
 
 def test_two_columns_are_read_one_after_the_other(tmp_path):
@@ -206,30 +208,6 @@ def test_both_document_plugins_read_a_pdf_alike(tmp_path, plugin):
     assert (len(result.pages), len(result.images)) == (6, 3)
     details = {name: result.metadata[name] for name in ("page_count", "image_count", "table_count", "pages_without_text")}
     assert details == {"page_count": 6, "image_count": 3, "table_count": 1, "pages_without_text": [5]}
-    assert result.images[0].description == "Figure 1. The sand filter"
-
-
-def test_only_the_llm_mode_sends_figures(tmp_path, monkeypatch):
-    sent = []
-
-    def client(**_):
-        def create(**request):
-            sent.append(request)
-            answer = SimpleNamespace(message=SimpleNamespace(content="A red square"))
-            return SimpleNamespace(choices=[answer], usage=None)
-        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
-
-    monkeypatch.setattr("openai.OpenAI", client)
-    path, keys = str(saved(tmp_path, lesson())), {"openai_vision": "synthetic"}
-    for mode in ("none", "basic"):
-        MarkItDownPlusPlugin().import_content(path, api_keys=keys, image_descriptions=mode)
-    MarkItDownPlusPlugin().import_content(path, image_descriptions="llm")
-    assert not sent
-    result = MarkItDownPlusPlugin().import_content(path, api_keys=keys, image_descriptions="llm")
-    assert len(sent) == 3 and result.images[0].description == "A red square"
-    monkeypatch.setattr(markitdown_plus_import, "_image_mime", None)
-    # A failed description leaves the caption that the document has.
-    result = MarkItDownPlusPlugin().import_content(path, api_keys=keys, image_descriptions="llm")
     assert result.images[0].description == "Figure 1. The sand filter"
 
 

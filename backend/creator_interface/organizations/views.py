@@ -89,7 +89,8 @@ _ORGANIZATION_EXPORT = {
 _SETUP_EXPORT = {
     "name": str, "is_default": bool, "global_default_model": _MODEL_SELECTION,
     "small_fast_model": _MODEL_SELECTION, "knowledge_base": _KB_EXPORT,
-    "library": {"allowed_import_plugins": [str], "document_summaries": bool},
+    "library": {"allowed_import_plugins": [str], "document_summaries": bool,
+                "figure_descriptions": _MODEL_SELECTION},
     "providers": {name: _PROVIDER_EXPORT for name in (
         "openai", "ollama", "anthropic", "openrouter", "llm",
     )},

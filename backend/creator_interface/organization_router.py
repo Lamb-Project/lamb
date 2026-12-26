@@ -54,6 +54,7 @@ from .organizations import (
     media as _media,
     moves as _moves,
     orgs as _orgs,
+    figures as _figures,
     services as _services,
     settings_api as _settings_api,
     settings_kb as _settings_kb,
@@ -234,6 +235,7 @@ router.include_router(_services.router)
 router.include_router(_media.router)
 router.include_router(_embeddings.router)
 router.include_router(_summaries.router)
+router.include_router(_figures.router)
 router.include_router(_settings_api.router)
 router.include_router(_settings_kb.router)
 router.include_router(_settings_lti.creator)

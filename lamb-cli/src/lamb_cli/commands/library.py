@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from typing import Optional
+from urllib.parse import quote
 
 import typer
 from rich.progress import BarColumn, Progress, TextColumn
@@ -281,6 +282,23 @@ def list_figures(
     format_output(data.get("figures", []), FIGURE_COLUMNS, fmt)
 
 
+@app.command("describe-figure")
+def describe_figure(
+    library_id: str = typer.Argument(..., help="Library ID."),
+    item_id: str = typer.Argument(..., help="Item ID."),
+    name: str = typer.Argument(..., help="Name of the figure, as `library figures` lists it."),
+    output: str = typer.Option(None, "-o", "--output", help="Output format: table, json, plain."),
+) -> None:
+    """Send a figure to the organization's model for figures and show the description it suggests. Nothing is saved."""
+    fmt = output or get_output_format()
+    with get_client() as client:
+        data = client.post(f"/creator/libraries/{library_id}/items/{item_id}/figures/{quote(name, safe='')}/description")
+    if fmt == "json":
+        format_output(data, [], fmt)
+    else:
+        typer.echo(data.get("description") or "(a decoration: an empty description leaves it out)")
+
+
 @app.command("update-item")
 def update_item(
     library_id: str = typer.Argument(..., help="Library ID."),
@@ -358,13 +376,10 @@ def show_import_config(
 @app.command("set-import-config")
 def set_import_config(
     library_id: str = typer.Argument(..., help="Library ID."),
-    image_descriptions: Optional[str] = typer.Option(None, "--image-descriptions", help="basic or llm."),
     crawl_depth: Optional[int] = typer.Option(None, "--crawl-depth", help="Max URL crawl depth."),
 ) -> None:
     """Update the import configuration for a library."""
     config: dict = {}
-    if image_descriptions is not None:
-        config["image_descriptions"] = image_descriptions
     if crawl_depth is not None:
         config["max_discovery_depth"] = crawl_depth
     if not config:

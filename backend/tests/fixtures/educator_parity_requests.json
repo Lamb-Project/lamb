@@ -104,6 +104,12 @@
     }
   ],
   [
+    "library describe-figure 6f1c2a3e-0000-4000-8000-000000000002 i1 img_001.png",
+    "post",
+    "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002/items/i1/figures/img_001.png/description",
+    {}
+  ],
+  [
     "library summarize 6f1c2a3e-0000-4000-8000-000000000002 i1",
     "post",
     "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002/items/i1/summary",

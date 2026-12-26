@@ -55,7 +55,7 @@ Creator has one way to import a PDF. Teachers never choose a converter. `plugins
 - **Pages.** One file per physical page, blank pages included, so `page_012.md` is page 12 of the PDF. `full.md` holds the same text without page marks.
 - **Headings** come from the outline of the PDF. Without an outline a title is only a separate paragraph.
 - **Tables** become markdown tables when the page draws a grid, or at least three horizontal rules. A table that would cut or lose a word stays as text. A table with fewer rules also stays as text.
-- **Figures** are stored once each and linked where they appear. The caption in the document describes them. A picture repeated on most pages, such as a logo, is left out. Charts drawn with lines instead of a picture are not stored.
+- **Figures** are stored once each and linked where they appear. The caption in the document describes them. A picture repeated on most pages, such as a logo, is left out. Charts drawn with lines instead of a picture are not stored. A transparent background becomes white, as on the page.
 - **Pages without text**, such as scans, are listed in `pages_without_text` of the metadata.
 
 A PDF with a password, without any text or damaged fails with `processing_stats.problem` set to `password`, `no_text` or `damaged`. Creator explains it to the teacher. A plugin reports such a case with `SourceProblem`.
@@ -69,6 +69,14 @@ To add a plugin, register an importable class in a module of `plugins/`. Keep it
 `summaries.py` keeps a few lines that say what each document is about. An assistant reads them once per document, before the first passage of it that a search found. They are not part of the embeddings, so a new summary changes no Knowledge Base.
 
 LAMB writes one after an import only if an organization administrator allowed it (`setups.default.library.document_summaries`, off by default). The text goes to the fast model of the organization and to no other. A document longer than 200,000 characters is read in parts. Pictures are never sent. The row in `document_summaries` is also the job. If it fails, the document works as before and the teacher can ask again (`POST .../items/{item}/summary`) or write the summary (`PUT .../items/{item}`).
+
+## Descriptions of the figures
+
+An assistant does not see a figure. It reads the text between the brackets of its Markdown picture: the caption of the import, or what a teacher wrote in `corrections.json`.
+
+`figure_descriptions.py` asks a model for a better one. An organization administrator chooses that model (`setups.default.library.figure_descriptions`, none by default), and LAMB tries it with a drawn number first, because some models ignore a picture without an error. `POST .../items/{item}/figures/{name}/description` sends one figure, its caption and about 3,000 characters around it, and returns a suggestion. Nothing is saved until the teacher saves it with `PUT .../items/{item}`. An import never sends a figure.
+
+`model.py` makes the requests of both.
 
 ## Stored format
 

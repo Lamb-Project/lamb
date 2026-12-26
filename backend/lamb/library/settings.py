@@ -18,10 +18,10 @@ def _data_dir() -> Path:
 
 
 def _positive(name: str, default: int) -> int:
-    value = int(os.getenv(name) or default)
-    if value <= 0:
-        raise ValueError(f"{name} must be positive")
-    return value
+    value = (os.getenv(name) or str(default)).strip()
+    if not value.isdecimal() or not int(value):
+        raise ValueError(f"{name} must be a whole number above zero")
+    return int(value)
 
 
 DATA_DIR: Path = _data_dir()

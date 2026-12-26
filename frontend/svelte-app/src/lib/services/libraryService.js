@@ -309,10 +309,27 @@ export async function requestSummary(libraryId, itemId) {
  * @typedef {{ name: string, page: number | null, description: string, original: string, corrected: boolean }} Figure
  */
 
-/** @param {string} libraryId @param {string} itemId @returns {Promise<Figure[]>} */
+/**
+ * The figures, and the model that can describe them. Null if the administrator has not chosen one.
+ * @param {string} libraryId
+ * @param {string} itemId
+ * @returns {Promise<{ figures: Figure[], service: { provider: string, model: string, ready: boolean } | null }>}
+ */
 export async function getFigures(libraryId, itemId) {
     const response = await axios.get(getApiUrl(`/libraries/${libraryId}/items/${itemId}/figures`), { headers: authHeaders() });
-    return response.data.figures;
+    return response.data;
+}
+
+/**
+ * Send one figure to that model and read the description it suggests. LAMB does not save it.
+ * @param {string} libraryId
+ * @param {string} itemId
+ * @param {string} name
+ * @returns {Promise<string>}
+ */
+export async function suggestDescription(libraryId, itemId, name) {
+    const response = await axios.post(getApiUrl(`/libraries/${libraryId}/items/${itemId}/figures/${encodeURIComponent(name)}/description`), {}, { headers: authHeaders() });
+    return response.data.description;
 }
 
 /**

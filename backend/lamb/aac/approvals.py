@@ -235,6 +235,7 @@ LIBRARY_LABELS = {
             'kb.rebuild': 'Prepare a knowledge base again', 'library.create': 'Create a library', 'library.share': 'Change sharing',
             'library.delete': 'Delete a library and its documents', 'library.delete-item': 'Delete a document',
             'library.update-item': 'Correct a document', 'library.summarize': 'Ask for a new summary of a document',
+            'library.describe-figure': 'Send a figure to a model that describes it',
             'library.import-url': 'Import a web page', 'library.import-youtube': 'Import a video transcript'},
            'Library', 'Knowledge base', 'Document', 'All of them', 'The result of step {n}'),
     'es': ({'kb.create': 'Crear una base de conocimiento', 'kb.update': 'Cambiar una base de conocimiento',
@@ -245,7 +246,8 @@ LIBRARY_LABELS = {
             'kb.rebuild': 'Volver a preparar una base de conocimiento', 'library.create': 'Crear una biblioteca',
             'library.share': 'Cambiar acceso compartido', 'library.delete': 'Eliminar una biblioteca y sus documentos',
             'library.delete-item': 'Eliminar un documento', 'library.update-item': 'Corregir un documento',
-            'library.summarize': 'Pedir un resumen nuevo de un documento', 'library.import-url': 'Importar una página web',
+            'library.summarize': 'Pedir un resumen nuevo de un documento',
+            'library.describe-figure': 'Enviar una figura a un modelo que la describe', 'library.import-url': 'Importar una página web',
             'library.import-youtube': 'Importar la transcripción de un vídeo'},
            'Biblioteca', 'Base de conocimiento', 'Documento', 'Todos', 'El resultado del paso {n}'),
     'ca': ({'kb.create': 'Crear una base de coneixement', 'kb.update': 'Canviar una base de coneixement',
@@ -256,7 +258,8 @@ LIBRARY_LABELS = {
             'kb.rebuild': 'Tornar a preparar una base de coneixement', 'library.create': 'Crear una biblioteca',
             'library.share': 'Canviar accés compartit', 'library.delete': 'Eliminar una biblioteca i els seus documents',
             'library.delete-item': 'Eliminar un document', 'library.update-item': 'Corregir un document',
-            'library.summarize': 'Demanar un resum nou d’un document', 'library.import-url': 'Importar una pàgina web',
+            'library.summarize': 'Demanar un resum nou d’un document',
+            'library.describe-figure': 'Enviar una figura a un model que la descriu', 'library.import-url': 'Importar una pàgina web',
             'library.import-youtube': 'Importar la transcripció d’un vídeo'},
            'Biblioteca', 'Base de coneixement', 'Document', 'Tots', 'El resultat del pas {n}'),
     'eu': ({'kb.create': 'Ezagutza-base bat sortu', 'kb.update': 'Ezagutza-base bat aldatu', 'kb.delete': 'Ezagutza-base bat ezabatu',
@@ -266,7 +269,8 @@ LIBRARY_LABELS = {
             'kb.rebuild': 'Ezagutza-base bat berriro prestatu', 'library.create': 'Liburutegi bat sortu',
             'library.share': 'Partekatzea aldatu', 'library.delete': 'Liburutegi bat eta bere dokumentuak ezabatu',
             'library.delete-item': 'Dokumentu bat ezabatu', 'library.update-item': 'Dokumentu bat zuzendu',
-            'library.summarize': 'Dokumentu baten laburpen berria eskatu', 'library.import-url': 'Web-orri bat inportatu',
+            'library.summarize': 'Dokumentu baten laburpen berria eskatu',
+            'library.describe-figure': 'Irudi bat deskribatzen duen eredu bati bidali', 'library.import-url': 'Web-orri bat inportatu',
             'library.import-youtube': 'Bideo baten transkripzioa inportatu'},
            'Liburutegia', 'Ezagutza-basea', 'Dokumentua', 'Denak', '{n}. urratsaren emaitza'),
 }
@@ -295,6 +299,8 @@ CORRECTED = {
     'eu': ('Izenburu berria', 'Irudia', 'Orain arteko deskribapena', 'Hemendik aurrerako deskribapena',
            'Bat ere ez, beraz laguntzaileek ez dute hari buruz ezer irakurtzen', 'Inportaziokoa', 'Laburpena'),
 }
+# The model that receives a figure.
+RECIPIENT = {'en': 'It goes to', 'es': 'Se envía a', 'ca': 'S’envia a', 'eu': 'Nori bidaltzen zaio'}
 # The Library document that an assistant always receives.
 FIXED_DOCUMENT = {'en': 'Document it always has', 'es': 'Documento que tiene siempre', 'ca': 'Document que té sempre',
                   'eu': 'Beti duen dokumentua'}
@@ -350,7 +356,8 @@ def card_of_a_library(key, args, values, names, language, steps=None):
     if key.endswith('.create'):
         kinds = [labels[0]]
     fields = {kind: named(value) for kind, value in zip(kinds, args)}
-    documents = [named(value) for value in args[len(kinds):]]
+    figure = args[2:] if key == 'library.describe-figure' else []
+    documents = [named(value) for value in args[len(kinds):len(args) - len(figure)]]
     if documents:
         fields[document if len(documents) == 1 else labels[4]] = one_or_all(documents)
     values = dict(values)
@@ -358,6 +365,10 @@ def card_of_a_library(key, args, values, names, language, steps=None):
         fields[labels[4]] = every
     if key == 'library.update-item':
         fields.update(corrected(values, names, language))
+    if figure:
+        fields[CORRECTED.get(language, CORRECTED['en'])[1]] = figure[0]
+        if 'figures go to' in names:
+            fields[RECIPIENT.get(language, RECIPIENT['en'])] = names['figures go to']
     for name, label in (('name', labels[0]), ('n', labels[0]), ('description', labels[1]), ('d', labels[1])):
         if name in values:
             fields[label] = values.pop(name)
