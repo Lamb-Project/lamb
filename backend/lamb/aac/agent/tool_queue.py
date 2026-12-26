@@ -63,7 +63,7 @@ async def queue_action(agent, tool_call, command, action_key, parsed_args, parse
             if step_key.startswith(NAMED) and hasattr(agent.shell, 'resource_names') and len(names) < 40:
                 found = await agent.shell.resource_names(step_key, step_args, step_kwargs)
                 names |= found if isinstance(found, dict) else {}
-            if not step_key.startswith(('test.', 'assistant.move')):
+            if not step_key.startswith(('test.', 'assistant.')) or step_key == 'assistant.create':
                 continue
             from lamb.aac.approvals import assistant_argument
             assistant = assistant_argument(step_key, list(step_args or []), dict(step_kwargs or {}))
@@ -79,7 +79,7 @@ async def queue_action(agent, tool_call, command, action_key, parsed_args, parse
         agent.pending_action['call_limit'] = call_limit
     if batch_snapshot is not None:
         agent.pending_action['batch_snapshot'] = batch_snapshot
-    if action_key.startswith(('test.', 'assistant.move')):
+    if action_key.startswith(('test.', 'assistant.')) and action_key != 'assistant.create':
         # The card names the assistant, not its number (#588).
         subject = await agent._test_subject(action_key, parsed_args, parsed_kwargs)
         if subject:

@@ -213,12 +213,20 @@ def test_other_edits_keep_it_and_null_takes_it_out(school):  # noqa: F811
     assert saved() == birds
     run(f"assistant update {assistant} --description Lab")
     assert saved() == birds
-    from lamb.aac.approvals import basic_values
+    from lamb.aac.approvals import basic_values, render_details
     from lamb.aac.liteshell.shell import _parse_args
     command = f"assistant update {assistant} --fixed-document {birds}"
     names = asyncio.run(shell.resource_names("assistant.update", [str(assistant)], _parse_args(command.split()[3:])[1]))
     card = basic_values({"command": "lamb " + command, "names": names}, "ca")
     assert "Document que té sempre:** Birds" in card and birds not in card
+    plan = {"title": "Two steps", "tool_estimate": 2, "assistant_calls": 0, "steps": [
+        {"id": "make", "title": "Create", "command": "lamb kb create Birds"},
+        {"id": "use", "title": "Use", "command": f"lamb {command} --rag-collections @make.id --system-prompt 'Be kind.'"}]}
+    card = render_details({"plan": plan, "names": names, "subjects": {str(assistant): "tutor"}}, "en", False)
+    # Names for the assistant, the document and the earlier step, and nothing hidden.
+    for line in ("Assistant:** tutor", "Document it always has:** Birds", "Knowledge base:** The result of step 1", "System prompt:** Be kind"):
+        assert line in card
+    assert birds not in card
     gone = basic_values({"command": f"lamb library delete-item {lib} {birds}",
                          "names": asyncio.run(shell.resource_names("library.delete-item", [lib, birds]))}, "en")
     assert "Assistants that stop answering:** tutor" in gone
