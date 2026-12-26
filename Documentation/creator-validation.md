@@ -1,6 +1,6 @@
 # Creator input validation
 
-This checkout registers **311 operations** at **242 paths**. FastAPI declares request bodies for 99 operations. The review accounts for 47 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
+This checkout registers **312 operations** at **243 paths**. FastAPI declares request bodies for 100 operations. The review accounts for 47 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
 
 Use the operation row to find its handler. Plain field names are query parameters unless marked as path or header inputs. A question mark means the field may be omitted. An equals sign introduces the declared default. The body model table below expands JSON model names. The table excludes response models, authentication credentials and example data.
 
@@ -69,7 +69,7 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Summaries of the documents](#summaries-of-the-documents) (2)
 - [Teams](#teams) (16)
 - [Transcription](#transcription) (2)
-- [Usage totals and quotas](#usage-totals-and-quotas) (5)
+- [Usage totals and quotas](#usage-totals-and-quotas) (6)
 - [Body models](#body-models)
 
 ## Administration keys and service history
@@ -813,7 +813,8 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `GET admin/org-admin/dashboard` | `org? string or null` | [`get_organization_dashboard`](../backend/creator_interface/organizations/stats.py#L19)<br>`check_organization_api_status`, `verify_organization_admin_access` |
 | `GET admin/system-stats` | No declared inputs | [`get_system_stats`](../backend/creator_interface/organizations/stats.py#L166)<br>`verify_admin_access` |
 | `GET admin/users/{user_id}/profile` | `path user_id integer` | [`get_user_profile`](../backend/creator_interface/organizations/stats.py#L328) |
-| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organizations/stats.py#L504)<br>`verify_admin_access` |
+| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organizations/stats.py#L507)<br>`verify_admin_access` |
+| `PUT admin/model-price` | JSON `ModelPrice` | [`set_model_price`](../backend/creator_interface/organizations/stats.py#L570)<br>`verify_admin_access` |
 
 ## Body models
 
@@ -852,6 +853,7 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `LtiCreatorKeySettings` | `oauth_consumer_key? string or null`, `oauth_consumer_secret? string or null`, `enabled? boolean or null` |
 | `MigrationRequest` | `target_organization_slug string`, `conflict_strategy? rename / skip / fail = "rename"`, `preserve_admin_roles? boolean = false`, `delete_source? boolean = false` |
 | `MigrationValidateRequest` | `target_organization_slug string` |
+| `ModelPrice` | `provider openai / anthropic`, `model string length >= 1 length <= 200`, `input_per_1m number >= 0.0`, `output_per_1m number >= 0.0` |
 | `NewCreatorCode` | `label? string length <= 120 = ""`, `expires_at? integer or null`, `max_uses? integer >= 1.0 or null` |
 | `NewKnowledgeBase` | `name string`, `description? string = ""`, `passage_bytes? integer or null` |
 | `NewTeam` | `name string length >= 1 length <= 100`, extra fields refused |
@@ -878,7 +880,7 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `PromptTemplateUpdate` | `name? string length >= 1 length <= 255 or null`, `description? string length <= 1000 or null`, `system_prompt? string or null`, `prompt_template? string or null`, `is_shared? boolean or null`, `metadata? object or null` |
 | `PublishRequest` | `publish_status boolean` |
 | `PurgeOriginalsBody` | `confirm 'purge-private-originals'`, extra fields refused |
-| `QuotaUpdate` | `enabled boolean`, `cost_limit_usd? number or null`, `alert_thresholds? [number] or null` |
+| `QuotaUpdate` | `enabled boolean`, `cost_limit_usd? number > 0.0 or null`, `alert_thresholds? [number] or null` |
 | `Rebuild` | `passage_bytes? integer or null` |
 | `Recipient` | `provider string`, `model string` |
 | `RetrievedImages` | `enabled boolean` |
