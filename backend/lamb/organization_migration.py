@@ -60,6 +60,8 @@ def retained_resources(cursor, prefix, source, *, preview=False):
         short = name[len(prefix):]
         if preview and short.lower() in _MIGRATED and name.startswith(prefix):
             continue
+        if name == prefix + "publication_limits":
+            continue  # These limits no longer apply. They go with their organization.
         table = _quote(name)
         keys = {row[3] for row in cursor.execute(f"PRAGMA foreign_key_list({table})")
                 if row[2].lower() == (prefix + "organizations").lower()}

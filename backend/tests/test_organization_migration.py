@@ -230,6 +230,18 @@ def test_unmoved_resources_survive_even_if_added_after_preview(place, table, col
     assert post(place, src, dst, validate=True).json()["retained_resources"][table] == 1
 
 
+def test_old_publication_limits_do_not_keep_an_empty_organization(place):
+    db = place["db"]
+    src, dst, a, _ = pair(place)
+    user, _ = creator(db, a)
+    for limited in (None, user):
+        rows(db, "INSERT INTO {p}publication_limits VALUES (?,?,3)", a, limited)
+    assert post(place, src, dst, validate=True).json()["retained_resources"] == {}
+    result = post(place, src, dst, delete_source=True)
+    assert result.status_code == 200, result.text
+    assert rows(db, "SELECT COUNT(*) FROM {p}publication_limits WHERE organization_id=?", a) == [(0,)]
+
+
 def test_conflicting_prefix_never_overwrites_or_renames_nonconflicting_items(place):
     db = place["db"]
     src, dst, a, b = pair(place)

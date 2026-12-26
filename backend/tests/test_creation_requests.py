@@ -149,3 +149,36 @@ def test_sweep_removes_expired_drafts_and_numbers_only(store):
         assert conn.execute("SELECT COUNT(*) FROM t_creation_requests").fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM t_rubric_drafts").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM t_rubrics").fetchone()[0] == 1
+
+
+def test_a_repeated_copy_survives_the_deletion_of_its_source(store, monkeypatch):
+    from lamb.evaluaitor import rubric_service
+    monkeypatch.setattr(rubric_service, 'RubricDatabaseManager', lambda: store)
+    store.db_manager.get_user_organization_by_email = lambda email: {'id': 1}
+    source = store.create_rubric({'title': 'One'}, 'owner@example.test', 1)
+    store.get_rubric_by_id = store._get_rubric_by_id_unchecked = lambda key, *_: source
+    copy = lambda creation: rubric_service.duplicate_rubric_logic('source', 'owner@example.test', 1, creation=creation)
+    number = str(uuid.uuid4())
+    first = copy(request(number, op='rubric.duplicate', content='source'))['rubric']
+    store.get_rubric_by_id = store._get_rubric_by_id_unchecked = lambda key, *_: None
+    again = copy(request(number, op='rubric.duplicate', content='source'))['rubric']
+    assert again['rubric_id'] == first['rubric_id'] and again['title'] == 'One (Copy)'
+    with pytest.raises(ValueError, match='not found'):
+        copy(request(str(uuid.uuid4()), op='rubric.duplicate', content='source'))
+    with pytest.raises(HTTPException) as other:
+        copy(request(number, op='rubric.duplicate', content='another source'))
+    assert other.value.status_code == 409
+
+
+def test_missing_ids_are_the_same_when_a_request_is_repeated():
+    from copy import deepcopy
+    from lamb.evaluaitor.rubric_service import ensure_criterion_ids
+    level = {'score': 1, 'label': 'Yes', 'description': 'Cited'}
+    bare = {'name': 'Evidence', 'weight': 50, 'levels': [dict(level), dict(level)]}
+    sent = [deepcopy(bare), deepcopy(bare)]
+    first = ensure_criterion_ids(deepcopy(sent))
+    assert ensure_criterion_ids(deepcopy(sent)) == first
+    assert len({c['id'] for c in first}) == 2 and all(len({l['id'] for l in c['levels']}) == 2 for c in first)
+    # A copy of a saved criterion, sent without its IDs, must not take the ID of the original.
+    copied = ensure_criterion_ids([deepcopy(bare), deepcopy(first[0])])
+    assert copied[1] == first[0] and copied[0]['id'] != first[0]['id']

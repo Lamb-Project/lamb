@@ -2,6 +2,7 @@
 
 import json
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 
@@ -32,9 +33,9 @@ def saved(place):
     manager.delete_rubric(key, user)
 
 
-def preview(room, key, prompt="Afegeix un exemple més.", who="member"):
-    return room["client"].post(f"/creator/rubrics/{key}/ai-modify",
-                               data={"prompt": prompt}, headers=room["people"][who][1])
+def preview(room, key, prompt="Afegeix un exemple més.", who="member", number=None):
+    headers = {**room["people"][who][1], **({"Idempotency-Key": number} if number else {})}
+    return room["client"].post(f"/creator/rubrics/{key}/ai-modify", data={"prompt": prompt}, headers=headers)
 
 
 @pytest.fixture
@@ -117,3 +118,45 @@ def test_unconfigured_generator_returns_service_error(place, saved, monkeypatch)
     reply = preview(place, saved[0])
     assert reply.status_code == 503
     assert "private" not in reply.text
+
+
+def test_a_repeated_request_returns_the_first_preview_without_paying_again(place, saved, offline):
+    key, row = saved
+    draft = {**row["rubric_data"], "title": "Revisió"}
+    offline.return_value = json.dumps({"rubric": draft, "explanation": "Nou títol"})
+    number = str(uuid4())
+    first = preview(place, key, number=number)
+    assert first.status_code == 200 and first.json()["changes_summary"] == {"changed_fields": ["title"]}
+    assert preview(place, key, number=number).json() == first.json()
+    offline.assert_called_once()
+    assert preview(place, key, "Una altra petició.", number=number).status_code == 409
+    preview(place, key, number=str(uuid4()))
+    assert offline.call_count == 2
+
+
+def test_a_failed_preview_with_a_number_can_be_reported_and_started_again(place, saved, offline):
+    key, row = saved
+    offline.side_effect = RuntimeError("private-provider-error")
+    number = str(uuid4())
+    for _ in range(2):
+        reply = preview(place, key, number=number)
+        assert reply.status_code == 200 and reply.json()["success"] is False
+        assert "private" not in reply.text
+    offline.assert_called_once()
+
+
+def test_repeating_an_edit_without_ids_is_not_a_conflict(place):
+    room, (user, headers) = place["client"], place["people"]["member"]
+    levels = [{"score": n, "label": str(n), "description": "Evidence"} for n in (0, 1)]
+    criteria = [{"name": "Evidence", "description": "Cited", "weight": 100, "levels": levels}]
+    form = {"title": "Essay", "criteria": json.dumps(criteria)}
+    made = room.post("/creator/rubrics", data=form, headers=headers)
+    assert made.status_code == 200, made.text
+    url = "/creator/rubrics/" + made.json()["rubric"]["rubric_id"]
+    edit = {**form, "title": "Long essay", "revision": room.get(url, headers=headers).json()["revision"]}
+    first, again = (room.put(url, data=edit, headers=headers) for _ in range(2))
+    assert first.status_code == again.status_code == 200, again.text
+    assert again.json() == first.json()
+    other = room.put(url, data={**edit, "title": "Another edit"}, headers=headers)
+    assert other.status_code == 409
+    RubricDatabaseManager().delete_rubric(url.rsplit("/", 1)[1], user["email"])

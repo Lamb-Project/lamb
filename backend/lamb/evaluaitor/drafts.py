@@ -9,7 +9,8 @@ from lamb.creation_request import RETENTION
 from .ai_generator import AIRubricGenerator
 
 
-def generate_once(db, creation, generate):
+def generate_once(db, creation, generate, reopen=None):
+    """Generate once per request number. A repeat reads the stored draft, through reopen if given."""
     p = db.table_prefix
     with closing(db.get_connection()) as connection:
         with connection:
@@ -24,6 +25,8 @@ def generate_once(db, creation, generate):
                 if not row[0]:
                     return {"success": False, "error": "Generation failed. Start a new draft."}
                 rubric = json.loads(row[0])
+                if reopen:
+                    return reopen(rubric, row[1])
                 return {"success": True, "rubric": rubric, "explanation": row[1],
                         "markdown": AIRubricGenerator._generate_markdown(rubric)}
             creation.record(cur, p, None)

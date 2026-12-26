@@ -5,13 +5,13 @@ Contains reusable functions for rubric operations, separate from HTTP endpoints.
 
 import json
 import uuid
-import time
 from fractions import Fraction
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 
 from .rubric_database import RubricDatabaseManager
 from .rubric_validator import RubricValidator
+from ..creation_request import digest
 from lamb.logging_config import get_logger
 
 # Set up logger
@@ -23,7 +23,7 @@ logger = get_logger(__name__, component="EVALUATOR")
 def ensure_criterion_ids(criteria: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     Ensure all criteria and levels have unique IDs.
-    Generates IDs if missing.
+    A missing ID comes from the content, so repeating a request gives the same IDs.
     
     Args:
         criteria: List of criterion dictionaries
@@ -31,16 +31,28 @@ def ensure_criterion_ids(criteria: List[Dict[str, Any]]) -> List[Dict[str, Any]]
     Returns:
         List of criteria with IDs assigned
     """
+    def new_id(kind, place, content, taken):
+        attempt = 0
+        while (value := f"{kind}_{digest([place, attempt, content])[:16]}") in taken:
+            attempt += 1
+        taken.add(value)
+        return value
+
+    def used(items):
+        return {item['id'] for item in items if isinstance(item, dict) and isinstance(item.get('id'), str)}
+
+    criterion_ids = used(criteria)
     for i, criterion in enumerate(criteria):
         # Ensure criterion has an ID
         if 'id' not in criterion or not criterion['id']:
-            criterion['id'] = f"criterion_{int(time.time())}_{i}_{str(uuid.uuid4())[:8]}"
+            criterion['id'] = new_id('criterion', i, criterion, criterion_ids)
         
         # Ensure levels have IDs
         if 'levels' in criterion and isinstance(criterion['levels'], list):
+            level_ids = used(criterion['levels'])
             for j, level in enumerate(criterion['levels']):
                 if 'id' not in level or not level['id']:
-                    level['id'] = f"level_{int(time.time())}_{i}_{j}_{str(uuid.uuid4())[:8]}"
+                    level['id'] = new_id('level', [i, j], level, level_ids)
     
     return criteria
 
@@ -377,6 +389,10 @@ def duplicate_rubric_logic(rubric_id: str, user_email: str, organization_id: int
     try:
         db_manager = RubricDatabaseManager()
         
+        repeated = db_manager.repeated_copy(creation, user_email) if creation else None
+        if repeated:
+            return {"success": True, "rubric": repeated}
+
         # Verify user can access the source rubric
         source_rubric = db_manager.get_rubric_by_id(rubric_id, user_email)
         if not source_rubric:
