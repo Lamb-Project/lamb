@@ -29,8 +29,6 @@ def test_real_approval_once_then_refresh_history_once(place, decision, monkeypat
     command = f"lamb assistant update {aid} --description exact"
     pending = {"command": command, "action_key": "assistant.update", "tool_call_id": "saved"}
     retired = "1.11.17"
-    with pytest.raises(ValueError, match="not installed"):
-        load_pack(version=retired)
     brief = session_brief(auth, "en", CAPABILITIES, {}, load_pack())
     brief.update(pack_version=retired, pack_hash="retired")
     state = {"brief": brief, "pack_version": retired, "pack_hash": "retired", "policy_version": POLICY_VERSION,

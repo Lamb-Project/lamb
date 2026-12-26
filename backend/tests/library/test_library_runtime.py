@@ -23,7 +23,7 @@ def queued(source_path, name="notes.txt"):
     library = str(uuid.uuid4())
     with get_session_direct() as db:
         create_library(db, library, "org-test", library)
-        item, job, _ = queue_import(db, library, "org-test", "Notes", "simple_import", "file",
+        item, job, *_ = queue_import(db, library, "org-test", "Notes", "simple_import", "file",
                                     file_path=source_path, original_filename=name).values()
     return library, item, job
 
@@ -45,7 +45,7 @@ async def test_broken_storage_does_not_stop_lamb(monkeypatch, caplog):
 
     monkeypatch.setattr(runtime, "_prepare", broken)
     await runtime.start()
-    assert runtime._task is None and "Libraries stay unavailable" in caplog.text
+    assert not runtime.ready() and "Libraries stay unavailable" in caplog.text
     await runtime.stop()
 
 
@@ -72,6 +72,24 @@ async def test_upgraded_installation_finishes_a_job_queued_by_the_old_container(
     assert found.status == "ready", found.error_message
     assert (Path(found.base_path) / "original/notes.txt").read_text() == "Teaching notes"
     assert not upload.exists()
+
+
+@pytest.mark.asyncio
+async def test_status_and_the_plugin_list_tell_when_the_library_is_closed(monkeypatch):
+    import main
+    from lamb.library import operations
+    from lamb.library.database import connection
+
+    assert await main.get_api_status() == {"status": True, "library": False}
+    await runtime.start()
+    try:
+        assert await main.get_api_status() == {"status": True, "library": True}
+    finally:
+        await runtime.stop()
+    assert operations.list_plugins()["plugins"]
+    monkeypatch.setattr(connection, "_SessionLocal", None)
+    with pytest.raises(RuntimeError):
+        operations.list_plugins()
 
 
 def test_abandoned_uploads_are_removed_and_waiting_ones_kept():

@@ -67,16 +67,15 @@ async def test_valid_local_scales_and_missing_ids_remain_unchanged_in_the_card(s
     assert not a.auto_work.writes()
 
 
-@pytest.mark.parametrize("beta,workflow,ok,command,expected", [
-    (True, "inspect-activity", True, "learning-scenario selected current", True),
-    (True, "inspect-activity", False, "learning-scenario selected current", False),
-    (True, "inspect-activity", True, "learning-scenario list", False),
-    (True, "manage-learning-scenarios", True, "learning-scenario selected current", False),
-    (False, "inspect-activity", True, "learning-scenario selected current", False),
+@pytest.mark.parametrize("workflow,ok,command,expected", [
+    ("inspect-activity", True, "learning-scenario selected current", True),
+    ("inspect-activity", False, "learning-scenario selected current", False),
+    ("inspect-activity", True, "learning-scenario list", False),
+    ("manage-learning-scenarios", True, "learning-scenario selected current", False),
 ])
-def test_scenario_read_prompts_only_the_active_beta_analyst(beta, workflow, ok, command, expected):
+def test_scenario_read_prompts_only_the_active_analyst(workflow, ok, command, expected):
     a, _, _ = agent()
-    a.pack = load_pack({"pack_line": "beta", "pack_dev_mode": True}) if beta else load_pack()
+    a.pack = load_pack()
     a.skill_state["skill_id"] = workflow
     payload = {"success": ok, "data": {"scenario": None, "workflow_reminder": "ordinary content"}}
     original = copy.deepcopy(payload)
@@ -131,7 +130,7 @@ async def test_approved_evaluation_keeps_the_teachers_evidence(arguments):
 @pytest.mark.parametrize("scope", ["propose", "full"])
 def test_activity_prompt_reflects_the_session_and_actual_selection(data, selected, scope):
     a, _, _ = agent()
-    a.pack = load_pack({"pack_line": "beta", "pack_dev_mode": True})
+    a.pack = load_pack()
     a.skill_state.update(skill_id="inspect-activity", context={"analysis_scope":scope})
     reply = {"success":True,"data":data}
     note = a.activity_scope_note("learning-scenario.selected", reply)
@@ -146,7 +145,7 @@ def test_a_scenario_reminder_cannot_overflow_the_tool_budget():
     from lamb.aac.result_store import RESULT_BYTES, encode
 
     a, _, _ = agent()
-    a.pack = load_pack({"pack_line": "beta", "pack_dev_mode": True})
+    a.pack = load_pack()
     a.skill_state.update(skill_id="inspect-activity", context={})
     reply = {"success":True,"data":{"scenario":{"description":""}}}
     reply["data"]["scenario"]["description"] = "x" * (RESULT_BYTES - len(encode(reply)) - 2)
@@ -175,7 +174,7 @@ async def test_report_edit_instructions_reach_the_active_guide(guide, streaming)
         "id": REPORT_ID, "assistant_id": 7,
         "content": "End every explanation with the question ‘Where did the water go?’",
     })
-    a.pack = load_pack({"pack_line": "beta", "pack_dev_mode": True})
+    a.pack = load_pack()
     a.skill_state = state()
     a.skill_state["brief"]["glossary"] = a.pack.data("glossary/en.yaml")
     guide_text = a.activate_skill("inspect-activity", a.skill_state["context"], reason="user_turn")

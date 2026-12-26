@@ -49,13 +49,7 @@ class Pack:
         return yaml.safe_load(self.text(relative))
 
 
-# -- lines ----------------------------------------------------------------------------
-# An organization follows a line, never an exact version. At most
-# five packs are installed: the stable one shipped with this LAMB version, the stable packs
-# of the two previous LAMB versions, one release candidate and one beta. Git has the rest.
-LINES = ('stable', 'legacy-1', 'legacy-2', 'rc', 'beta')
-DEV_LINES = ('legacy-1', 'legacy-2', 'rc', 'beta')
-WORKSPACE = 'lamb-default'  # where the beta is written; every other pack is a frozen release
+WORKSPACE = 'lamb-default'
 ABOUT = 'ABOUT.md'          # written for people, never sent to the model, outside the content hashes
 SUMMARY_LIMIT = 240
 
@@ -69,49 +63,12 @@ def parse_version(value):
     return (int(major), int(minor), int(patch or 0), {'beta': 0, 'rc': 1, None: 2}[stage], int(number or 0))
 
 
-def installed_lines(root=None):
-    """Which version each line holds, from lines.yaml; None where a line is empty."""
-    root = Path(root or packs_root()).resolve()
-    data = yaml.safe_load((root / 'lines.yaml').read_text()) or {}
-    legacy = data.get('legacy') or []
-    if not isinstance(legacy, list) or len(legacy) > 2:
-        raise ValueError('At most two legacy packs are kept')
-    lines = {'stable': data.get('stable'), 'legacy-1': legacy[0] if legacy else None,
-             'legacy-2': legacy[1] if len(legacy) > 1 else None, 'rc': data.get('rc') or None, 'beta': data.get('beta') or None}
-    if not lines['stable']:
-        raise ValueError('No stable knowledge pack is installed; ask the administrator')
-    for line, version in lines.items():
-        if version is not None and not isinstance(version, str):
-            raise ValueError('Write pack versions in quotes in lines.yaml')
-        if version is not None and parse_version(version)[3] != {'beta': 0, 'rc': 1}.get(line, 2):
-            raise ValueError(f'The {line} line cannot hold pack {version}')
-    return lines
-
-
-def development_mode(settings):
-    """Only a pre-switch rc or beta channel implies development mode."""
-    if 'pack_dev_mode' in settings:
-        return settings['pack_dev_mode'] is True
-    return 'pack_line' not in settings and settings.get('pack_channel') in ('rc', 'beta')
-
-
-def selected_line(settings):
-    """The line an organization follows. Settings saved before the lines existed held a channel,
-    which becomes the line, and sometimes an exact version, which is no longer honoured."""
-    line = settings.get('pack_line') or settings.get('pack_channel') or 'stable'
-    if line not in LINES or (line in DEV_LINES and not development_mode(settings)):
-        return 'stable'
-    return line
-
-
-def read_pack(path, version=None):
-    """Verify one pack directory. None when it is absent or holds another version than asked."""
+def read_pack(path):
+    """Verify one pack directory. None when it is absent."""
     file = path / 'manifest.yaml'
     if not file.is_file():
         return None
     manifest = yaml.safe_load(file.read_text())
-    if version is not None and manifest.get('version') != version:
-        return None
     parse_version(manifest.get('version'))
     requirement = manifest.get('requires', '')
     match = re.fullmatch(r'lamb >= (\d+\.\d+(?:\.\d+)?)', requirement)
@@ -140,18 +97,13 @@ def read_pack(path, version=None):
     return Pack(path, manifest, hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest())
 
 
-def load_pack(settings=None, *, version=None, root=None):
+def load_pack(*, root=None):
+    """The guide set is part of this LAMB build, shared by every organization."""
     root = Path(root or packs_root()).resolve()
-    lines = installed_lines(root)
-    # An empty line (no release candidate now, no second legacy pack) follows stable.
-    selected = version or lines[selected_line(settings or {})] or lines['stable']
-    parse_version(selected)
-    # The beta is the workspace itself; every other pack is a frozen release.
-    for path in ([root / WORKSPACE] if selected == lines['beta'] else []) + [root / 'releases' / 'lamb-default' / selected]:
-        pack = read_pack(path, selected)
-        if pack:
-            return pack
-    raise ValueError(f'AAC pack {selected} is not installed; ask the administrator')
+    pack = read_pack(root / WORKSPACE)
+    if pack is None:
+        raise ValueError("The LEGATUS guides are missing")
+    return pack
 
 
 def about(pack):
@@ -164,41 +116,10 @@ def about(pack):
     return (match.group(1).strip(), text[match.end():].lstrip('\n')) if match else ('', text)
 
 
-def lines_view(root=None, *, lines=None):
-    """What an administrator chooses from: each line with its version, summary and document."""
-    lines, warnings, rows = lines or installed_lines(root), [], []
-    for line in LINES:
-        row = {'line': line, 'version': lines[line], 'development': line in DEV_LINES, 'summary': '', 'about': ''}
-        if lines[line]:
-            try:
-                row['summary'], row['about'] = about(load_pack(version=lines[line], root=root))
-            except (ValueError, OSError) as exc:
-                row['version'] = None
-                warnings.append(f'The {line} knowledge pack could not be verified: {exc}')
-        rows.append(row)
-    return rows, warnings
-
-
-def settings_packs(settings, root=None):
-    """Report what new sessions will load without changing the saved selection."""
-    requested = selected_line(settings)
-    try:
-        lines = installed_lines(root)
-        rows, warnings = lines_view(root, lines=lines)
-    except (ValueError, OSError, yaml.YAMLError) as exc:
-        return {'pack_lines': [], 'warnings': [f'The knowledge packs are unavailable: {exc}'],
-                'pack_resolution': {'requested_line': requested, 'effective_line': None,
-                                    'effective_version': None, 'fallback_reason': 'manifest_unavailable'}}
-    effective = requested if lines[requested] else 'stable'
-    version = next(row['version'] for row in rows if row['line'] == effective)
-    # load_pack falls back only for an empty line. A broken installed pack is
-    # an error and must never be reported as a successful fallback.
-    reason = 'empty_line' if requested != effective else None
-    if not version:
-        effective, reason = None, 'verification_failed'
-    return {'pack_lines': rows, 'warnings': warnings,
-            'pack_resolution': {'requested_line': requested, 'effective_line': effective,
-                                'effective_version': version, 'fallback_reason': reason}}
+def settings_pack():
+    pack = load_pack()
+    summary, document = about(pack)
+    return {"version": pack.version, "summary": summary, "about": document}
 
 
 def allowed_skills(pack, layers, integrations=None):

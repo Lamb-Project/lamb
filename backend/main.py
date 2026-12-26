@@ -484,7 +484,7 @@ async def get_api_status():
     """
     Get API Status.
 
-    Returns a simple status message indicating the API is running.
+    Returns whether the API is running and whether the Library opened its storage.
 
     **Example curl:**
     ```bash
@@ -494,11 +494,14 @@ async def get_api_status():
     **Example Response:**
     ```json
     {
-      "status": true
+      "status": true,
+      "library": true
     }
     ```
     """
-    return {"status": True}
+    from lamb.library import runtime
+
+    return {"status": True, "library": runtime.ready()}
 
 
 

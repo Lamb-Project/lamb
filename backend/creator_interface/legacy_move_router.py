@@ -34,7 +34,7 @@ from . import knowledge_router as knowledge, legacy_knowledge as legacy, library
 router = APIRouter(tags=["Move from 0.x"])
 _db = LambDatabaseManager()
 SECONDS = 25
-WAITING = ("waiting", "importing", "pending")
+WAITING = ("waiting", "importing", "pending", "processing")
 PLUGINS = {**dict.fromkeys(("txt", "md", "html"), "simple_import"),
            **dict.fromkeys(("pdf", "pptx", "docx", "xlsx", "xls", "csv", "xml", "epub"), "markitdown_import")}
 
@@ -173,8 +173,8 @@ async def _own(kb_id: str, auth: AuthContext) -> dict:
     return entry
 
 
-async def _base_state(entry: dict, auth: AuthContext) -> dict[str, Any]:
-    rows, _ = await _old_files(entry, auth.user)
+async def _base_state(entry: dict, user: dict) -> dict[str, Any]:
+    rows, _ = await _old_files(entry, user)
     return {"id": entry["kb_id"], "name": entry["kb_name"],
             **await _files(await run_in_threadpool(moves.find, "kb", entry["id"]), rows)}
 
@@ -204,13 +204,13 @@ async def _prepare_base(entry: dict, auth: AuthContext) -> dict[str, Any]:
         return f"file-{key}.md", ["saved_text", *notes], _address(row)
 
     await _copy(auth, move, (await _files(move, rows))["files"], fetch)
-    return await _base_state(entry, auth)
+    return await _base_state(entry, auth.user)
 
 
 @router.get("/knowledgebases/kb/{kb_id}/move")
 async def base_move(kb_id: str, auth: AuthContext = Depends(get_auth_context)) -> dict[str, Any]:
     """The files of an old Knowledge Base and the state of their copies."""
-    return await _base_state(await _own(kb_id, auth), auth)
+    return await _base_state(await _own(kb_id, auth), auth.user)
 
 
 @router.post("/knowledgebases/kb/{kb_id}/move")
@@ -251,10 +251,9 @@ async def _state(assistant, metadata: dict, auth: AuthContext) -> dict[str, Any]
         if entry is None or auth.can_access_kb(kb_id) == "none":
             sources.append({"kind": "kb", "id": kb_id, "name": entry["kb_name"] if entry else kb_id, "problem": "missing"})
         elif entry["owner_user_id"] == auth.user["id"]:
-            sources.append({"kind": "kb", "problem": None, **await _base_state(entry, auth)})
+            sources.append({"kind": "kb", "problem": None, **await _base_state(entry, auth.user)})
         else:
-            sources.append({"kind": "kb", "id": kb_id, "name": entry["kb_name"],
-                            **await _colleague(entry)})
+            sources.append(await _colleague(entry, auth))
     if metadata.get("rag_processor") == "single_file_rag":
         sources.append(await _file_state(assistant, metadata))
     own = await run_in_threadpool(moves.find, "assistant", assistant.id)
@@ -267,15 +266,18 @@ async def _state(assistant, metadata: dict, auth: AuthContext) -> dict[str, Any]
             "can_go_back": bool(own and own["previous"])}
 
 
-async def _colleague(entry: dict) -> dict[str, Any]:
-    """A shared one. Its owner moves it, and then this assistant can use the new one."""
-    base, library = await _targets(await run_in_threadpool(moves.find, "kb", entry["id"]))
-    documents = (await knowledge._run(operations.get, base["kb_id"]))["documents"] if base and library else []
-    states = [row["status"] for row in documents]
-    usable = bool(base and base["is_shared"] and "ready" in states)
-    return {"owner_name": entry["owner_name"] or entry["owner_email"], "problem": None if usable else "colleague",
-            "new_kb_id": base["kb_id"] if usable else None, "waiting": sum(state in WAITING for state in states),
-            "ready": states.count("ready"), "failed": sum(state not in (*WAITING, "ready") for state in states)}
+async def _colleague(entry: dict, auth: AuthContext) -> dict[str, Any]:
+    """A shared one. Its owner copies every file, and then this assistant can use the new one.
+
+    The state is the owner's. This teacher gets the numbers, never the list of files.
+    """
+    state = await _base_state(entry, {**auth.user, "id": entry["owner_user_id"]})
+    base, _ = await _targets(await run_in_threadpool(moves.find, "kb", entry["id"]))
+    usable = bool(state["new_kb_id"] and base and base["is_shared"] and not state["to_copy"]
+                  and (state["ready"] or state["waiting"]))
+    return {"kind": "kb", **{key: state[key] for key in ("id", "name", "waiting", "ready", "failed")},
+            "owner_name": entry["owner_name"] or entry["owner_email"], "problem": None if usable else "colleague",
+            "new_kb_id": state["new_kb_id"] if usable else None}
 
 
 async def _file_state(assistant, metadata: dict) -> dict[str, Any]:

@@ -10,7 +10,7 @@ import re
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import insert, or_, select, update
+from sqlalchemy import and_, insert, or_, select, update
 
 from lamb.knowledge import access, chunking, embeddings, operations
 from lamb.library.database.connection import get_session_direct
@@ -58,11 +58,19 @@ def _claim() -> dict | None:
             return {}
         source.status, source.problem = "processing", None
         source.attempts += 1
+        source.updated_at = claimed = datetime.now(UTC)
         organization = db.get(KnowledgeBase, build.knowledge_base_id).organization_id
         db.commit()
-        return {"source": source.id, "kb": build.knowledge_base_id, "settings": json.loads(build.settings),
-                "attempts": source.attempts, "organization": organization, "title": item.title,
+        return {"source": source.id, "item": item.id, "claimed": claimed, "kb": build.knowledge_base_id,
+                "settings": json.loads(build.settings), "attempts": source.attempts,
+                "organization": organization, "title": item.title,
                 "library": item.library_id, "where": (item.organization_id, item.library_id, item.id)}
+
+
+def _still_mine(job: dict):
+    """SQLite can give the number of a removed document to a new one, so the number alone is not enough."""
+    return and_(KnowledgeSource.id == job["source"], KnowledgeSource.item_id == job["item"],
+                KnowledgeSource.status == "processing", KnowledgeSource.updated_at == job["claimed"])
 
 
 def _read(job: dict) -> list[chunking.Passage]:
@@ -79,8 +87,7 @@ def _read(job: dict) -> list[chunking.Passage]:
 def _store(job: dict, found: list[chunking.Passage], vectors) -> None:
     with get_session_direct() as db:
         # Take the write lock first. The document may have been removed meanwhile.
-        kept = db.execute(update(KnowledgeSource).where(
-            KnowledgeSource.id == job["source"], KnowledgeSource.status == "processing").values(
+        kept = db.execute(update(KnowledgeSource).where(_still_mine(job)).values(
             status="ready", problem=None, passage_count=len(found), dimensions=vectors.shape[1],
             vectors=vectors.tobytes(), updated_at=datetime.now(UTC))).rowcount
         if not kept:
@@ -100,8 +107,8 @@ def _fail(job: dict, problem: str, *, retry: bool = False) -> None:
     if delay is not None:
         values.update(status="pending", next_attempt=datetime.now(UTC) + timedelta(seconds=delay))
     with get_session_direct() as db:
-        db.execute(update(KnowledgeSource).where(
-            KnowledgeSource.id == job["source"], KnowledgeSource.status == "processing").values(**values))
+        if not db.execute(update(KnowledgeSource).where(_still_mine(job)).values(**values)).rowcount:
+            return
         operations.settle(db, job["kb"])
         db.commit()
 

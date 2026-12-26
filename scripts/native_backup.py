@@ -107,12 +107,12 @@ def retired_containers(school, *options):
 
 
 def container_mounts(service, container):
-    """Destination to volume name. Compare the installed configuration too. Never print the environment."""
+    """Destination to volume name, or None for another kind of mount. Never print the environment."""
     mounts = json.loads(read("docker", "inspect", "--format", "{{json .Mounts}}", container))
     values = json.loads(read("docker", "inspect", "--format", "{{json .Config.Env}}", container))
     environment = dict(v.split("=", 1) for v in values or [] if "=" in v)
     check_locations(service, [m["Destination"] for m in mounts], environment)
-    return {v["Destination"]: v.get("Name") for v in mounts if v.get("Type") == "volume"}, environment
+    return {v["Destination"]: v.get("Name") if v.get("Type") == "volume" else None for v in mounts}, environment
 
 
 def existing_school(command):
@@ -129,7 +129,7 @@ def existing_school(command):
                 raise ValueError("LAMB_DB_PREFIX changed. Use the prefix of the installed school.")
             # An installed LAMB from before the move has no Library volume of its own.
             if any(named.get(path) != school.volumes[label] for path, label in targets.items()
-                   if path in named or path != "/data/library"):
+                   if path in named or path != "/data/library" or "LAMB_LIBRARY_PATH" in environment):
                 raise ValueError("Installed data mounts differ from the requested deployment. Check the project.")
     for container in retired_containers(school, "--all"):
         found = True

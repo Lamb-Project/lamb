@@ -1,6 +1,7 @@
 """Retirement preserves history. A working text default must not answer for an image assistant."""
 from contextlib import closing
 import json
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -57,3 +58,17 @@ def test_retired_assistant_and_organization_upgrade(uploads):
             c.execute(f"UPDATE {table} SET api_callback=? WHERE id=?", (old, aid))
             c.execute(f"UPDATE {p}Creator_users SET user_config=? WHERE id=?", (previous, uid))
         db.update_organization_config(org, original)
+
+
+@pytest.mark.parametrize("history", ["student_chats", "student_chat_assistants", None])
+def test_upgrade_keeps_a_retired_assistant_that_students_used(history):
+    c = sqlite3.connect(":memory:")
+    c.executescript("""PRAGMA foreign_keys=ON;
+        CREATE TABLE T_assistants (id INTEGER PRIMARY KEY, name TEXT, owner TEXT, enabled INTEGER, api_callback TEXT);
+        CREATE TABLE T_student_chats (id TEXT, assistant_id INTEGER NOT NULL REFERENCES T_assistants(id));
+        CREATE TABLE T_student_chat_assistants (chat_id TEXT, assistant_id INTEGER NOT NULL REFERENCES T_assistants(id));
+        INSERT INTO T_assistants VALUES (5, 'Drawing', 'teacher', 1, '{"connector": "banana_img"}');""")
+    if history:
+        c.execute(f"INSERT INTO T_{history} VALUES ('chat', 5)")
+    MigrationRunner(SimpleNamespace(table_prefix="T_"))._migration_61(c.cursor())
+    assert c.execute("SELECT enabled FROM T_assistants").fetchall() == ([(0,)] if history else [])

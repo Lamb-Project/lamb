@@ -8,25 +8,11 @@
     import { renderMarkdownSafe } from '$lib/utils/sanitize';
     /** @type {{org?:string|null}} */
     let { org = null } = $props();
-    const blank = () => ({provider:'', model:'', language_fallbacks:/** @type {Record<string,string>} */ ({}),pack_line:'stable',pack_dev_mode:false,utility_provider:'',utility_model:''});
+    const blank = () => ({provider:'', model:'', language_fallbacks:/** @type {Record<string,string>} */ ({}),utility_provider:'',utility_model:''});
     let settings = $state(blank());
-    // An organization follows a line of the knowledge pack (stable, a previous stable, rc or beta), never a version.
-    /** @type {{line:string, version:string|null, development:boolean, summary:string, about:string}[]} */
-    let packLines = $state([]);
-    /** @type {{retired_version:string, line:string}|null} */
-    let packNotice = $state(null);
+    let pack = $state(/** @type {{version:string,summary:string,about:string}|null} */ (null));
+    let showDetails = $state(false);
     let toolsReference = $state('');
-    let openLine = $state('');
-    /** @type {Record<string,string>} */
-    const lineLabels = {stable:'aacSettings.stable', 'legacy-1':'aacSettings.legacy1', 'legacy-2':'aacSettings.legacy2', rc:'aacSettings.rc', beta:'aacSettings.beta'};
-    /** @typedef {{requested_line:string, effective_line:string|null, effective_version:string|null, fallback_reason:string|null}} PackResolution */
-    let packResolution = $state(/** @type {PackResolution|null} */ (null));
-    // An empty previous line is relevant only while this organization follows it.
-    let visibleLines = $derived(packLines.filter(row => row.line === 'stable' ||
-        (settings.pack_dev_mode && (!row.line.startsWith('legacy-') || row.version || row.line === settings.pack_line))));
-    let fallbackVersion = $derived(packResolution?.requested_line === settings.pack_line &&
-        packResolution?.fallback_reason === 'empty_line' && packResolution?.effective_line === 'stable'
-        ? packResolution.effective_version : null);
     /** @type {string[]} */
     let warnings = $state([]);
     /** @type {Record<string,string[]>} */
@@ -66,8 +52,7 @@
         try { const {data} = await axios.get(endpoint(), {headers:headers()});
             if (!isMounted) return;
             settings = {...blank(),...data.settings}; models=data.models; inherited=data.inherited_model || {}; warnings=data.warnings || [];
-            packLines=data.pack_lines || []; packNotice=data.pack_notice || null; toolsReference=data.tools_reference || '';
-            packResolution=data.pack_resolution || null;
+            pack=data.pack || null; toolsReference=data.tools_reference || '';
             endpoints=data.context_endpoints ?? null;
             hadBudget=data.settings.context_budget != null;
             budget=data.settings.context_budget ?? null;
@@ -78,11 +63,6 @@
     function setFallback(source, target) {
         const next={...settings.language_fallbacks};if(target)next[source]=target;else delete next[source];
         settings={...settings,language_fallbacks:next};saved=false;
-    }
-    /** @param {boolean} on */
-    function setDevelopmentMode(on) {
-        const line = on ? settings.pack_line : 'stable';
-        settings={...settings,pack_dev_mode:on,pack_line:line};saved=false;
     }
     async function save() {
         if (!loaded || saving || issue) return;
@@ -97,11 +77,9 @@
             hadBudget=budget !== null;
             if (data.context_endpoints) endpoints=data.context_endpoints;
             if (data.inherited_model) inherited=data.inherited_model;
-            if (data.pack_lines) packLines=data.pack_lines;
-            if (data.pack_resolution) packResolution=data.pack_resolution;
+            if (data.pack) pack=data.pack;
             warnings=data.warnings || [];
             saved=true;
-            packNotice=null;
         }
         catch(e) { if (isMounted) error=errorMessage(e); } finally {if (isMounted) saving=false;}
     }
@@ -136,39 +114,19 @@
         <ContextBudget target={destination} value={budget} {issue} change={next => {budget=next; saved=false;}} />
     {/if}
     <h4 class="font-semibold mt-5">{$_('aacSettings.knowledgePack')}</h4>
-    <p class="text-sm my-2">{$_('aacSettings.packIntro')}</p>
-    {#if packNotice}<p role="note" class="my-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-pack-notice>{$_('aacSettings.retiredNotice', {values:{version:packNotice.retired_version, line:$_(lineLabels[packNotice.line] || lineLabels.stable)}})}</p>{/if}
-    {#if fallbackVersion}
-        <p role="note" class="my-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-pack-fallback>
-            {$_('aacSettings.lineFallback', {values:{line:$_(lineLabels[settings.pack_line]),version:fallbackVersion}})}
-        </p>
-    {/if}
-    <div role="radiogroup" aria-label={$_('aacSettings.packChoice')} class="space-y-2">
-        {#each visibleLines as row (row.line)}
-        <div class="rounded border bg-white p-3" data-pack-line={row.line}>
-            <label class="flex items-start gap-3">
-                <input type="radio" name="pack-line" class="mt-1" value={row.line} checked={settings.pack_line === row.line} disabled={!row.version}
-                    onchange={() => {settings={...settings,pack_line:row.line};saved=false;}} />
-                <span class="min-w-0">
-                    <span class="font-medium">{$_(lineLabels[row.line])}</span>
-                    {#if row.version}<code class="ml-2 text-sm">{row.version}</code>{:else}<span class="ml-2 text-sm text-gray-600">{$_('aacSettings.lineEmpty')}</span>{/if}
-                    {#if row.summary}<span class="block text-sm text-gray-700">{row.summary}</span>{/if}
-                </span>
-            </label>
-            {#if row.about}
-            <button type="button" class="ml-7 mt-1 text-sm text-blue-800 underline" aria-expanded={openLine === row.line}
-                onclick={() => openLine = openLine === row.line ? '' : row.line}>{$_(openLine === row.line ? 'aacSettings.hideVersion' : 'aacSettings.whatsInVersion')}</button>
-            {#if openLine === row.line}
-            <article class="pack-about prose prose-sm max-w-none mt-3 overflow-x-auto border-t pt-3" data-pack-about={row.line}>{@html renderMarkdownSafe(row.about, {breaks:false})}</article>
-            {/if}
+    {#if pack}
+        <div class="rounded border bg-white p-3 mt-2" data-guide-version={pack.version}>
+            <code class="text-sm">{pack.version}</code>
+            <p class="text-sm my-2">{pack.summary}</p>
+            {#if pack.about}
+                <button type="button" class="text-sm text-blue-800 underline" aria-expanded={showDetails}
+                    onclick={() => showDetails = !showDetails}>{$_(showDetails ? 'aacSettings.hideVersion' : 'aacSettings.whatsInVersion')}</button>
+                {#if showDetails}
+                    <article class="pack-about prose prose-sm max-w-none mt-3 overflow-x-auto border-t pt-3" data-pack-about>{@html renderMarkdownSafe(pack.about, {breaks:false})}</article>
+                {/if}
             {/if}
         </div>
-        {/each}
-    </div>
-    <label class="mt-3 flex items-start gap-2">
-        <input type="checkbox" class="mt-1" checked={settings.pack_dev_mode} onchange={e => setDevelopmentMode(e.currentTarget.checked)} />
-        <span>{$_('aacSettings.devMode')}<span class="block text-sm text-gray-700">{$_('aacSettings.devModeHelp')}</span></span>
-    </label>
+    {/if}
     {#if toolsReference}
     <details class="mt-3 rounded border bg-white p-3">
         <summary class="cursor-pointer font-medium">{$_('aacSettings.toolsTitle')}</summary>

@@ -170,6 +170,13 @@ def settle(db, kb_id: str) -> None:
     db.execute(update(KnowledgeBuild).where(KnowledgeBuild.id == coming.id).values(active=True))
 
 
+def settle_all(db, organization_id: str) -> None:
+    """After a removal from a Library, which can take the last document that a rebuild was waiting for."""
+    for kb_id in db.scalars(select(KnowledgeBase.id).join(KnowledgeBuild).where(
+            KnowledgeBase.organization_id == organization_id, KnowledgeBuild.active.is_(False))).all():
+        settle(db, kb_id)
+
+
 def used_by(library_id: str, item_id: str | None = None) -> list[str]:
     """The Knowledge Bases that hold this document, or any of the Library."""
     query = (select(KnowledgeBuild.knowledge_base_id).distinct()

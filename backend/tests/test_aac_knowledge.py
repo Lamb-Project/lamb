@@ -54,10 +54,10 @@ class KnowledgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_december_beta_session_resumes_with_or_without_a_pending_edit(self):
         # A beta session saved on the native dev build. A changed guide needs
-        # its own version, even if the stable and legacy packs are unchanged.
+        # its own version.
         version = '2.1-beta.1'
         digest = '9f799ec0580664a11af302d2e030d2f146c568a0ed77e327bbd8eb28c1d25b4b'
-        pack = load_pack({'pack_line': 'beta', 'pack_dev_mode': True})
+        pack = load_pack()
         brief = session_brief(self.auth(), 'en', CAPABILITIES, {}, pack)
         brief.update(pack_version=version, pack_hash=digest)
         saved = {'brief': brief, 'pack_version': version, 'pack_hash': digest,
@@ -81,12 +81,10 @@ class KnowledgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_pending_approval_survives_a_retired_pack_then_refreshes_on_next_turn_once(self):
         """LAMB 0.7 shipped pack 1.11.17, and after an upgrade the conversations pinned to it answered
-        "pack 1.11.17 is not installed". Only the packs of the lines are installed now, so a pending
-        approval keeps its exact action and its text, and the conversation takes the organization's pack."""
+        "pack 1.11.17 is not installed". A pending
+        approval keeps its exact action and its text, and the conversation takes the current guides."""
         from lamb.aac import router
         auth = self.auth()
-        with self.assertRaisesRegex(ValueError, 'not installed'):
-            load_pack(version='1.11.17')
         brief = session_brief(auth, 'en', CAPABILITIES, {}, load_pack())
         brief.update(pack_version='1.11.17', pack_hash='hash-of-the-retired-pack')
         state = {'brief': brief, 'pack_version':'1.11.17', 'pack_hash':'hash-of-the-retired-pack',

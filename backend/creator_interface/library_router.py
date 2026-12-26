@@ -417,7 +417,7 @@ async def store_file(auth: AuthContext, library: dict, file: UploadFile, plugin_
     item_id = result.get("item_id")
     if item_id and _db.get_library_item(item_id):
         # The same document again: the item keeps its ID, title and first uploader.
-        if not result.get("already_present"):
+        if result.get("retried"):
             _db.update_library_item_status(item_id, "pending")
             _audit(auth, "library.retry", "library_item", item_id, {"filename": file.filename})
     elif item_id:

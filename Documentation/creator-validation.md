@@ -338,12 +338,12 @@ Use the current administrator and school. Apply the appropriate limits and reser
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
 | `GET admin/org-admin/settings/aac` | `org? string or null` | [`get_agent_settings`](../backend/creator_interface/organizations/agent.py#L12) |
-| `GET admin/org-admin/settings/moodle` | `org? string or null` | [`get_moodle_settings`](../backend/creator_interface/organizations/agent.py#L83)<br>`from_config` |
-| `GET admin/org-admin/settings/token-dealer` | `org? string or null` | [`get_token_dealer_settings`](../backend/creator_interface/organizations/agent.py#L163) |
-| `GET admin/org-admin/token-dealer/usage` | `org? string or null` | [`get_token_dealer_usage`](../backend/creator_interface/organizations/agent.py#L209) |
-| `PUT admin/org-admin/settings/aac` | `org? string or null`<br>JSON `object`<br>The agent preferences validator checks provider, model, language_fallbacks, pack_line, pack_dev_mode, utility_provider and utility_model against the configured choices. | [`update_agent_settings`](../backend/creator_interface/organizations/agent.py#L53)<br>`validate_settings` |
-| `PUT admin/org-admin/settings/moodle` | `org? string or null`<br>JSON Moodle settings. Follow SettingsBody including strict flags, mode, base_url and write_groups.<br>The server validates the complete settings model, including the write groups. | [`update_moodle_settings`](../backend/creator_interface/organizations/agent.py#L96)<br>`from_config`, `model_validate` |
-| `PUT admin/org-admin/settings/token-dealer` | `org? string or null`<br>JSON settings. Policy keys are enabled, policy, teacher_allowance_tokens, teacher_allowances, models, slot_minutes and timezone. Site settings add proxy_url, public_url and proxy_admin_key. | [`update_token_dealer_settings`](../backend/creator_interface/organizations/agent.py#L170)<br>`apply_update` |
+| `GET admin/org-admin/settings/moodle` | `org? string or null` | [`get_moodle_settings`](../backend/creator_interface/organizations/agent.py#L74)<br>`from_config` |
+| `GET admin/org-admin/settings/token-dealer` | `org? string or null` | [`get_token_dealer_settings`](../backend/creator_interface/organizations/agent.py#L154) |
+| `GET admin/org-admin/token-dealer/usage` | `org? string or null` | [`get_token_dealer_usage`](../backend/creator_interface/organizations/agent.py#L200) |
+| `PUT admin/org-admin/settings/aac` | `org? string or null`<br>JSON `object`<br>The agent preferences validator checks provider, model, language_fallbacks, utility_provider and utility_model against the configured choices. | [`update_agent_settings`](../backend/creator_interface/organizations/agent.py#L45)<br>`validate_settings` |
+| `PUT admin/org-admin/settings/moodle` | `org? string or null`<br>JSON Moodle settings. Follow SettingsBody including strict flags, mode, base_url and write_groups.<br>The server validates the complete settings model, including the write groups. | [`update_moodle_settings`](../backend/creator_interface/organizations/agent.py#L87)<br>`from_config`, `model_validate` |
+| `PUT admin/org-admin/settings/token-dealer` | `org? string or null`<br>JSON settings. Policy keys are enabled, policy, teacher_allowance_tokens, teacher_allowances, models, slot_minutes and timezone. Site settings add proxy_url, public_url and proxy_admin_key. | [`update_token_dealer_settings`](../backend/creator_interface/organizations/agent.py#L161)<br>`apply_update` |
 
 ## LEGATUS conversations
 
@@ -353,19 +353,19 @@ Validate the selected skill, language and context, then check session ownership.
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE aac/sessions/{session_id}` | `path session_id string` | [`delete_session`](../backend/lamb/aac/router.py#L317) |
+| `DELETE aac/sessions/{session_id}` | `path session_id string` | [`delete_session`](../backend/lamb/aac/router.py#L316) |
 | `GET aac/policy` | `language? string = "en"` | [`get_agent_policy`](../backend/lamb/aac/router.py#L233) |
-| `GET aac/results/{result_id}` | `path result_id string`<br>`path? string = ""`<br>`offset? integer = 0` | [`read_tool_result`](../backend/lamb/aac/router.py#L258) |
-| `GET aac/sessions/{session_id}` | `path session_id string`<br>`diagnostics? boolean = false` | [`get_session`](../backend/lamb/aac/router.py#L280) |
-| `GET aac/sessions` | No declared inputs | [`list_sessions`](../backend/lamb/aac/router.py#L273) |
+| `GET aac/results/{result_id}` | `path result_id string`<br>`path? string = ""`<br>`offset? integer = 0` | [`read_tool_result`](../backend/lamb/aac/router.py#L257) |
+| `GET aac/sessions/{session_id}` | `path session_id string`<br>`diagnostics? boolean = false` | [`get_session`](../backend/lamb/aac/router.py#L279) |
+| `GET aac/sessions` | No declared inputs | [`list_sessions`](../backend/lamb/aac/router.py#L272) |
 | `GET aac/skills` | No declared inputs | [`get_available_skills`](../backend/lamb/aac/router.py#L246) |
 | `POST aac/files` | Multipart `file string binary`<br>Check the selected conversation or workspace and the upload policy. A file reference is distinct from a request to import it. | [`attach_file`](../backend/lamb/aac/router.py#L51) |
-| `POST aac/sessions/{session_id}/frontend/{action_id}/claim` | `path session_id string`<br>`path action_id string`<br>JSON channel matching the pending frontend action. | [`frontend_claim`](../backend/lamb/aac/router.py#L373)<br>`read_object` |
-| `POST aac/sessions/{session_id}/frontend/{action_id}` | `path session_id string`<br>`path action_id string`<br>JSON channel and status. Status must be opened, current, blocked or failed. Optional reason, route, resource, id and tab are bounded. | [`frontend_ack`](../backend/lamb/aac/router.py#L383)<br>`read_object`, `text_fields` |
-| `POST aac/sessions/{session_id}/message/stream` | `path session_id string`<br>Streaming uses the same message and approval fields with an optional frontend_channel. | [`send_message_stream`](../backend/lamb/aac/router.py#L404)<br>`_read_user_message` |
-| `POST aac/sessions/{session_id}/message` | `path session_id string`<br>JSON with a nonempty message. Optional ui_language and approval with action_id and decision (approve, reject or edit). | [`send_message`](../backend/lamb/aac/router.py#L397)<br>`_read_user_message` |
+| `POST aac/sessions/{session_id}/frontend/{action_id}/claim` | `path session_id string`<br>`path action_id string`<br>JSON channel matching the pending frontend action. | [`frontend_claim`](../backend/lamb/aac/router.py#L372)<br>`read_object` |
+| `POST aac/sessions/{session_id}/frontend/{action_id}` | `path session_id string`<br>`path action_id string`<br>JSON channel and status. Status must be opened, current, blocked or failed. Optional reason, route, resource, id and tab are bounded. | [`frontend_ack`](../backend/lamb/aac/router.py#L382)<br>`read_object`, `text_fields` |
+| `POST aac/sessions/{session_id}/message/stream` | `path session_id string`<br>Streaming uses the same message and approval fields with an optional frontend_channel. | [`send_message_stream`](../backend/lamb/aac/router.py#L403)<br>`_read_user_message` |
+| `POST aac/sessions/{session_id}/message` | `path session_id string`<br>JSON with a nonempty message. Optional ui_language and approval with action_id and decision (approve, reject or edit). | [`send_message`](../backend/lamb/aac/router.py#L396)<br>`_read_user_message` |
 | `POST aac/sessions` | Optional JSON. assistant_id, skill, context, ui_language, learning_scenario_id, chart_id and moodle_onboarding control startup. | [`create_session`](../backend/lamb/aac/router.py#L74)<br>`_validate_skill_selection`, `invalid`, `normalize_context`, `read_object`, `validate_ui_language` |
-| `PUT aac/sessions/{session_id}/title` | `path session_id string`<br>JSON with a nonblank title. At most 200 characters are kept. | [`rename_session`](../backend/lamb/aac/router.py#L329)<br>`invalid`, `read_object`, `text_fields` |
+| `PUT aac/sessions/{session_id}/title` | `path session_id string`<br>JSON with a nonblank title. At most 200 characters are kept. | [`rename_session`](../backend/lamb/aac/router.py#L328)<br>`invalid`, `read_object`, `text_fields` |
 
 ## LEGATUS documents and notebook
 
@@ -526,11 +526,11 @@ Only the owner of the assistant moves it, and only the owner of a Knowledge Base
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `GET assistant/{assistant_id}/move` | `path assistant_id integer` | [`assistant_move`](../backend/creator_interface/legacy_move_router.py#L317) |
+| `GET assistant/{assistant_id}/move` | `path assistant_id integer` | [`assistant_move`](../backend/creator_interface/legacy_move_router.py#L319) |
 | `GET knowledgebases/kb/{kb_id}/move` | `path kb_id string` | [`base_move`](../backend/creator_interface/legacy_move_router.py#L210) |
-| `POST assistant/{assistant_id}/move/back` | `path assistant_id integer`<br>No body | [`back`](../backend/creator_interface/legacy_move_router.py#L364) |
-| `POST assistant/{assistant_id}/move/prepare` | `path assistant_id integer`<br>No body | [`prepare`](../backend/creator_interface/legacy_move_router.py#L323) |
-| `POST assistant/{assistant_id}/move/switch` | `path assistant_id integer`<br>JSON `Switch` | [`switch`](../backend/creator_interface/legacy_move_router.py#L342) |
+| `POST assistant/{assistant_id}/move/back` | `path assistant_id integer`<br>No body | [`back`](../backend/creator_interface/legacy_move_router.py#L366) |
+| `POST assistant/{assistant_id}/move/prepare` | `path assistant_id integer`<br>No body | [`prepare`](../backend/creator_interface/legacy_move_router.py#L325) |
+| `POST assistant/{assistant_id}/move/switch` | `path assistant_id integer`<br>JSON `Switch` | [`switch`](../backend/creator_interface/legacy_move_router.py#L344) |
 | `POST knowledgebases/kb/{kb_id}/move` | `path kb_id string`<br>No body | [`move_base`](../backend/creator_interface/legacy_move_router.py#L216) |
 
 ## Notepads

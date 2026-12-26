@@ -1,22 +1,12 @@
-"""Validate, build and promote knowledge packs.
-
-  python -m lamb.aac.pack_build                 check the workspace and every installed pack
-  python -m lamb.aac.pack_build --write         regenerate the workspace (glossaries, guide list, hashes)
-  python -m lamb.aac.pack_build --start 2.1     begin a version: the workspace becomes 2.1-beta.1
-  python -m lamb.aac.pack_build --bump          a new beta replaces the previous one (2.1-beta.2)
-  python -m lamb.aac.pack_build --promote rc    the beta becomes the release candidate
-  python -m lamb.aac.pack_build --promote stable   the release candidate becomes stable; the old stable becomes legacy
-
-One beta, one release candidate, one stable and two legacy packs at most. Git keeps the rest.
-"""
+"""Build the single LEGATUS guide set. See backend/aac-packs/README.md."""
 import argparse
 import hashlib
 import json
 import re
-import shutil
-import logging
+import os
+import tempfile
 from pathlib import Path
-from lamb.aac.pack_loader import (packs_root, docs_root, load_pack, read_pack, installed_lines, parse_version, about,
+from lamb.aac.pack_loader import (packs_root, docs_root, load_pack, read_pack, parse_version, about,
                                   ABOUT, WORKSPACE, SUMMARY_LIMIT)
 from lamb.aac.contract import validate_skill_contracts
 from lamb.aac.documentation import validate_docs, content_metadata
@@ -209,194 +199,65 @@ def validate_about(pack):
 
 
 def check_installed(root=None):
-    """Only the packs named in lines.yaml are present, each verified and documented."""
     root = Path(root or packs_root()).resolve()
-    lines = installed_lines(root)
-    releases = root / 'releases' / 'lamb-default'
-    present = {d.name for d in releases.iterdir() if d.is_dir()} if releases.is_dir() else set()
-    expected = {lines[line] for line in ('stable', 'legacy-1', 'legacy-2', 'rc')} - {None}
-    if present != expected:
-        raise ValueError(f'Installed packs differ from lines.yaml: unexpected {sorted(present - expected)}, missing {sorted(expected - present)}')
-    workspace = read_pack(root / WORKSPACE)
-    if lines['beta'] and (workspace is None or workspace.version != lines['beta']):
-        raise ValueError(f"The beta line names {lines['beta']} but the workspace holds {getattr(workspace, 'version', 'nothing')}")
-    for line in ('rc', 'beta'):
-        if lines[line] and parse_version(lines[line])[:3] <= parse_version(lines['stable'])[:3]:
-            raise ValueError(f'The {line} pack {lines[line]} is not newer than the stable {lines["stable"]}; start the next version')
-    checked = []
-    for version in sorted(expected | ({lines['beta']} - {None})):
-        pack = load_pack(version=version, root=root)
-        validate_about(pack)
-        checked.append(version)
-    return {'lines': lines, 'verified': checked}
+    if any((root / "releases").rglob("manifest.yaml")):
+        raise ValueError("Only one LEGATUS guide set may be installed")
+    pack = load_pack(root=root)
+    validate_about(pack)
+    return {"verified": [pack.version]}
 
 
-def write_lines(root, lines):
-    # Versions are quoted: YAML would read 2.0 as a number, and 2.10 as 2.1.
-    quoted = lambda v: f'"{v}"' if v else 'null'
-    legacy = ', '.join(quoted(v) for v in (lines['legacy-1'], lines['legacy-2']) if v)
-    (root / 'lines.yaml').write_text(
-        '# Which knowledge pack each line holds. An organization follows a line, never a version.\n'
-        '# Only the packs named here are installed; `python -m lamb.aac.pack_build` refuses any other.\n'
-        '# Change this file with the build commands (--start, --bump, --promote), not by hand.\n'
-        f"stable: {quoted(lines['stable'])}    # the pack shipped with this LAMB version\n"
-        f"legacy: [{legacy}]    # at most two: the stable packs of the two previous LAMB versions\n"
-        f"rc: {quoted(lines['rc'])}    # one release candidate, or none\n"
-        f"beta: {quoted(lines['beta'])}    # the pack being written in {WORKSPACE}/, or none\n")
-
-
-def _stamp(path, version):
-    manifest = json.loads((path / 'manifest.yaml').read_text())
-    manifest['version'] = version
-    (path / 'manifest.yaml').write_text(json.dumps(manifest, indent=2) + '\n')
-
-
-def _base(version):
-    major, minor = parse_version(version)[:2]
-    return f'{major}.{minor}'
+def _stamp(root, version):
+    """Validate before replacing the sole release marker atomically."""
+    root = Path(root or packs_root()).resolve()
+    path = root / WORKSPACE / "manifest.yaml"
+    manifest = json.loads(path.read_text())
+    manifest["version"] = version
+    with tempfile.NamedTemporaryFile(dir=root, mode="w", delete=False) as handle:
+        temp = Path(handle.name)
+        try:
+            json.dump(manifest, handle, indent=2)
+            handle.write("\n")
+            handle.close()
+            temp.chmod(path.stat().st_mode & 0o777)
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+    return version
 
 
 def start(version, root=None):
-    """Begin writing a version: the workspace becomes VERSION-beta.1."""
-    root = Path(root or packs_root()).resolve()
-    lines = installed_lines(root)
-    if not re.fullmatch(r'\d+\.\d+', version) or parse_version(version)[:3] <= parse_version(lines['stable'])[:3]:
-        raise ValueError(f'Start a version above the stable {lines["stable"]}, written as two numbers')
-    lines['beta'] = f'{version}-beta.1'
-    _stamp(root / WORKSPACE, lines['beta'])
-    write_lines(root, lines)
-    return lines
+    previous = load_pack(root=root)
+    if not re.fullmatch(r"\d+\.\d+", version) or parse_version(version)[:3] <= parse_version(previous.version)[:3]:
+        raise ValueError("Start a newer major.minor version")
+    return _stamp(root, version + "-beta.1")
 
 
 def bump(root=None):
-    """A new beta replaces the previous one. Git keeps what it was."""
     root = Path(root or packs_root()).resolve()
-    lines = installed_lines(root)
-    if not lines['beta']:
-        raise ValueError('No beta is being written; start a version first')
-    lines['beta'] = f"{_base(lines['beta'])}-beta.{parse_version(lines['beta'])[4] + 1}"
-    _stamp(root / WORKSPACE, lines['beta'])
-    write_lines(root, lines)
-    return lines
-
-
-def _stage_lines(target, root):
-    lines = installed_lines(root)
-    releases = root / 'releases' / 'lamb-default'
-    if target == 'rc':
-        if not lines['beta']:
-            raise ValueError('There is no beta to promote')
-        validate_about(load_pack(version=lines['beta'], root=root))
-        same = lines['rc'] and _base(lines['rc']) == _base(lines['beta'])
-        new = f"{_base(lines['beta'])}-rc.{parse_version(lines['rc'])[4] + 1 if same else 1}"
-        shutil.copytree(root / WORKSPACE, releases / new)
-        _stamp(releases / new, new)
-        if lines['rc']:
-            shutil.rmtree(releases / lines['rc'])
-        lines['rc'] = new
-    elif target == 'stable':
-        if not lines['rc']:
-            raise ValueError('There is no release candidate to promote')
-        new = _base(lines['rc'])
-        shutil.copytree(releases / lines['rc'], releases / new)
-        _stamp(releases / new, new)
-        shutil.rmtree(releases / lines['rc'])
-        if lines['legacy-2']:
-            shutil.rmtree(releases / lines['legacy-2'])
-        lines.update({'legacy-2': lines['legacy-1'], 'legacy-1': lines['stable'], 'stable': new, 'rc': None})
-        if lines['beta'] and _base(lines['beta']) == new:
-            lines['beta'] = None  # that version is released; start the next one to write again
-    else:
-        raise ValueError('Promote to rc or to stable')
-    write_lines(root, lines)
-    return lines
-
-
-class _RollbackFailed(RuntimeError):
-    """Leave the staging directory intact if even the restoring rename failed."""
-
-
-def _publish(root, stage, target, previous, following):
-    # All moves are within one filesystem. Both sets of releases exist while
-    # lines.yaml changes atomically. Retire old versions only after that switch.
-    live = root / 'releases' / WORKSPACE
-    prepared = stage / 'releases' / WORKSPACE
-    backup = stage / 'previous'
-    backup.mkdir()
-    new = following[target]
-    if (live / new).exists():
-        raise ValueError(f'Pack {new} already exists')
-    retired = sorted(set(previous.values()) - set(following.values()) - {None, previous['beta']})
-    manifest = root / 'lines.yaml'
-    old_manifest = stage / 'original.yaml'
-    if manifest.read_bytes() != old_manifest.read_bytes():
-        raise ValueError('The installed lines changed during validation. Retry the promotion.')
-    installed = switched = False
-    moved = []
-    try:
-        (prepared / new).replace(live / new)
-        installed = True
-        (stage / 'lines.yaml').replace(manifest)
-        switched = True
-        for version in retired:
-            (live / version).replace(backup / version)
-            moved.append(version)
-    except BaseException:
-        try:
-            for version in reversed(moved):
-                (backup / version).replace(live / version)
-            if switched:
-                old_manifest.replace(manifest)
-            if installed:
-                (live / new).replace(prepared / new)
-        except BaseException as error:
-            raise _RollbackFailed(f'Promotion interrupted. Recovery files kept at {stage}') from error
-        raise
+    # The author may have changed the guides before calling --bump --write.
+    version = json.loads((root / WORKSPACE / "manifest.yaml").read_text())["version"]
+    if parse_version(version)[3] != 0:
+        raise ValueError("Start a development version first")
+    return _stamp(root, version.rsplit(".", 1)[0] + "." + str(parse_version(version)[4] + 1))
 
 
 def _promote_and_report(target, root=None):
-    """Stage an entire installation. Run checks on the final, stamped candidate."""
-    if target not in ('rc', 'stable'):
-        raise ValueError('Promote to rc or to stable')
-    root = Path(root or packs_root()).resolve()
-    stage = root / '.pack-promotion'
-    # An exclusive directory also protects against two simultaneous promotions.
-    # An interrupted publication must be inspected before anyone reuses it.
-    stage.mkdir()
-    cleanup = True
-    try:
-        shutil.copy2(root / 'lines.yaml', stage / 'original.yaml')
-        shutil.copy2(stage / 'original.yaml', stage / 'lines.yaml')
-        for part in (WORKSPACE, 'releases', 'qa-1.1'):
-            shutil.copytree(root / part, stage / part, symlinks=True)
-        if any(path.is_symlink() for path in stage.rglob('*')):
-            raise ValueError('Cannot promote a pack containing symbolic links')
-        previous = check_installed(stage)['lines']
-        following = _stage_lines(target, stage)
-        # build verifies the workspace, supporting resources and complete line
-        # manifest. The frozen candidate may differ from today's workspace.
-        report = build(root=stage)
-        candidate = load_pack(version=following[target], root=stage)
-        _validate_content(candidate)
-        report['promoted'] = candidate.version
-        _publish(root, stage, target, previous, following)
-        return report
-    except _RollbackFailed:
-        cleanup = False
-        raise
-    finally:
-        if cleanup:
-            # Cleanup comes after the commit point. Do not report a failed
-            # promotion if the new lines are already installed and usable.
-            try:
-                shutil.rmtree(stage)
-            except OSError:
-                logging.exception('Inspect the promotion staging directory before retrying: %s', stage)
+    report = build(root=root)
+    version = report["version"]
+    stage = parse_version(version)[3]
+    if target == "rc" and stage == 0:
+        following = version.split("-")[0] + "-rc.1"
+    elif target == "stable" and stage in (0, 1):
+        following = version.split("-")[0]
+    else:
+        raise ValueError("Promote a development set to rc or stable, or an rc to stable")
+    _stamp(root, following)
+    return {**build(root=root), "promoted": following}
 
 
 def promote(target, root=None):
-    """Publish a validated release and return the new line assignments."""
-    return _promote_and_report(target, root)['lines']
+    return _promote_and_report(target, root)["promoted"]
 
 
 def content_hashes(path):

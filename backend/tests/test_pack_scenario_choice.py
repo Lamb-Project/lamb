@@ -51,10 +51,10 @@ def test_selecting_a_scenario_does_not_authorize_a_full_audit():
 
 
 def test_working_without_a_scenario_does_not_open_scenario_management():
-    from lamb.aac.pack_loader import installed_lines, load_pack
+    from lamb.aac.pack_loader import load_pack
     from lamb.aac.skill_routing import select_workflow
 
-    pack = load_pack(version=installed_lines()["beta"])
+    pack = load_pack()
     state = {"skill_id": "inspect-activity", "active_snapshot": "current",
              "context": {"assistant_id": "18", "language": "English"},
              "brief": {"layers": ["creator"]}}

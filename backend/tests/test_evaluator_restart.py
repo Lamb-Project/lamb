@@ -15,8 +15,8 @@ async def test_evaluator_checkpoints_reach_provider_after_another_workflow_loads
     from tests.aac_knowledge_fixtures import knowledge_dependencies
     from tests.test_aac_legacy import Provider, message, turn
 
-    # The evaluator guide lives on the development line until its promotion.
-    settings = {"aac": {"pack_line": "beta", "pack_dev_mode": True}}
+    # An earlier LAMB saved a choice of guides. It changes nothing now.
+    settings = {"aac": {"pack_line": "legacy-1", "pack_dev_mode": True}}
     auth = SimpleNamespace(user={"email": "teacher@example.test", "id": 7},
                            organization={"id": 1, "config": {"setups": {"default": settings}}}, is_system_admin=False, is_org_admin=False)
     provider = Provider([message("I have a draft."), message("Which example should I use?")])

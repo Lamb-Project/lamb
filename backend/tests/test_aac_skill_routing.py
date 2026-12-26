@@ -106,17 +106,15 @@ class Routing(unittest.IsolatedAsyncioTestCase):
 class Recipes(unittest.TestCase):
     def test_guides_that_exist_are_usable_and_a_command_needs_none(self):
         # #567: a guide is advice. Every guide named by the routing loads, and its commands are installed.
-        # A frozen release may name commands that this LAMB no longer has. The current one may not.
-        current=load_pack({'pack_line':'beta','pack_dev_mode':True}).data('routing.yaml')['DEFAULT_SKILL']
+        current=load_pack().data('routing.yaml')['DEFAULT_SKILL']
         self.assertLessEqual({key for key in current if not key.startswith('moodle.')}, set(COMMAND_REGISTRY))
         self.assertLessEqual(set(DEFAULT_SKILL.values()), set(CAPABILITIES))
         for skill in CAPABILITIES:
             self.assertTrue(load_skill(skill,{'assistant_id':1})['prompt'])
 
     def test_all_marked_command_templates_parse_and_rubric_schema_is_valid(self):
-        # Frozen guides keep the commands of their release. Only the current ones must match this LAMB.
         count=0;rubrics=0
-        for path in load_pack({'pack_line':'beta','pack_dev_mode':True}).skills_dir.glob('*.md'):
+        for path in load_pack().skills_dir.glob('*.md'):
             for block in re.findall(r'```aac-command\n(.*?)```',path.read_text(),re.S):
                 for line in block.strip().splitlines():
                     line=line.replace('CHART_ID','00000000-0000-0000-0000-000000000001')

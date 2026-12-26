@@ -19,19 +19,14 @@ async def get_agent_settings(request: Request, org: Optional[str] = None):
     providers = setup.get('providers', {})
     choices = {name: list(dict.fromkeys((p.get('models') or []) + ([p['default_model']] if p.get('default_model') else [])))
                for name, p in providers.items() if name in ('openai', 'ollama') and p.get('enabled') is not False}
-    from lamb.aac.pack_loader import settings_packs, selected_line, development_mode
+    from lamb.aac.pack_loader import settings_pack
     warnings = []
     try:
         stored_settings = agent_settings(config)
     except ValueError as exc:
         stored_settings = {}
         warnings.append(str(exc))
-    packs = settings_packs(stored_settings)
-    warnings += packs['warnings']
-    # Settings saved before the lines existed are shown as the line they now follow.
-    shown = {key: value for key, value in stored_settings.items() if key not in ('pack_channel', 'pack_version')}
-    shown.update(pack_line=selected_line(stored_settings), pack_dev_mode=development_mode(stored_settings))
-    retired = stored_settings.get('pack_version') or None
+    shown = stored_settings
     from lamb.aac.authorization import allowed_commands
     from lamb.aac.contract import command_reference
     from lamb.aac.context_budget import endpoint_id, configured
@@ -43,10 +38,7 @@ async def get_agent_settings(request: Request, org: Optional[str] = None):
             warnings.append(str(exc))
     return {'settings': shown, 'warnings': warnings, 'models': choices, 'context_endpoints': endpoints,
             'inherited_model': setup.get('global_default_model', {}), 'languages': LANGUAGES,
-            'pack_lines': packs['pack_lines'], 'pack_resolution': packs['pack_resolution'],
-            # An exact version chosen earlier is no longer honoured; the form says so until the settings are saved.
-            'pack_notice': {'retired_version': retired, 'line': shown['pack_line']} if retired else None,
-            # Tools are LAMB's, not the pack's: the same for every line.
+            'pack': settings_pack(),
             'tools_reference': command_reference(allowed_commands(['creator', 'lti', 'org_admin', 'admin']))}
 
 
@@ -69,15 +61,14 @@ async def update_agent_settings(request: Request, settings: Dict[str, Any], org:
         if 'context_budget' in validated:
             from lamb.aac.context_budget import configured
             configured(validated, setup)
-        from lamb.aac.pack_loader import load_pack
-        load_pack(validated)
+        from lamb.aac.pack_loader import settings_pack
+        pack = settings_pack()
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     setup['aac'] = validated
     if not school.db_manager.update_organization_config(admin['organization_id'], config):
         raise HTTPException(500, 'Failed to save agent settings')
-    from lamb.aac.pack_loader import settings_packs
-    return {'settings': validated, **settings_packs(validated)}
+    return {'settings': validated, 'pack': pack}
 
 
 @router.get('/org-admin/settings/moodle', dependencies=[Depends(security)])

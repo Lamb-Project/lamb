@@ -247,9 +247,8 @@ async def get_agent_policy(language: str = 'en', auth: AuthContext = Depends(get
 async def get_available_skills(auth: AuthContext = Depends(get_auth_context)):
     """List only workflows in this user's role layers."""
     from lamb.aac.pack_loader import load_pack, allowed_skills
-    from lamb.aac.preferences import agent_settings
     from lamb.aac.brief import role_axes
-    pack = load_pack(agent_settings(auth.organization.get('config', {})))
+    pack = load_pack()
     from lamb.moodle.runtime import integrations_for
     allowed = allowed_skills(pack, role_axes(auth)['layers'], integrations_for(auth))
     return [s for s in list_skills(pack.skills_dir) if s['id'] in allowed]
@@ -581,10 +580,10 @@ async def _send_message_stream(
 
 async def _initialize_session_knowledge(auth, state, routes=(), validate_selection=False):
     from lamb.aac.pack_loader import load_pack
-    from lamb.aac.preferences import agent_settings, response_policy
+    from lamb.aac.preferences import response_policy
     from lamb.aac.brief import capability_map, session_brief
     from lamb.aac.documentation import coverage
-    selected = load_pack(agent_settings(auth.organization.get('config', {})))
+    selected = load_pack()
     language = state.get('ui_language', 'en')
     if not state.get('brief'):
         state['brief'] = session_brief(auth, language, await capability_map(auth, routes), coverage(language), selected)
@@ -741,18 +740,7 @@ def _build_agent(auth: AuthContext, session: dict, token: str = "") -> AgentLoop
     from lamb.aac.session_guidance import refresh_guidance
     from lamb.aac.pack_loader import load_pack
     from lamb.aac.authorization import allowed_commands
-    from lamb.aac.preferences import agent_settings
-    # Never change the interpretation of an action already awaiting confirmation.
-    selected = None
-    if session.get('pending_action') and state.get('pack_version'):
-        try:
-            selected = load_pack(version=state['pack_version'])
-        except ValueError:
-            # That pack was retired (a replaced beta, a dropped legacy). The pending action is an
-            # exact command and stays valid; the conversation moves to the organization's pack.
-            selected = None
-    if selected is None:
-        selected = load_pack(agent_settings(auth.organization.get('config', {})))
+    selected = load_pack()
     agent.pack = selected
     shell.knowledge = {'pack':selected, 'brief':state.get('brief', {}), 'state':state}
     shell.allowed_commands = allowed_commands(state.get('brief', {}).get('layers', ['creator']))

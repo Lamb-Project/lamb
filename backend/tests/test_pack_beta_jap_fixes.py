@@ -8,11 +8,10 @@ import json
 import re
 
 from lamb.aac.liteshell.shell import prepare_command
-from lamb.aac.pack_loader import installed_lines, load_pack
+from lamb.aac.pack_loader import load_pack
 from lamb.aac.skill_routing import select_workflow
 
-BETA = load_pack(version=installed_lines()['beta'])
-STABLE = load_pack(version='2.0')
+CURRENT = load_pack()
 CREATOR = {'context': {}, 'brief': {'layers': ['creator']}}
 
 
@@ -22,27 +21,25 @@ def text(pack, name):
 
 
 def test_missed_retrieval_is_fixed_by_reach_not_by_another_processor():
-    create = text(BETA, 'skills/create_assistant.md')
+    create = text(CURRENT, 'skills/create_assistant.md')
     assert '--rag-top-k 5' in create and '--rag-top-k 3' not in create
     assert 'Top-k 5 suits a small course knowledge base' in create
-    improve = text(BETA, 'skills/improve_assistant.md')
+    improve = text(CURRENT, 'skills/improve_assistant.md')
     assert 'the fix is retrieval reach, not another processor' in improve
     assert 'lamb kb query KB_ID "the same question" --top-k 10' in improve
     assert 'context_aware_rag rewrites only follow-up questions' in improve
-    assert 'different RAG strategy' not in text(BETA, 'skills/test_and_evaluate.md')
-    grounding = text(BETA, 'methodology/design-grounding.md')
+    assert 'different RAG strategy' not in text(CURRENT, 'skills/test_and_evaluate.md')
+    grounding = text(CURRENT, 'methodology/design-grounding.md')
     assert 'More top-k is an experiment' not in grounding
     assert 'the remedy is retrieval reach, not another processor' in grounding
     assert 'only when the organization has a small fast model' in grounding
-    persona = text(BETA, 'persona.md')
+    persona = text(CURRENT, 'persona.md')
     assert 'raising top-k is a fix to verify by rerunning the same test' in persona
     assert 'top-k is an experiment' not in persona
 
 
 def test_a_comparison_that_mentions_knowledge_bases_loads_no_guide():
     wording = 'compare my assistants and their knowledge bases'
-    # The cause in pack 2.0: the mention alone selected the knowledge-base guide.
-    assert select_workflow(wording, CREATOR, STABLE)[0] == 'manage-knowledge-base'
     for message in [wording, 'Compare my assistants and the knowledge bases they use',
                     'Which of my assistants use a knowledge base?',
                     'Compara mis asistentes y sus bases de conocimiento',
@@ -51,7 +48,7 @@ def test_a_comparison_that_mentions_knowledge_bases_loads_no_guide():
                     'Check which of my assistants have a knowledge base',
                     'Muestra mis asistentes y sus bases de conocimiento',
                     'Llista els meus assistents i les seves bases de coneixement']:
-        assert select_workflow(message, CREATOR, BETA) is None, message
+        assert select_workflow(message, CREATOR, CURRENT) is None, message
 
 
 def test_knowledge_base_creation_and_management_still_load_the_guide():
@@ -67,19 +64,19 @@ def test_knowledge_base_creation_and_management_still_load_the_guide():
                     'Fes una base de coneixement amb els meus apunts', 'Necessito una base de coneixement per al meu curs',
                     'La meva base de coneixement està llesta?', 'Llista les meves bases de coneixement',
                     'Què hi ha a la meva base de coneixement?']:
-        selected = select_workflow(message, CREATOR, BETA)
+        selected = select_workflow(message, CREATOR, CURRENT)
         assert selected and selected[0] == 'manage-knowledge-base', message
 
 
 def test_compass_says_when_no_loaded_guide_describes_the_task():
-    compass = text(BETA, 'compass.md')
+    compass = text(CURRENT, 'compass.md')
     assert 'When no guide you have loaded describes this task, say so in one sentence before the answer' in compass
     assert 'does not describe the task' in compass
     assert 'Tell the user in one sentence that you worked without a guide' not in compass
 
 
 def test_report_save_example_survives_an_apostrophe():
-    skill = BETA.text('skills/inspect_activity.md')
+    skill = CURRENT.text('skills/inspect_activity.md')
     folded = ' '.join(skill.split())
     assert 'all on one line, and nothing follows the closing quote' in folded
     assert 'write ’ instead' in folded
@@ -95,7 +92,7 @@ def test_report_save_example_survives_an_apostrophe():
 
 
 def test_report_save_is_never_taught_as_a_plan_step():
-    assert '`report save` is never a plan step' in text(BETA, 'skills/inspect_activity.md')
-    assert 'The report itself is never a step: save it after lamb plan execute' in text(BETA, 'persona.md')
-    for path in BETA.skills_dir.glob('*.md'):
+    assert '`report save` is never a plan step' in text(CURRENT, 'skills/inspect_activity.md')
+    assert 'The report itself is never a step: save it after lamb plan execute' in text(CURRENT, 'persona.md')
+    for path in CURRENT.skills_dir.glob('*.md'):
         assert not re.search(r'"operation":\s*"(lamb )?report save"', path.read_text()), path.name
