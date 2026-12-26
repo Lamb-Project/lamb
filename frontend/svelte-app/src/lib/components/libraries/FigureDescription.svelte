@@ -42,9 +42,9 @@
             class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm"></textarea>
         {#if step === 'asking'}
             <p role="status" class="mt-1 text-xs text-gray-600">{$_('documentCorrections.asking')}</p>
-        {:else if step === 'suggested'}
+        {:else if step === 'suggested' && text.trim() !== figure.original}
             <p role="status" class="mt-1 text-xs text-amber-800">{$_('documentCorrections.suggested')}</p>
-        {:else if step}
+        {:else if step && step !== 'suggested'}
             <p role="alert" class="mt-1 text-xs text-red-700">{$_(`figureDescriptions.problem.${step}`, { default: $_('figureDescriptions.problem.other') })}</p>
         {/if}
         {#if !text.trim()}<p class="mt-1 text-xs text-gray-600">{$_('documentCorrections.leftOut')}</p>{/if}

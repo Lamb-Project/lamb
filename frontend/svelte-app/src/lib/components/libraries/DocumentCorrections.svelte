@@ -99,9 +99,9 @@
 
     // Those on the page that no teacher has described, so that each suggestion is seen before it is saved.
     /** @param {import('$lib/services/libraryService').Figure[] | null} known */
-    const untouched = (known) => (known ?? []).slice(0, shown)
+    const asImported = (known) => (known ?? []).slice(0, shown)
         .filter((figure) => !figure.corrected && !steps[figure.name] && texts[figure.name].trim() === figure.original);
-    const undescribed = $derived(untouched(figures));
+    const undescribed = $derived(asImported(figures));
     const asking = $derived(Object.values(steps).includes('asking'));
 
     /** @param {import('$lib/services/libraryService').Figure[]} wanted */

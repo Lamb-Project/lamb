@@ -172,14 +172,17 @@ def test_a_figure_with_transparency_or_an_unusual_format_becomes_png(tmp_path):
     page = document.new_page()
     page.insert_text((72, 60), "Two drawings")
     clear = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 30, 30), True)
-    clear.set_rect(clear.irect, (0, 90, 0, 120))
+    clear.set_rect(clear.irect, (0, 0, 0, 0))
+    clear.set_rect(pymupdf.IRect(0, 0, 10, 30), (0, 0, 0, 255))
     page.insert_image(pymupdf.Rect(72, 80, 172, 180), stream=clear.tobytes("png"))
     ink = pymupdf.Pixmap(pymupdf.csCMYK, pymupdf.IRect(0, 0, 30, 30), False)
     ink.set_rect(ink.irect, (0, 200, 0, 20))
     page.insert_image(pymupdf.Rect(72, 200, 172, 300), stream=ink.tobytes("jpeg"))
     images = pdf.read_pdf(saved(tmp_path, document)).images
     assert [image.data[:4] for image in images] == [b"\x89PNG"] * 2
-    assert pymupdf.Pixmap(images[0].data).alpha
+    # On white, as on the page. A model sees a transparent background as black.
+    drawn = pymupdf.Pixmap(images[0].data)
+    assert not drawn.alpha and (drawn.pixel(2, 15), drawn.pixel(25, 15)) == ((0, 0, 0), (255, 255, 255))
 
 
 def test_two_columns_are_read_one_after_the_other(tmp_path):
