@@ -156,7 +156,7 @@ asyncio.run(run())
 
 
 def test_a_job_gets_only_the_keys_its_plugin_declares(monkeypatch):
-    saved = {"firecrawl_key": "f", "firecrawl_url": "https://crawl.invalid", "openai_vision": "v"}
+    saved = {"firecrawl_key": "f", "firecrawl_url": "https://crawl.invalid", "other": "v"}
     organization = {"config": {"setups": {"default": {"library": {
         "server_url": "http://old.invalid", "api_token": "old", "external_service_keys": saved}}}}}
 
@@ -168,5 +168,4 @@ def test_a_job_gets_only_the_keys_its_plugin_declares(monkeypatch):
     assert provider_keys.for_import("7", []) == {}
     assert provider_keys.for_import("7", ["firecrawl"]) == {
         "firecrawl_key": "f", "firecrawl_url": "https://crawl.invalid"}
-    assert provider_keys.for_import("7", ["openai_vision"]) == {"openai_vision": "v"}
     assert provider_keys.for_import("8", ["firecrawl"]) == {}

@@ -1,12 +1,11 @@
 """PDF import: physical pages, tables, figures and links, on a PDF made here."""
 import io
 from hashlib import sha256
-from types import SimpleNamespace
 
 import pymupdf
 import pytest
 from httpx import AsyncClient
-from lamb.library.plugins import markitdown_plus_import, pdf
+from lamb.library.plugins import pdf
 from lamb.library.plugins.base import SourceProblem
 from lamb.library.plugins.markitdown_import import MarkItDownImportPlugin, _slides
 from lamb.library.plugins.markitdown_plus_import import MarkItDownPlusPlugin
@@ -206,30 +205,6 @@ def test_both_document_plugins_read_a_pdf_alike(tmp_path, plugin):
     assert (len(result.pages), len(result.images)) == (6, 3)
     details = {name: result.metadata[name] for name in ("page_count", "image_count", "table_count", "pages_without_text")}
     assert details == {"page_count": 6, "image_count": 3, "table_count": 1, "pages_without_text": [5]}
-    assert result.images[0].description == "Figure 1. The sand filter"
-
-
-def test_only_the_llm_mode_sends_figures(tmp_path, monkeypatch):
-    sent = []
-
-    def client(**_):
-        def create(**request):
-            sent.append(request)
-            answer = SimpleNamespace(message=SimpleNamespace(content="A red square"))
-            return SimpleNamespace(choices=[answer], usage=None)
-        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
-
-    monkeypatch.setattr("openai.OpenAI", client)
-    path, keys = str(saved(tmp_path, lesson())), {"openai_vision": "synthetic"}
-    for mode in ("none", "basic"):
-        MarkItDownPlusPlugin().import_content(path, api_keys=keys, image_descriptions=mode)
-    MarkItDownPlusPlugin().import_content(path, image_descriptions="llm")
-    assert not sent
-    result = MarkItDownPlusPlugin().import_content(path, api_keys=keys, image_descriptions="llm")
-    assert len(sent) == 3 and result.images[0].description == "A red square"
-    monkeypatch.setattr(markitdown_plus_import, "_image_mime", None)
-    # A failed description leaves the caption that the document has.
-    result = MarkItDownPlusPlugin().import_content(path, api_keys=keys, image_descriptions="llm")
     assert result.images[0].description == "Figure 1. The sand filter"
 
 

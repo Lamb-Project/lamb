@@ -70,6 +70,14 @@ To add a plugin, register an importable class in a module of `plugins/`. Keep it
 
 LAMB writes one after an import only if an organization administrator allowed it (`setups.default.library.document_summaries`, off by default). The text goes to the fast model of the organization and to no other. A document longer than 200,000 characters is read in parts. Pictures are never sent. The row in `document_summaries` is also the job. If it fails, the document works as before and the teacher can ask again (`POST .../items/{item}/summary`) or write the summary (`PUT .../items/{item}`).
 
+## Descriptions of the figures
+
+An assistant does not see a figure. It reads the text between the brackets of its Markdown picture: the caption of the import, or what a teacher wrote in `corrections.json`.
+
+`figure_descriptions.py` asks a model for a better one. An organization administrator chooses that model (`setups.default.library.figure_descriptions`, none by default), and LAMB tries it with a drawn number first, because some models ignore a picture without an error. `POST .../items/{item}/figures/{name}/description` sends one figure, its caption and about 3,000 characters around it, and returns a suggestion. Nothing is saved until the teacher saves it with `PUT .../items/{item}`. An import never sends a figure.
+
+`model.py` makes the requests of both.
+
 ## Stored format
 
 ```

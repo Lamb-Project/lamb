@@ -120,7 +120,7 @@ class LibraryImportPlugin(abc.ABC):
     description: str = "Base plugin interface"
     supported_source_types: set[str] = set()  # {'file', 'url', 'youtube'}
     supported_file_types: set[str] = set()  # {'.pdf', '.docx', ...}
-    required_keys: list[str] = []  # ['openai_vision'] if needed
+    required_keys: list[str] = []  # ['firecrawl'] if needed
 
     @abc.abstractmethod
     def import_content(
@@ -139,7 +139,7 @@ class LibraryImportPlugin(abc.ABC):
             source_path: Path to the uploaded file, or URL string for
                 remote sources.
             api_keys: Org API keys needed by this plugin (e.g.
-                ``{"openai_vision": "sk-..."}``) — held in memory only.
+                ``{"firecrawl_key": "fc-..."}``) — held in memory only.
             **kwargs: Additional plugin-specific parameters.
 
         Returns:

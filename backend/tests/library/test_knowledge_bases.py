@@ -422,7 +422,7 @@ async def test_corrections_travel_with_an_exported_library(client, library):
 
 @pytest.mark.parametrize("wrong,status", [
     ({}, 422), ({"title": " "}, 422), ({"title": "x" * 501}, 422), ({"figures": {"img_099.png": "x"}}, 404),
-    ({"figures": {"../../metadata.json": "x"}}, 404), ({"figures": {"img_001.png": "x" * 501}}, 422)])
+    ({"figures": {"../../metadata.json": "x"}}, 404), ({"figures": {"img_001.png": "x" * 1001}}, 422)])
 @pytest.mark.asyncio
 async def test_an_impossible_correction_changes_nothing(client, library, wrong, status):
     lib = library["id"]

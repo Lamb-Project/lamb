@@ -2227,7 +2227,12 @@
       "no_text": "The document has no text.",
       "too_long": "The document is too long.",
       "other": "Try again."
-    }
+    },
+    "suggest": "Suggest a description",
+    "suggestAll": "Suggest descriptions for these {n} figures",
+    "figureSentTo": "Each figure and the text around it are sent to {model} ({provider}). Check each suggestion before you save.",
+    "asking": "The model is looking at the figure…",
+    "suggested": "Suggested by a model. Check it before you save."
   },
   "documentSummaries": {
     "title": "Summaries of the documents",
@@ -2236,6 +2241,23 @@
     "service": "Fast model now: {model} ({provider}). A change of the fast model in the API settings changes who receives the text.",
     "none": "The organization has no fast model that can be used. Choose one in the API settings. Until then, no summaries are written.",
     "failed": "Could not read or save this setting. Try again."
+  },
+  "figureDescriptions": {
+    "title": "Descriptions of the figures",
+    "help": "An assistant does not see the figures of a document, only a description of each one. If you choose a model that can see pictures, a teacher can ask it for a description, correct it and save it. LAMB sends the model that figure and the text around it, only when the teacher asks.",
+    "none": "None. No figure leaves LAMB",
+    "failed": "Could not read or save this setting. Try again.",
+    "problem": {
+      "not_configured": "The organization can no longer use the provider chosen for the figures. Its administrator can choose another one.",
+      "key_refused": "The provider refused the organization’s key. Tell its administrator.",
+      "model_missing": "The provider does not have this model.",
+      "no_pictures": "This model did not read a picture. Choose one that can see pictures.",
+      "unavailable": "The provider did not answer. Try again later.",
+      "refused": "The provider refused this figure.",
+      "unreadable": "This figure cannot be sent. It is too large or has another format.",
+      "bad_answer": "The provider returned an answer that LAMB cannot use.",
+      "other": "The description could not be written. Try again."
+    }
   },
   "assistantTestCases": {
     "adhoc": "Ad hoc",

@@ -5,6 +5,7 @@ organization's plugin policy before they call these. Each call opens its own
 session and blocks, so an async caller runs it in a thread.
 """
 
+import asyncio
 import json
 from io import BytesIO
 from pathlib import Path
@@ -15,10 +16,11 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
+from lamb.knowledge.embeddings import EmbeddingError as ProviderError
 from lamb.knowledge.operations import document_changed
 from lamb.library.database.connection import get_session_direct
 from lamb.library.database.models import ContentItem, DocumentSummary, FileCleanup
-from lamb.library import summaries
+from lamb.library import figure_descriptions, summaries
 from lamb.library.plugins.base import PluginRegistry
 from lamb.library.services import (
     content_service,
@@ -258,7 +260,23 @@ def get_item_status(library_id: str, item_id: str) -> dict:
 def list_figures(library_id: str, item_id: str) -> dict:
     with get_session_direct() as db:
         organization = _item(db, library_id, item_id).organization_id
-    return {"figures": content_service.list_figures(organization, library_id, item_id)}
+    return {"figures": content_service.list_figures(organization, library_id, item_id),
+            "service": figure_descriptions.service_of(organization)}
+
+
+async def describe_figure(library_id: str, item_id: str, name: str) -> dict:
+    """A description to read before saving it with ``correct_item``. Nothing changes here."""
+    def look() -> tuple[str, str]:
+        with get_session_direct() as db:
+            item = _item(db, library_id, item_id)
+            return item.organization_id, item.title
+
+    organization, title = await asyncio.to_thread(look)
+    try:
+        return {"name": name, "description": await figure_descriptions.suggest(organization, library_id, item_id, title, name)}
+    except ProviderError as error:
+        # A word that Creator translates. The text of the provider could hold private data.
+        raise HTTPException(status_code=503 if error.retry else 422, detail=error.problem) from error
 
 
 def correct_item(library_id: str, item_id: str, title: str | None = None,

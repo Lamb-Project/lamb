@@ -192,7 +192,7 @@ async def test_markitdown_import(client: AsyncClient, library: dict):
 
 @pytest.mark.asyncio
 async def test_markitdown_plus_import(client: AsyncClient, library: dict):
-    """markitdown_plus_import should convert with enhanced features."""
+    """The plugin of most imported documents. An option that LAMB no longer has is ignored."""
     lib_id = library["id"]
     content = (
         "<html><body>"
@@ -210,7 +210,7 @@ async def test_markitdown_plus_import(client: AsyncClient, library: dict):
         data={
             "plugin_name": "markitdown_plus_import",
             "title": "Enhanced Import Test",
-            "plugin_params": '{"image_descriptions": "none"}',
+            "plugin_params": '{"image_descriptions": "llm"}',
         },
     )
     assert resp.status_code == 202

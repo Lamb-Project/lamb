@@ -2227,7 +2227,12 @@
       "no_text": "El documento no tiene texto.",
       "too_long": "El documento es demasiado largo.",
       "other": "Vuelve a intentarlo."
-    }
+    },
+    "suggest": "Sugerir una descripción",
+    "suggestAll": "Sugerir descripciones para estas {n} figuras",
+    "figureSentTo": "Cada figura y el texto que la rodea se envían a {model} ({provider}). Revisa cada sugerencia antes de guardar.",
+    "asking": "El modelo está mirando la figura…",
+    "suggested": "Sugerida por un modelo. Revísala antes de guardar."
   },
   "documentSummaries": {
     "title": "Resúmenes de los documentos",
@@ -2236,6 +2241,23 @@
     "service": "Modelo rápido actual: {model} ({provider}). Si cambias el modelo rápido en los ajustes de API, cambia quién recibe el texto.",
     "none": "La organización no tiene un modelo rápido que se pueda usar. Elige uno en los ajustes de API. Hasta entonces no se escriben resúmenes.",
     "failed": "No se ha podido leer o guardar este ajuste. Vuelve a intentarlo."
+  },
+  "figureDescriptions": {
+    "title": "Descripciones de las figuras",
+    "help": "Un asistente no ve las figuras de un documento, solo una descripción de cada una. Si eliges un modelo que pueda ver imágenes, un docente puede pedirle una descripción, corregirla y guardarla. LAMB envía al modelo esa figura y el texto que la rodea, solo cuando el docente lo pide.",
+    "none": "Ninguno. Ninguna figura sale de LAMB",
+    "failed": "No se ha podido leer o guardar este ajuste. Vuelve a intentarlo.",
+    "problem": {
+      "not_configured": "La organización ya no puede usar el proveedor elegido para las figuras. Quien la administra puede elegir otro.",
+      "key_refused": "El proveedor ha rechazado la clave de la organización. Avisa a quien la administra.",
+      "model_missing": "El proveedor no tiene este modelo.",
+      "no_pictures": "Este modelo no ha leído una imagen. Elige uno que pueda ver imágenes.",
+      "unavailable": "El proveedor no ha respondido. Vuelve a intentarlo más tarde.",
+      "refused": "El proveedor ha rechazado esta figura.",
+      "unreadable": "Esta figura no se puede enviar. Es demasiado grande o tiene otro formato.",
+      "bad_answer": "El proveedor ha devuelto una respuesta que LAMB no puede usar.",
+      "other": "No se ha podido escribir la descripción. Vuelve a intentarlo."
+    }
   },
   "assistantTestCases": {
     "adhoc": "Sin caso guardado",

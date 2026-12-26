@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 # What a teacher corrected. The converted text stays as it was, and an exported Library carries both.
 CORRECTIONS = "corrections.json"
-MAX_FIGURE_DESCRIPTION = 500
+MAX_FIGURE_DESCRIPTION = 1000
 FIGURE = re.compile(r"!\[([^\]]*)\]\(((?:(?:\.\./)?|/docs/[^)\s]*/content/)images/([^)\s/]+))\)")
 
 

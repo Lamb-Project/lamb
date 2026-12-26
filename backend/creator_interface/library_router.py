@@ -603,6 +603,15 @@ async def list_figures(library_id: str, item_id: str, auth: AuthContext = Depend
     return await _client.list_figures(library_id, item_id)
 
 
+@router.post("/{library_id}/items/{item_id}/figures/{name}/description")
+async def describe_figure(library_id: str, item_id: str, name: str, auth: AuthContext = Depends(get_auth_context)):
+    """Send one figure to the organization's model for figures and return the description it suggests. Nothing is saved."""
+    auth.require_library_access(library_id, level="owner")
+    result = await _client.describe_figure(library_id, item_id, name)
+    _audit(auth, "library.describe_figure", "library_item", item_id, {"figure": name})
+    return result
+
+
 @router.put("/{library_id}/items/{item_id}")
 async def correct_item(library_id: str, item_id: str, body: ItemCorrection,
                        auth: AuthContext = Depends(get_auth_context)):

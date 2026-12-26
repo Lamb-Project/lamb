@@ -9,12 +9,12 @@ import logging
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
-import httpx
 from fastapi import HTTPException
 from sqlalchemy import select, text, update
 
 from lamb.knowledge import embeddings
 from lamb.knowledge.embeddings import EmbeddingError as ProviderError
+from lamb.library import model
 from lamb.library.database.connection import get_session_direct
 from lamb.library.database.models import ContentItem, DocumentSummary
 from lamb.library.services import content_service
@@ -26,7 +26,6 @@ MAX_SUMMARY = 2000
 # A long document is read in parts of this size, and the summary is made from the notes on each one.
 PART_CHARS = 200_000
 MAX_PARTS = 40
-REQUEST_SECONDS = 180
 POLL_SECONDS = 1.0
 CONCURRENT = 3
 # After a provider failure. The summary fails when no delay is left.
@@ -144,24 +143,6 @@ def _finish(job: dict, **values) -> None:
         db.commit()
 
 
-async def _ask(client: httpx.AsyncClient, provider: str, config: dict, model: str, rules: str, material: str) -> str:
-    from lamb.aac.helper_model import request_options
-    from lamb.completions.ollama_context import DEFAULT_WINDOW, configured_windows
-
-    messages = [{"role": "system", "content": rules}, {"role": "user", "content": material}]
-    if provider == "openai":
-        response = await client.post(
-            config["base_url"] + "/chat/completions", headers={"Authorization": f"Bearer {config['api_key']}"},
-            json={"model": model, "messages": messages, **request_options(model)})
-        embeddings.raise_problem(response)
-        return response.json()["choices"][0]["message"]["content"]
-    window = configured_windows(config).get(model, DEFAULT_WINDOW)
-    response = await client.post(config["base_url"].rstrip("/") + "/api/chat", json={
-        "model": model, "messages": messages, "stream": False, "options": {"num_ctx": window}})
-    embeddings.raise_problem(response)
-    return response.json()["message"]["content"]
-
-
 def _part_size(provider: str, config: dict, model: str) -> int:
     if provider == "openai":
         return PART_CHARS
@@ -177,28 +158,19 @@ async def compose(organization_id: str, title: str, document: str) -> str:
     chosen = fast_model(organization)
     if not chosen["ready"]:
         raise ProviderError("not_configured")
-    provider, model = chosen["provider"], chosen["model"]
+    provider, name = chosen["provider"], chosen["model"]
     config = embeddings.provider_of(organization, provider)
-    size = _part_size(provider, config, model)
+    size = _part_size(provider, config, name)
     if not document.strip():
         raise ProviderError("no_text")
 
     async def ask(rules: str, material: str) -> str:
-        try:
-            async with asyncio.timeout(REQUEST_SECONDS):
-                answer = (await _ask(client, provider, config, model, rules, material)).strip()
-        except (httpx.HTTPError, httpx.InvalidURL, TimeoutError) as error:
-            raise ProviderError("unavailable", retry=not isinstance(error, httpx.InvalidURL)) from error
-        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as error:
-            raise ProviderError("bad_answer") from error
-        if not answer:
-            raise ProviderError("bad_answer")
-        return answer
+        return await model.ask(http, provider, config, name, rules, material)
 
     def pieces(whole: str) -> list[str]:
         return [whole[start:start + size] for start in range(0, len(whole), size)]
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(REQUEST_SECONDS, connect=10)) as client:
+    async with model.client() as http:
         while len(parts := pieces(document)) > 1:
             if len(parts) > MAX_PARTS:
                 raise ProviderError("too_long")

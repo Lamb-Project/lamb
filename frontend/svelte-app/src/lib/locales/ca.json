@@ -2227,7 +2227,12 @@
       "no_text": "El document no té text.",
       "too_long": "El document és massa llarg.",
       "other": "Torna-ho a provar."
-    }
+    },
+    "suggest": "Suggerir una descripció",
+    "suggestAll": "Suggerir descripcions per a aquestes {n} figures",
+    "figureSentTo": "Cada figura i el text que l’envolta s’envien a {model} ({provider}). Revisa cada suggeriment abans de desar.",
+    "asking": "El model està mirant la figura…",
+    "suggested": "Suggerida per un model. Revisa-la abans de desar."
   },
   "documentSummaries": {
     "title": "Resums dels documents",
@@ -2236,6 +2241,23 @@
     "service": "Model ràpid actual: {model} ({provider}). Si canvies el model ràpid a la configuració de l’API, canvia qui rep el text.",
     "none": "L’organització no té cap model ràpid que es pugui fer servir. Tria’n un a la configuració de l’API. Fins aleshores no s’escriuen resums.",
     "failed": "No s’ha pogut llegir o desar aquesta opció. Torna-ho a provar."
+  },
+  "figureDescriptions": {
+    "title": "Descripcions de les figures",
+    "help": "Un assistent no veu les figures d’un document, només una descripció de cadascuna. Si tries un model que pugui veure imatges, un docent li pot demanar una descripció, corregir-la i desar-la. LAMB envia al model aquella figura i el text que l’envolta, només quan el docent ho demana.",
+    "none": "Cap. Cap figura no surt de LAMB",
+    "failed": "No s’ha pogut llegir o desar aquesta opció. Torna-ho a provar.",
+    "problem": {
+      "not_configured": "L’organització ja no pot fer servir el proveïdor triat per a les figures. Qui l’administra en pot triar un altre.",
+      "key_refused": "El proveïdor ha rebutjat la clau de l’organització. Avisa qui l’administra.",
+      "model_missing": "El proveïdor no té aquest model.",
+      "no_pictures": "Aquest model no ha llegit una imatge. Tria’n un que pugui veure imatges.",
+      "unavailable": "El proveïdor no ha respost. Torna-ho a provar més tard.",
+      "refused": "El proveïdor ha rebutjat aquesta figura.",
+      "unreadable": "Aquesta figura no es pot enviar. És massa gran o té un altre format.",
+      "bad_answer": "El proveïdor ha tornat una resposta que LAMB no pot fer servir.",
+      "other": "No s’ha pogut escriure la descripció. Torna-ho a provar."
+    }
   },
   "assistantTestCases": {
     "adhoc": "Sense cas desat",

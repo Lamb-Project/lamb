@@ -325,8 +325,16 @@ def test_correcting_a_document(school):
     assert web("colleague", "PUT", root, title="Mine").status_code == 403
     assert web("stranger", "GET", root + "/figures").status_code in (403, 404)
     assert web("member", "PUT", root, title="Watermills").json()["title"] == "Watermills"
+    described = root + "/figures/img_001.png/description"
+    assert web("colleague", "POST", described).status_code == 403
+    assert web("stranger", "POST", described).status_code in (403, 404)
+    assert "no model that describes figures" in web("member", "POST", described).json()["detail"]
 
     shell = legatus(school)
+    card = basic_values({"command": f"library describe-figure {lib} {item} img_001.png",
+                         "names": {lib: "Mills", item: "Watermills", "figures go to": "eyes (openai)"}}, "en")
+    for shown in ("Send a figure to a model", "Watermills", "img_001.png", "eyes (openai)"):
+        assert shown in card.replace("\\", ""), card
 
     def run(command):
         return asyncio.run(shell.execute("lamb " + command))

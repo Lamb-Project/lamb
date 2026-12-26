@@ -2,10 +2,11 @@
 <script>
     import { onMount } from 'svelte';
     import { _ } from '$lib/i18n';
-    import { correctItem, getFigures, getItem, requestSummary } from '$lib/services/libraryService';
+    import { correctItem, getFigures, getItem, requestSummary, suggestDescription } from '$lib/services/libraryService';
     import FigureDescription from './FigureDescription.svelte';
 
     const SHOWN = 10;
+    const AT_ONCE = 3;
     /**
      * @type {{ organizationId: number, libraryId: string, itemId: string,
      *   item: import('$lib/services/libraryService').LibraryItem, onsaved?: (title: string) => void }}
@@ -21,6 +22,10 @@
     let figures = $state(null);
     /** @type {Record<string, string>} */
     let texts = $state({});
+    /** The model that can describe a figure. @type {{ provider: string, model: string, ready: boolean } | null} */
+    let service = $state(null);
+    /** What happens with each suggestion. @type {Record<string, string>} */
+    let steps = $state({});
     let shown = $state(SHOWN);
     let busy = $state(false);
     let failed = $state('');
@@ -42,8 +47,10 @@
         try {
             const found = await getFigures(libraryId, itemId);
             if (!alive) return;
-            texts = Object.fromEntries(found.map((figure) => [figure.name, figure.description]));
-            figures = found;
+            texts = Object.fromEntries(found.figures.map((figure) => [figure.name, figure.description]));
+            steps = {};
+            service = found.service;
+            figures = found.figures;
         } catch {
             if (alive) failed = 'loadFailed';
         }
@@ -88,6 +95,31 @@
         } finally {
             busy = false;
         }
+    }
+
+    // Those on the page that no teacher has described, so that each suggestion is seen before it is saved.
+    /** @param {import('$lib/services/libraryService').Figure[] | null} known */
+    const untouched = (known) => (known ?? []).slice(0, shown)
+        .filter((figure) => !figure.corrected && !steps[figure.name] && texts[figure.name].trim() === figure.original);
+    const undescribed = $derived(untouched(figures));
+    const asking = $derived(Object.values(steps).includes('asking'));
+
+    /** @param {import('$lib/services/libraryService').Figure[]} wanted */
+    async function suggest(wanted) {
+        const waiting = wanted.map((figure) => figure.name);
+        done = false;
+        for (const name of waiting) steps[name] = 'asking';
+        await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+            for (let name = waiting.shift(); name && alive; name = waiting.shift()) {
+                try {
+                    texts[name] = await suggestDescription(libraryId, itemId, name);
+                    steps[name] = 'suggested';
+                } catch (/** @type {any} */ problem) {
+                    const reason = problem?.response?.data?.detail;
+                    steps[name] = typeof reason === 'string' && reason ? reason : 'other';
+                }
+            }
+        }));
     }
 
     /** @param {SubmitEvent} event */
@@ -154,9 +186,22 @@
     {#if figures?.length}
         <h5 class="mt-4 font-medium">{$_('documentCorrections.figures')} ({figures.length})</h5>
         <p class="mt-1 text-gray-600">{$_('documentCorrections.help')}</p>
+        {#if service}
+            <p class="mt-2">
+                {#if service.ready && undescribed.length > 1}
+                    <button type="button" class="text-brand underline disabled:opacity-50" disabled={busy || asking} onclick={() => suggest(undescribed)}>
+                        {$_('documentCorrections.suggestAll', { values: { n: undescribed.length } })}
+                    </button>
+                {/if}
+                <span class="text-xs text-gray-600">{service.ready
+                    ? $_('documentCorrections.figureSentTo', { values: { model: service.model, provider: service.provider } })
+                    : $_('figureDescriptions.problem.not_configured')}</span>
+            </p>
+        {/if}
         <ul class="mt-2 space-y-3">
             {#each figures.slice(0, shown) as figure (figure.name)}
-                <FigureDescription {organizationId} {libraryId} {itemId} {figure} bind:text={texts[figure.name]} />
+                <FigureDescription {organizationId} {libraryId} {itemId} {figure} bind:text={texts[figure.name]}
+                    step={steps[figure.name] ?? ''} onsuggest={service?.ready ? () => suggest([figure]) : undefined} />
             {/each}
         </ul>
         {#if figures.length > shown}
@@ -169,7 +214,7 @@
         </p>
     {/if}
     {#if done && !unsaved}<p role="status" class="mt-3 text-green-800">{$_('documentCorrections.saved')}</p>{/if}
-    <button type="submit" disabled={busy || !name.trim() || !unsaved}
+    <button type="submit" disabled={busy || asking || !name.trim() || !unsaved}
         class="mt-3 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
         {$_(busy ? 'common.saving' : 'common.save')}
     </button>

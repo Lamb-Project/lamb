@@ -5029,6 +5029,63 @@
         }
       ]
     },
+    "library.describe-figure": {
+      "params": [
+        {
+          "name": "library_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "library_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "item_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "item_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "name",
+          "kind": "TyperArgument",
+          "opts": [
+            "name"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "-o",
+            "--output"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
     "library.update-item": {
       "params": [
         {
@@ -5259,19 +5316,6 @@
           ],
           "secondary_opts": [],
           "required": true,
-          "default": "None",
-          "type": "STRING",
-          "nargs": 1,
-          "is_flag": false
-        },
-        {
-          "name": "image_descriptions",
-          "kind": "TyperOption",
-          "opts": [
-            "--image-descriptions"
-          ],
-          "secondary_opts": [],
-          "required": false,
           "default": "None",
           "type": "STRING",
           "nargs": 1,
@@ -8537,6 +8581,11 @@
       2,
       ""
     ],
+    "library.describe-figure": [
+      3,
+      3,
+      ""
+    ],
     "library.update-item": [
       2,
       2,
@@ -9223,6 +9272,7 @@
     "library.import-youtube": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "library.item": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "library.figures": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "library.describe-figure": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "library.update-item": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "library.summarize": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "library.items": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",

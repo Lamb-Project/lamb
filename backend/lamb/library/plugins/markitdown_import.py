@@ -1,8 +1,8 @@
 """Import plugin for office and document formats.
 
 A PDF keeps its pages, tables, figures and links. See ``pdf.py``. The
-``markitdown`` library converts the other formats. No model is called. For
-image descriptions use ``markitdown_plus_import``.
+``markitdown`` library converts the other formats. No model is called. A
+teacher can ask one to describe the figures later: ``figure_descriptions.py``.
 """
 
 import logging
