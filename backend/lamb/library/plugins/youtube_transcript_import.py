@@ -1,12 +1,10 @@
 """YouTube transcript import plugin using yt-dlp.
 
-Downloads subtitles (preferring manual, falling back to auto-captions),
-parses SRT content, and produces a single Markdown document with
-timestamped sections.
+Downloads subtitles (preferring manual, falling back to auto-captions) and
+produces a single Markdown document with the time of each one.
 """
 
 import logging
-import re
 import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -18,7 +16,9 @@ from lamb.library.plugins.base import (
     LibraryImportPlugin,
     PluginParameter,
     PluginRegistry,
+    SourceProblem,
 )
+from lamb.library.plugins.subtitles import cues, transcript
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ class YouTubeTranscriptImportPlugin(LibraryImportPlugin):
 
         Raises:
             ValueError: If the URL is not a valid YouTube link.
-            RuntimeError: If transcript download fails.
+            SourceProblem: If the video gives no subtitles in that language.
         """
         url = source_path
         video_id = _parse_youtube_url(url)
@@ -69,25 +69,11 @@ class YouTubeTranscriptImportPlugin(LibraryImportPlugin):
         fetch_duration_ms = int((time.monotonic() - t0) * 1000)
 
         if not pieces:
-            return ImportResult(
-                full_text=f"*(No transcript available for video {video_id})*",
-                metadata={
-                    "video_id": video_id,
-                    "source_url": url,
-                    "language": language,
-                    "subtitle_source": "none",
-                },
-                source_ref=_build_source_ref(url, video_id, language),
-            )
+            raise SourceProblem("no_subtitles")
 
         self.report_progress(kwargs, 1, 3, "Building Markdown...")
 
-        md_lines = [f"# Transcript: {url}\n"]
-        for piece in pieces:
-            ts = _seconds_to_timestamp(piece["start"])
-            md_lines.append(f"**[{ts}]** {piece['text']}\n")
-
-        full_text = "\n".join(md_lines)
+        full_text = transcript(url, pieces)
 
         self.report_progress(kwargs, 2, 3, "Building metadata...")
 
@@ -179,9 +165,7 @@ def _fetch_transcript(
             info = ydl.extract_info(url, download=False)
     except Exception as exc:
         logger.error("yt-dlp failed for %s: %s", video_id, exc)
-        raise RuntimeError(
-            f"Failed to fetch video info for {video_id}: {exc}"
-        ) from exc
+        raise SourceProblem("no_subtitles") from exc
 
     # Try manual subtitles first, then auto-captions.
     for sub_key, source_label in [
@@ -192,12 +176,12 @@ def _fetch_transcript(
         lang_subs = subs.get(language, [])
         for sub_entry in lang_subs:
             sub_url = sub_entry.get("url", "")
-            if not sub_url:
+            if not sub_url or sub_entry.get("ext", "srt") not in ("srt", "vtt"):
                 continue
             try:
                 resp = requests.get(sub_url, timeout=30)
                 resp.raise_for_status()
-                pieces = _parse_srt_content(resp.text)
+                pieces = cues(resp.content.decode("utf-8", "replace"))
                 if pieces:
                     return pieces, source_label
             except Exception:
@@ -206,68 +190,6 @@ def _fetch_transcript(
 
     logger.warning("No subtitles found for %s in language '%s'", video_id, language)
     return [], "none"
-
-
-# ---------------------------------------------------------------------------
-# SRT parsing
-# ---------------------------------------------------------------------------
-
-_SRT_TIMESTAMP_RE = re.compile(
-    r"(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*"
-    r"(\d{2}):(\d{2}):(\d{2})[,.](\d{3})"
-)
-
-_NOISE_RE = re.compile(r"\[.*?\]|\(.*?\)")
-
-
-def _parse_srt_content(srt_text: str) -> list[dict[str, Any]]:
-    """Parse SRT subtitle content into a list of timed text pieces.
-
-    Args:
-        srt_text: Raw SRT file content.
-
-    Returns:
-        List of dicts with keys ``text``, ``start``, ``duration``.
-    """
-    pieces: list[dict[str, Any]] = []
-    blocks = re.split(r"\n\s*\n", srt_text.strip())
-
-    for block in blocks:
-        lines = block.strip().split("\n")
-        if len(lines) < 2:
-            continue
-
-        match = _SRT_TIMESTAMP_RE.search(block)
-        if not match:
-            continue
-
-        g = match.groups()
-        start = (
-            int(g[0]) * 3600 + int(g[1]) * 60 + int(g[2]) + int(g[3]) / 1000
-        )
-        end = (
-            int(g[4]) * 3600 + int(g[5]) * 60 + int(g[6]) + int(g[7]) / 1000
-        )
-
-        # Text is everything after the timestamp line.
-        ts_line_idx = next(
-            (i for i, ln in enumerate(lines) if _SRT_TIMESTAMP_RE.search(ln)),
-            None,
-        )
-        if ts_line_idx is None:
-            continue
-        text_lines = lines[ts_line_idx + 1:]
-        raw_text = " ".join(ln.strip() for ln in text_lines if ln.strip())
-        cleaned = _NOISE_RE.sub("", raw_text).strip()
-
-        if cleaned:
-            pieces.append({
-                "text": cleaned,
-                "start": start,
-                "duration": max(end - start, 0),
-            })
-
-    return pieces
 
 
 # ---------------------------------------------------------------------------
@@ -290,23 +212,6 @@ def _parse_youtube_url(url: str) -> str | None:
     if "youtu.be" in parsed.netloc:
         return parsed.path.lstrip("/").split("/")[0] or None
     return None
-
-
-def _seconds_to_timestamp(seconds: float) -> str:
-    """Convert seconds to HH:MM:SS format.
-
-    Args:
-        seconds: Time in seconds.
-
-    Returns:
-        Formatted timestamp string.
-    """
-    h = int(seconds // 3600)
-    m = int((seconds % 3600) // 60)
-    s = int(seconds % 60)
-    if h > 0:
-        return f"{h:02d}:{m:02d}:{s:02d}"
-    return f"{m:02d}:{s:02d}"
 
 
 def _build_source_ref(url: str, video_id: str, language: str) -> dict[str, Any]:

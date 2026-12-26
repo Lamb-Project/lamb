@@ -342,11 +342,6 @@ async def test_youtube_import(client: AsyncClient, library: dict):
     assert resp.status_code == 200
     text = resp.text
 
-    # YouTube may rate-limit subtitle requests — if no transcript was
-    # obtained, the plugin returns a placeholder. Both cases are valid.
-    if "No transcript available" in text:
-        pytest.skip("YouTube subtitles unavailable (likely rate-limited)")
-
     assert "Transcript" in text or "**[" in text  # Timestamped entries
 
     # Verify source_ref.
@@ -382,6 +377,110 @@ async def test_youtube_source_type_validation(client: AsyncClient, library: dict
         },
     )
     assert resp.status_code == 400
+
+
+SRT = """1
+00:00:01,000 --> 00:00:03,500
+<i>Canal d'Urgell</i> (1862) reaches Lleida.
+
+2
+00:00:03,500 --> 00:00:05,000
+[Music]
+
+3
+01:02:03,000 --> 01:02:05,000
+It waters
+70,000 hectares &amp; more, if a < b.
+"""
+VTT = """WEBVTT
+
+NOTE Private remark
+
+STYLE
+::cue { color: red }
+
+intro
+00:01.000 --> 00:03.500 align:start
+<v Ana>Canal d'Urgell</v> <00:00:02.000><c>(1862)</c> reaches Lleida.
+
+01:02:03.000 --> 01:02:05.000
+It waters 70,000 hectares &amp; more, if a < b.
+"""
+SPOKEN = ("**[00:01]** Canal d'Urgell (1862) reaches Lleida.\n\n"
+          "**[01:02:03]** It waters 70,000 hectares & more, if a < b.\n")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name, data, expected", [
+    ("lesson.srt", SRT.encode(), f"# Transcript: lesson\n\n{SPOKEN}"),
+    ("lesson.vtt", VTT.replace("\n", "\r\n").encode("utf-8-sig"), f"# Transcript: lesson\n\n{SPOKEN}"),
+    ("page.htm", b"<p>Hi</p>", "<p>Hi</p>"),
+    ("old.txt", "Química – 1862".encode("cp1252"), "Química – 1862"),
+    ("wide.txt", "Química".encode("utf-16"), "Química"),
+    ("image.txt", b"\x89PNG\x00\x01", None),
+    ("empty.vtt", b"WEBVTT\n", None),
+])
+async def test_text_and_subtitle_files(client: AsyncClient, library: dict, name, data, expected):
+    from lamb.library.operations import converter
+
+    base = f"/libraries/{library['id']}"
+    sent = await client.post(f"{base}/import/file", files={"file": (name, io.BytesIO(data))},
+                             data={"plugin_name": converter(name), "title": "Lesson 1"})
+    assert sent.status_code == 202, sent.text
+    item = sent.json()["item_id"]
+    status = await wait_for_ready(client, library["id"], item)
+    if expected is None:
+        assert status == "failed"
+        assert (await client.get(f"{base}/items/{item}/status")).json()["problem"] == "damaged"
+    else:
+        assert status == "ready"
+        assert (await client.get(f"{base}/items/{item}/content")).text.strip() == expected.strip()
+
+
+@pytest.mark.parametrize("info, body, ok", [
+    ({"subtitles": {"ca": [{"ext": "json3", "url": "x"}, {"ext": "vtt", "url": "y"}]}}, VTT, True),
+    ({"automatic_captions": {"en": [{"ext": "srt", "url": "y"}]}}, SRT, False),
+    (None, "", False),
+])
+def test_a_video_without_subtitles_is_not_a_document(monkeypatch, info, body, ok):
+    from types import SimpleNamespace
+
+    import yt_dlp
+
+    from lamb.library.plugins import youtube_transcript_import as youtube
+    from lamb.library.plugins.base import SourceProblem
+
+    class Downloader:
+        def __init__(self, options):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def extract_info(self, url, download):
+            if info is None:
+                raise yt_dlp.utils.DownloadError("Sign in to confirm")
+            return info
+
+    def get(url, timeout):
+        assert url == "y"
+        return SimpleNamespace(content=body.encode(), raise_for_status=lambda: None)
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Downloader)
+    monkeypatch.setattr(youtube, "requests", SimpleNamespace(get=get))
+    # Not the copy that keeps earlier answers for the live test.
+    monkeypatch.setattr(youtube, "_fetch_transcript", getattr(youtube._fetch_transcript, "__wrapped__", youtube._fetch_transcript))
+    plugin = youtube.YouTubeTranscriptImportPlugin()
+    if ok:
+        found = plugin.import_content("https://youtu.be/abcdefghijk", language="ca")
+        assert found.full_text.endswith(SPOKEN) and found.metadata["subtitle_source"] == "manual"
+    else:
+        with pytest.raises(SourceProblem) as problem:
+            plugin.import_content("https://youtu.be/abcdefghijk", language="ca")
+        assert problem.value.code == "no_subtitles"
 
 
 def test_audio_is_not_an_import_format():

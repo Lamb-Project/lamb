@@ -77,7 +77,9 @@ Ask your administrator which model and processing services receive the content. 
 
 **Can I use a picture?** Reading an image and generating an image are separate capabilities. Check the selected model, assistant settings and activity upload permissions. Test with a non-sensitive image.
 
-**Can I use a YouTube video?** Yes. In a library, choose **Import URL / YouTube** with a video that has an accessible transcript and that you have permission to use. Check the imported text. A transcript alone leaves out diagrams and demonstrations on screen.
+**Which files can I put in a library?** PDF with real text, Word, PowerPoint, Excel, EPUB, CSV, HTML, Markdown and plain text. Also subtitle files (`.srt`, `.vtt`), which LAMB saves as a transcript with times. Scanned pages, audio and video are not read. LAMB chooses how to read each file.
+
+**Can I use a YouTube video?** Yes. In a library, choose **Import URL / YouTube** with a video that has an accessible transcript and that you have permission to use. Check the imported text. YouTube does not always give the subtitles to LAMB. If the import fails and you have them in a file, upload the file to the library. A transcript alone leaves out diagrams and demonstrations on screen.
 
 **A launch fails.** Record the time, course, activity, role and visible error for the administrator. Check the registered tool and launch the activity from the LMS again. Keep credentials, signed launch requests, access tokens and student content out of support messages.
 

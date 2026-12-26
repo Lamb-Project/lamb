@@ -1954,6 +1954,7 @@
     "problem": {
       "password": "Aquest document està protegit amb contrasenya. Puja’n una còpia sense contrasenya.",
       "no_text": "Aquest PDF no té text que es pugui llegir. Potser és un escaneig. Puja’n una versió amb text real.",
+      "no_subtitles": "LAMB no ha pogut obtenir els subtítols d’aquest vídeo. Si els tens en un fitxer (.srt o .vtt), puja’l aquí.",
       "damaged": "Aquest document està malmès o no és del tipus que indica el seu nom.",
       "timeout": "La importació ha trigat massa i s’ha aturat.",
       "other": "La importació ha fallat. Comprova el document i torna-ho a provar."

@@ -1,6 +1,6 @@
 {
   "name": "lamb-default",
-  "version": "2.1-beta.13",
+  "version": "2.1-beta.14",
   "requires": "lamb >= 0.9.0",
   "compatibility": "knowledge-brief",
   "layers": {
@@ -44,7 +44,7 @@
     "skills/explain_assistant.md": "071e189d36b1e67a882f7974e51f7d439fb05ad2ada615cab81ec278d5575abf",
     "skills/improve_assistant.md": "3a8f619cec353030c5c28254e84d6fce9fe71053dd2204ce529dd4844088eb0a",
     "skills/inspect_activity.md": "7de52982539e898485c704d057b9e9a3cdf59a7a2f71512e5599472d424e980f",
-    "skills/manage_knowledge_base.md": "ed9c714a0afacbdfc7140930ba8868d14f7db689c5342b7fc4926c5d7d6964c4",
+    "skills/manage_knowledge_base.md": "10cb6586f44a1dc16e4bcad93b00fa2b2a6a6d0ad6d649394fe6dcea5326e57c",
     "skills/manage_learning_scenarios.md": "fabe8b31edbdcef52590317fd271e994756f4cad55f0b9adb24c13fbc3cf78a5",
     "skills/manage_notepads.md": "77446b8ad2fea59cf4feae9b8bfd721e9c72ad0968c4a5fd1c7e23a180228f84",
     "skills/manage_rubric.md": "9d244515e0095bc229c884489e6f49663772bfeedad7add019b5a77da0176813",
