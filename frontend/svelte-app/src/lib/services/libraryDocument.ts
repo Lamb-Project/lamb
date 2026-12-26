@@ -31,6 +31,15 @@ export async function documentDetails(orgId: number, library: string, id: string
     return { item, links };
 }
 
+/** The bytes of a figure. An img element cannot attach the Creator bearer token. */
+export async function figureImage(orgId: number, library: string, id: string, name: string, signal: AbortSignal) {
+    if (!Number.isSafeInteger(orgId) || !validId.test(library) || !validId.test(id)) throw new Error('Invalid reference');
+    const path = '/docs/' + orgId + '/' + library + '/' + id + '/content/images/' + encodeURIComponent(name);
+    const response = await apiFetch(new URL(getLambApiUrl(path), window.location.origin).href, { signal, redirect: 'error' });
+    if (!response.ok) throw new Error('Image unavailable');
+    return response.blob();
+}
+
 /** A plain anchor cannot attach the Creator bearer token. Keep it out of the URL. */
 export async function downloadDocument(link: Link, signal: AbortSignal) {
     if (!/^\/docs\/[1-9]\d*\/[\w-]+\/[\w-]+\/(content\/full\.md|original\/[^/]+)$/.test(link.path)) {

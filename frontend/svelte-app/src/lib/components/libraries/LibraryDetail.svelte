@@ -496,7 +496,8 @@
                                 {#if item.status === 'ready' && expandedItem === item.id}
                                     <tr>
                                         <td colspan={isOwner ? 6 : 5}>
-                                            <LibraryItemDetails {libraryId} itemId={item.id} organizationId={library.organization_id} />
+                                            <LibraryItemDetails {libraryId} itemId={item.id} organizationId={library.organization_id}
+                                                canEdit={isOwner} onsaved={(title) => { item.title = title; }} />
                                         </td>
                                     </tr>
                                 {/if}

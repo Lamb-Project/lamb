@@ -12,9 +12,10 @@ from typing import Any, BinaryIO
 
 from fastapi import HTTPException
 from fastapi.responses import FileResponse, Response
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
+from lamb.knowledge.operations import document_changed
 from lamb.library.database.connection import get_session_direct
 from lamb.library.database.models import ContentItem, FileCleanup
 from lamb.library.plugins.base import PluginRegistry
@@ -232,11 +233,16 @@ def get_item(library_id: str, item_id: str) -> dict:
             **_summary(item),
             "source_url": item.source_url,
             "import_params": _parsed(item.import_params),
-            "metadata": _parsed(item.metadata_),
+            "metadata": _titled(_parsed(item.metadata_), item.title),
             "processing_stats": _parsed(item.processing_stats),
             "error_message": item.error_message,
             "permalink_base": item.permalink_base,
         }
+
+
+def _titled(metadata: dict | None, title: str) -> dict | None:
+    """The metadata of the import, with the title as a teacher corrected it."""
+    return {**metadata, "title": title} if metadata else metadata
 
 
 def get_item_status(library_id: str, item_id: str) -> dict:
@@ -245,6 +251,51 @@ def get_item_status(library_id: str, item_id: str) -> dict:
         return {"item_id": item.id, "status": item.status, "problem": _problem(item),
                 "error_message": item.error_message,
                 "processing_stats": _parsed(item.processing_stats)}
+
+
+def list_figures(library_id: str, item_id: str) -> dict:
+    with get_session_direct() as db:
+        organization = _item(db, library_id, item_id).organization_id
+    return {"figures": content_service.list_figures(organization, library_id, item_id)}
+
+
+def correct_item(library_id: str, item_id: str, title: str | None = None,
+                 figures: dict[str, str | None] | None = None) -> dict:
+    """Save what a teacher corrects. The Knowledge Bases with this document prepare it again.
+
+    An empty description leaves the figure out of what an assistant reads. ``None`` brings back
+    the one of the import.
+    """
+    if title is not None:
+        title = " ".join(title.split())
+        if not title or len(title) > MAX_TITLE:
+            raise HTTPException(status_code=422, detail=f"Use a title of 1 to {MAX_TITLE} characters.")
+    figures = {name: value if value is None else content_service.figure_text(value)
+               for name, value in (figures or {}).items()}
+    longest = content_service.MAX_FIGURE_DESCRIPTION
+    if any(len(value or "") > longest for value in figures.values()):
+        raise HTTPException(status_code=422, detail=f"Describe a figure in at most {longest} characters.")
+    if title is None and not figures:
+        raise HTTPException(status_code=422, detail="Nothing to correct.")
+    with get_session_direct() as db:
+        # Two corrections at once must not lose one of them.
+        db.execute(text("BEGIN IMMEDIATE"))
+        item = _item(db, library_id, item_id)
+        changed = bool(figures) or title != item.title
+        if title is not None:
+            item.title = title
+        if figures:
+            where = (item.organization_id, library_id, item_id)
+            known = {figure["name"] for figure in content_service.list_figures(*where)}
+            if unknown := sorted(set(figures) - known):
+                raise HTTPException(status_code=404, detail=f"This document has no figure {unknown[0]}.")
+            base = content_service.get_item_base_path(*where)
+            kept = {**content_service.read_corrections(base), **figures}
+            content_service.write_corrections(base, {name: value for name, value in kept.items() if value is not None})
+        if changed:
+            document_changed(db, item_id)
+        db.commit()
+    return get_item(library_id, item_id)
 
 
 def delete_item(library_id: str, item_id: str) -> dict:
@@ -267,14 +318,15 @@ def _file(path: Path, **options: Any) -> FileResponse:
 def read(library_id: str, item_id: str, subpath: str) -> dict | Response:
     """Everything a permalink can name. ``subpath`` follows the item, as in ``content/full.md``."""
     with get_session_direct() as db:
-        organization = _item(db, library_id, item_id).organization_id
+        item = _item(db, library_id, item_id)
+        organization, title = item.organization_id, item.title
     where = (organization, library_id, item_id)
     folder, _, name = subpath.rpartition("/")
 
     if subpath in ("content", "content/full.md"):
-        text = content_service.read_full_markdown(*where)
+        found = content_service.read_full_markdown(*where)
     elif folder == "content/pages":
-        text = content_service.read_page_markdown(*where, name)
+        found = content_service.read_page_markdown(*where, name)
     elif subpath in ("content/pages", "content/images"):
         kind = subpath.rpartition("/")[2]
         found = (content_service.list_pages if kind == "pages" else content_service.list_images)(*where)
@@ -294,12 +346,12 @@ def read(library_id: str, item_id: str, subpath: str) -> dict | Response:
         found = reader(*where)
         if found is None:
             raise _missing("Metadata" if subpath == "metadata" else "Source reference")
-        return found
+        return _titled(found, title) if subpath == "metadata" else found
     else:
         raise _missing("Content")
-    if text is None:
+    if found is None:
         raise _missing("Content")
-    return Response(text, media_type="text/markdown")
+    return Response(found, media_type="text/markdown")
 
 
 # --- Whole libraries as ZIP files ---

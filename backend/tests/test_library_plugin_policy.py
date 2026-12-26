@@ -11,6 +11,7 @@ import config
 from lamb.database_manager import LambDatabaseManager
 from creator_interface import library_router as routes
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
+from lamb.library import plugins
 
 PLUGINS = {
     "upload": "simple_import",
@@ -22,6 +23,7 @@ KEY = "allowed_import_plugins"
 
 @pytest.fixture
 def library(monkeypatch, tmp_path):
+    plugins.discover()
     # Exercise persistent per-Creator checks on the real schema. Each case
     # gets its own database so test order cannot exhaust a shared allowance.
     monkeypatch.setattr(config, "LAMB_DB_PATH", str(tmp_path))

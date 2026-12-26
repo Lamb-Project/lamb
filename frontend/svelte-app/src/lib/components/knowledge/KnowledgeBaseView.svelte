@@ -29,6 +29,7 @@
     const waiting = ['importing', 'pending', 'processing'];
     /** @param {{ documents: { status: string }[] } | null | undefined} build */
     const unfinished = (build) => (build?.documents ?? []).filter((row) => waiting.includes(row.status)).length;
+    const updating = $derived((base?.documents ?? []).some((row) => row.update === 'running'));
     const rebuildFailed = $derived((base?.rebuild?.documents ?? []).filter((row) => row.status === 'failed'));
 
     const colours = /** @type {Record<string, string>} */ ({
@@ -41,7 +42,7 @@
             const found = await getKnowledgeBase(kbId, life.signal);
             base = found;
             error = '';
-            if (unfinished(found) || unfinished(found.rebuild)) timer = setTimeout(load, 3000);
+            if (unfinished(found) || unfinished(found.rebuild) || updating) timer = setTimeout(load, 3000);
         } catch (problem) {
             if (life.signal.aborted) return;
             error = problem instanceof Error ? problem.message : $_('knowledge.failed');
@@ -161,6 +162,14 @@
                             <div class="min-w-0 flex-1">
                                 <p class="break-words text-sm font-medium text-gray-900">{row.title}</p>
                                 {#if row.problem && row.status !== 'ready'}<p class="mt-1 text-xs text-red-700">{explain(row.problem)}</p>{/if}
+                                {#if row.update === 'running'}
+                                    <p class="mt-1 text-xs text-gray-600">{$_('knowledge.updating')}</p>
+                                {:else if row.update === 'failed'}
+                                    <p class="mt-1 text-xs text-red-700">{$_('knowledge.updateFailed')} {explain(row.problem)}
+                                        {#if mine}<button type="button" class="ml-1 underline" disabled={busy}
+                                            onclick={() => run(() => addDocuments(kbId, row.library_id, [row.item_id]))}>{$_('knowledgeBases.list.retry')}</button>{/if}
+                                    </p>
+                                {/if}
                             </div>
                             <span class="rounded-full px-2 py-0.5 text-xs font-medium {colours[row.status] ?? 'bg-yellow-100 text-yellow-800'}">{$_(`knowledge.status.${row.status}`)}</span>
                             {#if mine}

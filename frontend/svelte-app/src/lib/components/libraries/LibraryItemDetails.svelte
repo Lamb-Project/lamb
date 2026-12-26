@@ -1,9 +1,10 @@
 <script lang="ts">
     import { _ } from '$lib/i18n';
+    import DocumentCorrections from './DocumentCorrections.svelte';
     import { documentDetails, downloadDocument, type DocumentDetails } from '$lib/services/libraryDocument';
 
-    let { organizationId, libraryId, itemId }: {
-        organizationId: number; libraryId: string; itemId: string;
+    let { organizationId, libraryId, itemId, canEdit = false, onsaved }: {
+        organizationId: number; libraryId: string; itemId: string; canEdit?: boolean; onsaved?: (title: string) => void;
     } = $props();
 
     let attempt = $state(0);
@@ -86,6 +87,9 @@
         {/each}
         {#if downloading}<p role="status">{$_('libraryDocument.downloading')}</p>{/if}
         {#if downloadFailed}<p class="text-red-700" role="alert">{$_('libraryDocument.downloadError')}</p>{/if}
+        {#if canEdit}
+            {#key itemId}<DocumentCorrections {organizationId} {libraryId} {itemId} title={item.title} {onsaved} />{/key}
+        {/if}
     {:else}
         <p role="status">{$_('libraryDocument.waiting')}</p>
     {/if}

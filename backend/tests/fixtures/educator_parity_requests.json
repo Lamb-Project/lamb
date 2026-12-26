@@ -85,6 +85,25 @@
     }
   ],
   [
+    "library figures 6f1c2a3e-0000-4000-8000-000000000002 i1",
+    "get",
+    "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002/items/i1/figures",
+    {}
+  ],
+  [
+    "library update-item 6f1c2a3e-0000-4000-8000-000000000002 i1 --title Mills --figure img_001.png --description 'A wheel'",
+    "put",
+    "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002/items/i1",
+    {
+      "json": {
+        "title": "Mills",
+        "figures": {
+          "img_001.png": "A wheel"
+        }
+      }
+    }
+  ],
+  [
     "library delete-item 6f1c2a3e-0000-4000-8000-000000000002 i1",
     "delete",
     "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002/items/i1",

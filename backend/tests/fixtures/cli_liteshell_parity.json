@@ -4985,6 +4985,134 @@
         }
       ]
     },
+    "library.figures": {
+      "params": [
+        {
+          "name": "library_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "library_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "item_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "item_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "output",
+          "kind": "TyperOption",
+          "opts": [
+            "-o",
+            "--output"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        }
+      ]
+    },
+    "library.update-item": {
+      "params": [
+        {
+          "name": "library_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "library_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "item_id",
+          "kind": "TyperArgument",
+          "opts": [
+            "item_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "title",
+          "kind": "TyperOption",
+          "opts": [
+            "--title",
+            "-t"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "figure",
+          "kind": "TyperOption",
+          "opts": [
+            "--figure"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "description",
+          "kind": "TyperOption",
+          "opts": [
+            "--description",
+            "-d"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "None",
+          "type": "STRING",
+          "nargs": 1,
+          "is_flag": false
+        },
+        {
+          "name": "original",
+          "kind": "TyperOption",
+          "opts": [
+            "--original"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "default": "False",
+          "type": "BOOL",
+          "nargs": 1,
+          "is_flag": true
+        }
+      ]
+    },
     "library.delete-item": {
       "params": [
         {
@@ -8361,6 +8489,16 @@
       2,
       ""
     ],
+    "library.figures": [
+      2,
+      2,
+      ""
+    ],
+    "library.update-item": [
+      2,
+      2,
+      "title figure description original"
+    ],
     "library.delete-item": [
       2,
       2,
@@ -9036,6 +9174,8 @@
     "library.import-url": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "library.import-youtube": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "library.item": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "library.figures": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
+    "library.update-item": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "library.items": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "library.list": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
     "library.plugins": "not exposed: read or change in Creator",

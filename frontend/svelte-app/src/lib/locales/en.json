@@ -2198,6 +2198,19 @@
     "downloading": "Downloading…",
     "downloadError": "Could not download the file. Check your access and try again."
   },
+  "documentCorrections": {
+    "heading": "Correct this document",
+    "title": "Title",
+    "figures": "Figures",
+    "help": "An assistant does not see the pictures. It reads these descriptions in their place. Correct them, or leave one empty if the figure does not matter.",
+    "leftOut": "The assistants will read nothing about this figure.",
+    "original": "Use the description of the import",
+    "noImage": "The picture could not be loaded.",
+    "more": "Show more figures",
+    "saved": "Saved. The knowledge bases that use this document are updated by themselves.",
+    "saveFailed": "Could not save the corrections. Try again.",
+    "loadFailed": "Could not load the figures."
+  },
   "assistantTestCases": {
     "adhoc": "Ad hoc",
     "normal": "Normal",
@@ -2505,7 +2518,9 @@
         "colleague": "It belongs to {name}, who has to copy it first and share the new one."
       }
     },
-    "oldMaterial": "This assistant uses material of an earlier LAMB. It keeps answering, but you cannot save changes with that material. In Properties you can copy it to a new knowledge base. You can also choose new knowledge bases here with context_aware_rag."
+    "oldMaterial": "This assistant uses material of an earlier LAMB. It keeps answering, but you cannot save changes with that material. In Properties you can copy it to a new knowledge base. You can also choose new knowledge bases here with context_aware_rag.",
+    "updating": "The document was corrected. Its earlier passages answer until the new ones are ready.",
+    "updateFailed": "The document was corrected, but its passages could not be updated. The earlier ones still answer."
   },
   "fixedDocument": {
     "title": "Document it always has",

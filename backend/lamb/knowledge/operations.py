@@ -15,6 +15,8 @@ from lamb.library.database.models import ContentItem, KnowledgeBase, KnowledgeBu
 DEFAULT_PASSAGE_BYTES = 1200
 PASSAGE_BYTES = (300, 1400)
 MAX_DOCUMENTS = 200
+# The first one, and one after each delay of the worker.
+MAX_ATTEMPTS = 5
 
 
 def _missing() -> HTTPException:
@@ -59,7 +61,24 @@ def _document(source: KnowledgeSource, item: ContentItem) -> dict:
     waiting = source.status == "pending" and item.status in ("pending", "processing")
     return {"item_id": item.id, "library_id": item.library_id, "title": item.title,
             "status": "importing" if waiting else source.status, "problem": source.problem,
-            "passage_count": source.passage_count, "added_at": source.created_at}
+            "passage_count": source.passage_count, "added_at": source.created_at,
+            "update": _update(source)}
+
+
+def _update(source: KnowledgeSource) -> str | None:
+    """The document was corrected and its earlier passages still answer: new ones are coming, or they failed."""
+    if source.status != "ready" or source.changed_at is None:
+        return None
+    return "failed" if source.attempts >= MAX_ATTEMPTS else "running"
+
+
+def document_changed(db, item_id: str) -> None:
+    """Prepare it again in every Knowledge Base. The caller commits."""
+    now = datetime.now(UTC)
+    db.execute(update(KnowledgeSource).where(
+        KnowledgeSource.item_id == item_id, KnowledgeSource.status.in_(("ready", "processing"))).values(
+        # A preparation that is running knows its row by updated_at.
+        changed_at=now, next_attempt=now, attempts=0, problem=None, updated_at=KnowledgeSource.updated_at))
 
 
 def get(kb_id: str) -> dict:
@@ -110,8 +129,10 @@ def add(kb_id: str, item_ids: list[str], library_id: str | None = None) -> dict:
                 source = present.get(item)
                 if source is None:
                     db.add(KnowledgeSource(build_id=build.id, item_id=item))
-                elif source.status == "failed":
-                    source.status, source.problem, source.attempts, source.next_attempt = "pending", None, 0, now
+                elif source.status == "failed" or _update(source) == "failed":
+                    source.problem, source.attempts, source.next_attempt = None, 0, now
+                    if source.status == "failed":
+                        source.status = "pending"
         db.commit()
     return get(kb_id)
 

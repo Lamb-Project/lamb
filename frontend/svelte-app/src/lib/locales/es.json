@@ -2198,6 +2198,19 @@
     "downloading": "Descargando…",
     "downloadError": "No se ha podido descargar el archivo. Comprueba tus permisos y vuelve a intentarlo."
   },
+  "documentCorrections": {
+    "heading": "Corregir este documento",
+    "title": "Título",
+    "figures": "Figuras",
+    "help": "Un asistente no ve las imágenes. En su lugar lee estas descripciones. Corrígelas, o deja vacía la de una figura que no importe.",
+    "leftOut": "Los asistentes no leerán nada sobre esta figura.",
+    "original": "Usar la descripción de la importación",
+    "noImage": "No se ha podido cargar la imagen.",
+    "more": "Mostrar más figuras",
+    "saved": "Guardado. Las bases de conocimiento que usan este documento se actualizan solas.",
+    "saveFailed": "No se han podido guardar las correcciones. Vuelve a intentarlo.",
+    "loadFailed": "No se han podido cargar las figuras."
+  },
   "assistantTestCases": {
     "adhoc": "Sin caso guardado",
     "normal": "Normal",
@@ -2505,7 +2518,9 @@
         "colleague": "Es de {name}, que tiene que copiarla antes y compartir la nueva."
       }
     },
-    "oldMaterial": "Este asistente usa material de un LAMB anterior. Sigue respondiendo, pero no puedes guardar cambios con ese material. En Propiedades puedes copiarlo a una base de conocimiento nueva. También puedes elegir aquí bases de conocimiento nuevas con context_aware_rag."
+    "oldMaterial": "Este asistente usa material de un LAMB anterior. Sigue respondiendo, pero no puedes guardar cambios con ese material. En Propiedades puedes copiarlo a una base de conocimiento nueva. También puedes elegir aquí bases de conocimiento nuevas con context_aware_rag.",
+    "updating": "El documento se ha corregido. Sus fragmentos anteriores responden hasta que los nuevos estén listos.",
+    "updateFailed": "El documento se ha corregido, pero no se han podido actualizar sus fragmentos. Los anteriores siguen respondiendo."
   },
   "fixedDocument": {
     "title": "Documento que tiene siempre",

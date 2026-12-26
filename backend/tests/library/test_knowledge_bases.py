@@ -16,9 +16,11 @@ from sqlalchemy import update
 
 from lamb.knowledge import access, embeddings, operations, worker
 from lamb.knowledge.search import search
-from lamb.library import operations as library_operations
+from lamb.library import operations as library_operations, settings
 from lamb.library.database.connection import get_session_direct
 from lamb.library.database.models import ContentItem
+from tests.library.polling import wait_for_ready
+from tests.library.test_library_pdf import lesson
 
 DIMENSIONS = 512
 
@@ -348,3 +350,142 @@ def test_the_organization_chooses_the_model():
     for providers in ({}, {"openai": {"api_key": ""}}, {"openai": {"api_key": "k", "enabled": False}}):
         with pytest.raises(embeddings.EmbeddingError):
             embeddings.choose(setup(providers=providers))
+
+
+async def updated(kb, seconds=20):
+    """Wait until no corrected document is being prepared again."""
+    limit = time.monotonic() + seconds
+    while any(row["update"] == "running" for row in operations.get(kb)["documents"]):
+        assert time.monotonic() < limit, operations.get(kb)
+        await asyncio.sleep(0.05)
+    return {row["item_id"]: row for row in operations.get(kb)["documents"]}
+
+
+async def illustrated(client, library):
+    """Page three shows a filter, whose caption is the description. Page four shows it again, and a pump."""
+    response = await client.post(
+        f"/libraries/{library['id']}/import/file", data={"plugin_name": "markitdown_import", "title": "Guide"},
+        files={"file": ("guide.pdf", lesson().tobytes(), "application/pdf")})
+    item = response.json()["item_id"]
+    assert await wait_for_ready(client, library["id"], item) == "ready"
+    return item
+
+
+@pytest.mark.asyncio
+async def test_a_corrected_figure_reaches_the_knowledge_base(queue, library, provider):
+    item, kb = await illustrated(queue, library), new_base(provider)
+    lib = library["id"]
+    operations.add(kb, [item], lib)
+    await settled(kb)
+    figures = {row["name"]: row for row in library_operations.list_figures(lib, item)["figures"]}
+    (sand,), (pump,) = ([row for row in figures.values() if word in row["description"]] for word in ("sand", "pump"))
+    assert (sand["page"], pump["page"], sand["corrected"], sand["original"]) == (3, 4, False, sand["description"])
+
+    def words():
+        return "\n".join(row["text"] for row in operations.passages(kb, item)["passages"])
+
+    before = words()
+    library_operations.correct_item(lib, item, figures={sand["name"]: "Three layers:\n[gravel], sand and charcoal", pump["name"]: ""})
+    assert operations.get(kb)["documents"][0]["status"] == "ready", "It keeps answering while it is updated"
+    done = (await updated(kb))[item]
+    assert (done["status"], done["update"], done["problem"]) == ("ready", None, None)
+    assert "![Three layers: (gravel), sand and charcoal](../images/" in words() and f"![](../images/{pump['name']})" in words()
+    assert (await search([kb], "charcoal", 1)).hits[0].first_page in (3, 4)
+
+    # The rest of the document, the original and the converted file do not change.
+    markdown = library_operations.read(lib, item, "content/full.md").body.decode()
+    assert "charcoal" in markdown and "Compare both stations." in markdown
+    organization = library_operations.get_library(lib)["organization_id"]
+    converted = settings.CONTENT_DIR / organization / lib / item / "content" / "full.md"
+    assert "charcoal" not in converted.read_text()
+    again = {row["name"]: row for row in library_operations.list_figures(lib, item)["figures"]}
+    assert again[pump["name"]] == {**pump, "description": "", "corrected": True} and again.keys() == figures.keys()
+
+    library_operations.correct_item(lib, item, figures={sand["name"]: None, pump["name"]: None})
+    await updated(kb)
+    assert words() == before
+    assert {row["name"]: row for row in library_operations.list_figures(lib, item)["figures"]} == figures
+
+
+@pytest.mark.asyncio
+async def test_corrections_travel_with_an_exported_library(client, library):
+    lib, item = library["id"], await illustrated(client, library)
+    name = library_operations.list_figures(lib, item)["figures"][0]["name"]
+    library_operations.correct_item(lib, item, title="  River   guide ", figures={name: "Layers of sand"})
+    copy = library_operations.import_library("org-copy", library_operations.export_library(lib), "copy.zip")["library_id"]
+    (row,) = library_operations.list_items(copy)["items"]
+    assert row["title"] == "River guide"
+    assert library_operations.list_figures(copy, row["id"])["figures"][0]["description"] == "Layers of sand"
+    assert library_operations.read(lib, item, "metadata")["title"] == "River guide"
+    assert library_operations.get_item(lib, item)["metadata"]["title"] == "River guide"
+
+
+@pytest.mark.parametrize("wrong,status", [
+    ({}, 422), ({"title": " "}, 422), ({"title": "x" * 501}, 422), ({"figures": {"img_099.png": "x"}}, 404),
+    ({"figures": {"../../metadata.json": "x"}}, 404), ({"figures": {"img_001.png": "x" * 501}}, 422)])
+@pytest.mark.asyncio
+async def test_an_impossible_correction_changes_nothing(client, library, wrong, status):
+    lib = library["id"]
+    item = await document(client, library, "rivers.md", RIVERS)
+    assert await wait_for_ready(client, lib, item) == "ready"
+    with pytest.raises(HTTPException) as refused:
+        library_operations.correct_item(lib, item, **wrong)
+    assert refused.value.status_code == status
+    assert library_operations.get_item(lib, item)["title"] == "rivers.md"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_update_keeps_the_earlier_passages(queue, library, provider):
+    item, kb = await document(queue, library, "rivers.md", RIVERS), new_base(provider)
+    operations.add(kb, [item], library["id"])
+    await settled(kb)
+    provider["status"] = [500] * 3
+    library_operations.correct_item(library["id"], item, title="Rivers of the Pyrenees")
+    row = (await updated(kb))[item]
+    assert (row["status"], row["update"], row["problem"]) == ("ready", "failed", "unavailable")
+    provider["status"] = []
+    (hit,) = (await search([kb], "millstone", 1)).hits
+    assert "millstone" in hit.text and hit.title == "Rivers of the Pyrenees"
+
+    sent = len(provider["requests"])
+    operations.add(kb, [item], library["id"])  # Try again.
+    assert (await updated(kb))[item]["update"] is None
+    assert provider["requests"][sent]["input"][0].startswith("Rivers of the Pyrenees")
+
+
+@pytest.mark.asyncio
+async def test_a_correction_during_the_preparation_is_not_lost(client, library, provider):
+    """The worker already read the document when the teacher corrects it."""
+    item, kb = await document(client, library, "rivers.md", RIVERS), new_base(provider)
+    assert await wait_for_ready(client, library["id"], item) == "ready"
+    operations.add(kb, [item], library["id"])
+    first = worker._claim()
+    library_operations.correct_item(library["id"], item, title="First correction")
+    await worker._prepare(first)
+    assert operations.get(kb)["documents"][0]["update"] == "running"
+    second = worker._claim()
+    assert second["title"] == "First correction" and worker._claim() is None, "One at a time"
+    library_operations.correct_item(library["id"], item, title="Second correction")
+    third = worker._claim()
+    await worker._prepare(second)  # Too late: the third one has replaced it.
+    assert operations.get(kb)["documents"][0]["update"] == "running"
+    await worker._prepare(third)
+    (row,) = operations.get(kb)["documents"]
+    assert (row["update"], row["title"], worker._claim()) == (None, "Second correction", None)
+
+
+@pytest.mark.asyncio
+async def test_a_document_left_without_words_stops_answering(client, library, provider):
+    item, kb = await document(client, library, "rivers.md", RIVERS), new_base(provider)
+    assert await wait_for_ready(client, library["id"], item) == "ready"
+    operations.add(kb, [item], library["id"])
+    await worker._prepare(worker._claim())
+    library_operations.correct_item(library["id"], item, title="Empty")
+    job = worker._claim()
+    worker._fail(job, "no_text")
+    (row,) = operations.get(kb)["documents"]
+    assert (row["status"], row["problem"], row["update"], row["passage_count"]) == ("failed", "no_text", None, 0)
+    assert not (await search([kb], "millstone", 1)).hits
+    operations.add(kb, [item], library["id"])
+    await worker._prepare(worker._claim())
+    assert operations.get(kb)["documents"][0]["status"] == "ready"

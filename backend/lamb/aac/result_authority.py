@@ -12,7 +12,7 @@ TEST_LISTS = frozenset({'test.cases', 'test.scenarios', 'test.runs', 'test.evalu
 TEST_DETAILS = frozenset({'test.case-detail', 'test.scenario-detail', 'test.run-detail'})
 ASSISTANT_READS = frozenset({'assistant.get', 'assistant.export'}) | TEST_LISTS | TEST_DETAILS
 KB_READS = frozenset({'kb.get', 'kb.query', 'kb.documents', 'kb.passages'})
-LIBRARY_READS = frozenset({'library.get', 'library.items', 'library.item'})
+LIBRARY_READS = frozenset({'library.get', 'library.items', 'library.item', 'library.figures'})
 ANALYSIS_READS = frozenset({'analytics.analysis-context', 'analytics.reports', 'analytics.report', 'analytics.chat-detail', 'analytics.chats'})
 
 

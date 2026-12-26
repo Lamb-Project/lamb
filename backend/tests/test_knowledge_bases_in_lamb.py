@@ -306,6 +306,44 @@ def test_legatus_works_with_names(school):
         assert not asyncio.run(shell.execute("lamb " + refused)).success
 
 
+def test_correcting_a_document(school):
+    """Its owner corrects it, by hand or with LEGATUS. A colleague who can read it cannot."""
+    from lamb.aac.approvals import basic_values
+
+    lib, (item,) = library(school, "member", "# Mills\n\nThe wheel turns. ![A wheel](images/img_001.png)", shared=True)
+    folder = settings.CONTENT_DIR / str(school["orgs"]["home"]) / lib / item / "content" / "images"
+    folder.mkdir()
+    (folder / "img_001.png").write_bytes(b"synthetic")
+    root = f"/creator/libraries/{lib}/items/{item}"
+
+    def web(who, method, route, **body):
+        return school["client"].request(method, route, headers=school["people"][who][1], **({"json": body} if body else {}))
+
+    seen = web("colleague", "GET", root + "/figures")
+    assert seen.json()["figures"] == [{"name": "img_001.png", "page": None, "description": "A wheel",
+                                       "original": "A wheel", "corrected": False}]
+    assert web("colleague", "PUT", root, title="Mine").status_code == 403
+    assert web("stranger", "GET", root + "/figures").status_code in (403, 404)
+    assert web("member", "PUT", root, title="Watermills").json()["title"] == "Watermills"
+
+    shell = legatus(school)
+
+    def run(command):
+        return asyncio.run(shell.execute("lamb " + command))
+
+    command = f'library update-item {lib} {item} --figure img_001.png --description ""'
+    names = asyncio.run(shell.resource_names("library.update-item", [lib, item], {"figure": "img_001.png"}))
+    card = basic_values({"command": "lamb " + command, "names": names}, "ca")
+    for expected in ("Corregir un document", "Watermills", "Descripció fins ara:** A wheel", "Cap, així que els assistents"):
+        assert expected in card, card
+    assert run(command).data["title"] == "Watermills"
+    assert run(f"library figures {lib} {item}").data["figures"][0]["description"] == ""
+    assert run(f"library update-item {lib} {item} --figure img_001.png --original").success
+    assert run(f"library figures {lib} {item}").data["figures"][0] == seen.json()["figures"][0]
+    for refused in ("", "--figure img_001.png", "--description x", "--figure img_001.png --description x --original"):
+        assert not run(f"library update-item {lib} {item} {refused}").success, refused
+
+
 def test_legatus_reads_documents_and_saved_results_with_current_access(school):
     from fastapi import HTTPException
     from lamb.aac import document_sources

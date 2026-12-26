@@ -38,6 +38,11 @@ class LibraryUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
 
+class ItemCorrection(BaseModel):
+    title: Optional[str] = None
+    # By the name of the figure. Empty leaves it out, null brings back the description of the import.
+    figures: Optional[Dict[str, Optional[str]]] = None
+
 class LibraryShareToggle(BaseModel):
     is_shared: bool
 
@@ -585,6 +590,24 @@ async def get_item_status(
     if lamb_item and lamb_item.get("status") != lm_status:
         _db.update_library_item_status(item_id, lm_status)
 
+    return result
+
+
+@router.get("/{library_id}/items/{item_id}/figures")
+async def list_figures(library_id: str, item_id: str, auth: AuthContext = Depends(get_auth_context)):
+    """The pictures in the text of a document, with the description that an assistant reads for each one."""
+    auth.require_library_access(library_id, level="any")
+    return await _client.list_figures(library_id, item_id)
+
+
+@router.put("/{library_id}/items/{item_id}")
+async def correct_item(library_id: str, item_id: str, body: ItemCorrection,
+                       auth: AuthContext = Depends(get_auth_context)):
+    """Correct the title of a document or the descriptions of its figures. The original file does not change."""
+    auth.require_library_access(library_id, level="owner")
+    result = await _client.correct_item(library_id, item_id, body.title, body.figures)
+    _audit(auth, "library.correct_item", "library_item", item_id,
+           {"title": body.title is not None, "figures": sorted(body.figures or {})})
     return result
 
 

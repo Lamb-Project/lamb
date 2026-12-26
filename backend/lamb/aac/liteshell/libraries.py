@@ -4,6 +4,7 @@ They call the same Creator routes as lamb-cli, with the user's own access.
 """
 import re
 import time
+from contextlib import suppress
 from urllib.parse import quote
 
 LIBRARIES, BASES = "/creator/libraries", "/creator/knowledgebases/kb"
@@ -17,6 +18,8 @@ COMMANDS = {
     "library.delete": (1, 1, "", "ask"),
     "library.items": (1, 1, "status limit offset", "auto"),
     "library.item": (2, 2, "", "auto"),
+    "library.figures": (2, 2, "", "auto"),
+    "library.update-item": (2, 2, "title figure description original", "ask"),
     "library.delete-item": (2, 2, "", "ask"),
     "library.import-url": (1, 1, "url title depth", "ask"),
     "library.import-youtube": (1, 1, "url language title", "ask"),
@@ -42,6 +45,8 @@ DESCRIPTIONS = {
     "library.delete": "Delete a library and its documents. They stop answering in every knowledge base, and an assistant that has one as its fixed document stops working: library delete LIBRARY.",
     "library.items": "List the documents of a library and their import: library items LIBRARY [--status ready|failed] [--limit N] [--offset N].",
     "library.item": "Read the details of a document and what uses it, not its text: library item LIBRARY ITEM_ID. Read the text with document list library LIBRARY.",
+    "library.figures": "List the figures of a document with the description that an assistant reads for each one: library figures LIBRARY ITEM_ID. A figure without a description is left out.",
+    "library.update-item": "Correct the title of a document or what an assistant reads for one figure: library update-item LIBRARY ITEM_ID [--title TEXT] [--figure NAME --description TEXT]. An empty description leaves the figure out and --original brings back the one of the import. The knowledge bases that use the document are updated by themselves.",
     "library.delete-item": "Delete a document. It stops answering in every knowledge base, and an assistant that has it as its fixed document stops working: library delete-item LIBRARY ITEM_ID.",
     "library.import-url": "Import a web page into a library: library import-url LIBRARY --url URL [--title TEXT] [--depth N].",
     "library.import-youtube": "Import a video transcript into a library: library import-youtube LIBRARY --url URL [--language en] [--title TEXT].",
@@ -79,6 +84,11 @@ def validate(key, args, options):
     """What can be refused before asking anybody."""
     if key.startswith("library.import-") and not str(options.get("url", "")).startswith(("http://", "https://")):
         raise ValueError("Provide --url with an http or https address")
+    if key == "library.update-item":
+        if "title" not in options and "figure" not in options:
+            raise ValueError("Provide --title, or --figure with --description")
+        if ("description" in options) + chosen(options, "original") != ("figure" in options):
+            raise ValueError("Provide --figure with either --description or --original")
     if key == "kb.add" and chosen(options, "all") == (len(args) > 2):
         raise ValueError("Name the documents to add, or use --all")
     for name in NUMBERS:
@@ -147,6 +157,13 @@ async def execute(ctx, key, args, options):
             return await http.get(root + "/items", params=params)
         if action == "item":
             return {**await http.get(f"{root}/items/{item}"), **await _used_by(http, root, item_id=args[1])}
+        if action == "figures":
+            return await http.get(f"{root}/items/{item}/figures")
+        if action == "update-item":
+            body = {"title": options["title"]} if "title" in options else {}
+            if "figure" in options:
+                body["figures"] = {options["figure"]: options.get("description")}
+            return await http.put(f"{root}/items/{item}", json=body)
         if action == "delete-item":
             return await http.delete(f"{root}/items/{item}")
         title = options.get("title", options["url"])
@@ -223,6 +240,11 @@ async def names(http, key, args, options=None):
         await look(root, library, "name")
         for item in args[1 if kind == "library" else 2:][:20]:
             await look(f"{root}/items/{quote(item, safe='')}", item, "title")
+        if options.get("figure") and len(args) > 1:
+            with suppress(Exception):
+                listed = await http.get(f"{root}/items/{quote(args[1], safe='')}/figures")
+                found |= {f"figure {row['name']}": row["description"] for row in listed["figures"]
+                          if row["name"] == options["figure"]}
         if key in ("library.delete", "library.delete-item"):
             document = {"item_id": args[1]} if key == "library.delete-item" else {}
             found |= {f"uses {args[-1]}": uses for uses in (await _used_by(http, root, **document)).values()}

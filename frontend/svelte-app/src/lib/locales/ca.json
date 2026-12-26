@@ -2198,6 +2198,19 @@
     "downloading": "S’està descarregant…",
     "downloadError": "No s’ha pogut descarregar el fitxer. Comprova els permisos i torna-ho a provar."
   },
+  "documentCorrections": {
+    "heading": "Corregir aquest document",
+    "title": "Títol",
+    "figures": "Figures",
+    "help": "Un assistent no veu les imatges. En lloc seu llegeix aquestes descripcions. Corregeix-les, o deixa buida la d’una figura que no importi.",
+    "leftOut": "Els assistents no llegiran res sobre aquesta figura.",
+    "original": "Fer servir la descripció de la importació",
+    "noImage": "No s’ha pogut carregar la imatge.",
+    "more": "Mostrar més figures",
+    "saved": "Desat. Les bases de coneixement que fan servir aquest document s’actualitzen soles.",
+    "saveFailed": "No s’han pogut desar les correccions. Torna-ho a provar.",
+    "loadFailed": "No s’han pogut carregar les figures."
+  },
   "assistantTestCases": {
     "adhoc": "Sense cas desat",
     "normal": "Normal",
@@ -2505,7 +2518,9 @@
         "colleague": "És de {name}, que l’ha de copiar abans i compartir la nova."
       }
     },
-    "oldMaterial": "Aquest assistent fa servir material d’un LAMB anterior. Continua responent, però no pots desar canvis amb aquest material. A Propietats el pots copiar a una base de coneixement nova. També pots triar aquí bases de coneixement noves amb context_aware_rag."
+    "oldMaterial": "Aquest assistent fa servir material d’un LAMB anterior. Continua responent, però no pots desar canvis amb aquest material. A Propietats el pots copiar a una base de coneixement nova. També pots triar aquí bases de coneixement noves amb context_aware_rag.",
+    "updating": "El document s’ha corregit. Els fragments anteriors responen fins que els nous estiguin a punt.",
+    "updateFailed": "El document s’ha corregit, però no se n’han pogut actualitzar els fragments. Els anteriors continuen responent."
   },
   "fixedDocument": {
     "title": "Document que té sempre",
