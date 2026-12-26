@@ -2647,7 +2647,7 @@
     bind:isOpen={showDeleteOrgModal}
     bind:isLoading={isDeletingOrg}
     title="Delete Organization"
-    message={`Are you sure you want to delete organization '${orgToDelete}'? This action cannot be undone and will remove all associated data.`}
+    message={`Are you sure you want to delete organization '${orgToDelete}'? This action cannot be undone. Only an organization without users, assistants or activities can be deleted.`}
     confirmText="Delete"
     variant="danger"
     onconfirm={confirmDeleteOrganization}

@@ -7,6 +7,10 @@ class MigrationConflict(ValueError):
     """The selected transfer cannot finish without losing or overwriting data."""
 
 
+class OrganizationInUse(ValueError):
+    """Deleting this organization would take people or their work with it."""
+
+
 _MIGRATED = {"creator_users", "organization_roles", "assistants", "prompt_templates", "kb_registry", "usage_logs"}
 
 
@@ -262,3 +266,28 @@ def transfer(cursor, prefix, source, target, slug, strategy, preserve_admin_role
         warnings.append("Some records remain in the source organization. Review retained_resources.")
     return {"success": True, "resources_migrated": sizes, "conflicts_resolved": conflicts, "warnings": warnings,
             "source_deleted": delete_source, "retained_resources": retained, "errors": []}
+
+
+# They hold nobody's work, and go with their organization.
+_SETTINGS = ("service_incidents", "library_imports", "lti_creator_codes", "lti_creator_keys")
+_NAMES = {"creator_users": "users", "assistants": "assistants", "lti_activities": "activities",
+          "libraries": "libraries", "kb_registry": "knowledge bases", "rubrics": "rubrics",
+          "prompt_templates": "prompt templates"}
+
+
+def remove_empty(cursor, prefix, organization):
+    """Delete an organization without people or work. Never move or delete them along the way."""
+    cursor.execute("BEGIN IMMEDIATE")
+    if not cursor.execute(f"SELECT 1 FROM {prefix}organizations WHERE id=? AND is_system=0",
+                          (organization,)).fetchone():
+        return False
+    found = {table.lower(): count for table, count in retained_resources(cursor, prefix, organization).items()
+             if table.lower() not in _SETTINGS}
+    if found:
+        shown = [f"{found[table]} {name}" for table, name in _NAMES.items() if table in found]
+        raise OrganizationInUse("This organization still has " + (", ".join(shown) or "records of earlier use")
+                                + ". Move them to another organization first. Nothing was deleted.")
+    for table in _SETTINGS:
+        if cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (prefix + table,)).fetchone():
+            cursor.execute(f"DELETE FROM {prefix}{table} WHERE organization_id=?", (organization,))
+    return cursor.execute(f"DELETE FROM {prefix}organizations WHERE id=?", (organization,)).rowcount == 1

@@ -982,81 +982,14 @@ class LambDatabaseManager:
         return self.update_organization(org_id, config=config)
 
     def delete_organization(self, org_id: int) -> bool:
-        """Delete an organization (cannot delete system organization)"""
+        """Delete an organization that nobody uses. OrganizationInUse says what it still has."""
+        from lamb.organization_migration import remove_empty
         connection = self.get_connection()
         if not connection:
             return False
-
         try:
             with connection:
-                cursor = connection.cursor()
-
-                # Check if it's a system organization
-                cursor.execute(f"""
-                    SELECT is_system FROM {self.table_prefix}organizations WHERE id = ?
-                """, (org_id,))
-
-                result = cursor.fetchone()
-                if result and result[0]:
-                    logger.error("Cannot delete system organization")
-                    return False
-
-                # Explicitly delete related records in dependency order before
-                # deleting the organization.  Several child tables reference
-                # LAMB_organizations without ON DELETE CASCADE, so the DELETE
-                # below would raise a FOREIGN KEY constraint error without
-                # these explicit cleanups.
-
-                # 1. usage_logs references organizations, assistants and users –
-                #    must be deleted first so later steps can remove assistants/users.
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}usage_logs
-                    WHERE organization_id = ?
-                """, (org_id,))
-
-                # 2. lti_activities (child tables lti_activity_assistants and
-                #    lti_activity_users carry ON DELETE CASCADE so they follow).
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}lti_activities
-                    WHERE organization_id = ?
-                """, (org_id,))
-
-                # 3. assistants (assistant_publish, assistant_shares and
-                #    lamb_chats all carry ON DELETE CASCADE and follow).
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}assistants
-                    WHERE organization_id = ?
-                """, (org_id,))
-
-                # 4. Creator_users — move them to the system org rather than
-                #    deleting them, so users survive organization deletion.
-                cursor.execute(f"""
-                    SELECT id FROM {self.table_prefix}organizations
-                    WHERE is_system = 1 LIMIT 1
-                """)
-                sys_row = cursor.fetchone()
-                system_org_id = sys_row[0] if sys_row else None
-                cursor.execute(f"""
-                    UPDATE {self.table_prefix}Creator_users
-                    SET organization_id = ?, updated_at = ?
-                    WHERE organization_id = ?
-                """, (system_org_id, int(time.time()), org_id))
-
-                # 5. collections
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}collections
-                    WHERE organization_id = ?
-                """, (org_id,))
-
-                # 6. Delete organization itself (remaining FK children such as
-                #    organization_roles, rubrics, prompt_templates, kb_registry,
-                #    bulk_import_logs and lti_creator_keys carry ON DELETE CASCADE).
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}organizations WHERE id = ?
-                """, (org_id,))
-
-                return cursor.rowcount > 0
-
+                return remove_empty(connection.cursor(), self.table_prefix, org_id)
         except sqlite3.Error as e:
             logger.error(f"Error deleting organization: {e}")
             return False
@@ -1938,22 +1871,21 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def update_creator_user_name(self, user_id: int, user_name: str) -> bool:
-        """Set the display name of a creator user. True when a row changed."""
+    def update_creator_user(self, user_id: int, *, user_name: Optional[str] = None,
+                            enabled: Optional[bool] = None) -> bool:
+        """Change the display name, the enabled status or both, in one step. False when nothing was saved."""
+        values = {key: value for key, value in (("user_name", user_name), ("enabled", enabled)) if value is not None}
         connection = self.get_connection()
         if not connection:
             return False
         try:
             with connection:
-                cursor = connection.cursor()
-                cursor.execute(f"""
-                    UPDATE {self.table_prefix}Creator_users
-                    SET user_name = ?, updated_at = ?
-                    WHERE id = ?
-                """, (user_name, int(time.time()), user_id))
-                return cursor.rowcount > 0
+                return connection.execute(
+                    f"UPDATE {self.table_prefix}Creator_users "
+                    f"SET {', '.join(f'{key} = ?' for key in values)}, updated_at = ? WHERE id = ?",
+                    (*values.values(), int(time.time()), user_id)).rowcount > 0
         except sqlite3.Error as e:
-            logger.error(f"Error updating name for creator user {user_id}: {e}")
+            logger.error(f"Error updating creator user {user_id}: {e}")
             return False
         finally:
             connection.close()

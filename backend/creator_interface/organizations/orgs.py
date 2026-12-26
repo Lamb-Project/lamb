@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, HTTPException, Depends, Query, Request
 from typing import List, Optional
+from lamb.organization_migration import OrganizationInUse
 from .common import current, logger, security
 from .schemas import (
     OrganizationCreate,
@@ -584,7 +585,8 @@ async def update_organization(
     "/organizations/{slug}",
     tags=["Organization Management"],
     summary="Delete Organization",
-    description="""Delete an organization. Cannot delete system organization. Requires admin privileges.
+    description="""Delete an organization that has no users, assistants, activities or other work. Answers 409 with what
+it still has. Cannot delete system organization. Requires admin privileges.
 
 Example Request:
 ```bash
@@ -631,7 +633,10 @@ async def delete_organization(
             raise HTTPException(status_code=400, detail="Cannot delete system organization")
 
         # Delete organization
-        success = school.db_manager.delete_organization(org['id'])
+        try:
+            success = school.db_manager.delete_organization(org['id'])
+        except OrganizationInUse as problem:
+            raise HTTPException(status_code=409, detail=str(problem)) from None
         if not success:
             raise HTTPException(status_code=500, detail="Failed to delete organization")
 
