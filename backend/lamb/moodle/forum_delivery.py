@@ -194,11 +194,13 @@ def deliver(runtime, client, record, key, params, checkpoint, *, check=None):
                 if type(value) is not int or value <= 0:
                     raise ValueError("No Moodle post ID")
             except MoodleRefused:
-                records.complete(identity)
+                if not retry:  # Refusing the resend says nothing about the unconfirmed first copy.
+                    records.complete(identity)
                 raise
             except MoodleAPIError as exc:
                 if exc.error_code in ("invalidparameter", "invalidtoken", "requireloginerror"):
-                    records.complete(identity)
+                    if not retry:
+                        records.complete(identity)
                     raise ValueError("Moodle rejected this request. Check the message and connection before approving again.") from None
             except Exception:
                 pass  # The response may have been lost after the write.

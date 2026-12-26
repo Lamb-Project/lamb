@@ -80,5 +80,5 @@ export async function postCreation(url, options, accepted = () => true) {
         }
         options.signal?.throwIfAborted?.();
     }
-    throw new Error('Not saved yet. Try again.');
+    throw new Error('LAMB could not confirm the save. Try again. It will not create a second copy.');
 }

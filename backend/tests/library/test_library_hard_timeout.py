@@ -31,7 +31,7 @@ def enqueue(tmp_path, monkeypatch):
     # Reports from the converter, which may run as another user.
     reports = Path(tempfile.mkdtemp(prefix="probe-"))
     reports.chmod(0o777)
-    private = [str(configured_root() / "private.txt"), str(settings.DB_PATH), str(tmp_path / "secret.txt")]
+    private = [str(configured_root() / f"private-{uuid.uuid4().hex}.txt"), str(settings.DB_PATH), str(tmp_path / "secret.txt")]
     for name in (private[0], private[2]):
         Path(name).write_text("private")
         Path(name).chmod(0o644)
@@ -51,16 +51,18 @@ def enqueue(tmp_path, monkeypatch):
 
     def put(mode):
         name = uuid.uuid4().hex
-        source = tmp_path / f"{name}.txt"
+        # The user's name for the file is not the name LAMB gives its copy.
+        source = tmp_path / f"upload-{uuid.uuid4().hex}.txt"
         source.write_text(mode)
         source.chmod(0o600)
         with get_session_direct() as db:
-            item, job, _ = queue_import(db, lib_id, "campus", "Pràctica", "probe_import", "file",
+            item, job, *_ = queue_import(db, lib_id, "campus", "Pràctica", "probe_import", "file",
                                         file_path=str(source), original_filename=f"{name}.txt").values()
         return Probe(job, item, source, reports / name)
 
     yield put
     shutil.rmtree(reports)
+    Path(private[0]).unlink()
 
 
 def records(ids):
@@ -170,8 +172,10 @@ async def test_image_metadata_and_keys_across_process_boundary(enqueue):
     assert job.status == "completed" and item.status == "ready"
     assert item.page_count == item.image_count == 1
     assert json.loads(item.processing_stats) == {"pages": 1}
-    assert json.loads(item.source_ref)["original_filename"] == ids.source.name
-    assert json.loads(item.metadata_)["original_filename"] == ids.source.name
+    name = ids.report.name + ".txt"
+    assert json.loads(item.source_ref)["original_filename"] == name
+    assert json.loads(item.metadata_)["original_filename"] == name
+    assert (Path(item.base_path) / "original" / name).read_text() == "quick"
     assert Path(item.full_markdown_path).read_text() == "Teaching notes"
     with get_session_direct() as db:
         [image] = db.get(ContentItem, ids[1]).images

@@ -35,6 +35,32 @@ def listed(room, who="system", **query):
     return room["client"].get("/creator/admin/users/list", params=query, headers=room["people"][who][1])
 
 
+def test_active_counts_leave_out_retired_accounts(place):
+    headers, db = place["people"]["system"][1], place["db"]
+    user = place["people"]["member"][0]
+
+    def users():
+        response = place["client"].get("/creator/admin/system-stats", headers=headers)
+        assert response.status_code == 200, response.text[:300]
+        return response.json()["users"]
+
+    def change(column, value):
+        with closing(db.get_connection()) as c, c:
+            c.execute(f"UPDATE {db.table_prefix}Creator_users SET {column}=? WHERE id=?", (value, user["id"]))
+
+    before = users()
+    try:
+        change("user_type", "end_user")
+        retired = users()
+        assert retired["enabled"] == before["enabled"] - 1
+        assert (retired["total"], retired["disabled"]) == (before["total"], before["disabled"])
+        change("enabled", 0)
+        assert users()["disabled"] == before["disabled"] + 1
+    finally:
+        change("user_type", "creator")
+        change("enabled", 1)
+
+
 @pytest.mark.parametrize("who", ["member", "orgadmin", "stranger"])
 def test_system_admin_only(place, who):
     assert listed(place, who, organization_id=place["orgs"]["home"]).status_code == 403

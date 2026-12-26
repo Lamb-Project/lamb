@@ -592,6 +592,9 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
             yield ("error", "interrupted")
 
         return rejected_turn()
+    except HTTPException:
+        settle(rejected=True)  # Refused before any answer: the question is still the writer's draft.
+        raise
     except BaseException:
         settle()
         raise

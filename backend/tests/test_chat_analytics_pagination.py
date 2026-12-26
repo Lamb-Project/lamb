@@ -38,7 +38,7 @@ class ActivityPagination(unittest.TestCase):
             for i in range(count):
                 cid = f'{source}-{i:03}'
                 stamp = 1790000000 + i // 3  # Ties and interleaving are intentional.
-                data = json.dumps({'models': ['lamb_assistant.25'], 'history': {'messages': {'q': {'content': 'needle' if i % 2 else 'plain'}}}})
+                data = json.dumps({'models': ['lamb_assistant.25'], 'history': {'messages': {'q': {'role': 'user', 'content': 'needle' if i % 2 else 'plain'}}}})
                 if source == 'activity':
                     self.db.execute('INSERT INTO activity_chat_reports VALUES(?,?,?,?,?,?,25,1,NULL)', (cid, 'student', cid, stamp, stamp, data))
                 else:
@@ -75,14 +75,26 @@ class ActivityPagination(unittest.TestCase):
         self.assert_pages(7, [r[1] for r in self.expected if r[0] >= threshold], start_date=datetime.fromtimestamp(threshold))
 
     def test_search_reads_the_messages_and_never_the_files_kept_with_them(self):
-        messages = {'q': {'content': 'Old question', 'files': [{'name': 'private-name.pdf'}]},
-                    'a': {'content': [{'type': 'text', 'text': 'Old answer'}, 'loose'], 'sources': [{'document': ['private body']}]},
+        messages = {'q': {'role': 'user', 'content': 'Old question', 'files': [{'name': 'private-name.pdf'}]},
+                    'a': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'Old answer'}, 'loose'], 'sources': [{'document': ['private body']}]},
                     'odd': 'not a message'}
         for cid, chat in (('imported', json.dumps({'history': {'messages': messages}})), ('damaged', '{')):
             self.db.execute('INSERT INTO activity_chat_reports VALUES(?,?,?,?,?,?,25,1,NULL)', (cid, 'student', cid, 1, 1, chat))
         self.db.commit()
         found = lambda text: self.service.get_chats_for_assistant(25, search_content=text)['total']
         self.assertEqual([found(t) for t in ('old QUESTION', 'Old answer', 'private-name', 'private body', 'loose')], [1, 1, 0, 0, 0])
+
+    def test_search_covers_the_exported_dialogue_and_never_the_instructions(self):
+        def node(role, text, parent):
+            return {'role': role, 'content': text, 'parentId': parent}
+        messages = {'s': node('system', 'Hidden instructions', None), 'q': node('user', 'First question', 's'),
+                    'a': node('assistant', 'Discarded answer', 'q'), 'b': node('assistant', 'Chosen answer', 'q')}
+        self.db.execute('INSERT INTO activity_chat_reports VALUES(?,?,?,?,?,?,25,1,NULL)',
+                        ('one', 'student', 'one', 1, 1, json.dumps({'history': {'messages': messages, 'currentId': 'b'}})))
+        self.db.commit()
+        found = lambda text: self.service.get_chats_for_assistant(25, search_content=text)['total']
+        self.assertEqual([found(t) for t in ('First question', 'Chosen answer', 'Discarded answer', 'Hidden instructions')],
+                         [1, 1, 1, 0])
 
     def test_internal_chats_beyond_one_hundred(self):
         self.seed(0, 151)

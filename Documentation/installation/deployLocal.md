@@ -511,10 +511,15 @@ cd <install-location> && docker compose -f docker-compose.next.yaml down
 cd <install-location> && docker compose -f docker-compose.next.yaml up -d
 ```
 
-### Update images and restart
+### Update
+
+Use the deploy script. It stops the school, backs up its data, stops the retired `library-manager` container and keeps the old KB Server where assistants still need it. `docker compose pull` followed by `up -d` does none of this: the retired container keeps running and takes the new imports. Read the [upgrade procedure](../native-student-chat-upgrade.md) first.
+
 ```bash
-cd <install-location> && docker compose -f docker-compose.next.yaml pull && docker compose -f docker-compose.next.yaml up -d
+cd <install-location> && git pull && bash scripts/deploy-native.sh --existing --expected-revision "$(git rev-parse HEAD)"
 ```
+
+Add `--gpu` on a CUDA host, and the `-p` and `-f` options of the installation.
 
 ### View logs for a specific service
 ```bash

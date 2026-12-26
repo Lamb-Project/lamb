@@ -1599,7 +1599,7 @@ class MigrationRunner:
 
             # A hard delete would cascade to Creator chats or break the conversation and usage FKs.
             history = ("lamb_chats", "conversations", "conversation_assistants",
-                       "usage_logs", "assistant_usage_totals", "call_log")
+                       "student_chats", "student_chat_assistants", "usage_logs", "assistant_usage_totals", "call_log")
             if any(self._column_exists(cursor, table, "assistant_id") and
                    cursor.execute(f"SELECT 1 FROM {p}{table} WHERE assistant_id=? LIMIT 1", (aid,)).fetchone()
                    for table in history):
