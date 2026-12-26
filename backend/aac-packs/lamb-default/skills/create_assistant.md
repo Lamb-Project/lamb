@@ -44,7 +44,7 @@ An empty template is valid for no_rag but does not inject RAG context. For a cus
 
 ## A document that it always has
 
-`--fixed-document ITEM_ID` gives the assistant one document of a library. LAMB puts its whole text in the system prompt of every answer, after the instructions. The template needs no `{context}` for it. Choose it for one document that every answer needs, such as the syllabus, the assignment or the rules of the course. Use a knowledge base for long or many documents. An assistant can have both, and a rubric assistant can have the document too.
+`--fixed-document ITEM_ID` gives the assistant one document of a library. LAMB puts its whole text in the system prompt of every answer, after the instructions. The template needs no `{context}` for it. A PDF or another document with pages carries its page numbers, so the instructions may ask for the page. Choose it for one document that every answer needs, such as the syllabus, the assignment or the rules of the course. Use a knowledge base for long or many documents. An assistant can have both, and a rubric assistant can have the document too.
 
 Find the ID with `lamb library items LIBRARY_ID`. The document must be ready and have at most 300,000 characters. A model of the school with a small context can take less, and then LAMB refuses to answer. The assistant stops answering if its owner loses access to the document. Everybody who uses the assistant can receive its content in the answers: say so when the document looks private, for example an answer key.
 
