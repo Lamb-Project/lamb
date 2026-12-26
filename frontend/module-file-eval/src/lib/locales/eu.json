@@ -28,7 +28,8 @@
 			"syncFailed": "Ezin izan dira notak bidali. Egiaztatu kalifikazio-liburua berriro saiatu aurretik.",
 			"missingFile": "Fitxategia ez dago erabilgarri",
 			"offline": "Konexioa eten da. Egiaztatu jarduera ekintza errepikatu aurretik.",
-			"unexpected": "Ezin izan da erantzuna irakurri. Egiaztatu jarduera ekintza errepikatu aurretik."
+			"unexpected": "Ezin izan da erantzuna irakurri. Egiaztatu jarduera ekintza errepikatu aurretik.",
+			"gradeChanged": "Beste irakasle batek nota hau aldatu du zu editatzen ari zinela. Alderatu biak zurea gorde aurretik."
 		},
 		"incompleteDeadline": "Sartu data eta ordua edo utzi bi eremuak hutsik.",
 		"checkStatus": "Egiaztatu ebaluazioaren egoera",
@@ -181,7 +182,8 @@
 			"assignmentPlacement": "Non irakurtzen duen ebaluatzaileak deskribapena",
 			"placementSystemPrompt": "Ebaluatzailearen jarraibideetan (gomendatua)",
 			"placementSubmission": "Entrega bakoitzaren aurretik",
-			"placementNone": "Ez da bidaltzen: ebaluatzailearen jarraibideek dagoeneko deskribatzen dute zeregina"
+			"placementNone": "Ez da bidaltzen: ebaluatzailearen jarraibideek dagoeneko deskribatzen dute zeregina",
+			"savedMeanwhile": "Beste irakasle batek gorde duen nota:"
 		},
 		"status": {
 			"pending": "Zain",

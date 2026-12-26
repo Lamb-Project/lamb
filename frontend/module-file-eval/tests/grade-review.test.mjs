@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { proposalsOnPage, validGrade } from '../src/lib/services/gradeReview.js';
+import { newFailure, proposalsOnPage, validGrade } from '../src/lib/services/gradeReview.js';
 
 function row(id, changes = {}, state = 'completed') {
 	return {
@@ -13,6 +13,13 @@ function row(id, changes = {}, state = 'completed') {
 test('include both grade limits and require a finite number', () => {
 	for (const n of [0, 3.25, 10]) assert.equal(validGrade(n), true);
 	for (const n of [-1, 11, NaN, Infinity, undefined, null, '', true]) assert.equal(validGrade(n), false);
+});
+
+test('a new failing grade needs the tick, and a saved one does not ask again', () => {
+	for (const n of [0, 4.99]) assert.equal(newFailure(n, null), true);
+	assert.equal(newFailure(4, 3), true);
+	assert.equal(newFailure(4, 4), false);
+	for (const n of [5, 10, null, undefined, NaN]) assert.equal(newFailure(n, null), false);
 });
 
 test('only selected proposals on the displayed page survive, without a teacher grade', () => {

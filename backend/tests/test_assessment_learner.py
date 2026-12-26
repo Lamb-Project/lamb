@@ -253,8 +253,11 @@ def test_instructor_grade_limits_keep_the_previous_mark_and_gradebook_safe(asses
     file_id = upload["file_submission"]["id"]
     headers = a.instructor()
     api = f"/grades/{file_id}"
+    saved = None
     for valid in (0, 10, 7.5):
-        assert a.client.post(api, headers=headers, json={"score": valid}).status_code == 200
+        body = {"score": valid, "seen": saved, "acknowledged_failure": valid < 5}
+        assert a.client.post(api, headers=headers, json=body).status_code == 200
+        saved = {"score": valid}
     for invalid in (-0.1, 10.1, "NaN", "Infinity", "", None, True, False):
         assert a.client.post(api, headers=headers, json={"score": invalid}).status_code == 422
     for text in ("1e309", "-1e309"):
@@ -267,6 +270,50 @@ def test_instructor_grade_limits_keep_the_previous_mark_and_gradebook_safe(asses
     with a.lms.db.get_connection() as conn:
         conn.execute("UPDATE mod_file_eval_grades SET score=11 WHERE file_submission_id=?", (file_id,))
     assert a.batch()["error_code"] == "invalid_score" and a.sent == []
+
+
+def test_a_late_save_never_replaces_the_grade_of_another_teacher(assessment):
+    a = assessment
+    file_id = a.upload(a.launch("1.1", "42", "sam", "recipient"))["file_submission"]["id"]
+    a.service.grade_svc.upsert_ai_grade(file_id, 6, "Proposal")
+    ana, joan = a.instructor(), a.instructor()
+
+    def save(who, score, comment, **more):
+        return a.client.post(f"/grades/{file_id}", headers=who, json={"score": score, "comment": comment, **more})
+
+    def saved():
+        grade = a.service.grade_svc.get_grade_by_submission(file_id)
+        return grade["score"], grade["comment"]
+
+    # Both opened it without a final grade, and save in the same second.
+    assert save(joan, 7, "Joan").status_code == 200
+    late = save(ana, 9, "Ana")
+    assert late.status_code == 409 and late.json()["detail"]["code"] == "grade_changed"
+    assert saved() == (7, "Joan")
+    # A change of the comment alone counts.
+    assert save(joan, 7, "Joan again", seen={"score": 7, "comment": "Joan"}).status_code == 200
+    assert save(ana, 9, "Ana", seen={"score": 7, "comment": "Joan"}).status_code == 409
+    assert saved() == (7, "Joan again")
+    # Ana has now seen it and decides.
+    assert save(ana, 9, "Ana", seen={"score": 7, "comment": "Joan again"}).status_code == 200
+    assert saved() == (9, "Ana")
+
+
+def test_a_failing_grade_saved_one_by_one_needs_its_own_confirmation(assessment):
+    a = assessment
+    file_id = a.upload(a.launch("1.1", "42", "sam", "recipient"))["file_submission"]["id"]
+    a.service.grade_svc.upsert_ai_grade(file_id, 4.9, "Proposal")
+    headers, path = a.instructor(), f"/grades/{file_id}"
+    refused = a.client.post(path, headers=headers, json={"score": 4.9, "comment": "Edited"})
+    assert refused.status_code == 422 and refused.json()["detail"]["code"] == "failure_not_acknowledged"
+    assert a.service.grade_svc.get_grade_by_submission(file_id)["score"] is None
+    assert a.client.post(path, headers=headers, json={"score": 4.9, "acknowledged_failure": True}).status_code == 200
+    # It is confirmed already. Correcting the comment does not ask again; another failing grade does.
+    seen = {"score": 4.9, "comment": None}
+    assert a.client.post(path, headers=headers, json={"score": 4.9, "comment": "Better", "seen": seen}).status_code == 200
+    seen["comment"] = "Better"
+    assert a.client.post(path, headers=headers, json={"score": 3, "seen": seen}).status_code == 422
+    assert a.client.post(path, headers=headers, json={"score": 5, "seen": seen}).status_code == 200
 
 
 def test_confirm_exact_displayed_proposals_and_keep_manual_grades(assessment):

@@ -28,7 +28,8 @@
 			"syncFailed": "Ha fallado el envío de notas. Comprueba el libro de calificaciones antes de repetirlo.",
 			"missingFile": "Archivo no disponible",
 			"offline": "Se ha interrumpido la conexión. Comprueba la actividad antes de repetir una acción.",
-			"unexpected": "No se ha podido leer la respuesta. Comprueba la actividad antes de repetir una acción."
+			"unexpected": "No se ha podido leer la respuesta. Comprueba la actividad antes de repetir una acción.",
+			"gradeChanged": "Otro docente ha cambiado esta nota mientras la editabas. Compara las dos antes de guardar la tuya."
 		},
 		"incompleteDeadline": "Indica la fecha y la hora o deja ambos campos vacíos.",
 		"checkStatus": "Consultar el estado de la evaluación",
@@ -181,7 +182,8 @@
 			"assignmentPlacement": "Dónde lee el evaluador la descripción",
 			"placementSystemPrompt": "En las instrucciones del evaluador (recomendado)",
 			"placementSubmission": "Antes de cada entrega",
-			"placementNone": "No se envía: las instrucciones del evaluador ya describen la tarea"
+			"placementNone": "No se envía: las instrucciones del evaluador ya describen la tarea",
+			"savedMeanwhile": "Guardada ahora por otro docente:"
 		},
 		"status": {
 			"pending": "Pendiente",

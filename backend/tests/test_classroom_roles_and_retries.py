@@ -23,7 +23,8 @@ def test_marks_and_grade_return_are_instructor_actions(assessment, version):
     child = a.headers(student)
     teacher = a.instructor()
     review = {"proposals": [proposal]}
-    manual = {"score": 8, "comment": "Reviewed by the teacher."}
+    manual = {"score": 8, "comment": "Reviewed by the teacher.",
+              "seen": {"score": 7, "comment": "Evidence in section 2"}}
     initial = a.service.grade_svc.get_grade_by_submission(submission)
 
     assert a.client.post(accept, headers=child, json=review).status_code == 403

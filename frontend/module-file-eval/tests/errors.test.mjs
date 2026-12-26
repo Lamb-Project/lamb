@@ -6,6 +6,7 @@ import { buildApiError } from '../src/lib/services/api.js';
 
 const scenarios = [
 	[409, {code:'assessment_closed',message:'Deadline'}, 'closed'],
+	[409, {code:'grade_changed',message:'Another teacher'}, 'gradeChanged'],
 	[413, {code:'pdf_too_large',message:'Size'}, 'tooLarge'],
 	[401, 'Missing token', 'expired'],
 	[403, 'Activity access is no longer available', 'launch'],

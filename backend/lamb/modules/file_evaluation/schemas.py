@@ -30,9 +30,17 @@ class GradeRequest(BaseModel):
     comment: Optional[str] = None
 
 
+class SeenGrade(BaseModel):
+    score: Optional[float] = None
+    comment: Optional[str] = None
+
+
 class GradeUpdate(BaseModel):
     score: Score
     comment: Optional[str] = None
+    # The final grade on the teacher's screen. Leave it out if there was none.
+    seen: Optional[SeenGrade] = None
+    acknowledged_failure: bool = Field(default=False, strict=True)
 
 
 class GradeProposal(BaseModel):
