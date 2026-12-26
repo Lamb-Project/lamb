@@ -18,9 +18,12 @@ logger = get_logger(__name__, component="AAC")
 
 
 class APIResponseError(ValueError):
-    def __init__(self, status_code, detail):
+    def __init__(self, status_code, detail, headers=None):
         self.status_code = status_code
         self.detail = detail
+        self.reason = (headers or {}).get('X-LAMB-Error')
+        wait = (headers or {}).get('Retry-After') or ''
+        self.retry_after = int(wait) if wait.isdecimal() else None
         super().__init__(f"API error ({status_code}): {detail}")
 
 
@@ -102,4 +105,4 @@ class AsyncLambClient:
             detail = resp.json().get("detail", resp.text)
         except Exception:
             detail = resp.text or f"HTTP {resp.status_code}"
-        raise APIResponseError(resp.status_code, detail)
+        raise APIResponseError(resp.status_code, detail, resp.headers)

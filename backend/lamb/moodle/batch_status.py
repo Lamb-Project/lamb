@@ -2,6 +2,7 @@
 from collections import Counter
 
 from .destination import LEGACY, in_library
+from .import_delivery import limited
 from .imports import public_receipt, same_import_account, store_for_runtime
 
 ACTIONS = {
@@ -48,13 +49,16 @@ def _file(storage, ticket, identity, index):
     if state in {'interrupted', 'failed'} and blocked in {'source_changed', 'conversion_failed'}:
         state = blocked  # A second attempt found that this approval no longer holds.
     state = 'processing' if state == 'running' else state
+    if state == 'failed' and limited(receipt):
+        state = 'retryable'
     if state not in ACTIONS and state != 'completed':
         state = 'unreadable'
     row = {'path': expected['path'], 'status': state, 'import_id': import_id, 'result': receipt and result}
     if result.get('already_present'):
         row['duplicate'] = True
     if state in ACTIONS:
-        row['action'] = ACTIONS[state]
+        row['action'] = (f"Resume the batch after {result['not_before']}. The approval stays valid."
+                         if state == 'retryable' and result.get('not_before') else ACTIONS[state])
         row['reason'] = result.get('message') or state
     if state == 'failed':
         row['can_retry'] = True

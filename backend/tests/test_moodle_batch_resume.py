@@ -159,6 +159,65 @@ def test_a_retry_of_a_changed_source_asks_for_a_new_review(folder):
     assert len(http.uploads) == 3
 
 
+def library_limit(seconds, refusals):
+    """The Library refuses the second document of the batch, as often as asked."""
+    def upload(n):
+        if n > 1 and refusals:
+            refusals.pop()
+            raise APIResponseError(429, 'Library import limit reached.',
+                                   {'Retry-After': str(seconds), 'X-LAMB-Error': 'library_import_limit'})
+    return upload
+
+
+def test_a_batch_waits_a_moment_for_the_library_limit(folder):
+    rt, _, _ = folder
+    shell, http = client(rt, library_limit(1, [1, 1]))
+    cmd, approval = reviewed(rt, listed(rt))
+    data = run(shell, cmd, confirmed=True, review=approval)
+    assert data['outcome'] == 'completed' and data['counts'] == {'completed': 3}
+    assert len(http.uploads) == 5 and len(http.items) == 3
+
+
+def test_a_long_library_limit_leaves_the_rest_to_resume(folder):
+    rt, _, _ = folder
+    refusals = [1]
+    shell, http = client(rt, library_limit(3000, refusals))
+    cmd, approval = reviewed(rt, listed(rt))
+    data = run(shell, cmd, confirmed=True, review=approval)
+    # It stops at the first refusal: the third document is not sent only to be refused too.
+    assert data['counts'] == {'completed': 1, 'retryable': 1, 'not_started': 1} and len(http.uploads) == 2
+    assert data['outcome'] == 'retryable' and data['can_continue'] and 'retry_command' not in data
+    refused = data['files'][1]
+    assert refused['result']['not_before'] in refused['action'] and 'Nothing was imported' in refused['reason']
+    again = run(shell, data['next_command'], confirmed=True)
+    assert again['outcome'] == 'completed' and again['files'][1]['import_id'] == refused['import_id']
+
+
+def test_a_batch_that_waits_for_the_library_can_be_stopped(folder):
+    rt, _, _ = folder
+    cmd, approval = reviewed(rt, listed(rt))
+    limit = library_limit(60, [1])
+
+    def upload(n):
+        if n == 2:
+            rt.execute('folder.stop', {'batch_id': approval['review_id']})
+        limit(n)
+    shell, http = client(rt, upload)
+    started = time.monotonic()
+    data = run(shell, cmd, confirmed=True, review=approval)
+    assert time.monotonic() - started < 20
+    assert data['stopped'] and data['counts'] == {'completed': 1, 'retryable': 1, 'not_started': 1}
+
+
+def test_the_client_keeps_the_time_to_wait():
+    import httpx
+    from lamb.aac.liteshell.http_client import AsyncLambClient
+    answer = httpx.Response(429, json={'detail': 'Wait.'}, headers={'retry-after': '42', 'x-lamb-error': 'library_import_limit'})
+    with pytest.raises(APIResponseError) as refused:
+        AsyncLambClient._handle_response(None, answer)
+    assert (refused.value.retry_after, refused.value.reason) == (42, 'library_import_limit')
+
+
 @pytest.mark.parametrize('outcome',['failed','terminal_partial'])
 def test_terminal_batch_never_asks_aac_for_another_confirmation(outcome):
     from tests.test_aac_legacy import agent,tool

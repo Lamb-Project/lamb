@@ -4,7 +4,7 @@ The receipt is written before the upload. A Library keeps one copy of the same
 file, so an upload whose reply was lost can be sent again.
 """
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 import uuid
 
@@ -14,6 +14,7 @@ from .destination import in_library, require_library
 from .imports import PreparedImport, public_receipt, same_import_account
 
 WAIT_SECONDS = 30
+LIMIT = 'library_import_limit'
 
 
 def refused(error):
@@ -25,6 +26,16 @@ def refused(error):
             return True
         error = error.__cause__
     return False
+
+
+def limited(receipt):
+    """The Library took nothing, because too many documents arrived lately. The same file can go later."""
+    return receipt.get('status') == 'failed' and (receipt.get('result') or {}).get('problem') == LIMIT
+
+
+def seconds_left(receipt):
+    until = datetime.fromisoformat(receipt['result']['not_before'])
+    return max(0.0, (until - datetime.now(timezone.utc)).total_seconds())
 
 
 def _failed(receipt, store, message, problem=None):
@@ -89,7 +100,8 @@ async def deliver(prepared, http, runtime):
         import_id = ticket.get('import_id')
         if import_id:
             known = store.get('receipts', import_id)
-            if known['status'] in {'processing', 'completed'} or (known['status'] == 'failed' and not data.get('retry')):
+            if known['status'] in {'processing', 'completed'} or (
+                    known['status'] == 'failed' and not data.get('retry') and not limited(known)):
                 return await finish(known, store, http, runtime)
         if runtime.result_binding() != data['binding']:
             raise PermissionError('Moodle connection changed before import')
@@ -110,6 +122,11 @@ async def deliver(prepared, http, runtime):
                       'title': (source.get('source_path') or source['title']).strip('/')[:500],
                       'source_url': source['source_url']})
         except Exception as error:
+            if getattr(error, 'reason', None) == LIMIT and error.retry_after:
+                until = datetime.now(timezone.utc) + timedelta(seconds=error.retry_after)
+                receipt['result'] = {'not_before': until.isoformat()}
+                return _failed(receipt, store, 'The Library accepts no more documents for now. Nothing was imported. '
+                               f'It accepts them again at {until:%Y-%m-%d %H:%M:%S} UTC.', LIMIT)
             if refused(error):
                 return _failed(receipt, store, str(getattr(error, 'detail', None) or 'The Library did not accept this document.'))
             raise
