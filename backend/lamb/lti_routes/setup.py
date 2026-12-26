@@ -51,6 +51,9 @@ async def lti_setup_info(request: Request, token: str = ""):
     # follows the organization's settings and the creator user in it.
     # A kind that cannot be created is not offered at all.
     org_teams = team_workshop.choices(db_manager, data, creator_users)
+    # An activity of a Team always uses the assistants of the Team, from its first setup on.
+    team_assistants = {team["id"]: activity_access.team_assistants(db_manager, team["id"])
+                       for teams in org_teams.values() for team in teams}
     org_modules = {
         org_id: [m.name for m in get_all_modules()
                  if m.name != "teams" or org_id in org_teams
@@ -100,6 +103,7 @@ async def lti_setup_info(request: Request, token: str = ""):
         "orgs_with_assistants": orgs_with_assistants,
         "org_modules": org_modules,
         "org_teams": org_teams,
+        "team_assistants": team_assistants,
         "modules": [{"name": m.name, "display_name": getattr(m, 'display_name', m.name),
                      "description": getattr(m, 'description', ''),
                      "requires_assistants": getattr(m, 'requires_assistants', True)} for m in offered_modules],
@@ -208,8 +212,17 @@ async def lti_configure_activity(request: Request):
         if not creator_user:
             return JSONResponse({"detail": "You don't have access to this organization"}, status_code=403)
 
+        selected_team = payload.get("team_id")
+        if existing_activity and selected_team is not None:
+            raise HTTPException(400, "The activity's Team cannot be changed")
+        # The person who sets it up and the account that supplies the assistants can differ.
+        account = creator_user
+        if selected_team is not None and activity_type != "teams":
+            team_workshop.setup(db_manager, data, creator_user, selected_team)
+            account = db_manager.get_creator_user_by_id(selected_team)
+
         allowed = db_manager.get_published_assistants_for_org_user(
-            organization_id, creator_user["id"], creator_user["user_email"]
+            organization_id, account["id"], account["user_email"]
         )
         allowed_ids = {a["id"] for a in allowed}
         invalid = [aid for aid in assistant_ids if aid not in allowed_ids]
@@ -250,21 +263,16 @@ async def lti_configure_activity(request: Request):
                 {"detail": f"Activity type '{activity_type}' is not available to you in this organization"},
                 status_code=400)
 
-        selected_team = payload.get("team_id")
-        if existing_activity and selected_team is not None:
-            raise HTTPException(400, "The activity's Team cannot be changed")
         if activity_type == "teams":
             if existing_activity:
                 raise HTTPException(400, "A Team workshop is fixed to its original activity")
             if assistant_ids or chat_visibility_enabled:
                 raise HTTPException(400, "Team workshops have no assigned chats or transcripts")
             extras = team_workshop.setup(db_manager, data, creator_user, selected_team)
-        elif selected_team is not None:
-            team_workshop.setup(db_manager, data, creator_user, selected_team)
 
         if activity_type == 'file_evaluation':
             evaluator_id = payload.get('evaluator_id') or assistant_ids[0]
-            activity_access.validate_assistants(db_manager, {'organization_id': organization_id}, creator_user,
+            activity_access.validate_assistants(db_manager, {'organization_id': organization_id}, account,
                                                [evaluator_id], evaluator=True)
 
         if existing_activity:

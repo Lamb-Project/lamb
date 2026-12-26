@@ -124,6 +124,7 @@
 		"teamDescription": "Build and test assistants together. No grades or deadlines.",
 		"chooseTeam": "Choose a Team",
 		"teamWarning": "Instructors who open this activity join the Team. Students can only use this activity.",
+		"teamNoAssistants": "This Team has no published assistants yet. Publish one from the Team's space in LAMB, and reopen this activity.",
 		"personal": "My personal account",
 		"yourOrganization": "Your Organization",
 		"chooseOrganization": "Choose Organization",

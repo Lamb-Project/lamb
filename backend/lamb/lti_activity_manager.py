@@ -11,8 +11,11 @@ import re
 import hmac
 import hashlib
 import base64
+import sqlite3
 import urllib.parse
 from typing import Optional, Dict, List, Any, Tuple
+
+from fastapi import HTTPException
 
 from lamb.database_manager import LambDatabaseManager
 from lamb.logging_config import get_logger
@@ -218,8 +221,13 @@ class LtiActivityManager:
             logger.error(f"Failed to create LTI activity record for {resource_link_id}")
             return None
 
-        # Store assistant links
-        self.db_manager.add_assistants_to_activity(activity_id, assistant_ids)
+        try:
+            self.db_manager.set_activity_assistants(activity_id, assistant_ids)
+        except sqlite3.Error as error:
+            # Students would find an activity without assistants. The instructor can try again.
+            logger.error(f"Could not save the assistants of {resource_link_id}: {error}")
+            self.db_manager.delete_lti_activity(activity_id)
+            return None
 
         return self.db_manager.get_lti_activity_by_resource_link(resource_link_id)
 
@@ -234,23 +242,12 @@ class LtiActivityManager:
         by the module's on_activity_reconfigured() hook.
         Returns (added_ids, removed_ids).
         """
-        activity_id = activity['id']
-
-        current_assistants = self.db_manager.get_activity_assistants(activity_id)
-        current_ids = {a['id'] for a in current_assistants}
-        new_ids = set(new_assistant_ids)
-
-        to_add = list(new_ids - current_ids)
-        to_remove = list(current_ids - new_ids)
-
-        # Update DB
-        if to_remove:
-            self.db_manager.remove_assistants_from_activity(activity_id, to_remove)
-        if to_add:
-            self.db_manager.add_assistants_to_activity(activity_id, to_add)
-
         # Changing a class list must never reactivate a disabled activity.
-        return to_add, to_remove
+        try:
+            return self.db_manager.set_activity_assistants(activity['id'], new_assistant_ids)
+        except sqlite3.Error as error:
+            logger.error(f"Could not change the assistants of activity {activity['id']}: {error}")
+            raise HTTPException(503, "The assistants were not changed. Try again in a moment.") from error
 
     # =========================================================================
     # Student / User Launch
