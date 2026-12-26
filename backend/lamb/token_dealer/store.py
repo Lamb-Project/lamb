@@ -247,6 +247,8 @@ class TokenDealerStore:
 
         Personal ownership identifies older links without a recorded setup actor.
         Keep unlinked legacy and standalone accounts on their stored billing address.
+        The addresses of an account, latest activity first, find its individual allowance:
+        the LMS may send a teacher's address in one activity and leave it out in another.
         """
         p = self.tp
         with closing(self._conn()) as c, c:
@@ -258,17 +260,19 @@ class TokenDealerStore:
                     JOIN {p}lms_activities x ON x.activity_id=a.id AND x.organization_id=a.organization_id
                     LEFT JOIN {p}lti_creators u ON u.creator_user_id=x.owner_id AND u.organization_id=x.organization_id
                     WHERE a.organization_id=? AND a.activity_type='llm_access'""", (organization_id,)))
-            accounts = {}
+            accounts, addresses = {}, {}
             for aid, link, email, kid, retired in c.execute(f"""
                     SELECT a.id, a.resource_link_id, a.owner_email, k.id, k.revoked_at
                     FROM {p}token_dealer_activities a LEFT JOIN {p}token_dealer_keys k
                     ON k.activity_id=a.id AND k.organization_id=a.organization_id
-                    WHERE a.organization_id=?""", (organization_id,)):
+                    WHERE a.organization_id=? ORDER BY a.id DESC""", (organization_id,)):
                 owner = owners.get(link) or email.lower()
                 owners[aid] = owner
+                if email.lower() not in addresses.setdefault(owner, []):
+                    addresses[owner].append(email.lower())
                 if kid is not None:
                     accounts[aid, kid] = owner, retired
-            return owners, accounts
+            return owners, accounts, addresses
 
     def report_catalog(self, organization_id):
         """One read transaction for activity ownership, course identity and optional rates.

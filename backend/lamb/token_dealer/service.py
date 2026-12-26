@@ -39,17 +39,19 @@ def user_ref(organization_id, lms_user_id):
 def teacher_usage(store, ledger, organization_id, settings, now):
     from .interval import window
     _, start, end = window({'slot_minutes': settings.slot_minutes}, now)
-    owners, accounts = store.teacher_accounts(organization_id)
-    return owners, ledger.teacher_totals(organization_id, accounts, start, end)
+    owners, accounts, addresses = store.teacher_accounts(organization_id)
+    return owners, ledger.teacher_totals(organization_id, accounts, start, end), addresses
 
 
 def teacher_stop(settings, email, usage, activity=None):
     if not settings.enabled:
         return 'LLM access is disabled for this organization.'
-    owners, totals = usage
+    owners, totals, addresses = usage
     account = owners.get(activity) or email.lower()
     total, interval = totals.get(account, (0, 0))
-    allowance = settings.allowance_for(email)
+    known = addresses.get(account, [])
+    # Every activity of this teacher follows the same allowance. A new one may bring a new address.
+    allowance = settings.allowance_for(*(known if email.lower() in known else [email, *known]))
     if allowance is not None and total >= allowance:
         return 'The instructor has reached the organization’s total limit.'
     if interval >= settings.teacher_interval_tokens:

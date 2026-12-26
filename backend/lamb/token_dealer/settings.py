@@ -45,10 +45,11 @@ class Settings:
         text = json.dumps([self.notice_retention, self.notice_contact], ensure_ascii=True)
         return NOTICE_VERSION + ':' + hashlib.sha256(text.encode()).hexdigest()
 
-    def allowance_for(self, email):
-        """Token allowance of one teacher, or None for no limit."""
-        if email and email.lower() in self.teacher_allowances:
-            return self.teacher_allowances[email.lower()]
+    def allowance_for(self, *emails):
+        """Token allowance of one teacher, or None for no limit. The first address with its own allowance counts."""
+        for email in emails:
+            if email and email.lower() in self.teacher_allowances:
+                return self.teacher_allowances[email.lower()]
         return self.teacher_allowance_tokens
 
 
