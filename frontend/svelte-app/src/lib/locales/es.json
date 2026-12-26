@@ -2497,6 +2497,7 @@
       "copying": "Copiando…",
       "waiting": "LAMB está preparando los documentos.",
       "leftOut": "No incluido",
+      "theirFailed": "Archivos que no se han podido copiar: {count}. {name} puede volver a intentarlo.",
       "switch": "Usar las bases de conocimiento nuevas",
       "back": "Volver al material antiguo",
       "moved": "Este asistente se pasó a las bases de conocimiento nuevas.",

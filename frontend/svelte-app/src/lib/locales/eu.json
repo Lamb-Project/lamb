@@ -2497,6 +2497,7 @@
       "copying": "Kopiatzen…",
       "waiting": "LAMB dokumentuak prestatzen ari da.",
       "leftOut": "Ez dago sartuta",
+      "theirFailed": "Kopiatu ezin izan diren fitxategiak: {count}. {name} berriro saia daiteke.",
       "switch": "Ezagutza-base berriak erabili",
       "back": "Material zaharrera itzuli",
       "moved": "Laguntzaile hau ezagutza-base berrietara pasatu zen.",

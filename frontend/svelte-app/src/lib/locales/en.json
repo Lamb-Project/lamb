@@ -2497,6 +2497,7 @@
       "copying": "Copying…",
       "waiting": "LAMB is preparing the documents.",
       "leftOut": "Not included",
+      "theirFailed": "Files that could not be moved: {count}. {name} can try them again.",
       "switch": "Use the new knowledge bases",
       "back": "Go back to the old material",
       "moved": "This assistant was moved to the new knowledge bases.",

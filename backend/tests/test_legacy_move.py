@@ -1,11 +1,15 @@
 """An assistant leaves the old KB Server, or its single file, and can go back (#665)."""
 import asyncio
+from itertools import chain, repeat
 import json
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
-from creator_interface import legacy_knowledge
+from creator_interface import legacy_knowledge, legacy_move_router
 from lamb import uploaded_files
+from lamb.knowledge import worker
 from lamb.lamb_classes import Assistant
 from lamb.library import plugins
 from lamb.library.database.connection import get_session_direct
@@ -36,12 +40,16 @@ def ask(place, who, method, route, **body):  # noqa: F811
     return answer
 
 
-def work():
-    """What the background does: convert the documents and prepare their passages."""
+def convert():
     with get_session_direct() as db:
         waiting = [job.id for job in db.query(ImportJob).filter(ImportJob.status == "pending")]
     for job in waiting:
         asyncio.run(library_worker._process_job_async(job))
+
+
+def work():
+    """What the background does: convert the documents and prepare their passages."""
+    convert()
     prepare()
 
 
@@ -68,7 +76,7 @@ def tutor(place, who="member", collections="", **metadata):  # noqa: F811
     user = place["people"][who][0]
     owner = user.get("email") or user["user_email"]
     made = place["db"].add_assistant(Assistant(
-        name=f"{user['id']}_Tutor_{len(collections)}{sorted(metadata)}{id(metadata)}", organization_id=place["orgs"]["home"],
+        name=f"{user['id']}_Tutor_{uuid4()}", organization_id=place["orgs"]["home"],
         owner=owner, description="", api_callback=json.dumps({"connector": "openai", "llm": "gpt-x", **metadata}),
         system_prompt="Be kind", prompt_template="{context} {user_input}", pre_retrieval_endpoint="",
         post_retrieval_endpoint="", RAG_endpoint="", RAG_Top_k=4, RAG_collections=collections))
@@ -179,6 +187,50 @@ def test_a_colleague_moves_a_shared_one(place, both):  # noqa: F811
     ask(place, "member", "PUT", f"/knowledgebases/kb/{new}/share", is_shared=True)
     assert move(place, "colleague", aid, "switch").status_code == 200
     assert config(place, aid)[0] == new
+
+
+def test_a_colleague_waits_for_the_whole_copy(place, both, monkeypatch):  # noqa: F811
+    number = base(place, both, shared=True)
+    aid = tutor(place, "colleague", number, rag_processor="simple_rag")
+    route = f"/knowledgebases/kb/{number}/move"
+
+    def seen():
+        state = move(place, "colleague", aid).json()
+        (source,) = state["sources"]
+        assert "files" not in source and "Els rius" not in json.dumps(state)
+        return state, source
+
+    # The time of the first call ends after one file.
+    clock = chain([0, 0], repeat(100))
+    monkeypatch.setattr(legacy_move_router, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    assert ask(place, "member", "POST", route).json()["to_copy"] == 1
+    work()
+    state, source = seen()
+    assert (source["problem"], source["ready"], source["waiting"]) == ("colleague", 1, 1) and not state["can_switch"]
+    assert state["to_copy"] == 0  # Nothing that this teacher can copy.
+    assert move(place, "colleague", aid, "switch", accept_missing=True).status_code == 409
+
+    both.texts[12] = ""
+    assert ask(place, "member", "POST", route).json()["failed"] == 1
+    state, source = seen()
+    assert (source["problem"], source["failed"]) == (None, 1) and state["can_switch"] and state["missing"]
+    assert move(place, "colleague", aid, "switch").status_code == 409
+    assert move(place, "colleague", aid, "switch", accept_missing=True).status_code == 200
+
+
+def test_a_document_in_preparation_is_not_a_missing_one(place, both):  # noqa: F811
+    number = base(place, both, shared=True)
+    mine = tutor(place, collections=number, rag_processor="simple_rag")
+    theirs = tutor(place, "colleague", number, rag_processor="simple_rag")
+    move(place, "member", mine, "prepare")
+    convert()
+    assert worker._claim()
+    for who, aid in (("member", mine), ("colleague", theirs)):
+        state = move(place, who, aid).json()
+        (source,) = state["sources"]
+        assert (source["waiting"], source["failed"], source["problem"]) == (2, 0, None)
+        assert not state["can_switch"] and not state["missing"]
+        assert move(place, who, aid, "switch", accept_missing=True).status_code == 409
 
 
 def test_only_the_owner_moves_an_assistant(place, both):  # noqa: F811
