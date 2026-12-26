@@ -396,7 +396,7 @@
                                         onchange={() => toggleAssistant(a.id)}
                                         class="mt-1 text-blue-600 rounded focus:ring-blue-500">
                                     <div>
-                                        <span class="font-medium text-gray-900">{a.name}</span>
+                                        <span class="font-medium text-gray-900">{a.name.replace(/^\d+_(?=.)/, '')}</span>
                                         {#if a.access_type === 'shared'}
                                             <span class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full ml-2 font-medium">{step('shared', "shared")}</span>
                                         {/if}
