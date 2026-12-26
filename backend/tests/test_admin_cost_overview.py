@@ -17,6 +17,7 @@ def overview(monkeypatch):
     usage = Mock(return_value=[])
     monkeypatch.setattr(router, "verify_admin_access", admin)
     monkeypatch.setattr(router.db_manager, "get_all_assistants_with_usage", usage)
+    monkeypatch.setattr(router.db_manager, "priced_models", Mock(return_value={("openai", "chosen")}))
     app = FastAPI()
     app.include_router(router.router)
     with TestClient(app) as client:
@@ -52,7 +53,7 @@ def test_one_result_per_assistant_and_no_extra_fields(overview):
     assert first == {
         "id": 10, "name": "Lesson 10", "owner": "teacher@example.invalid", "organization_name": "School",
         "model_name": "chosen", "provider": "openai",
-        "prompt_tokens": 23, "completion_tokens": 9, "total_tokens": 32, "cost_usd": 2.50,
+        "prompt_tokens": 23, "completion_tokens": 9, "total_tokens": 32, "cost_usd": 2.50, "price_known": True,
         "quota_enabled": True, "cost_limit_usd": 2.5, "alert_thresholds": [], "quota_exceeded": False,
     }
     assert second["id"] == 11 and second["organization_name"] == "Other"

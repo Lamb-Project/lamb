@@ -1783,6 +1783,15 @@
         "label": "Totals de la plataforma:",
         "cost": "Cost total estimat:",
         "tokens": "Total de tokens:"
+      },
+      "price": {
+        "unknown": "Sense preu: el cost no es compta",
+        "notApplied": "No s’aplica: falta el preu",
+        "explain": "LAMB no coneix el preu de {model}. No en compta el cost i un límit en USD no el pot aturar. Escriu el preu que cobra el teu proveïdor, o 0 si el model és gratuït. S’aplica a totes les organitzacions, a partir d’ara.",
+        "input": "Entrada, USD per milió de tokens",
+        "output": "Sortida, USD per milió de tokens",
+        "save": "Desa el preu",
+        "failed": "No s’ha pogut desar el preu."
       }
     }
   },

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Depends, Request
 from typing import Optional
 from lamb.auth_context import AuthContext, get_auth_context
 from .common import current, logger, security
-from .schemas import ErrorResponse, SystemStatsResponse, QuotaUpdate
+from .schemas import ErrorResponse, ModelPrice, SystemStatsResponse, QuotaUpdate
 
 
 dashboard = APIRouter()
@@ -417,6 +417,8 @@ async def get_cost_overview(request: Request):
 
         rows = school.db_manager.get_all_assistants_with_usage()
 
+        priced = school.db_manager.priced_models()
+
         result = []
         team_totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0}
         for row in rows:
@@ -483,6 +485,7 @@ async def get_cost_overview(request: Request):
                 "completion_tokens": row["completion_tokens"],
                 "total_tokens": row["total_tokens"],
                 "cost_usd": round(cost_usd, 6),
+                "price_known": (connector, model_name) in priced,
                 "quota_enabled": quota_enabled,
                 "cost_limit_usd": cost_limit_usd,
                 "alert_thresholds": alert_thresholds,
@@ -523,6 +526,16 @@ async def update_assistant_quota(assistant_id: int, body: QuotaUpdate, request: 
         assistant_data = school.db_manager.get_assistant_by_id_with_publication(assistant_id)
         if not assistant_data or team_owner(assistant_data.get("owner")):
             raise HTTPException(status_code=404, detail="Assistant not found")
+        if body.enabled and body.cost_limit_usd is not None:
+            try:
+                chosen = json.loads(assistant_data.get("api_callback") or "{}")
+                chosen = chosen if isinstance(chosen, dict) else {}
+            except (TypeError, ValueError):
+                chosen = {}
+            if (chosen.get("connector"), chosen.get("llm")) not in school.db_manager.priced_models():
+                raise HTTPException(status_code=409, detail=(
+                    f"LAMB does not know the price of the model '{chosen.get('llm') or ''}', so it cannot apply a "
+                    "limit in USD. Enter the price of the model first."))
 
         success = school.db_manager.update_assistant_quota(
             assistant_id=assistant_id,
@@ -552,3 +565,22 @@ async def update_assistant_quota(assistant_id: int, body: QuotaUpdate, request: 
     except Exception as e:
         logger.error(f"Error updating quota for assistant {assistant_id}: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@costs.put(
+    "/model-price",
+    tags=["Organization Management"],
+    summary="Set the price of a model (Admin Only)",
+    description="USD per million tokens, for every organization and from now on. Earlier calls keep their cost.",
+    dependencies=[Depends(security)],
+    responses={
+        401: {"description": "Invalid authentication"},
+        403: {"description": "System admin required"},
+    }
+)
+async def set_model_price(body: ModelPrice, request: Request):
+    school = current()
+    await school.verify_admin_access(request)
+    await run_in_threadpool(school.db_manager.set_model_price, body.provider, body.model.strip(),
+                            body.input_per_1m, body.output_per_1m)
+    return {"success": True, **body.model_dump()}

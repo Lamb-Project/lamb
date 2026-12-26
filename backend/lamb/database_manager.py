@@ -2892,40 +2892,41 @@ class LambDatabaseManager:
             return True # Fail open to avoid blocking
 
     def get_assistant_cost_usd(self, assistant_id: int) -> float:
-        """Return the total estimated cost in USD for all logged requests for this assistant.
+        """What the calls of this assistant cost, each at the price of its moment. The limit reads the same total.
 
-        Returns 0.0 when there is no pricing data or no usage logged.
-        Uses SQLite json_extract to pull token counts from the JSON blob.
-        """
-        query = f"""
-            SELECT
-              COALESCE(SUM(
-                COALESCE(json_extract(ul.usage_data, '$.prompt_tokens'), 0)
-                  * COALESCE(mp.input_per_1m, 0) / 1000000.0
-                +
-                COALESCE(json_extract(ul.usage_data, '$.completion_tokens'), 0)
-                  * COALESCE(mp.output_per_1m, 0) / 1000000.0
-              ), 0.0)
-            FROM {self.table_prefix}usage_logs ul
-            LEFT JOIN {self.table_prefix}model_pricing mp
-                   ON ul.model_name = mp.model_name
-                  AND ul.provider   = mp.provider
-            WHERE ul.assistant_id = ?
+        A call to a model without a price adds nothing. See ``priced_models``.
         """
         try:
             connection = self.get_connection()
             if not connection:
                 return 0.0
             try:
-                cursor = connection.cursor()
-                cursor.execute(query, (assistant_id,))
-                row = cursor.fetchone()
-                return float(row[0]) if row and row[0] is not None else 0.0
+                row = connection.execute(
+                    f"SELECT cost_usd_total FROM {self.table_prefix}assistant_usage_totals WHERE assistant_id=?",
+                    (assistant_id,)).fetchone()
+                return float(row[0] or 0.0) if row else 0.0
             finally:
                 connection.close()
         except Exception as e:
             logger.error(f"Error computing cost for assistant {assistant_id}: {e}")
             return 0.0
+
+    def priced_models(self) -> set:
+        """The (provider, model) pairs whose cost LAMB can count. A price of zero is a price."""
+        from contextlib import closing
+        with closing(self.get_connection()) as connection:
+            return {tuple(row) for row in connection.execute(
+                f"SELECT provider, model_name FROM {self.table_prefix}model_pricing")}
+
+    def set_model_price(self, provider: str, model: str, input_per_1m: float, output_per_1m: float) -> None:
+        """For the calls from now on. What earlier calls added to an assistant's cost stays."""
+        from contextlib import closing
+        with closing(self.get_connection()) as connection, connection:
+            connection.execute(f"""INSERT INTO {self.table_prefix}model_pricing
+                (provider, model_name, input_per_1m, output_per_1m, updated_at) VALUES (?,?,?,?,?)
+                ON CONFLICT(provider, model_name) DO UPDATE SET input_per_1m=excluded.input_per_1m,
+                output_per_1m=excluded.output_per_1m, updated_at=excluded.updated_at""",
+                (provider, model, input_per_1m, output_per_1m, int(time.time())))
 
     def get_assistant_token_usage(self, assistant_id: int) -> dict:
         """Return aggregate token counts for a single assistant.
