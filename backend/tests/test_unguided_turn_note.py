@@ -27,7 +27,7 @@ class PackRouting:
 
 
 def beta():
-    return load_pack({'pack_line': 'beta', 'pack_dev_mode': True})
+    return load_pack()
 
 
 def prepared(pack, messages, skill_id=None):
@@ -84,7 +84,6 @@ def test_a_pack_without_the_note_is_unchanged():
     a, _ = prepared(pack, comparison())
     asyncio.run(turn(a, False))
     assert notes(a) == []
-    assert 'UNGUIDED_NOTE' not in load_pack(version='2.0').data('routing.yaml'), 'frozen releases keep their behaviour'
 
 
 def test_an_empty_note_is_refused_when_the_pack_is_built():

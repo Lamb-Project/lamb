@@ -5,7 +5,7 @@ import shutil
 import tempfile
 from types import SimpleNamespace as N
 import unittest
-from lamb.aac.pack_loader import load_pack, packs_root, installed_lines
+from lamb.aac.pack_loader import load_pack, packs_root, WORKSPACE
 from lamb.aac.preferences import validate_settings, response_policy, apply_policy
 from lamb.aac.language import apply_ui_language, append_turn_language
 
@@ -45,7 +45,7 @@ class PackTests(unittest.TestCase):
     def test_missing_glossary_and_modified_or_extra_content_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/'packs';shutil.copytree(packs_root(),root)
-            stable=root/'releases/lamb-default'/installed_lines(root)['stable']
+            stable=root/WORKSPACE
             self.assertEqual(load_pack(root=root).path,stable)
             persona=stable/'persona.md';original=persona.read_text();persona.write_text(original+'changed')
             with self.assertRaises(ValueError):load_pack(root=root)
@@ -58,7 +58,3 @@ class PackTests(unittest.TestCase):
             self.assertEqual(load_pack(root=root).path,stable)
             (stable/'glossary/eu.yaml').unlink()
             with self.assertRaises(ValueError):load_pack(root=root)
-
-    def test_unknown_version_and_path_traversal_fail(self):
-        for version in ['../evil','9.0.0']:
-            with self.assertRaises(ValueError):load_pack(version=version)
