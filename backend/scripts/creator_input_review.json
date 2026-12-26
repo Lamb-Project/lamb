@@ -91,6 +91,12 @@
       "The administrator chooses one of the organization’s providers and a model for its new Knowledge Bases.",
       "Resolve the selected organization and verify the administrator. Accept only a known provider, try the model with the organization’s own key and save it only if it answers."
     ],
+    "creator_interface.organizations.summaries": [
+      "Summaries of the documents",
+      "lib/components/admin/OrgDocumentSummaries.svelte",
+      "The administrator allows or stops sending the text of imported documents to the organization’s fast model.",
+      "Resolve the selected organization and verify the administrator. Return the provider and model that would receive the text, never their key or address."
+    ],
     "creator_interface.organizations.media": [
       "Organization media and library choices",
       "lib/services/mediaService.js",
@@ -303,6 +309,7 @@
     ]
   },
   "manual": {
+    "POST libraries/{library_id}/items/{item_id}/summary": "",
     "POST assistant/create_assistant": "JSON with name. Optional description, system_prompt or instructions, prompt_template, metadata or api_callback, RAG_Top_k and RAG_collections. Metadata accepts an object or JSON text.",
     "POST assistant/generate_assistant_description": "JSON assistant description request. The generator uses name, instructions and prompt_template.",
     "PUT assistant/update_assistant/{assistant_id}": "Partial assistant JSON. Omitted fields survive. Complete plugin metadata replaces the prior configuration. A partial object merges with it.",

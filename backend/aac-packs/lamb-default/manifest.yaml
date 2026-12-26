@@ -1,6 +1,6 @@
 {
   "name": "lamb-default",
-  "version": "2.1-beta.15",
+  "version": "2.1-beta.16",
   "requires": "lamb >= 0.9.0",
   "compatibility": "knowledge-brief",
   "layers": {
@@ -35,7 +35,7 @@
     "methodology/design-rubrics.md": "4e856ceb14acf3ab8391b8fe0fef6eff3df57d486607b01cb304deae04af2205",
     "methodology/design-testing.md": "1f2c69f02a6a2515cf63f8f2b3f84128445432e711e4f7735f144a4e8b4db20f",
     "persona.md": "e66b234ee6a6fa77474d1918b5656c707d15e2bc743c587512b8775d5ee515f5",
-    "routing.yaml": "39b6602768879dbc8a43dc10532b649860cd21d9d9d09cc52bb5be30ca2b2f77",
+    "routing.yaml": "fbebe43af67b8b52f468d3b905348631e20cd4b0e931eeb356b68c964d36b679",
     "skills/about_lamb.md": "eac1abcae105e03445dd5bb2e31aa69fcc82ce9646a307ef8622efa8030b2013",
     "skills/chat_with_assistant.md": "5028e2434b4111f92a15f4116ef994fb55c22203e3682548cb14a4fb65202426",
     "skills/configure_agent.md": "7da8ccda54e24e038cc352eed410b91ca6bc8aec307dc5dd224adece85e16ab8",
@@ -44,7 +44,7 @@
     "skills/explain_assistant.md": "071e189d36b1e67a882f7974e51f7d439fb05ad2ada615cab81ec278d5575abf",
     "skills/improve_assistant.md": "3a8f619cec353030c5c28254e84d6fce9fe71053dd2204ce529dd4844088eb0a",
     "skills/inspect_activity.md": "7de52982539e898485c704d057b9e9a3cdf59a7a2f71512e5599472d424e980f",
-    "skills/manage_knowledge_base.md": "410ae6640f46c02a51840d27d9c19b3665cb3dd48d58e797c5e226393f1f0d01",
+    "skills/manage_knowledge_base.md": "ca1d54da58227464175c7534f73111b51568ff8ba606b52ab97196e306168514",
     "skills/manage_learning_scenarios.md": "fabe8b31edbdcef52590317fd271e994756f4cad55f0b9adb24c13fbc3cf78a5",
     "skills/manage_notepads.md": "77446b8ad2fea59cf4feae9b8bfd721e9c72ad0968c4a5fd1c7e23a180228f84",
     "skills/manage_rubric.md": "9d244515e0095bc229c884489e6f49663772bfeedad7add019b5a77da0176813",

@@ -35,6 +35,7 @@
     import { getLambApiUrl } from '$lib/config';
     import LibraryPlugins from '$lib/components/admin/LibraryPlugins.svelte';
     import OrgEmbeddings from '$lib/components/admin/OrgEmbeddings.svelte';
+    import OrgDocumentSummaries from '$lib/components/admin/OrgDocumentSummaries.svelte';
     
     // Import shared admin components
     import UserForm from '$lib/components/admin/shared/UserForm.svelte';
@@ -3682,6 +3683,7 @@
                         <!-- Knowledge Base Settings Tab -->
                         {#if settingsSubView === 'kb'}
                         <OrgEmbeddings orgSlug={targetOrgSlug} />
+                        <OrgDocumentSummaries orgSlug={targetOrgSlug} />
                         <div class="bg-white overflow-hidden shadow rounded-lg">
                             <div class="px-4 py-5 sm:p-6">
                                 <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">Knowledge Base Server</h3>

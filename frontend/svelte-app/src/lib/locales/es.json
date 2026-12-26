@@ -2209,7 +2209,33 @@
     "more": "Mostrar más figuras",
     "saved": "Guardado. Las bases de conocimiento que usan este documento se actualizan solas.",
     "saveFailed": "No se han podido guardar las correcciones. Vuelve a intentarlo.",
-    "loadFailed": "No se han podido cargar las figuras."
+    "loadFailed": "No se han podido cargar las figuras.",
+    "summary": "Resumen",
+    "summaryHelp": "Unas líneas que dicen de qué trata el documento. Un asistente que busca en una base de conocimiento las lee junto a los fragmentos que encuentra.",
+    "summaryWaiting": "Se está escribiendo el resumen…",
+    "summaryProblem": "No se ha podido escribir el resumen.",
+    "summarize": "Escribir un resumen",
+    "summarizeAgain": "Volver a escribirlo",
+    "sentTo": "El texto del documento se envía a {model} ({provider}).",
+    "summaryFailed": "No se ha podido pedir el resumen. Vuelve a intentarlo.",
+    "reason": {
+      "not_configured": "Tu organización no tiene un modelo rápido. Quien la administra puede elegir uno en los ajustes de API.",
+      "key_refused": "El proveedor ha rechazado la clave de la organización. Avisa a quien la administra.",
+      "model_missing": "El proveedor no tiene el modelo rápido de la organización. Avisa a quien la administra.",
+      "unavailable": "El proveedor no ha respondido. Vuelve a intentarlo más tarde.",
+      "refused": "El proveedor ha rechazado el texto de este documento.",
+      "no_text": "El documento no tiene texto.",
+      "too_long": "El documento es demasiado largo.",
+      "other": "Vuelve a intentarlo."
+    }
+  },
+  "documentSummaries": {
+    "title": "Resúmenes de los documentos",
+    "help": "Un fragmento de un documento puede no entenderse por sí solo. LAMB puede escribir un resumen corto de cada documento al importarlo, para que los asistentes lo lean junto a los fragmentos. Para ello envía el texto del documento al modelo rápido de la organización, una vez. Nunca envía imágenes.",
+    "allow": "Enviar el texto de los documentos importados para escribir un resumen",
+    "service": "Modelo rápido actual: {model} ({provider}). Si cambias el modelo rápido en los ajustes de API, cambia quién recibe el texto.",
+    "none": "La organización no tiene un modelo rápido que se pueda usar. Elige uno en los ajustes de API. Hasta entonces no se escriben resúmenes.",
+    "failed": "No se ha podido leer o guardar este ajuste. Vuelve a intentarlo."
   },
   "assistantTestCases": {
     "adhoc": "Sin caso guardado",

@@ -18,6 +18,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from lamb.library import summaries
 from lamb.library.database.models import ContentImage, ContentItem, ImportJob
 from lamb.library.services.item_writer import PERMALINK_PREFIX, sanitize_filename
 from lamb.library.services.library_service import ensure_organization
@@ -164,6 +165,10 @@ def publish_import(db: Session, job_id: str, stage: Path, source: Path | None = 
     metadata = json.loads((prepared / "metadata.json").read_text(encoding="utf-8"))
     summary = json.loads((stage / "summary.json").read_text(encoding="utf-8"))
 
+    organization = db.scalar(select(ImportJob.organization_id).where(ImportJob.id == job_id))
+    db.commit()
+    summarize = organization is not None and summaries.service(organization) is not None
+
     # Serialize the short publication step with deletion. A late or abandoned
     # child never has a database handle or writes under the live content tree.
     db.execute(text("BEGIN IMMEDIATE"))
@@ -217,6 +222,8 @@ def publish_import(db: Session, job_id: str, stage: Path, source: Path | None = 
         item.file_size = metadata["file_size"]
     if metadata.get("content_type"):
         item.content_type = metadata["content_type"]
+    if summarize:
+        summaries.request(db, item.id)
     job.status = "completed"
     job.completed_at = item.updated_at
     job.error_message = None

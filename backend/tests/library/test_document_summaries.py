@@ -1,0 +1,184 @@
+"""The summary of a document: who allows it, what is sent and where, and what a failure leaves."""
+import asyncio
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+import pytest_asyncio
+from fastapi import HTTPException
+
+from lamb.knowledge import completion, embeddings
+from lamb.knowledge.search import Found, Hit
+from lamb.library import operations, summaries
+from lamb.library.database.connection import get_session_direct
+from lamb.library.database.models import DocumentSummary
+from tests.library.polling import wait_for_ready
+
+pytestmark = pytest.mark.asyncio
+WORDS = "The water samples of the river fieldwork.\nThey reach the laboratory within four hours."
+
+
+class Provider(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        state = self.server.state
+        state["requests"].append({"path": self.path, **body})
+        status = state["status"].pop(0) if state["status"] else 200
+        message = {"message": {"content": state["answer"]}}
+        answer = message if self.path == "/api/chat" else {"choices": [message]}
+        data = json.dumps(answer if status == 200 else {"error": "private detail"}).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{server.server_port}"
+    setup = {"library": {"document_summaries": True}, "small_fast_model": {"provider": "openai", "model": "fast"},
+             "global_default_model": {"provider": "openai", "model": "expensive"},
+             "providers": {"openai": {"api_key": "synthetic", "base_url": address + "/v1"},
+                           "ollama": {"base_url": address, "context_windows": {"local": 8192}}}}
+    server.state = {"requests": [], "status": [], "answer": WORDS, "setup": setup}
+    monkeypatch.setattr(embeddings, "organization_of", lambda organization: {"config": {"setups": {"default": setup}}})
+    monkeypatch.setattr(summaries, "RETRY_SECONDS", (0, 0))
+    monkeypatch.setattr(summaries, "POLL_SECONDS", 0.05)
+    yield server.state
+    server.shutdown()
+    server.server_close()
+
+
+@pytest_asyncio.fixture
+async def queue(provider):
+    await summaries.start()
+    yield
+    await summaries.stop()
+
+
+async def document(client, library, text="Deliver within four hours."):
+    response = await client.post(f"/libraries/{library['id']}/import/file", files={"file": ("a.md", text.encode())},
+                                 data={"plugin_name": "simple_import", "title": "Protocol"})
+    item = response.json()["item_id"]
+    assert await wait_for_ready(client, library["id"], item) == "ready"
+    return item
+
+
+async def written(library, item):
+    limit = time.monotonic() + 15
+    while (found := operations.get_item(library["id"], item)["summary"]) and found["status"] == "pending":
+        assert time.monotonic() < limit, found
+        await asyncio.sleep(0.05)
+    return found
+
+
+async def test_one_request_for_each_document(client, library, queue, provider):
+    item = await document(client, library)
+    assert await written(library, item) == {"status": "ready", "text": WORDS, "corrected": False, "problem": None}
+    (request,) = provider["requests"]
+    assert (request["path"], request["model"]) == ("/v1/chat/completions", "fast")
+    assert request["messages"][1]["content"] == "Title: Protocol\n\nDeliver within four hours."
+    # The summary is kept with an exported Library.
+    copy = operations.import_library("org-copy", operations.export_library(library["id"]), "copy.zip")["library_id"]
+    (row,) = operations.list_items(copy)["items"]
+    assert operations.get_item(copy, row["id"])["summary"]["text"] == WORDS and len(provider["requests"]) == 1
+
+
+@pytest.mark.parametrize("setting", [None, False, "yes"])
+async def test_nothing_is_sent_unless_the_administrator_allowed_it(client, library, queue, provider, setting):
+    provider["setup"]["library"] = {} if setting is None else {"document_summaries": setting}
+    item = await document(client, library)
+    await asyncio.sleep(0.3)
+    assert operations.get_item(library["id"], item)["summary"] is None
+    with pytest.raises(HTTPException) as refused:
+        operations.summarize(library["id"], item)
+    assert refused.value.status_code == 403
+    # A teacher can write it without any model.
+    operations.correct_item(library["id"], item, summary=" About water. ")
+    assert operations.get_item(library["id"], item)["summary"] == {
+        "status": "ready", "text": "About water.", "corrected": True, "problem": None}
+    operations.correct_item(library["id"], item, summary="")
+    assert operations.get_item(library["id"], item)["summary"] is None
+    assert not provider["requests"]
+
+
+async def test_a_permission_withdrawn_stops_what_was_waiting(client, library, provider):
+    item = await document(client, library)
+    provider["setup"]["library"] = {}
+    assert summaries._claim() == {} and summaries._claim() is None
+    assert operations.get_item(library["id"], item)["summary"] is None and not provider["requests"]
+
+
+@pytest.mark.parametrize("chosen", [{}, {"provider": "openai", "model": ""}, {"provider": "anthropic", "model": "x"}])
+async def test_without_a_fast_model_no_other_is_used(client, library, queue, provider, chosen):
+    provider["setup"]["small_fast_model"] = chosen
+    item = await document(client, library)
+    found = await written(library, item)
+    assert (found["status"], found["problem"], found["text"]) == ("failed", "not_configured", "")
+    assert not provider["requests"]
+    provider["setup"]["small_fast_model"] = {"provider": "openai", "model": "fast"}
+    assert operations.summarize(library["id"], item)["summary"]["status"] == "pending"
+    assert (await written(library, item))["text"] == WORDS
+
+
+@pytest.mark.parametrize("answers,problem,calls", [
+    ([500, 500, 500], "unavailable", 3), ([401], "key_refused", 1), ([404], "model_missing", 1), ([500], None, 2)])
+async def test_a_failure_leaves_the_document_and_can_be_repeated(client, library, queue, provider, answers, problem, calls):
+    provider["status"] = list(answers)
+    item = await document(client, library)
+    found = await written(library, item)
+    assert (found["problem"], len(provider["requests"])) == (problem, calls)
+    assert {request["model"] for request in provider["requests"]} == {"fast"}
+    assert "four hours" in operations.read(library["id"], item, "content/full.md").body.decode()
+
+
+async def test_a_long_document_is_read_in_parts(client, library, queue, provider, monkeypatch):
+    monkeypatch.setattr(summaries, "PART_CHARS", 1000)
+    provider["answer"] = "Short note."
+    item = await document(client, library, "Water. " * 400)
+    assert (await written(library, item))["text"] == "Short note."
+    sent = [request["messages"][1]["content"] for request in provider["requests"]]
+    assert len(sent) == 4 and "Part 3 of 3" in sent[2] and sent[3] == "Title: Protocol\n\n" + "\n\n".join(["Short note."] * 3)
+    monkeypatch.setattr(summaries, "MAX_PARTS", 2)
+    operations.summarize(library["id"], item)
+    found = await written(library, item)
+    assert (found["problem"], found["text"]) == ("too_long", "Short note."), "The earlier one stays"
+
+
+async def test_a_local_model_receives_what_fits_in_its_window(client, library, queue, provider):
+    provider["setup"]["small_fast_model"] = {"provider": "ollama", "model": "local"}
+    item = await document(client, library, "Water. " * 3000)
+    assert (await written(library, item))["text"] == WORDS
+    assert {request["options"]["num_ctx"] for request in provider["requests"]} == {8192}
+    assert len(provider["requests"]) == 3 and all(len(r["messages"][1]["content"]) < 12500 for r in provider["requests"])
+
+
+async def test_what_the_teacher_wrote_wins_over_a_late_answer(client, library, provider):
+    item = await document(client, library)
+    job = summaries._claim()
+    operations.correct_item(library["id"], item, summary="Mine")
+    await summaries._prepare(job)
+    assert operations.get_item(library["id"], item)["summary"]["text"] == "Mine"
+    operations.delete_item(library["id"], item)
+    with get_session_direct() as db:
+        assert db.get(DocumentSummary, item) is None
+
+
+async def test_the_assistant_reads_each_summary_once(monkeypatch):
+    def hit(item, text, summary):
+        return Hit("kb", item, "lib", f"Title {item}", text, 0.5, [], 2, 2, 0, "", None, None, summary)
+
+    async def search(*_):
+        return Found([hit("a", "One", WORDS), hit("b", "Two", None), hit("a", "Three", WORDS)])
+
+    monkeypatch.setattr(completion, "search", search)
+    context = (await completion.retrieve(["kb"], "?", 3, None))["context"]
+    assert context == (f"[About Title a]\n{WORDS}\n\n[Source: Title a, p. 2]\nOne\n\n"
+                       "[Source: Title b, p. 2]\nTwo\n\n[Source: Title a, p. 2]\nThree")

@@ -104,6 +104,12 @@
     }
   ],
   [
+    "library summarize 6f1c2a3e-0000-4000-8000-000000000002 i1",
+    "post",
+    "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002/items/i1/summary",
+    {}
+  ],
+  [
     "library delete-item 6f1c2a3e-0000-4000-8000-000000000002 i1",
     "delete",
     "/creator/libraries/6f1c2a3e-0000-4000-8000-000000000002/items/i1",

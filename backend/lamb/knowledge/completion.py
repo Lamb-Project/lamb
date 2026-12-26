@@ -33,7 +33,13 @@ async def retrieve(kb_ids: list[str], question: str, top_k: int, organization_id
         problem = getattr(error, "problem", None)
         service_log.record(organization_id, "retrieval", error=error,
                            reason="configuration" if problem in ("not_configured", "missing") else None)
-    parts = [_text(hit) for hit in hits]
+    parts, described = [], set()
+    for hit in hits:
+        # Once for each document, before its first passage.
+        if hit.summary and hit.item_id not in described:
+            described.add(hit.item_id)
+            parts.append(f"[About {one_line(hit.title) or 'Document'}]\n{hit.summary}")
+        parts.append(_text(hit))
     if problems:
         parts.append(UNAVAILABLE)
     sources = [{"title": _name(hit), "similarity": hit.similarity, "item_id": hit.item_id,

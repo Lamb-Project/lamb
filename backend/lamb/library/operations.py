@@ -17,7 +17,8 @@ from sqlalchemy.exc import IntegrityError
 
 from lamb.knowledge.operations import document_changed
 from lamb.library.database.connection import get_session_direct
-from lamb.library.database.models import ContentItem, FileCleanup
+from lamb.library.database.models import ContentItem, DocumentSummary, FileCleanup
+from lamb.library import summaries
 from lamb.library.plugins.base import PluginRegistry
 from lamb.library.services import (
     content_service,
@@ -237,6 +238,7 @@ def get_item(library_id: str, item_id: str) -> dict:
             "processing_stats": _parsed(item.processing_stats),
             "error_message": item.error_message,
             "permalink_base": item.permalink_base,
+            "summary": summaries.view(db.get(DocumentSummary, item_id)),
         }
 
 
@@ -260,7 +262,7 @@ def list_figures(library_id: str, item_id: str) -> dict:
 
 
 def correct_item(library_id: str, item_id: str, title: str | None = None,
-                 figures: dict[str, str | None] | None = None) -> dict:
+                 figures: dict[str, str | None] | None = None, summary: str | None = None) -> dict:
     """Save what a teacher corrects. The Knowledge Bases with this document prepare it again.
 
     An empty description leaves the figure out of what an assistant reads. ``None`` brings back
@@ -275,13 +277,17 @@ def correct_item(library_id: str, item_id: str, title: str | None = None,
     longest = content_service.MAX_FIGURE_DESCRIPTION
     if any(len(value or "") > longest for value in figures.values()):
         raise HTTPException(status_code=422, detail=f"Describe a figure in at most {longest} characters.")
-    if title is None and not figures:
+    if summary is not None:
+        summary = summary.strip()
+        if len(summary) > summaries.MAX_SUMMARY:
+            raise HTTPException(status_code=422, detail=f"Use a summary of at most {summaries.MAX_SUMMARY} characters.")
+    if title is None and not figures and summary is None:
         raise HTTPException(status_code=422, detail="Nothing to correct.")
     with get_session_direct() as db:
         # Two corrections at once must not lose one of them.
         db.execute(text("BEGIN IMMEDIATE"))
         item = _item(db, library_id, item_id)
-        changed = bool(figures) or title != item.title
+        changed = bool(figures) or title not in (None, item.title)
         if title is not None:
             item.title = title
         if figures:
@@ -292,9 +298,16 @@ def correct_item(library_id: str, item_id: str, title: str | None = None,
             base = content_service.get_item_base_path(*where)
             kept = {**content_service.read_corrections(base), **figures}
             content_service.write_corrections(base, {name: value for name, value in kept.items() if value is not None})
+        if summary is not None:
+            summaries.write(db, item_id, summary)
         if changed:
             document_changed(db, item_id)
         db.commit()
+    return get_item(library_id, item_id)
+
+
+def summarize(library_id: str, item_id: str) -> dict:
+    summaries.again(library_id, item_id)
     return get_item(library_id, item_id)
 
 

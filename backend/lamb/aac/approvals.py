@@ -234,7 +234,7 @@ LIBRARY_LABELS = {
             'kb.add': 'Add documents to a knowledge base', 'kb.remove': 'Remove a document from a knowledge base',
             'kb.rebuild': 'Prepare a knowledge base again', 'library.create': 'Create a library', 'library.share': 'Change sharing',
             'library.delete': 'Delete a library and its documents', 'library.delete-item': 'Delete a document',
-            'library.update-item': 'Correct a document',
+            'library.update-item': 'Correct a document', 'library.summarize': 'Ask for a new summary of a document',
             'library.import-url': 'Import a web page', 'library.import-youtube': 'Import a video transcript'},
            'Library', 'Knowledge base', 'Document', 'All of them', 'The result of step {n}'),
     'es': ({'kb.create': 'Crear una base de conocimiento', 'kb.update': 'Cambiar una base de conocimiento',
@@ -244,7 +244,8 @@ LIBRARY_LABELS = {
             'kb.add': 'Añadir documentos a una base de conocimiento', 'kb.remove': 'Quitar un documento de una base de conocimiento',
             'kb.rebuild': 'Volver a preparar una base de conocimiento', 'library.create': 'Crear una biblioteca',
             'library.share': 'Cambiar acceso compartido', 'library.delete': 'Eliminar una biblioteca y sus documentos',
-            'library.delete-item': 'Eliminar un documento', 'library.update-item': 'Corregir un documento', 'library.import-url': 'Importar una página web',
+            'library.delete-item': 'Eliminar un documento', 'library.update-item': 'Corregir un documento',
+            'library.summarize': 'Pedir un resumen nuevo de un documento', 'library.import-url': 'Importar una página web',
             'library.import-youtube': 'Importar la transcripción de un vídeo'},
            'Biblioteca', 'Base de conocimiento', 'Documento', 'Todos', 'El resultado del paso {n}'),
     'ca': ({'kb.create': 'Crear una base de coneixement', 'kb.update': 'Canviar una base de coneixement',
@@ -254,7 +255,8 @@ LIBRARY_LABELS = {
             'kb.add': 'Afegir documents a una base de coneixement', 'kb.remove': 'Treure un document d’una base de coneixement',
             'kb.rebuild': 'Tornar a preparar una base de coneixement', 'library.create': 'Crear una biblioteca',
             'library.share': 'Canviar accés compartit', 'library.delete': 'Eliminar una biblioteca i els seus documents',
-            'library.delete-item': 'Eliminar un document', 'library.update-item': 'Corregir un document', 'library.import-url': 'Importar una pàgina web',
+            'library.delete-item': 'Eliminar un document', 'library.update-item': 'Corregir un document',
+            'library.summarize': 'Demanar un resum nou d’un document', 'library.import-url': 'Importar una pàgina web',
             'library.import-youtube': 'Importar la transcripció d’un vídeo'},
            'Biblioteca', 'Base de coneixement', 'Document', 'Tots', 'El resultat del pas {n}'),
     'eu': ({'kb.create': 'Ezagutza-base bat sortu', 'kb.update': 'Ezagutza-base bat aldatu', 'kb.delete': 'Ezagutza-base bat ezabatu',
@@ -263,7 +265,8 @@ LIBRARY_LABELS = {
             'kb.add': 'Ezagutza-base bati dokumentuak gehitu', 'kb.remove': 'Ezagutza-base batetik dokumentu bat kendu',
             'kb.rebuild': 'Ezagutza-base bat berriro prestatu', 'library.create': 'Liburutegi bat sortu',
             'library.share': 'Partekatzea aldatu', 'library.delete': 'Liburutegi bat eta bere dokumentuak ezabatu',
-            'library.delete-item': 'Dokumentu bat ezabatu', 'library.update-item': 'Dokumentu bat zuzendu', 'library.import-url': 'Web-orri bat inportatu',
+            'library.delete-item': 'Dokumentu bat ezabatu', 'library.update-item': 'Dokumentu bat zuzendu',
+            'library.summarize': 'Dokumentu baten laburpen berria eskatu', 'library.import-url': 'Web-orri bat inportatu',
             'library.import-youtube': 'Bideo baten transkripzioa inportatu'},
            'Liburutegia', 'Ezagutza-basea', 'Dokumentua', 'Denak', '{n}. urratsaren emaitza'),
 }
@@ -280,16 +283,17 @@ USES = {
     'eu': ('Edukia galduko duten ezagutza-baseak', 'Beste irakasleenak', 'Bat ere ez', 'LAMBek ezin izan du egiaztatu',
            'Erantzuteari utziko dioten laguntzaileak'),
 }
-# A corrected document: its new title, a figure, what an assistant reads for it before and after, and two outcomes.
+# A corrected document: its new title, a figure, what an assistant reads for it before and after, two outcomes,
+# and its summary.
 CORRECTED = {
     'en': ('New title', 'Figure', 'Description until now', 'Description from now on', 'None, so the assistants do not read about it',
-           'The one of the import'),
+           'The one of the import', 'Summary'),
     'es': ('Título nuevo', 'Figura', 'Descripción hasta ahora', 'Descripción a partir de ahora',
-           'Ninguna, así que los asistentes no leen nada de ella', 'La de la importación'),
+           'Ninguna, así que los asistentes no leen nada de ella', 'La de la importación', 'Resumen'),
     'ca': ('Títol nou', 'Figura', 'Descripció fins ara', 'Descripció a partir d’ara',
-           'Cap, així que els assistents no en llegeixen res', 'La de la importació'),
+           'Cap, així que els assistents no en llegeixen res', 'La de la importació', 'Resum'),
     'eu': ('Izenburu berria', 'Irudia', 'Orain arteko deskribapena', 'Hemendik aurrerako deskribapena',
-           'Bat ere ez, beraz laguntzaileek ez dute hari buruz ezer irakurtzen', 'Inportaziokoa'),
+           'Bat ere ez, beraz laguntzaileek ez dute hari buruz ezer irakurtzen', 'Inportaziokoa', 'Laburpena'),
 }
 # The Library document that an assistant always receives.
 FIXED_DOCUMENT = {'en': 'Document it always has', 'es': 'Documento que tiene siempre', 'ca': 'Document que té sempre',
@@ -313,8 +317,10 @@ def lost_by(uses, language):
 
 def corrected(values, names, language):
     """Takes its options out of ``values`` and returns what the teacher approves."""
-    title, figure, before, after, none, original = CORRECTED.get(language, CORRECTED['en'])
+    title, figure, before, after, none, original, summary = CORRECTED.get(language, CORRECTED['en'])
     fields = {title: values.pop('title')} if 'title' in values else {}
+    if 'summary' in values:
+        fields[summary] = values.pop('summary') or '-'
     if 'figure' in values:
         name = values.pop('figure')
         fields[figure] = name

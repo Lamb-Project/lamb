@@ -11,7 +11,8 @@ from sqlalchemy import select, tuple_
 
 from lamb.knowledge import access, embeddings
 from lamb.library.database.connection import get_session_direct
-from lamb.library.database.models import ContentItem, KnowledgeBase, KnowledgeBuild, KnowledgePassage, KnowledgeSource
+from lamb.library.database.models import (
+    ContentItem, DocumentSummary, KnowledgeBase, KnowledgeBuild, KnowledgePassage, KnowledgeSource)
 
 QUESTION_SECONDS = 30
 MAX_QUESTION = 6000  # Characters. Longer questions are pasted documents.
@@ -32,12 +33,13 @@ class Hit:
     permalink: str
     source_url: str | None
     filename: str | None
+    summary: str | None = None
 
     def metadata(self) -> dict:
         """Where the passage is, for a teacher or a citation."""
         return {name: getattr(self, name) for name in (
             "title", "filename", "library_id", "item_id", "headings", "first_page", "last_page", "position",
-            "permalink", "source_url")}
+            "permalink", "source_url", "summary")}
 
 
 @dataclass
@@ -80,23 +82,24 @@ def _find(kb_id: str, question: np.ndarray, top_k: int, leave_out: str | None) -
             best.extend((float(scores[position]), source, int(position)) for position in first)
         best = sorted(best, key=lambda entry: (-entry[0], entry[1], entry[2]))[:top_k]
         rows = db.execute(
-            select(KnowledgePassage, ContentItem).join(
+            select(KnowledgePassage, ContentItem, DocumentSummary.text).join(
                 KnowledgeSource, KnowledgePassage.source_id == KnowledgeSource.id).join(
-                ContentItem, KnowledgeSource.item_id == ContentItem.id).where(
+                ContentItem, KnowledgeSource.item_id == ContentItem.id).outerjoin(
+                DocumentSummary, DocumentSummary.item_id == ContentItem.id).where(
                 tuple_(KnowledgePassage.source_id, KnowledgePassage.position).in_([entry[1:] for entry in best]))
         ).all() if best else []
-    found = {(passage.source_id, passage.position): (passage, item) for passage, item in rows}
+    found = {(passage.source_id, passage.position): (passage, item, summary) for passage, item, summary in rows}
     return [_hit(kb_id, score, *found[(source, position)])
             for score, source, position in best if (source, position) in found]
 
 
-def _hit(kb_id: str, score: float, passage: KnowledgePassage, item: ContentItem) -> Hit:
+def _hit(kb_id: str, score: float, passage: KnowledgePassage, item: ContentItem, summary: str | None) -> Hit:
     page = f"pages/page_{passage.first_page:03d}.md" if passage.first_page else "full.md"
     return Hit(kb_id=kb_id, item_id=item.id, library_id=item.library_id, title=item.title, text=passage.text,
                similarity=round(score, 4), headings=json.loads(passage.headings or "[]"),
                first_page=passage.first_page, last_page=passage.last_page, position=passage.position,
                permalink=f"{item.permalink_base}/content/{page}", source_url=item.source_url,
-               filename=item.original_filename)
+               filename=item.original_filename, summary=summary)
 
 
 async def search(kb_ids: list[str], question: str, top_k: int, leave_out: str | None = None) -> Found:

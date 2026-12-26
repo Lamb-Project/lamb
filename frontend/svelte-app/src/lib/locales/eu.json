@@ -2209,7 +2209,33 @@
     "more": "Irudi gehiago erakutsi",
     "saved": "Gordeta. Dokumentu hau erabiltzen duten ezagutza-baseak berez eguneratzen dira.",
     "saveFailed": "Ezin izan dira zuzenketak gorde. Saiatu berriro.",
-    "loadFailed": "Ezin izan dira irudiak kargatu."
+    "loadFailed": "Ezin izan dira irudiak kargatu.",
+    "summary": "Laburpena",
+    "summaryHelp": "Dokumentua zeri buruzkoa den esaten duten lerro batzuk. Ezagutza-base batean bilatzen duen laguntzaileak aurkitutako zatien ondoan irakurtzen ditu.",
+    "summaryWaiting": "Laburpena idazten ari da…",
+    "summaryProblem": "Ezin izan da laburpena idatzi.",
+    "summarize": "Laburpena idatzi",
+    "summarizeAgain": "Berriro idatzi",
+    "sentTo": "Dokumentuaren testua {model} ereduari bidaltzen zaio ({provider}).",
+    "summaryFailed": "Ezin izan da laburpena eskatu. Saiatu berriro.",
+    "reason": {
+      "not_configured": "Zure erakundeak ez du eredu azkarrik. Administratzaileak bat aukera dezake API ezarpenetan.",
+      "key_refused": "Hornitzaileak erakundearen gakoa baztertu du. Esan administratzaileari.",
+      "model_missing": "Hornitzaileak ez du erakundearen eredu azkarra. Esan administratzaileari.",
+      "unavailable": "Hornitzaileak ez du erantzun. Saiatu geroago.",
+      "refused": "Hornitzaileak dokumentu honen testua baztertu du.",
+      "no_text": "Dokumentuak ez du testurik.",
+      "too_long": "Dokumentua luzeegia da.",
+      "other": "Saiatu berriro."
+    }
+  },
+  "documentSummaries": {
+    "title": "Dokumentuen laburpenak",
+    "help": "Dokumentu baten zati bat ez da beti bere kabuz ulertzen. LAMBek dokumentu bakoitzaren laburpen labur bat idatz dezake inportatzean, laguntzaileek zatien ondoan irakur dezaten. Horretarako, dokumentuaren testua erakundearen eredu azkarrari bidaltzen dio, behin. Ez du inoiz irudirik bidaltzen.",
+    "allow": "Inportatutako dokumentuen testua bidali laburpena idazteko",
+    "service": "Oraingo eredu azkarra: {model} ({provider}). API ezarpenetan eredu azkarra aldatzen baduzu, testua jasotzen duena ere aldatzen da.",
+    "none": "Erakundeak ez du erabil daitekeen eredu azkarrik. Aukeratu bat API ezarpenetan. Ordura arte ez da laburpenik idatziko.",
+    "failed": "Ezin izan da ezarpen hau irakurri edo gorde. Saiatu berriro."
   },
   "assistantTestCases": {
     "adhoc": "Gorde gabeko kasua",

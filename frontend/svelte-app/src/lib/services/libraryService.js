@@ -45,6 +45,8 @@ import { importResponse } from '$lib/utils/libraryPluginError';
  * @property {number} [image_count]
  * @property {string} [permalink_base]
  * @property {Object} [metadata]
+ * @property {Summary | null} [summary]
+ * @property {{ provider: string, model: string, ready: boolean } | null} [summary_service] The model that may write a summary. Null if not allowed
  * @property {string} created_at
  * @property {string} updated_at
  */
@@ -292,6 +294,17 @@ export async function getItemStatus(libraryId, itemId) {
 }
 
 /**
+ * What a document is about, for the passages that are unclear on their own.
+ * @typedef {{ status: string, text: string, corrected: boolean, problem: string | null }} Summary
+ */
+
+/** Ask the organization's fast model for a new summary. @param {string} libraryId @param {string} itemId @returns {Promise<LibraryItem>} */
+export async function requestSummary(libraryId, itemId) {
+    const response = await axios.post(getApiUrl(`/libraries/${libraryId}/items/${itemId}/summary`), {}, { headers: authHeaders() });
+    return response.data;
+}
+
+/**
  * A picture of a document, with what an assistant reads for it.
  * @typedef {{ name: string, page: number | null, description: string, original: string, corrected: boolean }} Figure
  */
@@ -303,10 +316,10 @@ export async function getFigures(libraryId, itemId) {
 }
 
 /**
- * Correct the title of a document or the descriptions of its figures. `null` brings back the one of the import.
+ * Correct the title or the summary of a document, or the descriptions of its figures. `null` brings back the one of the import.
  * @param {string} libraryId
  * @param {string} itemId
- * @param {{ title?: string, figures?: Record<string, string | null> }} changes
+ * @param {{ title?: string, summary?: string, figures?: Record<string, string | null> }} changes
  * @returns {Promise<LibraryItem>}
  */
 export async function correctItem(libraryId, itemId, changes) {

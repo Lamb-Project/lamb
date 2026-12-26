@@ -134,6 +134,22 @@ class ContentImage(Base):
     content_item = relationship("ContentItem", back_populates="images")
 
 
+class DocumentSummary(Base):
+    """What a document is about, in a few lines. The row is also its job. Without a row there is no summary."""
+
+    __tablename__ = "document_summaries"
+    __table_args__ = (Index("idx_document_summaries_due", "status", "next_attempt"),)
+
+    item_id = Column(String, ForeignKey("content_items.id", ondelete="CASCADE"), primary_key=True)
+    status = Column(String, nullable=False, default="pending")  # pending, processing, ready, failed
+    text = Column(Text, nullable=True)
+    # A teacher wrote or corrected it.
+    corrected = Column(Boolean, nullable=False, default=False)
+    problem = Column(String, nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    next_attempt = Column(DateTime, nullable=False, default=_utcnow)
+
+
 class ImportJob(Base):
     """Persistent record of an import task for the async worker queue.
 

@@ -2209,7 +2209,33 @@
     "more": "Show more figures",
     "saved": "Saved. The knowledge bases that use this document are updated by themselves.",
     "saveFailed": "Could not save the corrections. Try again.",
-    "loadFailed": "Could not load the figures."
+    "loadFailed": "Could not load the figures.",
+    "summary": "Summary",
+    "summaryHelp": "A few lines that say what the document is about. An assistant that searches a knowledge base reads them next to the passages it finds.",
+    "summaryWaiting": "The summary is being written…",
+    "summaryProblem": "The summary could not be written.",
+    "summarize": "Write a summary",
+    "summarizeAgain": "Write it again",
+    "sentTo": "The text of the document is sent to {model} ({provider}).",
+    "summaryFailed": "Could not ask for the summary. Try again.",
+    "reason": {
+      "not_configured": "Your organization has no fast model. Its administrator can choose one in the API settings.",
+      "key_refused": "The provider refused the organization’s key. Tell its administrator.",
+      "model_missing": "The provider does not have the fast model of the organization. Tell its administrator.",
+      "unavailable": "The provider did not answer. Try again later.",
+      "refused": "The provider refused the text of this document.",
+      "no_text": "The document has no text.",
+      "too_long": "The document is too long.",
+      "other": "Try again."
+    }
+  },
+  "documentSummaries": {
+    "title": "Summaries of the documents",
+    "help": "A passage of a document can be unclear on its own. LAMB can write a short summary of each document when it is imported, for the assistants to read next to the passages. For this, it sends the text of the document to the fast model of the organization, once. It never sends pictures.",
+    "allow": "Send the text of the imported documents to write a summary",
+    "service": "Fast model now: {model} ({provider}). A change of the fast model in the API settings changes who receives the text.",
+    "none": "The organization has no fast model that can be used. Choose one in the API settings. Until then, no summaries are written.",
+    "failed": "Could not read or save this setting. Try again."
   },
   "assistantTestCases": {
     "adhoc": "Ad hoc",

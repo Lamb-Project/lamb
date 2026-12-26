@@ -134,6 +134,7 @@ _TOOL_LABELS = {
     "library.item": "Reading a document's details",
     "library.figures": "Reading the figures of a document",
     "library.update-item": "Correcting a document",
+    "library.summarize": "Asking for a summary of a document",
     "assistant.list-published": "Loading published assistants",
     "template.list": "Loading templates",
     "assistant.chat": "Chatting with assistant",

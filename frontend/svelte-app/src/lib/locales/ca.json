@@ -2209,7 +2209,33 @@
     "more": "Mostrar més figures",
     "saved": "Desat. Les bases de coneixement que fan servir aquest document s’actualitzen soles.",
     "saveFailed": "No s’han pogut desar les correccions. Torna-ho a provar.",
-    "loadFailed": "No s’han pogut carregar les figures."
+    "loadFailed": "No s’han pogut carregar les figures.",
+    "summary": "Resum",
+    "summaryHelp": "Unes línies que diuen de què tracta el document. Un assistent que cerca en una base de coneixement les llegeix al costat dels fragments que troba.",
+    "summaryWaiting": "S’està escrivint el resum…",
+    "summaryProblem": "No s’ha pogut escriure el resum.",
+    "summarize": "Escriure un resum",
+    "summarizeAgain": "Tornar-lo a escriure",
+    "sentTo": "El text del document s’envia a {model} ({provider}).",
+    "summaryFailed": "No s’ha pogut demanar el resum. Torna-ho a provar.",
+    "reason": {
+      "not_configured": "La teva organització no té cap model ràpid. Qui l’administra en pot triar un a la configuració de l’API.",
+      "key_refused": "El proveïdor ha rebutjat la clau de l’organització. Avisa qui l’administra.",
+      "model_missing": "El proveïdor no té el model ràpid de l’organització. Avisa qui l’administra.",
+      "unavailable": "El proveïdor no ha respost. Torna-ho a provar més tard.",
+      "refused": "El proveïdor ha rebutjat el text d’aquest document.",
+      "no_text": "El document no té text.",
+      "too_long": "El document és massa llarg.",
+      "other": "Torna-ho a provar."
+    }
+  },
+  "documentSummaries": {
+    "title": "Resums dels documents",
+    "help": "Un fragment d’un document pot no entendre’s tot sol. LAMB pot escriure un resum curt de cada document quan s’importa, perquè els assistents el llegeixin al costat dels fragments. Per fer-ho envia el text del document al model ràpid de l’organització, una vegada. No envia mai imatges.",
+    "allow": "Enviar el text dels documents importats per escriure’n un resum",
+    "service": "Model ràpid actual: {model} ({provider}). Si canvies el model ràpid a la configuració de l’API, canvia qui rep el text.",
+    "none": "L’organització no té cap model ràpid que es pugui fer servir. Tria’n un a la configuració de l’API. Fins aleshores no s’escriuen resums.",
+    "failed": "No s’ha pogut llegir o desar aquesta opció. Torna-ho a provar."
   },
   "assistantTestCases": {
     "adhoc": "Sense cas desat",
