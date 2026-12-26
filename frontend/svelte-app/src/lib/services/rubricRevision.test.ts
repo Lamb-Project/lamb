@@ -28,11 +28,19 @@ describe('rubric revision preview', () => {
         expect(route).toBe('/rubrics/draft/ai-modify');
         expect(options).toMatchObject({ method: 'POST', body: expect.any(FormData) });
         expect((options?.body as FormData).get('prompt')).toBe('Millora la rúbrica.');
-        expect(options).not.toHaveProperty('headers');
+        expect(options?.headers).toMatchObject({ 'Idempotency-Key': expect.any(String) });
+    });
+
+    it('asks again with the same number after a lost reply', async () => {
+        send.mockRejectedValueOnce(new TypeError('lost')).mockResolvedValueOnce(Response.json(valid));
+        await aiModifyRubric('draft', 'Explain evidence');
+        const [first, second] = send.mock.calls.map(([, options]) => new Headers(options?.headers).get('Idempotency-Key'));
+        expect(first).toBeTruthy();
+        expect(second).toBe(first);
     });
 
     it.each([
-        { success: false }, {}, { ...valid, rubric: { ...valid.rubric, rubricId: 'other' } },
+        { success: false }, { ...valid, rubric: { ...valid.rubric, rubricId: 'other' } },
         { ...valid, rubric: { ...valid.rubric, criteria: [] } }
     ])('discards an invalid preview %#', async (reply) => {
         send.mockResolvedValue(Response.json(reply));
@@ -40,7 +48,7 @@ describe('rubric revision preview', () => {
     });
 
     it('reports an unavailable provider without retrying a chargeable request', async () => {
-        send.mockResolvedValue(Response.json({ detail: 'Unavailable' }, { status: 503 }));
+        send.mockResolvedValue(Response.json({ success: false, error: 'Unavailable' }));
         await expect(aiModifyRubric('draft', 'Explain evidence')).rejects.toThrow('Unavailable');
         expect(send).toHaveBeenCalledOnce();
     });

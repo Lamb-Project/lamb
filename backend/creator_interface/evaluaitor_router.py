@@ -580,6 +580,7 @@ async def ai_generate_rubric(request: Request, auth: AuthContext = Depends(get_a
 
 @router.post("/{rubric_id}/ai-modify")
 def ai_modify_rubric(
+    request: Request,
     rubric_id: str,
     prompt: str = Form(..., min_length=10, max_length=1000),
     creator_user: Dict[str, Any] = Depends(get_current_creator_user)
@@ -597,6 +598,23 @@ def ai_modify_rubric(
         raise HTTPException(status_code=404, detail="Rubric not found or access denied") from None
     if not rubric:
         raise HTTPException(status_code=404, detail="Rubric not found or access denied")
+
+    creation = CreationRequest.read(request, creator_user, 'rubric.modify', [rubric_id, instruction])
+    if creation:
+        from lamb.database_manager import LambDatabaseManager
+        from lamb.evaluaitor.drafts import generate_once
+        from lamb.evaluaitor.rubric_revision import validated_revision
+
+        def preview():
+            # Report a failure as a result. The number then stays settled and the next try uses a new one.
+            try:
+                return AIRubricGenerator(creator_user["email"]).preview_revision(rubric, instruction)
+            except Exception as exc:
+                logger.warning("Rubric revision failed (%s)", type(exc).__name__)
+                return {"success": False, "error": "Could not generate a valid rubric revision"}
+
+        return generate_once(LambDatabaseManager(), creation, preview,
+                             reopen=lambda draft, explanation: validated_revision(rubric, draft, explanation))
 
     try:
         generator = AIRubricGenerator(creator_user["email"])

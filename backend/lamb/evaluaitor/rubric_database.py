@@ -8,6 +8,7 @@ import json
 import copy
 import logging
 import uuid
+from contextlib import closing
 from typing import Optional
 from datetime import datetime
 
@@ -40,6 +41,31 @@ class RubricDatabaseManager:
         """Initialize with reference to main database manager"""
         self.db_manager = LambDatabaseManager()
 
+    def _saved_before(self, cursor, creation, owner_email, organization_id):
+        """The rubric that an earlier try of this request saved, or None for a new request."""
+        previous = creation.begin(cursor, self.db_manager.table_prefix)
+        if not previous:
+            return None
+        cursor.execute(f"""SELECT * FROM {self.db_manager.table_prefix}rubrics
+            WHERE rubric_id=? AND organization_id=? AND owner_email=?""", (previous, organization_id, owner_email))
+        row = cursor.fetchone()
+        if row is None:
+            from fastapi import HTTPException
+            raise HTTPException(410, "The saved rubric was deleted")
+        saved = dict(zip((col[0] for col in cursor.description), row))
+        saved['rubric_data'] = json.loads(saved['rubric_data'])
+        for field in ('is_public', 'is_showcase'):
+            saved[field] = bool(saved[field])
+        return saved
+
+    def repeated_copy(self, creation, owner_email):
+        """The copy saved by an earlier try. Its source may be gone by now."""
+        organization = self.db_manager.get_user_organization_by_email(owner_email)
+        if not organization:
+            return None
+        with closing(self.db_manager.get_connection()) as connection, connection:
+            return self._saved_before(connection.cursor(), creation, owner_email, organization['id'])
+
     def create_rubric(self, rubric_data: dict, owner_email: str, organization_id: int, is_public: bool = False, *, creation=None) -> dict:
         """
         Create a new rubric
@@ -62,19 +88,8 @@ class RubricDatabaseManager:
                 cursor = connection.cursor()
 
                 if creation:
-                    previous = creation.begin(cursor, self.db_manager.table_prefix)
-                    if previous:
-                        cursor.execute(f"""SELECT * FROM {self.db_manager.table_prefix}rubrics
-                            WHERE rubric_id=? AND organization_id=? AND owner_email=?""",
-                            (previous, organization_id, owner_email))
-                        row = cursor.fetchone()
-                        if row is None:
-                            from fastapi import HTTPException
-                            raise HTTPException(410, "The saved rubric was deleted")
-                        saved = dict(zip((col[0] for col in cursor.description), row))
-                        saved['rubric_data'] = json.loads(saved['rubric_data'])
-                        for field in ('is_public', 'is_showcase'):
-                            saved[field] = bool(saved[field])
+                    saved = self._saved_before(cursor, creation, owner_email, organization_id)
+                    if saved:
                         return saved
 
                 # Generate unique rubric_id

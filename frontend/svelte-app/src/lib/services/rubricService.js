@@ -727,14 +727,13 @@ export async function aiModifyRubric(rubricId, prompt) {
     }
     const form = new FormData();
     form.set('prompt', prompt.trim());
-    const response = await apiFetch(`/rubrics/${encodeURIComponent(rubricId)}/ai-modify`, {
-        method: 'POST',
+    const data = /** @type {any} */ (await postCreation(`/rubrics/${encodeURIComponent(rubricId)}/ai-modify`, {
+        headers: { 'Authorization': `Bearer ${token}` },
         body: form
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok || data?.success !== true || data?.rubric?.rubricId !== rubricId ||
+    }, result => typeof result?.success === 'boolean'));
+    if (data.success !== true || data.rubric?.rubricId !== rubricId ||
             !Array.isArray(data.rubric.criteria) || !data.rubric.criteria.length) {
-        throw new Error(typeof data?.detail === 'string' ? data.detail : 'Could not preview rubric changes');
+        throw new Error(typeof data.error === 'string' ? data.error : 'Could not preview rubric changes');
     }
     // Older editors read rubric_data. Share the draft without duplicating it on the wire.
     return { ...data, rubric_data: data.rubric };
