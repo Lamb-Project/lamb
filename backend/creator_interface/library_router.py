@@ -191,6 +191,8 @@ async def list_libraries(
     libraries = _db.get_accessible_libraries(user_id=uid, organization_id=auth.organization["id"])
     if not allows_organization_shares(auth):
         libraries = [item for item in libraries if item["owner_user_id"] == uid]
+    for item in libraries:
+        item["is_owner"] = item["owner_user_id"] == uid
     return {"libraries": libraries}
 
 

@@ -148,7 +148,7 @@ def test_the_document_goes_before_the_rubric_and_its_score_line(school, model): 
 
 
 def test_who_can_choose_which_document(school):  # noqa: F811
-    lib, (rules, empty, long) = library(school, "colleague", RULES, "  \n", "# Long\n\n" + "x" * fixed_document.MAX_CHARS)
+    lib, (rules, empty, long) = library(school, "colleague", RULES, "# ", "# Long\n\n" + "x" * fixed_document.MAX_CHARS)
     settings = {"prompt_processor": "simple_augment", "rag_processor": "no_rag", "model_role": "default"}
 
     def choose(document, who="member"):
@@ -177,6 +177,13 @@ def test_who_can_choose_which_document(school):  # noqa: F811
     # Without the assistant, a colleague's document stays unknown.
     assert school["client"].get("/creator/assistant/fixed-document", headers=school["people"]["member"][1],
                                 params={"item_id": theirs, "assistant_id": mine.json()["assistant_id"]}).status_code == 404
+
+
+def test_the_list_says_which_libraries_are_mine(school):  # noqa: F811
+    lib, _ = library(school, "colleague", BIRDS, shared=True)
+    for who in ("colleague", "member"):
+        rows = school["client"].get("/creator/libraries", headers=school["people"][who][1]).json()["libraries"]
+        assert [row["is_owner"] for row in rows if row["id"] == lib] == [who == "colleague"]
 
 
 def test_other_edits_keep_it_and_null_takes_it_out(school):  # noqa: F811

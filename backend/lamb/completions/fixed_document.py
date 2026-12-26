@@ -81,7 +81,7 @@ def look(item_id: str, owner_id: int | None) -> Document:
         problem = "failed" if status == "failed" else "processing"
     else:
         text = without_pictures(content_service.read_full_markdown(organization_id, library_id, item_id) or "").strip()
-        if not text:
+        if not re.search(r"\w", text):
             problem = "empty"
         elif len(text) > MAX_CHARS:
             problem = "too_long"
