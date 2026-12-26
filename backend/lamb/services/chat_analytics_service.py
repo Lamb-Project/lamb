@@ -148,9 +148,10 @@ class ChatAnalyticsService:
                 # A legacy user filter must never expand into the whole transcript set.
                 condition += " AND 0"
             if search_content:
-                # Search what the reader can see, never file names or contents kept with an imported message.
+                # Search questions and answers, including discarded ones that the export keeps. Never
+                # instructions, file names or contents kept with an imported message.
                 condition += """ AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(c.chat) THEN c.chat END,
-                    '$.history.messages') m WHERE CASE WHEN m.type='object' THEN
+                    '$.history.messages') m WHERE CASE WHEN m.type='object' AND json_extract(m.value,'$.role') IN ('user','assistant') THEN
                       CASE json_type(m.value,'$.content')
                         WHEN 'text' THEN json_extract(m.value,'$.content') LIKE ?
                         WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(m.value,'$.content') part

@@ -80,7 +80,7 @@ def activity_page(client, forum_id, page, lower, upper):
     rows = data['discussions']
     if not isinstance(rows, list) or len(rows) > PAGE_SIZE:
         raise ValueError('Invalid discussion page')
-    ids, signature, stop, timed = [], [], not rows, False
+    ids, signature, stop, timed, undated = [], [], not rows, False, False
     for row in rows:
         did = positive_id(row['discussion'])
         if positive_id(row.get('forum', forum_id)) != forum_id:
@@ -88,29 +88,33 @@ def activity_page(client, forum_id, page, lower, upper):
         modified, created = row.get('timemodified'), row.get('created')
         dated = type(modified) is int and modified > 0 and type(created) is int and 0 < created <= modified
         timed |= dated
+        undated |= not dated
         signature.append([did, positive_id(row['id']), row.get('pinned'), row.get('starred'),
                           modified if dated else None, row.get('numreplies') if dated else None])
         if dated and modified < lower:
-            if row.get('pinned') in (False, 0, '0') and row.get('starred', False) in (False, 0, '0'):
+            # Moodle orders a scheduled discussion by its start, not by its older activity.
+            start = row.get('timestart')
+            position = max(modified, start) if type(start) is int else modified
+            if position < lower and row.get('pinned') in (False, 0, '0') and row.get('starred', False) in (False, 0, '0'):
                 stop = True
             continue
         if dated and created >= upper:
             continue
         ids.append(did)
     digest = hashlib.sha256(json.dumps(signature).encode()).hexdigest()
-    return ids, digest, has_warnings(data), stop, timed, bool(rows)
+    # Without every date the order proves nothing about the following pages.
+    return ids, digest, has_warnings(data), stop and not undated, timed, bool(rows)
 
 
 def moved(state, entry, timed):
-    """One bounded rescan when a new reply moves threads between pages."""
+    """One bounded rescan when a new reply moves threads between pages.
+
+    The cutoff stays: forums already read were not checked for later posts."""
     cur = state['cursor']
     if not timed or cur.get('rescan'):
         entry.update(status='partial', reason='discussion_paging_changed')
         _next_forum(state)
         return
-    window = state['snapshot']['window']
-    cutoff = min(datetime.fromisoformat(window['until']).timestamp(), time.time())
-    window['observed_before'] = datetime.fromtimestamp(cutoff, timezone.utc).isoformat()
     cur.update(phase='read', page=0, ids=None, index=0, hashes=[], seen=[], posts=None,
                post_index=0, verify_page=0, rescan=True)
     entry['discussions_checked'] = 0
@@ -220,7 +224,6 @@ def advance(client, owner_id, state, *, progress=None, authorized=lambda: None):
                     continue
                 key = (ci, state['forum_index'], cur['page'])
                 if checked_page != key:
-                    upper = datetime.fromisoformat(snapshot['window']['observed_before']).timestamp()
                     ids, digest, warned, stop, timed, has_rows = activity_page(client, entry['id'], cur['page'], lower, upper)
                     if not ids and warned:
                         entry.update(status='partial',reason='moodle_warnings')

@@ -227,3 +227,25 @@ def test_an_instructor_launch_of_a_team_activity_joins_the_team_like_a_code(plac
     assert enter() == [member]
     page(link, "student-" + colleague)
     assert teams.mine(db, teams.lms_actor("campus", "student-" + colleague, "Ana"))["teams"] == []
+
+
+def test_a_workshop_student_deletes_only_their_own_draft(place):
+    client = place["client"]
+    uid, team = instructor(place)
+    link, _ = configure(place, uid, team)
+    second, _ = configure(place, uid, team)
+    _, headers = handoff(study(place, form(page(link, "one"))))
+    _, classmate = handoff(study(place, form(page(link, "two"))))
+    _, outside = handoff(study(place, form(page(second, "one"))))
+    aid = create(place, headers)
+    path = f"/creator/assistant/delete_assistant/{aid}"
+
+    def offered(who):
+        rows = client.get("/creator/assistant/get_assistants?limit=100", headers=who).json()["assistants"]
+        return [row["can_delete_team_draft"] for row in rows if row["id"] == aid]
+
+    assert offered(headers) == [True] and offered(classmate) == [False]
+    assert client.delete(path, headers=classmate).status_code == 403
+    assert client.delete(path, headers=outside).status_code in (403, 404)
+    assert client.delete(path, headers=headers).status_code == 200
+    assert offered(headers) == []

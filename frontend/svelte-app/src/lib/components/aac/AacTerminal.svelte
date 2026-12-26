@@ -142,7 +142,10 @@
             progress = 'tool';
             return;
         }
-        if (['tool_done', 'responding', 'thinking'].includes(event.status)) batch = null;
+        if (['tool_done', 'responding', 'thinking'].includes(event.status)) {
+            batch = null;
+            batchError = '';
+        }
         if (event.status === 'size_recovery') { recovery = event.recovery; return; }
         if (event.status === 'execution') { execution = event.execution; return; }
         if (event.status === 'chart') {
@@ -202,6 +205,7 @@
             }
             if (controller !== streamAbort) return;
             batch = null;
+            batchError = '';
         }
         stopped=true;
         progress = 'stopped';

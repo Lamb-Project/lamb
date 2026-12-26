@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-/** Check a delayed upload and an unanswered question through a real local activity. */
+/** Check a delayed upload and a refused question through a real local activity. */
 export async function checkStudentFiles(browser, base, launch) {
     const ctx = await browser.newContext({locale:'en-US'});
     await ctx.route('**/*', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
@@ -78,7 +78,8 @@ export async function checkStudentFiles(browser, base, launch) {
 
         await page.locator('button.new').click();
         await page.getByLabel('Assistant',{exact:true}).selectOption({label:'Unavailable tutor'});
-        await box.fill('Question without a reply');
+        const refused = 'Question without a reply';
+        await box.fill(refused);
         // The refreshed transcript must replace the streaming preview even while
         // the conversation list is still loading.
         let releaseHistory;
@@ -89,17 +90,20 @@ export async function checkStudentFiles(browser, base, launch) {
         }, {times:1});
         try {
             await Promise.all([page.waitForRequest('**/history'), box.press('Enter')]);
-            await page.locator('footer [role=alert]').filter({hasText:'Your question was saved'}).waitFor();
-            assert.equal(await page.locator('article.mine').count(), 1);
+            // LAMB refused it before any answer. It goes back to the student and is not in the conversation.
+            await page.locator('footer [role=alert]').waitFor();
+            assert.equal(await page.locator('article.mine').count(), 0);
             assert.equal(await page.locator('article:not(.mine)').count(), 0);
-            assert.equal(await box.inputValue(), '');
+            assert.equal(await box.inputValue(), refused);
         } finally { releaseHistory(); }
         await ready();
-        assert.equal(await page.locator('article.mine').count(), 1);
+        assert.equal(await box.inputValue(), refused);
+        assert.equal(await page.locator('article.mine').count(), 0);
+        assert.equal(await page.getByRole('button', {name:refused}).count(), 0);
         assert.equal(await page.locator('article:not(.mine)').count(), 0);
         console.log('The correct file, failure feedback, early stop and UUID fallback passed.');
         // Lose the first conversation receipt and retry the same draft.
-        await page.getByRole('button', {name:'New chat', exact:true}).click();
+        await page.locator('button.new').click();
         await page.getByLabel('Assistant',{exact:true}).selectOption({label:'Algebra tutor'});
         const created = [];
         await page.route('**/chats', async route => {

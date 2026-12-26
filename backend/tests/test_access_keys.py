@@ -115,7 +115,7 @@ def test_a_teachers_key_follows_what_the_teacher_may_still_use(world):
         assert db.share_assistant(a["shared"], t["id"], world["people"]["colleague"]["id"])
 
 
-@pytest.mark.parametrize("change", ["revoked", "expired", "owner disabled", "no API access"])
+@pytest.mark.parametrize("change", ["revoked", "expired", "owner disabled", "owner retired", "no API access"])
 def test_a_key_stops(world, change):
     db, t = world["db"], world["people"]["teacher"]
     row, secret = issue(world, world["a"]["own"], expires_at=int(time.time()) - 1 if change == "expired" else None)
@@ -128,11 +128,14 @@ def test_a_key_stops(world, change):
             assert access_keys.revoke(db, row["id"], owner_user_id=t["id"], by=t["id"])
         elif change == "owner disabled":
             db.disable_user(t["id"])
+        elif change == "owner retired":
+            sql(db, f"UPDATE {db.table_prefix}Creator_users SET user_type='end_user' WHERE id=?", t["id"])
         elif change == "no API access":
             db.update_organization_config(world["org_a"], {**org["config"], "features": {"api_access": False}})
         assert access_keys.from_bearer(db, secret) is None
     finally:
         db.enable_user(t["id"])
+        sql(db, f"UPDATE {db.table_prefix}Creator_users SET user_type='creator' WHERE id=?", t["id"])
         db.update_organization_config(world["org_a"], {**org["config"], "features": {"api_access": True}})
 
 
