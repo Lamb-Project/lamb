@@ -1954,6 +1954,7 @@
     "problem": {
       "password": "This document is protected with a password. Upload a copy without one.",
       "no_text": "This PDF has no text that can be read. It may be a scan. Upload a version with real text.",
+      "no_subtitles": "LAMB could not get the subtitles of this video. If you have them in a file (.srt or .vtt), upload it here.",
       "damaged": "This document is damaged or is not of the type its name says.",
       "timeout": "The import took too long and was stopped.",
       "other": "The import failed. Check the document and try again."

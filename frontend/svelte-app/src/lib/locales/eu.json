@@ -1954,6 +1954,7 @@
     "problem": {
       "password": "Dokumentu hau pasahitzez babestuta dago. Igo pasahitzik gabeko kopia bat.",
       "no_text": "PDF honek ez du irakur daitekeen testurik. Agian eskaneatua da. Igo benetako testua duen bertsio bat.",
+      "no_subtitles": "LAMBek ezin izan ditu bideo honen azpitituluak lortu. Fitxategi batean badituzu (.srt edo .vtt), igo ezazu hemen.",
       "damaged": "Dokumentu hau hondatuta dago edo ez da izenak dioen motakoa.",
       "timeout": "Inportazioak denbora gehiegi behar izan du eta gelditu egin da.",
       "other": "Inportazioak huts egin du. Egiaztatu dokumentua eta saiatu berriro."

@@ -38,7 +38,7 @@ A file already in the Library, with the same type and import settings, returns i
 
 | Plugin | Sources |
 |---|---|
-| `simple_import` | Text, markdown and HTML, read directly |
+| `simple_import` | Text, markdown and HTML, read directly. Subtitles (`.srt`, `.vtt`), written as a transcript with times |
 | `markitdown_import` | PDF, Word, PowerPoint, Excel and more, converted to markdown |
 | `markitdown_plus_import` | The same, plus optional descriptions of the figures in a PDF from a vision model |
 | `url_import` | Web pages, through Firecrawl |

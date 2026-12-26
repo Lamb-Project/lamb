@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 SOURCE_PROBLEMS = {
     "password": (41, "This document is protected with a password. Upload a copy without one."),
     "no_text": (42, "This PDF has no text that can be read. It may be a scan. Upload a version with real text."),
+    "no_subtitles": (44, "LAMB could not get the subtitles of this video. If you have them in a file (.srt or .vtt), "
+                         "upload it to the library."),
     "damaged": (43, "This document is damaged or is not of the type its name says."),
 }
 

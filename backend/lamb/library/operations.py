@@ -135,6 +135,13 @@ def _queue(library_id: str, title: str, plugin_name: str, source_type: str, **so
         return {**queued, "title": item.title if item else title, "status": "ready" if ready else "processing"}
 
 
+def converter(filename: str | None) -> str:
+    """The plugin for a file when nobody names one: text is read as it is, every other kind is converted."""
+    plain = PluginRegistry.get_plugin("simple_import")
+    extension = Path(filename or "").suffix.lower().lstrip(".")
+    return "simple_import" if plain and extension in plain.supported_file_types else "markitdown_import"
+
+
 def import_file(library_id: str, stream: BinaryIO, filename: str | None, content_type: str | None,
                 plugin_name: str, title: str, plugin_params: dict | None = None,
                 source_url: str | None = None) -> dict:

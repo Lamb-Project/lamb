@@ -22,6 +22,7 @@ from lamb.auth_context import allows_organization_shares, AuthContext, get_auth_
 from lamb.database_manager import LambDatabaseManager, LibraryStoreError
 
 from .library_service import LibraryService
+from lamb.library.operations import converter
 from .team_access import team_request
 
 logger = logging.getLogger(__name__)
@@ -404,9 +405,7 @@ async def upload_file(
         raise HTTPException(status_code=404, detail="Library not found")
 
     await _admit_import(auth, "upload")
-    # Text is kept as it is. Every other kind has to be converted.
-    plain = (file.filename or "").lower().endswith((".txt", ".md", ".html", ".htm"))
-    return await store_file(auth, entry, file, plugin_name or ("simple_import" if plain else "markitdown_import"),
+    return await store_file(auth, entry, file, plugin_name or converter(file.filename),
                             title or file.filename or "Untitled", source_url)
 
 

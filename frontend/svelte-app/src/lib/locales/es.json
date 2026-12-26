@@ -1954,6 +1954,7 @@
     "problem": {
       "password": "Este documento está protegido con contraseña. Sube una copia sin contraseña.",
       "no_text": "Este PDF no tiene texto que se pueda leer. Puede ser un escaneado. Sube una versión con texto real.",
+      "no_subtitles": "LAMB no ha podido obtener los subtítulos de este vídeo. Si los tienes en un archivo (.srt o .vtt), súbelo aquí.",
       "damaged": "Este documento está dañado o no es del tipo que indica su nombre.",
       "timeout": "La importación ha tardado demasiado y se ha detenido.",
       "other": "La importación ha fallado. Comprueba el documento y vuelve a intentarlo."

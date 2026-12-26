@@ -10,7 +10,7 @@ A library keeps documents. A knowledge base is built from documents of libraries
 
 1. `lamb library list` shows the libraries. `lamb library create NAME` makes one.
 2. Get the documents into it. You cannot reach files on the user's computer: open the library with `frontend-manage open library LIBRARY_ID` and tell the user to choose the file under **Upload file** and press **Upload**. `lamb docs read ui-knowledge-bases` has the steps. For a web page or video given by the user, use `lamb library import-url LIBRARY_ID --url https://example.org/page` or `lamb library import-youtube LIBRARY_ID --url https://example.org/page --language en`. For Moodle, read the course documents guide.
-3. `lamb library items LIBRARY_ID` shows the documents and whether their import is ready or failed. Report a failure with its cause. A scanned PDF without text, a damaged file or a file with a password cannot be imported.
+3. `lamb library items LIBRARY_ID` shows the documents and whether their import is ready or failed. Report a failure with its cause. A scanned PDF without text, a damaged file or a file with a password cannot be imported. When a video gives no subtitles, do not repeat the import: ask the user to upload the subtitle file (.srt or .vtt) if they have it.
 4. `lamb kb create NAME --description TEXT` makes an empty knowledge base. `lamb kb add KB_ID LIBRARY_ID ITEM_ID` adds documents, or `--all` for the whole library. A document that is still being imported can be added already.
 5. `lamb kb documents KB_ID` shows the state of each document. Adding one is not the end: it answers when its state is ready.
 6. Ask a distinctive question with `lamb kb query KB_ID "question" --top-k 3`. Check the source and the text that came back.
