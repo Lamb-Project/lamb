@@ -235,7 +235,7 @@
     "en/rubrics.md": "1d3605683b4ed2cc2881cfffcc1b46069fc50db6f53f5dd3c631cfc7830c9b28",
     "en/testing.md": "bec99e08b836b0169e92c5ccb3c4ff3de83cdbfea313c17701af07755a08adfd",
     "en/troubleshooting.md": "2ab57533a531e2ae498c38be69427c93f614652716ce01877b6c93848896d705",
-    "en/ui-assistants.md": "e95e9c9b2e7dbe4626e2bc584e0358611f6622f9d475c0dd7e0e2763d2608209",
+    "en/ui-assistants.md": "8c2aa2acd13360e92395210ad764561b27ce0d57e809dd64b060591f5e3b8fa4",
     "en/ui-knowledge-bases.md": "7a57b2b1f81870c8f164494e4c74e0fd28300bab36c004f8fdd64f5fded23880",
     "en/ui-rubrics.md": "7fc23f7683c7a3c2f2183f2a8def309b9599465f3ffbe48d25ef7368e467603a",
     "en/ui-testing.md": "4be2ba143ca5441cc637d5f26eb8c656dd7f1c35629b75bf68feb161bff9e30c",
@@ -305,5 +305,5 @@
     "eu/design-rubrics.md": "ec95daab787b10e1ac8416fd6a302a5874c322eea6e9ff22d56a0c65e6d2c31b",
     "eu/design-publishing.md": "6445c8dc59d71c6891f8e79c8d2c5afb0d8196c4a8fd5193058f66527fe0d85b"
   },
-  "revision": "45344790bb8accd0c4b4a9ace7a45818fadd06bd7c7e2628322824d1e83a2d7e"
+  "revision": "579c286657adaa5ee915e38a89cefbcb367d50175f4aa871b5015ec98bfd0f03"
 }

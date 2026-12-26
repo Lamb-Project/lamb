@@ -7,6 +7,10 @@ prepare_command is still read from lamb.aac.agent.loop at call time, so patches 
 from __future__ import annotations
 
 
+# Commands whose card shows names in place of IDs.
+NAMED = ('kb.', 'library.', 'assistant.create', 'assistant.update')
+
+
 def _loop():
     from lamb.aac.agent import loop
     return loop
@@ -56,8 +60,8 @@ async def queue_action(agent, tool_call, command, action_key, parsed_args, parse
                 step_key, step_args, step_kwargs, _ = _loop().prepare_command(step['command'])
             except Exception:
                 continue
-            if step_key.startswith(('kb.', 'library.')) and hasattr(agent.shell, 'resource_names') and len(names) < 40:
-                found = await agent.shell.resource_names(step_key, step_args)
+            if step_key.startswith(NAMED) and hasattr(agent.shell, 'resource_names') and len(names) < 40:
+                found = await agent.shell.resource_names(step_key, step_args, step_kwargs)
                 names |= found if isinstance(found, dict) else {}
             if not step_key.startswith(('test.', 'assistant.move')):
                 continue
@@ -80,8 +84,8 @@ async def queue_action(agent, tool_call, command, action_key, parsed_args, parse
         subject = await agent._test_subject(action_key, parsed_args, parsed_kwargs)
         if subject:
             agent.pending_action['subject'] = subject
-    if action_key.startswith(('kb.', 'library.')) and hasattr(agent.shell, 'resource_names'):
-        names = await agent.shell.resource_names(action_key, parsed_args)
+    if action_key.startswith(NAMED) and hasattr(agent.shell, 'resource_names'):
+        names = await agent.shell.resource_names(action_key, parsed_args, parsed_kwargs)
         if isinstance(names, dict) and names:
             agent.pending_action['names'] = names
     if action_key == 'change.restore' and agent.auto_work:

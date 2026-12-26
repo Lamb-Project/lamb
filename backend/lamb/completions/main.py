@@ -1,6 +1,8 @@
 from fastapi import APIRouter, HTTPException, Depends
 from lamb.completions.prompt_starters import rag_prompt_starters
 from fastapi.responses import StreamingResponse, Response
+from lamb.completions import fixed_document
+from lamb.completions.fixed_document import RequiredSourceError
 from lamb.completions.image_input import ImageInputRejected
 from fastapi.security import HTTPBearer
 bearer_security = HTTPBearer()
@@ -289,10 +291,6 @@ def load_and_validate_plugins(plugin_config: Dict[str, str]) -> Tuple[Dict[str, 
 
     return pps, connectors, rag_processors
 
-class RequiredSourceError(ValueError):
-    """A fixed source is unavailable. Do not send an ungrounded prompt to a model."""
-
-
 def _check_required_source(processor, result):
     # A vector search may legitimately return zero matches. These two processors
     # promise a particular document, which may have changed since configuration.
@@ -332,7 +330,8 @@ async def get_rag_context(request: Dict[str, Any], rag_processors: Dict[str, Any
     logger.debug("No RAG processor requested")
     return None
 
-def process_completion_request(request: Dict[str, Any], assistant_details: Any, plugin_config: Dict[str, str], rag_context: Any, pps: Dict[str, Any]) -> Any:
+def process_completion_request(request: Dict[str, Any], assistant_details: Any, plugin_config: Dict[str, str], rag_context: Any, pps: Dict[str, Any],
+                               document: Any = None) -> Any:
     """
     Process the prompt using the specified prompt processor and return prepared messages.
     """
@@ -344,15 +343,19 @@ def process_completion_request(request: Dict[str, Any], assistant_details: Any, 
     base = assistant_details.system_prompt or ""
     # A plugin that places its content at the end of the system prompt (the rubric, #577) extends that one
     # message: the instructions are never sent twice.
+    # The fixed document goes between them (#663): a rubric ends with the line that asks for the score.
     extra = rag_context.get("system_context") if isinstance(rag_context, dict) else None
-    if extra:
-        owned = (base.rstrip() + "\n\n" if base.rstrip() else "") + extra
-    else:
-        owned = base
+
+    def ending_with(*parts):
+        parts = [part for part in parts if part]
+        return "\n\n".join(([base.rstrip()] if base.rstrip() else []) + parts) if parts else base
+
+    emitted = ending_with(extra)
+    owned = ending_with(document and fixed_document.as_instructions(document), extra)
     if owned:
         messages = [{"role": "system", "content": owned}] + [
             message for message in messages
-            if not (message.get("role") == "system" and message.get("content") in (base, owned))
+            if not (message.get("role") == "system" and message.get("content") in (base, emitted))
         ]
     if (plugin_config.get("rag_processor") == "single_file_rag" and isinstance(rag_context, dict)
             and rag_context.get("reference_picture")):
@@ -507,8 +510,9 @@ async def run_lamb_assistant(
             PromptContext.from_payload(prompt_context.export())
         with service_log.monitor(db_manager, org_id, "connector", reason="configuration"):
             pps, connectors, rag_processors = load_and_validate_plugins(plugin_config)
+        document = await fixed_document.for_completion(plugin_config, assistant_details)
         rag_context = await get_rag_context(request, rag_processors, plugin_config["rag_processor"], assistant_details)
-        messages = process_completion_request(request, assistant_details, plugin_config, rag_context, pps)
+        messages = process_completion_request(request, assistant_details, plugin_config, rag_context, pps, document)
         stream = request.get("stream", False)
         llm = plugin_config.get("llm") # Get LLM from config
 
@@ -636,7 +640,7 @@ async def run_lamb_assistant(
             # Saved chats start their own stream after this call succeeds.
             raise HTTPException(422, str(exc)) from exc
         error = {"error": {"message": str(exc), "type": "invalid_request_error",
-                           "code": "required_source_unavailable"}}
+                           "param": exc.source, "code": "required_source_unavailable"}}
         if request.get("stream"):
             return StreamingResponse(iter([f"data: {json.dumps(error)}\n\n"]),
                                      status_code=422, media_type="text/event-stream", headers=final_headers)

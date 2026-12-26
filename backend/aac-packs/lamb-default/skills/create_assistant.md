@@ -15,7 +15,7 @@ Help the educator create an assistant. Be brief and direct.
 Use context already given. Ask only for missing choices, briefly (not a checklist):
 - What topic/subject?
 - Who uses it? (level)
-- Should it answer from documents (a knowledge base) or assess with a rubric?
+- Should it answer from documents or assess with a rubric?
 
 ## Prompt Template — CRITICAL
 
@@ -42,6 +42,12 @@ instruction to the system prompt. Leave the fixed template alone.
 
 An empty template is valid for no_rag but does not inject RAG context. For a custom prompt processor, inspect its behavior before applying these simple_augment rules.
 
+## A document that it always has
+
+`--fixed-document ITEM_ID` gives the assistant one document of a library. LAMB puts its whole text in the system prompt of every answer, after the instructions. The template needs no `{context}` for it. Choose it for one document that every answer needs, such as the syllabus, the assignment or the rules of the course. Use a knowledge base for long or many documents. An assistant can have both, and a rubric assistant can have the document too.
+
+Find the ID with `lamb library items LIBRARY_ID`. The document must be ready and have at most 300,000 characters. A model of the school with a small context can take less, and then LAMB refuses to answer. The assistant stops answering if its owner loses access to the document. Everybody who uses the assistant can receive its content in the answers: say so when the document looks private, for example an answer key.
+
 ## Workflow
 
 1. Use the stated purpose, audience and sources; ask only for a missing choice.
@@ -51,6 +57,7 @@ An empty template is valid for no_rag but does not inject RAG context. For a cus
 4. Invoke ONE complete create command now to prepare the application approval card. Nothing is created until the user approves that card. Include:
    - `--system-prompt` and `--prompt-template`
    - `--rag-processor`, `--rag-collections` (if using a KB)
+   - `--fixed-document` (if it always has one document)
    - `--model-role default` unless the teacher wants Fast or a specific model
    Do NOT create first and then update to add RAG. Put everything in one command.
 5. Verify with `lamb assistant get ASSISTANT_ID`
@@ -70,7 +77,7 @@ On a server without role support, use the installed command reference and verifi
 
 ## Explicit knowledge and rubric bindings
 
-Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited. Say so before proposing an edit, and offer to move its material with move-assistant. A document of the course goes to a Library and from there to a Knowledge Base. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for libraries, knowledge bases and queries and manage-rubric for rubric creation/editing.
+Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited. Say so before proposing an edit, and offer to move its material with move-assistant. A document of the course goes to a Library. From there it can go to a Knowledge Base, which is searched, or be the fixed document of the assistant, which every answer receives whole. Both can be used together. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for libraries, knowledge bases and queries and manage-rubric for rubric creation/editing.
 
 ## UI tutorial requests
 
@@ -79,10 +86,12 @@ For configuration on screen, read `lamb docs read ui-assistants`. Show its relev
 
 ## Validated creation recipes
 
-The recipes use the implicit organization Default on servers with role support. For Fast, add `--model-role fast`. For an explicit choice, use the connector and model instead. On older servers add the verified named options described above. Replace uppercase placeholders with the requested content and verified returned IDs. Prepare one complete proposal for the teacher. Pick one: no documents, a knowledge base or a rubric.
+The recipes use the implicit organization Default on servers with role support. For Fast, add `--model-role fast`. For an explicit choice, use the connector and model instead. On older servers add the verified named options described above. Replace uppercase placeholders with the requested content and verified returned IDs. Prepare one complete proposal for the teacher. Pick one: no documents, one document that it always has, a knowledge base, both, or a rubric.
 
 ```aac-command
 lamb assistant create NAME --description "Purpose and audience" --system-prompt "Assistant instructions" --prompt-processor simple_augment --rag-processor no_rag --prompt-template "{user_input}"
+lamb assistant create NAME --description "Purpose and audience" --system-prompt "Answer from the supplied document" --prompt-processor simple_augment --rag-processor no_rag --prompt-template "{user_input}" --fixed-document ITEM_ID
+lamb assistant create NAME --description "Purpose and audience" --system-prompt "Follow the supplied rules and answer using the sources" --prompt-processor simple_augment --rag-processor context_aware_rag --rag-collections KB_ID --rag-top-k 5 --prompt-template "Context: {context} Question: {user_input}" --fixed-document ITEM_ID
 lamb assistant create NAME --description "Purpose and audience" --system-prompt "Answer using the supplied sources" --prompt-processor simple_augment --rag-processor context_aware_rag --rag-collections KB_ID --rag-top-k 5 --prompt-template "Context: {context} Question: {user_input}"
 lamb assistant create NAME --description "Assessment purpose and audience" --system-prompt "Assess the submission against the supplied rubric" --prompt-processor simple_augment --rag-processor rubric_rag --rubric-id RUBRIC_ID --rubric-format markdown --prompt-template "{user_input}"
 ```

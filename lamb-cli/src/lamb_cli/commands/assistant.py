@@ -40,6 +40,7 @@ ASSISTANT_DETAIL_FIELDS = [
     ("rag_processor", "RAG Processor"),
     ("rag_top_k", "RAG Top-K"),
     ("rag_collection_names", "RAG Collections"),
+    ("fixed_document", "Fixed Document"),
 ]
 
 
@@ -65,6 +66,7 @@ def _parse_metadata(data: dict) -> dict:
             data.setdefault("prompt_processor", md.get("prompt_processor", ""))
             data.setdefault("rag_processor", md.get("rag_processor", ""))
             data.setdefault("prompt_filters", md.get("prompt_filters"))
+            data.setdefault("fixed_document", md.get("fixed_document"))
         except (json.JSONDecodeError, AttributeError):
             pass
     elif isinstance(metadata_str, dict):
@@ -75,6 +77,7 @@ def _parse_metadata(data: dict) -> dict:
         data.setdefault("prompt_processor", metadata_str.get("prompt_processor", ""))
         data.setdefault("rag_processor", metadata_str.get("rag_processor", ""))
         data.setdefault("prompt_filters", metadata_str.get("prompt_filters"))
+        data.setdefault("fixed_document", metadata_str.get("fixed_document"))
     return data
 
 
@@ -299,6 +302,7 @@ def create_assistant(
     rag_processor: Optional[str] = typer.Option(None, "--rag-processor", help="RAG processor plugin."),
     rubric_id: Optional[str] = typer.Option(None, "--rubric-id", help="Accessible rubric ID."),
     rubric_format: Optional[str] = typer.Option(None, "--rubric-format", help="Rubric rendering format."),
+    fixed_document: Optional[str] = typer.Option(None, "--fixed-document", help="ID of a library document that every answer receives whole (see 'lamb library items')."),
     vision: bool = typer.Option(False, "--vision/--no-vision", help="Enable vision capability."),
     rag_top_k: Optional[int] = typer.Option(None, "--rag-top-k", help="Number of RAG chunks."),
     rag_collections: Optional[str] = typer.Option(
@@ -332,7 +336,7 @@ def create_assistant(
     if rag_collections:
         body["RAG_collections"] = rag_collections
 
-    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
+    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, rubric_id, rubric_format, fixed_document, temperature, random_filter, prompt_filters, notepad])
     is_tty = hasattr(sys.stdin, "isatty") and sys.stdin.isatty()
 
     with get_client() as client:
@@ -362,9 +366,9 @@ def create_assistant(
             body["metadata"] = _build_metadata(**config)
         # else: no metadata — server will use its defaults
 
-        if any(v is not None for v in [rubric_id, rubric_format, temperature]):
+        if any(v is not None for v in [rubric_id, rubric_format, fixed_document, temperature]):
             md = json.loads(body.get("metadata", "{}"))
-            md.update({k:v for k,v in {"rubric_id":rubric_id,"rubric_format":rubric_format,"temperature":temperature}.items() if v is not None})
+            md.update({k:v for k,v in {"rubric_id":rubric_id,"rubric_format":rubric_format,"fixed_document":fixed_document,"temperature":temperature}.items() if v is not None})
             body["metadata"] = json.dumps(md)
         if random_filter is not None or prompt_filters is not None or notepad is not None:
             try:
@@ -391,6 +395,8 @@ def update_assistant(
     rag_processor: Optional[str] = typer.Option(None, "--rag-processor", help="RAG processor plugin."),
     rubric_id: Optional[str] = typer.Option(None, "--rubric-id", help="Accessible rubric ID."),
     rubric_format: Optional[str] = typer.Option(None, "--rubric-format", help="Rubric rendering format."),
+    fixed_document: Optional[str] = typer.Option(None, "--fixed-document", help="ID of a library document that every answer receives whole (see 'lamb library items')."),
+    no_fixed_document: bool = typer.Option(False, "--no-fixed-document", help="Take out the fixed document."),
     vision: Optional[bool] = typer.Option(None, "--vision/--no-vision", help="Enable/disable vision."),
     rag_top_k: Optional[int] = typer.Option(None, "--rag-top-k", help="Number of RAG chunks."),
     rag_collections: Optional[str] = typer.Option(
@@ -410,6 +416,8 @@ def update_assistant(
     """
     fmt = output or get_output_format()
     _check_choice(model_role, connector, llm, interactive)
+    if fixed_document is not None and no_fixed_document:
+        raise typer.BadParameter("Use either --fixed-document or --no-fixed-document.")
     body: dict = {}
     if name is not None:
         body["name"] = name
@@ -424,7 +432,7 @@ def update_assistant(
     if rag_collections is not None:
         body["RAG_collections"] = rag_collections
 
-    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, vision, rubric_id, rubric_format, temperature, random_filter, prompt_filters, notepad])
+    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, vision, rubric_id, rubric_format, fixed_document, temperature, random_filter, prompt_filters, notepad]) or no_fixed_document
 
     with get_client() as client:
         if rubric_id:
@@ -446,9 +454,11 @@ def update_assistant(
                     }.items() if value is not None}
             body["metadata"] = json.dumps(_merge_configuration(current_md, changes))
 
-        if any(v is not None for v in [rubric_id, rubric_format, temperature]):
+        if any(v is not None for v in [rubric_id, rubric_format, fixed_document, temperature]) or no_fixed_document:
             md = json.loads(body.get("metadata", "{}"))
-            md.update({k:v for k,v in {"rubric_id":rubric_id,"rubric_format":rubric_format,"temperature":temperature}.items() if v is not None})
+            md.update({k:v for k,v in {"rubric_id":rubric_id,"rubric_format":rubric_format,"fixed_document":fixed_document,"temperature":temperature}.items() if v is not None})
+            if no_fixed_document:
+                md["fixed_document"] = None
             body["metadata"] = json.dumps(md)
 
         if not body:

@@ -18,6 +18,18 @@ export async function validatePromptFilters(systemPrompt, metadata) {
 }
 
 /**
+ * Whether a Library document can be sent whole to an assistant. `problem` is one word if it cannot.
+ * @param {string} itemId
+ * @param {number | null} [assistantId] The assistant that already has it, checked with the access of its owner.
+ * @returns {Promise<{ item_id: string, title: string | null, library_id: string | null, library: string | null,
+ *   characters: number, limit: number, problem: string | null }>}
+ */
+export function getFixedDocument(itemId, assistantId = null) {
+	const query = new URLSearchParams({ item_id: itemId, ...(assistantId ? { assistant_id: String(assistantId) } : {}) });
+	return apiJson(`/assistant/fixed-document?${query}`);
+}
+
+/**
  * @typedef {Object} Assistant - Defines the structure of an assistant object from the API
  * @property {number} id
  * @property {string} name

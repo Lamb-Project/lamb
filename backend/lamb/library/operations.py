@@ -12,6 +12,7 @@ from typing import Any, BinaryIO
 
 from fastapi import HTTPException
 from fastapi.responses import FileResponse, Response
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from lamb.library.database.connection import get_session_direct
@@ -210,6 +211,11 @@ def list_items(library_id: str, limit: int = 20, offset: int = 0, status: str | 
             raise _missing("Library")
         items, total = content_service.list_content_items(db, library_id, limit, offset, status)
         return {"items": [_summary(item) for item in items], "total": total}
+
+
+def item_ids(library_id: str) -> list[str]:
+    with get_session_direct() as db:
+        return list(db.scalars(select(ContentItem.id).where(ContentItem.library_id == library_id)))
 
 
 def get_item(library_id: str, item_id: str) -> dict:

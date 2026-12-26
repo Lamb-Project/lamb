@@ -66,6 +66,15 @@ context_aware_rag rewrites only follow-up questions that depend on earlier turns
 organization's small fast model it searches with the last message.
 Rerun the same test before you call it fixed.
 
+## If the assistant has a fixed document
+
+`fixed_document` in the saved metadata is the ID of a library document that every answer receives whole. `lamb document list assistant ASSISTANT_ID` returns it to read. Unrelated edits keep it. To change it use `--fixed-document ITEM_ID`, and to take it out `--no-fixed-document`. An answer that ignores the document is a matter of instructions, not of retrieval. When the document is long and each question needs only a part, propose a knowledge base. When every answer needs all of a short document, propose the fixed document instead of a higher top-k.
+
+```aac-command
+lamb assistant update ASSISTANT_ID --fixed-document ITEM_ID
+lamb assistant update ASSISTANT_ID --no-fixed-document
+```
+
 ## Testing
 
 For RAG assistants running a full test suite, suggest bypass first.
@@ -75,7 +84,7 @@ Don't run tests unless the user asks or you've just made a change worth verifyin
 
 ## Explicit knowledge and rubric bindings
 
-Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited. Say so before proposing an edit, and offer to move its material with move-assistant. A document of the course goes to a Library and from there to a Knowledge Base. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for libraries, knowledge bases and queries and manage-rubric for rubric creation/editing.
+Distinguish no_rag, context_aware_rag (passages of new Knowledge Bases) and rubric_rag. An assistant that uses simple_rag, hierarchical_rag, single_file_rag or a Knowledge Base of the old KB Server keeps answering and cannot be edited. Say so before proposing an edit, and offer to move its material with move-assistant. A document of the course goes to a Library. From there it can go to a Knowledge Base, which is searched, or be the fixed document of the assistant, which every answer receives whole. Both can be used together. Use --rubric-id and --rubric-format for rubric_rag. Read back saved properties and verify retrieval/context before claiming success. Preserve unrelated fields during edits. Use manage-knowledge-base for libraries, knowledge bases and queries and manage-rubric for rubric creation/editing.
 
 ## UI tutorial requests
 

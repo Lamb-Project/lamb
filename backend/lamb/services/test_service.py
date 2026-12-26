@@ -25,10 +25,12 @@ logger = get_logger(__name__, component="TEST")
 class ScenarioFailure(ValueError):
     """A safe, user-facing reason for a failed test. Never include a provider response."""
 
-    def __init__(self, status_code: int, code: str | None = None, processor: str = ""):
+    def __init__(self, status_code: int, code: str | None = None, processor: str = "",
+                 source: str | None = None):
         self.status_code = status_code
         if status_code == 422 and code == "required_source_unavailable":
-            kind = {"single_file_rag": "file", "rubric_rag": "rubric"}.get(processor, "source")
+            kind = "document" if source == "fixed_document" else {
+                "single_file_rag": "file", "rubric_rag": "rubric"}.get(processor, "source")
             message = f"The required {kind} is unavailable or empty. Check the assistant settings."
         elif status_code == 429:
             message = "The assistant reached a quota or rate limit."
@@ -227,7 +229,8 @@ class TestService:
             error = output.get("error")
             code = error.get("code") if isinstance(error, dict) else None
             raise ScenarioFailure(response.status_code if response.status_code >= 400 else 502,
-                                  code, snapshot.get("rag_processor", ""))
+                                  code, snapshot.get("rag_processor", ""),
+                                  error.get("param") if isinstance(error, dict) else None)
         choices = output.get("choices")
         if not (isinstance(choices, list) and choices and isinstance(choices[0], dict)
                 and isinstance(choices[0].get("message"), dict)):

@@ -392,7 +392,7 @@
         "label": "Prompt Txantiloia",
         "suggestion": "Ikusi iradokitako txantiloia",
         "useSuggestion": "Ordeztu txantiloia iradokitakoarekin",
-        "missingContext": "LAMBek dokumentua edo ezagutza-baseko pasarteak txantiloiak {slot} dioen lekuan jartzen ditu. Txantiloi honek oraindik ez dio.",
+        "missingContext": "LAMBek ezagutza-baseko pasarteak txantiloiak {slot} dioen lekuan jartzen ditu. Txantiloi honek oraindik ez dio.",
         "addContext": "Gehitu {slot} txantiloiari",
         "rubricFixed": "Finkoa errubrika duen laguntzailean: LAMBek errubrika sistemaren promptaren amaieran gehitzen du. Idatzi zereginaren enuntziatua eta gainerako jarraibideak sistemaren promptean.",
         "help": "Prozesatzaile honek prompt txantiloi baliozko bat behar du.",
@@ -2018,7 +2018,9 @@
     "uses": {
       "mine": "Ezagutza-base hauek erabiltzen dute, eta edukia galduko dute: {names}.",
       "others": "{count, plural, one {Beste irakasle baten ezagutza-base batek ere erabiltzen du.} other {Beste irakasleen # ezagutza-basek ere erabiltzen dute.}}",
-      "unknown": "LAMBek ezin izan du egiaztatu zein ezagutza-basek erabiltzen duten."
+      "unknown": "LAMBek ezin izan du egiaztatu zerk erabiltzen duen.",
+      "assistants": "Laguntzaile hauek beti dute, eta erantzuteari utziko diote: {names}.",
+      "otherAssistants": "{count, plural, one {Beste irakasle baten laguntzaile batek beti du, eta erantzuteari utziko dio.} other {Beste irakasleen # laguntzailek beti dute, eta erantzuteari utziko diote.}}"
     }
   },
   "libraryCleanup": {
@@ -2503,5 +2505,54 @@
       }
     },
     "oldMaterial": "Laguntzaile honek aurreko LAMB baten materiala erabiltzen du. Erantzuten jarraitzen du, baina ezin dituzu aldaketak gorde material horrekin. Propietateak atalean ezagutza-base berri batera kopia dezakezu. Hemen ezagutza-base berriak ere aukera ditzakezu, context_aware_rag erabiliz."
+  },
+  "fixedDocument": {
+    "title": "Beti duen dokumentua",
+    "help": "Laguntzaileak dokumentu hau osorik jasotzen du galdera bakoitzarekin. Dokumentu luzeetarako edo askotarako erabili ezagutza-baseak, haietan bilatzen baita. Biak erabil ditzakezu.",
+    "none": "Dokumenturik ez.",
+    "choose": "Dokumentu bat aukeratu",
+    "change": "Beste bat aukeratu",
+    "remove": "Kendu",
+    "close": "Itxi",
+    "library": "Liburutegia",
+    "document": "Dokumentua",
+    "pick": "Aukeratu…",
+    "upload": "Edo igo berri bat liburutegi honetara",
+    "emptyLibrary": "Liburutegi honek ez du dokumenturik oraindik.",
+    "noLibraries": "Oraindik ez duzu liburutegirik. Sortu bat lehenik:",
+    "loading": "Kargatzen…",
+    "checking": "Dokumentua egiaztatzen…",
+    "where": "{library} liburutegian",
+    "size": "{count} karaktere",
+    "unknown": "LAMBek ezin izan du dokumentu hau egiaztatu.",
+    "retry": "Saiatu berriro",
+    "loadFailed": "LAMBek ezin izan ditu zure liburutegiak irakurri. Saiatu berriro.",
+    "uploadFailed": "Ezin izan da igo.",
+    "problem": {
+      "missing": "Dokumentu hau ez dago, edo laguntzailearen jabeak ezin du haren liburutegia ireki. Laguntzaileak ez du erantzuten hura gabe.",
+      "processing": "LAMB dokumentu hau inportatzen ari da oraindik. Gorde prest dagoenean.",
+      "failed": "Dokumentu honen inportazioak huts egin du.",
+      "empty": "Dokumentu honek ez du testurik.",
+      "too_long": "Dokumentu hau luzeegia da osorik bidaltzeko. Muga {limit} karaktere da. Gehitu ezagutza-base batera."
+    }
+  },
+  "promptExample": {
+    "title": "Adibide bat probatu",
+    "help": "Hemen egindako lagin bat. Ez zaio inongo ereduri bidaltzen eta ez du ezer aldatzen.",
+    "question": "Ikasle baten galdera",
+    "sample": "Hegazti guztiek egiten dute hegan.",
+    "system": "Sistemaren mezua, berdina galdera guztietan",
+    "user": "Galdera daraman mezua",
+    "empty": "Ezer ez",
+    "whole": "«{title}» dokumentuaren testu osoa",
+    "found": "LAMBek galdera honetarako ezagutza-baseetan aurkitzen dituen zatiak, iturriekin",
+    "rubric": "Errubrika eta nota nola jarri",
+    "kind": {
+      "teacher": "Zure testua",
+      "question": "Ikaslearen galdera",
+      "passages": "Ezagutza-baseetako zatiak",
+      "document": "Beti duen dokumentua",
+      "rubric": "Errubrika"
+    }
   }
 }

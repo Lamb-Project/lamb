@@ -18,6 +18,7 @@
     import ImportModal from '$lib/components/modals/ImportModal.svelte';
     import LibraryItemDetails from './LibraryItemDetails.svelte';
     import { usedBy } from './usedBy.svelte.js';
+    import { pluginForFile } from '$lib/utils/importPlugin.js';
 
     let { libraryId = '' } = $props();
     const uses = usedBy();
@@ -169,14 +170,6 @@
             if (isMounted) successMessage = '';
             successTimer = null;
         }, 4000);
-    }
-
-    const SIMPLE_IMPORT_EXTENSIONS = new Set(['txt', 'md', 'html', 'htm']);
-
-    /** @param {File} file */
-    function pluginForFile(file) {
-        const ext = file.name.split('.').pop()?.toLowerCase() || '';
-        return SIMPLE_IMPORT_EXTENSIONS.has(ext) ? 'simple_import' : 'markitdown_import';
     }
 
     function handleFileSelect() {

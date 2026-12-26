@@ -16,7 +16,7 @@ def positive(value):
     return result
 
 
-def assistant_source(auth, identity):
+def readable_assistant(auth, identity):
     db = LambDatabaseManager()
     identity = positive(identity)
     item = db.get_assistant_by_id_with_publication(identity)
@@ -24,11 +24,29 @@ def assistant_source(auth, identity):
         item.get('owner') == auth.user['email'] or db.is_assistant_shared_with_user(identity, auth.user['id'])
     ):
         raise PermissionError('Assistant source requires ownership or explicit sharing')
+    return identity, item
+
+
+def fixed_source(auth, identity):
+    """The Library document that the assistant always has, for a user who can open that Library."""
+    from lamb.completions import fixed_document
+    _, item = readable_assistant(auth, identity)
+    chosen = fixed_document.chosen(item.get('metadata'))
+    if not chosen:
+        return None
+    found = fixed_document.look(chosen, auth.user['id'])
+    if not found.library_id or auth.can_access_library(found.library_id) == 'none':
+        raise PermissionError('The document of this assistant is in a library that you cannot open')
+    return library_source(found.library_id, {'id': chosen, 'title': found.title})
+
+
+def assistant_source(auth, identity):
+    identity, item = readable_assistant(auth, identity)
     metadata = item.get('metadata') or '{}'
     metadata = json.loads(metadata) if isinstance(metadata, str) else metadata
     reference = metadata.get('file_path')
     if not reference:
-        raise ValueError('Assistant has no single-file source')
+        raise ValueError('Assistant has no document of its own')
     from lamb.uploaded_files import document_for_owner
     path = document_for_owner(reference, item['owner'])
     return path, {'kind': 'assistant', 'id': identity, 'title': item['name'], 'filename': path.name,
@@ -98,6 +116,9 @@ async def list_sources(auth, kind, identity=None, course=None, user=None):
         return await moodle_call(auth, kind, positive(identity), positive(course),
                                        positive(user) if user else None, False, None)
     if kind == 'assistant':
+        fixed = await asyncio.to_thread(fixed_source, auth, identity)
+        if fixed:
+            return [fixed]
         _, source = assistant_source(auth, identity)
         return [source]
     if kind == 'library':

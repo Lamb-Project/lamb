@@ -392,7 +392,7 @@
         "label": "Prompt Template",
         "suggestion": "Preview suggested template",
         "useSuggestion": "Replace template with suggestion",
-        "missingContext": "LAMB puts the document or the Knowledge Base passages where the template says {slot}. This template does not say it yet.",
+        "missingContext": "LAMB puts the Knowledge Base passages where the template says {slot}. This template does not say it yet.",
         "addContext": "Add {slot} to the template",
         "rubricFixed": "Fixed for a rubric assistant: LAMB adds the rubric at the end of the system prompt. Write the assignment and every other instruction in the system prompt.",
         "help": "This processor requires a valid prompt template.",
@@ -2018,7 +2018,9 @@
     "uses": {
       "mine": "These knowledge bases use it and will lose its content: {names}.",
       "others": "{count, plural, one {A colleague’s knowledge base also uses it.} other {# knowledge bases of colleagues also use it.}}",
-      "unknown": "LAMB could not check which knowledge bases use it."
+      "unknown": "LAMB could not check what uses it.",
+      "assistants": "These assistants always have it and will stop answering: {names}.",
+      "otherAssistants": "{count, plural, one {A colleague’s assistant always has it and will stop answering.} other {# assistants of colleagues always have it and will stop answering.}}"
     }
   },
   "libraryCleanup": {
@@ -2503,5 +2505,54 @@
       }
     },
     "oldMaterial": "This assistant uses material of an earlier LAMB. It keeps answering, but you cannot save changes with that material. In Properties you can copy it to a new knowledge base. You can also choose new knowledge bases here with context_aware_rag."
+  },
+  "fixedDocument": {
+    "title": "Document it always has",
+    "help": "The assistant receives this whole document with every question. For long or many documents use Knowledge Bases, which are searched. You can use both.",
+    "none": "No document.",
+    "choose": "Choose a document",
+    "change": "Choose another one",
+    "remove": "Take it out",
+    "close": "Close",
+    "library": "Library",
+    "document": "Document",
+    "pick": "Choose…",
+    "upload": "Or upload a new one to this library",
+    "emptyLibrary": "This library has no documents yet.",
+    "noLibraries": "You have no libraries yet. Create one first:",
+    "loading": "Loading…",
+    "checking": "Checking the document…",
+    "where": "In the library {library}",
+    "size": "{count} characters",
+    "unknown": "LAMB could not check this document.",
+    "retry": "Try again",
+    "loadFailed": "LAMB could not read your libraries. Try again.",
+    "uploadFailed": "The upload failed.",
+    "problem": {
+      "missing": "This document does not exist, or the owner of the assistant can no longer open its library. The assistant does not answer without it.",
+      "processing": "LAMB is still importing this document. Save when it is ready.",
+      "failed": "The import of this document failed.",
+      "empty": "This document has no text.",
+      "too_long": "This document is too long to send whole. The limit is {limit} characters. Add it to a Knowledge Base instead."
+    }
+  },
+  "promptExample": {
+    "title": "Try an example",
+    "help": "A sample made here. It is not sent to any model and changes nothing.",
+    "question": "A student’s question",
+    "sample": "All birds fly.",
+    "system": "System message, the same for every question",
+    "user": "Message with the question",
+    "empty": "Nothing",
+    "whole": "The whole text of “{title}”",
+    "found": "The passages that LAMB finds in the Knowledge Bases for this question, with their sources",
+    "rubric": "The rubric and how to give the score",
+    "kind": {
+      "teacher": "Your text",
+      "question": "The student’s question",
+      "passages": "Knowledge Base passages",
+      "document": "Document it always has",
+      "rubric": "Rubric"
+    }
   }
 }

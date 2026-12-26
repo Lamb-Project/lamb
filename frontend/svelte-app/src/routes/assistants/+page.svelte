@@ -14,6 +14,7 @@
     import ChatAnalytics from '$lib/components/analytics/ChatAnalytics.svelte';
     import { _, locale } from '$lib/i18n';
     import { isKbBasedRag } from '$lib/utils/ragProcessorHelpers.js';
+    import FixedDocument from '$lib/components/assistants/components/FixedDocument.svelte';
     import { user } from '$lib/stores/userStore';
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte'; // Generic confirmation modal
     import NotificationModal from '$lib/components/modals/NotificationModal.svelte';
@@ -1186,6 +1187,13 @@
                             {selectedAssistantData.prompt_template || (currentLocale ? $_('common.notSpecified', { default: 'Not specified' }) : 'Not specified')}
                         </div>
                     </div>
+
+                    {#if getAssistantMetadataObject(selectedAssistantData).fixed_document}
+                        <div class="mt-6">
+                            <FixedDocument readonly value={getAssistantMetadataObject(selectedAssistantData).fixed_document}
+                                savedValue={getAssistantMetadataObject(selectedAssistantData).fixed_document} assistantId={selectedAssistantData.id} />
+                        </div>
+                    {/if}
 
                     <!-- Selected Rubric (if rubric_rag) - Moved here below prompt template -->
                     {#if selectedAssistantData}

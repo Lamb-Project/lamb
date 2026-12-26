@@ -270,21 +270,32 @@ LIBRARY_LABELS = {
 
 # Who loses the content of what is deleted: the user's own by name, those of colleagues by their number.
 USES = {
-    'en': ('Knowledge bases that lose its content', 'Of colleagues', 'None', 'LAMB could not check it'),
-    'es': ('Bases de conocimiento que pierden su contenido', 'De otros docentes', 'Ninguna', 'LAMB no ha podido comprobarlo'),
-    'ca': ('Bases de coneixement que en perden el contingut', 'D’altres docents', 'Cap', 'LAMB no ho ha pogut comprovar'),
-    'eu': ('Edukia galduko duten ezagutza-baseak', 'Beste irakasleenak', 'Bat ere ez', 'LAMBek ezin izan du egiaztatu'),
+    'en': ('Knowledge bases that lose its content', 'Of colleagues', 'None', 'LAMB could not check it',
+           'Assistants that stop answering'),
+    'es': ('Bases de conocimiento que pierden su contenido', 'De otros docentes', 'Ninguna', 'LAMB no ha podido comprobarlo',
+           'Asistentes que dejan de responder'),
+    'ca': ('Bases de coneixement que en perden el contingut', 'D’altres docents', 'Cap', 'LAMB no ho ha pogut comprovar',
+           'Assistents que deixen de respondre'),
+    'eu': ('Edukia galduko duten ezagutza-baseak', 'Beste irakasleenak', 'Bat ere ez', 'LAMBek ezin izan du egiaztatu',
+           'Erantzuteari utziko dioten laguntzaileak'),
 }
+# The Library document that an assistant always receives.
+FIXED_DOCUMENT = {'en': 'Document it always has', 'es': 'Documento que tiene siempre', 'ca': 'Document que té sempre',
+                  'eu': 'Beti duen dokumentua'}
+NO_DOCUMENT = {'en': 'None from now on', 'es': 'Ninguno a partir de ahora', 'ca': 'Cap a partir d’ara', 'eu': 'Hemendik aurrera bat ere ez'}
 
 
 def lost_by(uses, language):
-    title, colleagues, none, unknown = USES.get(language, USES['en'])
+    title, colleagues, none, unknown, assistants = USES.get(language, USES['en'])
     if not isinstance(uses, dict):
         return {title: unknown}
-    named, others = uses.get('knowledge_bases') or [], uses.get('others') or 0
-    shown = {title: ', '.join(named) or (None if others else none)}
-    if others:
-        shown[f'{title} ({colleagues.lower()})'] = others
+    shown = {}
+    for label, named, others in ((title, uses.get('knowledge_bases') or [], uses.get('others') or 0),
+                                 (assistants, uses.get('assistants') or [], uses.get('other_assistants') or 0)):
+        if label == title or named or others:
+            shown[label] = ', '.join(named) or (None if others else none)
+        if others:
+            shown[f'{label} ({colleagues.lower()})'] = others
     return shown
 
 
@@ -349,11 +360,19 @@ def basic_values(action, language):
                 if name in values:
                     fields[label] = values[name]
                     break
+        known = action.get('names') or {}
+        if known and isinstance(values.get('rag_collections'), str):
+            fields[labels[3]] = ', '.join(known.get(part.strip(), part.strip()) for part in values['rag_collections'].split(','))
+        label = FIXED_DOCUMENT.get(language, FIXED_DOCUMENT['en'])
+        if 'fixed_document' in values:
+            fields[label] = known.get(str(values['fixed_document']), values['fixed_document'])
+        elif 'no_fixed_document' in values:
+            fields[label] = NO_DOCUMENT.get(language, NO_DOCUMENT['en'])
         # Other meaningful choices (permissions, publication, deletion) remain
         # explicit. Only implementation configuration is hidden in basic mode.
         hidden = {'system_prompt', 's', 'prompt_template', 'connector', 'llm', 'prompt_processor',
                   'rag_processor', 'rag_top_k', 'rubric_format', 'name', 'n', 'description', 'd',
-                  'rag_collections', 'rubric_id'}
+                  'rag_collections', 'rubric_id', 'fixed_document', 'no_fixed_document'}
         fields.update({k: v for k, v in values.items() if k not in hidden})
         if len(args) > 1: fields[labels[4]] = args[1:]
         lines = [f'**{plain(heading)}**', *human_values(fields)]
