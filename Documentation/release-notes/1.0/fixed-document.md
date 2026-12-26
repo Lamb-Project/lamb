@@ -1,6 +1,6 @@
 ### A document that an assistant always has (#663, #664)
 
-An assistant can have one document of a Library. LAMB sends its whole text with every question, alone or together with Knowledge Bases that are searched. A rubric assistant can have one too. The text goes in the system prompt and stays the same during a conversation.
+An assistant can have one document of a Library. LAMB sends its whole text with every question, alone or together with Knowledge Bases that are searched. A rubric assistant can have one too. The text goes in the system prompt and stays the same during a conversation. If the teacher chooses another document, or none, new conversations use that choice and a saved one keeps the document it started with. If that document is deleted or no longer shared, the saved conversation stops and asks for a new one.
 
 A teacher chooses the document in the assistant form, with `lamb-cli` (`--fixed-document`, `--no-fixed-document`) or with LEGATUS. The form says when a document is still being imported, has no text, is too long or cannot be opened. If a document stops being available, the assistant says so and does not answer without it.
 

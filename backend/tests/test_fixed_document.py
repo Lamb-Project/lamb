@@ -1,14 +1,15 @@
 """One Library document that an assistant always receives, alone or beside Knowledge Bases and rubrics (#663)."""
 import asyncio
 import json
+from contextlib import closing
 from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
 
-from lamb import access_keys
+from lamb import access_keys, conversations
 from lamb.completions import fixed_document, main as runner
-from lamb.completions.conversation_state import PromptContext
+from lamb.completions.conversation_state import Conversation, PromptContext
 from lamb.library.database.connection import get_session_direct
 from lamb.library.database.models import ContentItem
 from lamb.lti_activity_manager import LtiActivityManager
@@ -51,12 +52,15 @@ def model(school, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(runner, "load_and_validate_plugins", plugins)
 
-    def ask(assistant_id, *turns, context=None):
+    def ask(assistant_id, *turns, context=None, conversation=None, key=None):
+        messages = [{"role": "user" if n % 2 == 0 else "assistant", "content": turn} for n, turn in enumerate(turns)]
+        sent.clear()
+        if conversation:
+            answer = asyncio.run(runner.run_lamb_assistant({"messages": messages}, assistant_id, key=key, conversation=conversation))
+            return answer, (sent[0] if sent else None)
         email = school["people"]["member"][0]["email"]
         activity = LtiActivityManager().configure_activity(f"a-{uuid4().hex}", school["orgs"]["home"], [assistant_id],
                                                            email, activity_name="Lab")
-        messages = [{"role": "user" if n % 2 == 0 else "assistant", "content": turn} for n, turn in enumerate(turns)]
-        sent.clear()
         answer = asyncio.run(runner.run_lamb_assistant(
             {"messages": messages}, assistant_id, key=access_keys.for_activity(school["db"], activity["id"]),
             prompt_context=context or PromptContext()))
@@ -145,6 +149,67 @@ def test_the_document_goes_before_the_rubric_and_its_score_line(school, model): 
     assert asked == {"role": "user", "content": "My work with {context}."}
     assert text.count("Be brief.") == 1
     assert text.index("Be brief.") < text.index("Hand in on Friday") < text.index("Evidence") < text.index("FINAL SCORE: N")
+
+
+def test_a_conversation_keeps_the_document_it_started_with(school, model):  # noqa: F811
+    lib, (sheet_a, sheet_b) = library(school, "member", "# Sheet A\n\nHand in on Friday.", "# Sheet B\n\nHand in on Monday.")
+    kb = base(school)
+    call(school, "member", "POST", f"/kb/{kb}/documents", library_id=lib, item_ids=[sheet_a, sheet_b])
+    prepare()
+    db = school["db"]
+
+    def start(document):
+        assistant = tutor(school, document, kb)
+        activity = LtiActivityManager().configure_activity(f"a-{uuid4().hex}", school["orgs"]["home"], [assistant],
+                                                           school["people"]["member"][0]["email"], activity_name="Lab")
+        key = access_keys.for_activity(db, activity["id"])
+
+        def chat():
+            with closing(db.get_connection()) as connection:
+                made = conversations.new(connection.cursor(), db.table_prefix, key, assistant)
+                connection.commit()
+            return Conversation("core", made, str(key.id))
+
+        def ask(conversation, *turns):
+            return model(assistant, *turns, conversation=conversation, key=key)
+
+        def change(item):
+            assert save(school, "member", assistant, metadata={"fixed_document": item}).status_code == 200
+        return chat, ask, change
+
+    question = "When do I hand in the sheet?"
+    chat, ask, change = start(sheet_a)
+    monday = chat()
+    first = ask(monday, question)[1]
+    change(sheet_b)
+    later = ask(monday, question, "Yes.", question)[1]
+    assert later[0] == first[0] and first[0]["content"].count("Hand in on Friday") == 1
+    # The search leaves out the document that this conversation has, and no other.
+    assert "Hand in on Friday" not in later[-1]["content"] and "Hand in on Monday" in later[-1]["content"]
+    assert "Hand in on Monday" in ask(chat(), question)[1][0]["content"]
+    # The owner still needs access to the first one.
+    deleted = school["client"].delete(f"/creator/libraries/{lib}/items/{sheet_a}", headers=school["people"]["member"][1])
+    assert deleted.status_code == 200, deleted.text
+    with pytest.raises(HTTPException) as refused:
+        ask(monday, question, "Yes.", question)
+    assert refused.value.status_code == 422 and "Start a new conversation" in refused.value.detail
+
+    # One that started without a document stays without it.
+    chat, ask, change = start(None)
+    plain = chat()
+    ask(plain, question)
+    change(sheet_b)
+    assert ask(plain, question, "Yes.", question)[1][0]["content"] == "Be brief."
+
+
+def test_a_passage_in_two_knowledge_bases_is_sent_once(school, model):  # noqa: F811
+    lib, (mills, birds) = library(school, "member", MILLS, BIRDS)
+    both = [base(school), base(school)]
+    for kb in both:
+        call(school, "member", "POST", f"/kb/{kb}/documents", library_id=lib, item_ids=[mills, birds])
+    prepare()
+    asked = model(tutor(school, None, ",".join(both)), "Which waterwheel?")[1][-1]["content"]
+    assert asked.count("turns the millstone") == 1 and asked.count("swallow returns") == 1
 
 
 def test_who_can_choose_which_document(school):  # noqa: F811
@@ -245,6 +310,10 @@ def test_ollama_would_cut_a_document_that_does_not_fit(school, model):  # noqa: 
     answer, sent = model(small, "Why?")
     assert sent is None and "too long for its model" in json.loads(answer.body)["error"]["message"]
     assert "word word" in model(large, "Why?")[1][0]["content"]
+    # The question counts too. Earlier turns do not: Ollama leaves them out.
+    assert model(large, "Why?", "x" * 100_000, "Sure?")[1]
+    answer, sent = model(large, "Why? " * 20_000)
+    assert sent is None and "with the instructions and this question" in json.loads(answer.body)["error"]["message"]
 
 
 def test_legatus_reads_it_only_from_a_library_the_user_can_open(school):  # noqa: F811

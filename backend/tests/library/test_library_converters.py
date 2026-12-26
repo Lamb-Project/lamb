@@ -20,6 +20,8 @@ import pytest
 from httpx import AsyncClient
 from polling import wait_for_ready
 
+from lamb.library.plugins.subtitles import cues
+
 # -----------------------------------------------------------------------
 # Plugin 1: simple_import — plain text/markdown/html
 # -----------------------------------------------------------------------
@@ -408,6 +410,13 @@ It waters 70,000 hectares &amp; more, if a < b.
 """
 SPOKEN = ("**[00:01]** Canal d'Urgell (1862) reaches Lleida.\n\n"
           "**[01:02:03]** It waters 70,000 hectares & more, if a < b.\n")
+
+
+@pytest.mark.parametrize("words, kept", [
+    ("[Music]", False), ("(soft music playing)", False), ("♪ [Aplaudiments] ♪", False), ("♪", False),
+    ("[0, 1]", True), ("(x + y)", True), ("[teacher writes on the board]", True), ("♪ Row your boat ♪", True)])
+def test_only_cues_that_name_a_sound_are_left_out(words, kept):
+    assert [cue["text"] for cue in cues(f"1\n00:00:01,000 --> 00:00:03,000\n{words}\n")] == [words] * kept
 
 
 @pytest.mark.asyncio
