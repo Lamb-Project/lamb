@@ -439,7 +439,7 @@
                     {$_('libraries.items.empty', { default: 'No items yet. Upload a file or import content to get started.' })}
                 </div>
             {:else}
-                <div class="overflow-x-auto">
+                <div class="@container overflow-x-auto">
                     <table class="min-w-full divide-y divide-gray-200">
                         <thead class="bg-gray-50">
                             <tr>
@@ -496,8 +496,11 @@
                                 {#if item.status === 'ready' && expandedItem === item.id}
                                     <tr>
                                         <td colspan={isOwner ? 6 : 5}>
-                                            <LibraryItemDetails {libraryId} itemId={item.id} organizationId={library.organization_id}
-                                                canEdit={isOwner} onsaved={(title) => { item.title = title; }} />
+                                            <!-- As wide as what is visible, also when the table scrolls sideways. -->
+                                            <div class="sticky left-0 w-[100cqw]">
+                                                <LibraryItemDetails {libraryId} itemId={item.id} organizationId={library.organization_id}
+                                                    canEdit={isOwner} onsaved={(title) => { item.title = title; }} />
+                                            </div>
                                         </td>
                                     </tr>
                                 {/if}
