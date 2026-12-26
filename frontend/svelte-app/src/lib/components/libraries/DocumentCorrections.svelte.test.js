@@ -3,17 +3,17 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { addMessages, init } from 'svelte-i18n';
 import en from '$lib/locales/en.json';
 import DocumentCorrections from './DocumentCorrections.svelte';
-import { correctItem, getFigures } from '$lib/services/libraryService';
+import { correctItem, getFigures, getItem, requestSummary } from '$lib/services/libraryService';
 import { figureImage } from '$lib/services/libraryDocument';
 
-vi.mock('$lib/services/libraryService', () => ({ getFigures: vi.fn(), correctItem: vi.fn() }));
+vi.mock('$lib/services/libraryService', () => ({ getFigures: vi.fn(), correctItem: vi.fn(), getItem: vi.fn(), requestSummary: vi.fn() }));
 vi.mock('$lib/services/libraryDocument', () => ({ figureImage: vi.fn() }));
 addMessages('en', en);
 init({ initialLocale: 'en', fallbackLocale: 'en' });
 const text = en.documentCorrections;
 /** @param {string} name @param {string} description @param {string} [original] */
 const figure = (name, description, original = description) => ({ name, page: 3, description, original, corrected: description !== original });
-const props = { organizationId: 7, libraryId: 'lib', itemId: 'one', title: 'guide.pdf' };
+const props = { organizationId: 7, libraryId: 'lib', itemId: 'one', item: /** @type {any} */ ({ id: 'one', title: 'guide.pdf', summary: null, summary_service: null }) };
 const saveButton = () => screen.getByRole('button', { name: en.common.save });
 /** @param {string} name */
 const field = (name) => screen.getByLabelText(new RegExp(name.replace('.', '\\.')));
@@ -22,7 +22,7 @@ beforeEach(() => {
 	vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:figure', revokeObjectURL: vi.fn() }));
 	vi.mocked(figureImage).mockResolvedValue(new Blob(['x']));
 });
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); });
 
 it('sends in one request only what the teacher changed', async () => {
 	vi.mocked(getFigures).mockResolvedValue([figure('a.png', 'A sand filter'), figure('b.png', 'A logo'), figure('c.png', 'Mine', 'Imported'), figure('d.png', 'Kept')]);
@@ -64,4 +64,40 @@ it('loads the pictures of a long document a few at a time', async () => {
 	await fireEvent.click(screen.getByRole('button', { name: text.more }));
 	await waitFor(() => expect(figureImage).toHaveBeenCalledTimes(12));
 	expect(screen.queryByRole('button', { name: text.more })).toBeNull();
+});
+
+it('asks the model for a summary only on request, and keeps what the teacher writes meanwhile', async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	vi.mocked(getFigures).mockResolvedValue([]);
+	const service = { provider: 'openai', model: 'fast', ready: true };
+	const summary = (/** @type {string} */ status, words = '', problem = /** @type {string | null} */ (null)) => ({ status, text: words, corrected: false, problem });
+	const item = { ...props.item, summary: summary('failed', '', 'key_refused'), summary_service: service };
+	render(DocumentCorrections, { ...props, item });
+	expect(await screen.findByText(new RegExp(text.reason.key_refused.slice(0, 40)))).toBeInTheDocument();
+	expect(screen.getByText('The text of the document is sent to fast (openai).')).toBeInTheDocument();
+	vi.mocked(requestSummary).mockResolvedValue({ ...item, summary: summary('pending') });
+	await fireEvent.click(screen.getByRole('button', { name: text.summarize }));
+	expect(await screen.findByText(text.summaryWaiting)).toBeInTheDocument();
+	vi.mocked(getItem).mockResolvedValue({ ...item, summary: summary('ready', 'About water.') });
+	await vi.advanceTimersByTimeAsync(3000);
+	await waitFor(() => expect(screen.getByLabelText(text.summary)).toHaveValue('About water.'));
+	expect(saveButton()).toBeDisabled();
+
+	vi.mocked(requestSummary).mockResolvedValue({ ...item, summary: summary('pending', 'About water.') });
+	await fireEvent.click(screen.getByRole('button', { name: text.summarizeAgain }));
+	await fireEvent.input(screen.getByLabelText(text.summary), { target: { value: 'Mine' } });
+	vi.mocked(getItem).mockResolvedValue({ ...item, summary: summary('ready', 'Another one.') });
+	await vi.advanceTimersByTimeAsync(3000);
+	await waitFor(() => expect(screen.queryByText(text.summaryWaiting)).toBeNull());
+	expect(screen.getByLabelText(text.summary)).toHaveValue('Mine');
+	vi.mocked(correctItem).mockResolvedValue({ ...item, summary: { ...summary('ready', 'Mine'), corrected: true } });
+	await fireEvent.click(saveButton());
+	expect(correctItem).toHaveBeenCalledWith('lib', 'one', { summary: 'Mine' });
+});
+
+it('offers no model when the administrator has not allowed it', async () => {
+	vi.mocked(getFigures).mockResolvedValue([]);
+	render(DocumentCorrections, props);
+	expect(await screen.findByLabelText(text.summary)).toBeInTheDocument();
+	expect(screen.queryByRole('button', { name: text.summarize })).toBeNull();
 });

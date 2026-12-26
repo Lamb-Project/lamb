@@ -25,7 +25,7 @@ A Knowledge Base marked **Old KB Server** takes no new documents. Copy it to a n
 An assistant does not see the pictures of a document. It reads a description in place of each one, usually its caption.
 
 1. In the Library, click the title of the document.
-2. Under **Correct this document**, change the title or the description of a figure. Leave a description empty if the figure does not matter.
+2. Under **Correct this document**, change the title, the summary or the description of a figure. Leave a description empty if the figure does not matter. An assistant reads the summary next to the passages it finds. If your organization allows it, **Write a summary** asks a model for one.
 3. Click **Save**. The Knowledge Bases that already use the document are updated by themselves.
 
 To change the text of a document, correct your file, upload it as a new document and delete the earlier one.

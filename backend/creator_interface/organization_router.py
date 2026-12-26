@@ -59,6 +59,7 @@ from .organizations import (
     settings_kb as _settings_kb,
     settings_lti as _settings_lti,
     settings_misc as _settings_misc,
+    summaries as _summaries,
     stats as _stats,
     users as _users,
 )
@@ -232,6 +233,7 @@ router.include_router(_settings_misc.router)
 router.include_router(_services.router)
 router.include_router(_media.router)
 router.include_router(_embeddings.router)
+router.include_router(_summaries.router)
 router.include_router(_settings_api.router)
 router.include_router(_settings_kb.router)
 router.include_router(_settings_lti.creator)

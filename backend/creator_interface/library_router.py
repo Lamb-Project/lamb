@@ -42,6 +42,8 @@ class ItemCorrection(BaseModel):
     title: Optional[str] = None
     # By the name of the figure. Empty leaves it out, null brings back the description of the import.
     figures: Optional[Dict[str, Optional[str]]] = None
+    # What the document is about. Empty takes it away.
+    summary: Optional[str] = None
 
 class LibraryShareToggle(BaseModel):
     is_shared: bool
@@ -572,6 +574,7 @@ async def get_item(
     if lamb_item and lamb_item.get("status") != lm_status:
         _db.update_library_item_status(item_id, lm_status, result.get("metadata"))
 
+    result["summary_service"] = await _client.summary_service(auth.organization["id"])
     return result
 
 
@@ -603,11 +606,20 @@ async def list_figures(library_id: str, item_id: str, auth: AuthContext = Depend
 @router.put("/{library_id}/items/{item_id}")
 async def correct_item(library_id: str, item_id: str, body: ItemCorrection,
                        auth: AuthContext = Depends(get_auth_context)):
-    """Correct the title of a document or the descriptions of its figures. The original file does not change."""
+    """Correct the title of a document, its summary or the descriptions of its figures. The original file does not change."""
     auth.require_library_access(library_id, level="owner")
-    result = await _client.correct_item(library_id, item_id, body.title, body.figures)
+    result = await _client.correct_item(library_id, item_id, body.title, body.figures, body.summary)
     _audit(auth, "library.correct_item", "library_item", item_id,
-           {"title": body.title is not None, "figures": sorted(body.figures or {})})
+           {"title": body.title is not None, "summary": body.summary is not None, "figures": sorted(body.figures or {})})
+    return result
+
+
+@router.post("/{library_id}/items/{item_id}/summary", status_code=202)
+async def summarize(library_id: str, item_id: str, auth: AuthContext = Depends(get_auth_context)):
+    """Ask the organization's fast model for a summary of the document. It replaces the earlier one."""
+    auth.require_library_access(library_id, level="owner")
+    result = await _client.summarize(library_id, item_id)
+    _audit(auth, "library.summarize_item", "library_item", item_id)
     return result
 
 

@@ -52,7 +52,7 @@ def test_upload_says_when_the_document_was_already_there(tmp_path, mock_token, m
 
 
 @pytest.mark.parametrize("options,sent", [
-    (["--title", "Mills"], {"title": "Mills"}),
+    (["--title", "Mills"], {"title": "Mills"}), (["--summary", ""], {"summary": ""}),
     (["--figure", "img_001.png", "--description", ""], {"figures": {"img_001.png": ""}}),
     (["--figure", "img_001.png", "--original"], {"figures": {"img_001.png": None}}),
     ([], None), (["--figure", "img_001.png"], None), (["--description", "x"], None),

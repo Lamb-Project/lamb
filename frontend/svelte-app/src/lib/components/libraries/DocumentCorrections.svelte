@@ -2,16 +2,21 @@
 <script>
     import { onMount } from 'svelte';
     import { _ } from '$lib/i18n';
-    import { correctItem, getFigures } from '$lib/services/libraryService';
+    import { correctItem, getFigures, getItem, requestSummary } from '$lib/services/libraryService';
     import FigureDescription from './FigureDescription.svelte';
 
     const SHOWN = 10;
-    /** @type {{ organizationId: number, libraryId: string, itemId: string, title: string, onsaved?: (title: string) => void }} */
-    let { organizationId, libraryId, itemId, title, onsaved } = $props();
+    /**
+     * @type {{ organizationId: number, libraryId: string, itemId: string,
+     *   item: import('$lib/services/libraryService').LibraryItem, onsaved?: (title: string) => void }}
+     */
+    let { organizationId, libraryId, itemId, item, onsaved } = $props();
     // svelte-ignore state_referenced_locally
-    let saved = $state(title);
+    let current = $state(item);
     // svelte-ignore state_referenced_locally
-    let name = $state(title);
+    let name = $state(item.title);
+    // svelte-ignore state_referenced_locally
+    let words = $state(item.summary?.text ?? '');
     /** @type {import('$lib/services/libraryService').Figure[] | null} */
     let figures = $state(null);
     /** @type {Record<string, string>} */
@@ -25,7 +30,12 @@
     /** @param {import('$lib/services/libraryService').Figure[] | null} known */
     const edited = (known) => (known ?? []).filter((figure) => texts[figure.name].trim() !== figure.description);
     const changed = $derived(edited(figures));
-    const renamed = $derived(name.trim() !== saved);
+    const renamed = $derived(name.trim() !== current.title);
+    const rewritten = $derived(words.trim() !== (current.summary?.text ?? ''));
+    const unsaved = $derived(renamed || rewritten || changed.length > 0);
+    const waiting = $derived(current.summary?.status === 'pending');
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
 
     async function load() {
         failed = '';
@@ -39,10 +49,46 @@
         }
     }
 
+    /** The model needs some seconds. What the teacher writes meanwhile stays. */
+    function follow() {
+        clearTimeout(timer);
+        if (!alive || current.summary?.status !== 'pending') return;
+        timer = setTimeout(async () => {
+            try {
+                const found = await getItem(libraryId, itemId);
+                if (!alive) return;
+                const untouched = !rewritten;
+                current = found;
+                if (untouched) words = found.summary?.text ?? '';
+            } catch {
+                // Ask again.
+            }
+            follow();
+        }, 3000);
+    }
+
     onMount(() => {
         void load();
-        return () => { alive = false; };
+        follow();
+        return () => { alive = false; clearTimeout(timer); };
     });
+
+    async function summarize() {
+        busy = true;
+        failed = '';
+        done = false;
+        try {
+            const found = await requestSummary(libraryId, itemId);
+            if (!alive) return;
+            current = { ...current, summary: found.summary };
+            words = found.summary?.text ?? '';
+            follow();
+        } catch {
+            if (alive) failed = 'summaryFailed';
+        } finally {
+            busy = false;
+        }
+    }
 
     /** @param {SubmitEvent} event */
     async function save(event) {
@@ -51,16 +97,19 @@
         failed = '';
         done = false;
         try {
-            const item = await correctItem(libraryId, itemId, {
+            const found = await correctItem(libraryId, itemId, {
                 ...(renamed ? { title: name.trim() } : {}),
+                ...(rewritten ? { summary: words.trim() } : {}),
                 ...(changed.length ? { figures: Object.fromEntries(changed.map((figure) => {
                     const text = texts[figure.name].trim();
                     return [figure.name, text === figure.original ? null : text];
                 })) } : {})
             });
             if (!alive) return;
-            saved = name = item.title;
-            onsaved?.(item.title);
+            current = { ...current, title: found.title, summary: found.summary };
+            name = found.title;
+            words = found.summary?.text ?? '';
+            onsaved?.(found.title);
             await load();
             done = !failed;
         } catch {
@@ -78,6 +127,30 @@
         <input type="text" bind:value={name} maxlength="500" required
             class="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm" />
     </label>
+    <label class="mt-4 block text-sm">
+        {$_('documentCorrections.summary')}
+        <textarea bind:value={words} rows="4" maxlength="2000"
+            class="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"></textarea>
+    </label>
+    <p class="mt-1 text-gray-600">{$_('documentCorrections.summaryHelp')}</p>
+    {#if waiting}
+        <p role="status" class="mt-1 text-gray-600">{$_('documentCorrections.summaryWaiting')}</p>
+    {:else}
+        {#if current.summary?.status === 'failed'}
+            <p class="mt-1 text-red-700">{$_('documentCorrections.summaryProblem')}
+                {$_(`documentCorrections.reason.${current.summary.problem}`, { default: $_('documentCorrections.reason.other') })}</p>
+        {/if}
+        {#if current.summary_service}
+            <p class="mt-1">
+                <button type="button" class="text-brand underline disabled:opacity-50" disabled={busy || !current.summary_service.ready} onclick={summarize}>
+                    {$_(current.summary?.text ? 'documentCorrections.summarizeAgain' : 'documentCorrections.summarize')}
+                </button>
+                <span class="ml-1 text-xs text-gray-600">{current.summary_service.ready
+                    ? $_('documentCorrections.sentTo', { values: { model: current.summary_service.model, provider: current.summary_service.provider } })
+                    : $_('documentCorrections.reason.not_configured')}</span>
+            </p>
+        {/if}
+    {/if}
     {#if figures?.length}
         <h5 class="mt-4 font-medium">{$_('documentCorrections.figures')} ({figures.length})</h5>
         <p class="mt-1 text-gray-600">{$_('documentCorrections.help')}</p>
@@ -95,8 +168,8 @@
             {#if failed === 'loadFailed'}<button type="button" class="ml-2 underline" onclick={load}>{$_('libraryDocument.retry')}</button>{/if}
         </p>
     {/if}
-    {#if done && !renamed && !changed.length}<p role="status" class="mt-3 text-green-800">{$_('documentCorrections.saved')}</p>{/if}
-    <button type="submit" disabled={busy || !name.trim() || (!renamed && !changed.length)}
+    {#if done && !unsaved}<p role="status" class="mt-3 text-green-800">{$_('documentCorrections.saved')}</p>{/if}
+    <button type="submit" disabled={busy || !name.trim() || !unsaved}
         class="mt-3 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
         {$_(busy ? 'common.saving' : 'common.save')}
     </button>

@@ -67,7 +67,7 @@ def provider(monkeypatch):
     server.state["organization"] = {"config": {"setups": {"default": {"providers": {
         "openai": {"api_key": "synthetic-key", "base_url": address + "/v1"},
         "ollama": {"base_url": address}}}}}}
-    monkeypatch.setattr(embeddings, "_organization", lambda organization: server.state["organization"])
+    monkeypatch.setattr(embeddings, "organization_of", lambda organization: server.state["organization"])
     server.state["readable"] = lambda kb, libraries: set(libraries)
     monkeypatch.setattr(access, "readable", lambda kb, libraries: server.state["readable"](kb, libraries))
     monkeypatch.setattr(worker, "RETRY_SECONDS", (0, 0))

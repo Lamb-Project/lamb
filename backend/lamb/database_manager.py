@@ -1622,6 +1622,9 @@ class LambDatabaseManager:
         baseline_config.pop('limits', None)
         for flag in ('rag_enabled', 'mcp_enabled', 'lti_publishing'):
             baseline_config.get('features', {}).pop(flag, None)
+        # Each administrator decides whether a model reads the documents of their own organization.
+        for setup in baseline_config.get('setups', {}).values():
+            setup.get('library', {}).pop('document_summaries', None)
 
         # Modify for non-system organizations
         baseline_config['metadata'] = {

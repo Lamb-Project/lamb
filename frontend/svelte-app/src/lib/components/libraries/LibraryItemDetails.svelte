@@ -88,7 +88,7 @@
         {#if downloading}<p role="status">{$_('libraryDocument.downloading')}</p>{/if}
         {#if downloadFailed}<p class="text-red-700" role="alert">{$_('libraryDocument.downloadError')}</p>{/if}
         {#if canEdit}
-            {#key itemId}<DocumentCorrections {organizationId} {libraryId} {itemId} title={item.title} {onsaved} />{/key}
+            {#key itemId}<DocumentCorrections {organizationId} {libraryId} {itemId} {item} {onsaved} />{/key}
         {/if}
     {:else}
         <p role="status">{$_('libraryDocument.waiting')}</p>

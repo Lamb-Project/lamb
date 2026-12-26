@@ -15,7 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.knowledge import operations as knowledge
-from lamb.library import operations
+from lamb.library import operations, summaries
 
 logger = logging.getLogger(__name__)
 
@@ -124,8 +124,15 @@ class LibraryService:
         return await self._call("list_figures", library_id, item_id)
 
     async def correct_item(self, library_id: str, item_id: str, title: str | None,
-                           figures: Dict[str, str | None] | None) -> Dict:
-        return await self._call("correct_item", library_id, item_id, title, figures)
+                           figures: Dict[str, str | None] | None, summary: str | None = None) -> Dict:
+        return await self._call("correct_item", library_id, item_id, title, figures, summary)
+
+    async def summarize(self, library_id: str, item_id: str) -> Dict:
+        return await self._call("summarize", library_id, item_id)
+
+    async def summary_service(self, organization_id: int) -> Dict | None:
+        """The model that may write summaries, or ``None`` if the administrator has not allowed it."""
+        return await run_in_threadpool(summaries.service, str(organization_id))
 
     async def delete_item(self, library_id: str, item_id: str) -> Dict:
         return await self._call("delete_item", library_id, item_id)

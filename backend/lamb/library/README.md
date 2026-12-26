@@ -64,6 +64,12 @@ PDFs imported before this version keep the plain text they had. Delete the item 
 
 To add a plugin, register an importable class in a module of `plugins/`. Keep its constructor cheap. Declare the keys it needs in `required_keys`. Return JSON-compatible metadata, write scratch files only in the folder it receives, wait for its own subprocesses and set short network timeouts. It can be stopped at any moment.
 
+## Summaries
+
+`summaries.py` keeps a few lines that say what each document is about. An assistant reads them once per document, before the first passage of it that a search found. They are not part of the embeddings, so a new summary changes no Knowledge Base.
+
+LAMB writes one after an import only if an organization administrator allowed it (`setups.default.library.document_summaries`, off by default). The text goes to the fast model of the organization and to no other. A document longer than 200,000 characters is read in parts. Pictures are never sent. The row in `document_summaries` is also the job. If it fails, the document works as before and the teacher can ask again (`POST .../items/{item}/summary`) or write the summary (`PUT .../items/{item}`).
+
 ## Stored format
 
 ```

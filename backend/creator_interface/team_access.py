@@ -97,6 +97,7 @@ MEMBER = {
     "GET /libraries/{library_id}/items/{item_id}/status",
     "GET /libraries/{library_id}/items/{item_id}/figures",
     "PUT /libraries/{library_id}/items/{item_id}",
+    "POST /libraries/{library_id}/items/{item_id}/summary",
     "GET /libraries/{library_id}/uses",
     "DELETE /libraries/{library_id}/items/{item_id}",
     "GET /libraries/{library_id}/import-config",

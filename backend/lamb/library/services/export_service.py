@@ -19,7 +19,8 @@ from typing import Any
 
 from lamb.library.settings import CONTENT_DIR
 from lamb.library.services.item_writer import PERMALINK_PREFIX
-from lamb.library.database.models import ContentItem
+from lamb.library.database.models import ContentItem, DocumentSummary
+from lamb.library.summaries import MAX_SUMMARY
 from sqlalchemy.orm import Session
 
 from lamb.library.services.library_service import create_library, ensure_organization
@@ -69,6 +70,8 @@ def export_library_zip(
         "exported_by": exported_by,
     }
 
+    written = {row.item_id: row for row in db.query(DocumentSummary).join(ContentItem).filter(
+        ContentItem.library_id == library_id, DocumentSummary.text.is_not(None))}
     buffer = BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         for item in items:
@@ -81,6 +84,8 @@ def export_library_zip(
                 "import_plugin": item.import_plugin,
                 "import_params": json.loads(item.import_params) if item.import_params else None,
                 "metadata": json.loads(item.metadata_) if item.metadata_ else None,
+                "summary": {"text": written[item.id].text, "corrected": written[item.id].corrected}
+                           if item.id in written else None,
             })
 
             item_dir = CONTENT_DIR / organization_id / library_id / item.id
@@ -213,6 +218,11 @@ def import_library_zip(
                 status="ready",
             )
             db.add(item)
+            summary = item_manifest.get("summary")
+            if isinstance(summary, dict) and isinstance(summary.get("text"), str) and summary["text"].strip():
+                db.flush()
+                db.add(DocumentSummary(item_id=new_item_id, status="ready", text=summary["text"].strip()[:MAX_SUMMARY],
+                                       corrected=summary.get("corrected") is True))
             items_created += 1
 
         db.commit()

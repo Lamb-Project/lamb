@@ -25,7 +25,7 @@ class EmbeddingError(Exception):
         self.problem, self.retry, self.status_code = problem, retry, status
 
 
-def _organization(organization_id: str) -> dict:
+def organization_of(organization_id: str) -> dict:
     from lamb.database_manager import LambDatabaseManager
     found = LambDatabaseManager().get_organization_by_id(int(organization_id)) if str(organization_id).isdigit() else None
     if not found:
@@ -33,13 +33,13 @@ def _organization(organization_id: str) -> dict:
     return found
 
 
-def _setup(organization: dict) -> dict:
+def setup_of(organization: dict) -> dict:
     return ((organization.get("config") or {}).get("setups") or {}).get("default") or {}
 
 
-def _provider(organization: dict, name: str) -> dict | None:
+def provider_of(organization: dict, name: str) -> dict | None:
     from lamb.completions.provider_config import effective_openai_config
-    saved = (_setup(organization).get("providers") or {}).get(name)
+    saved = (setup_of(organization).get("providers") or {}).get(name)
     if not saved or not saved.get("enabled", True):
         return None
     if name == "openai":
@@ -50,7 +50,7 @@ def _provider(organization: dict, name: str) -> dict | None:
 
 def providers(organization: dict) -> dict[str, str]:
     """Those that the organization can use now, with their usual model."""
-    return {name: model for name, model in DEFAULT_MODELS.items() if _provider(organization, name)}
+    return {name: model for name, model in DEFAULT_MODELS.items() if provider_of(organization, name)}
 
 
 def profile(provider: str, model: str) -> dict:
@@ -63,15 +63,15 @@ def profile(provider: str, model: str) -> dict:
 
 def choose(organization: dict) -> dict:
     """The model for a new Knowledge Base: the organization's choice, or the first provider it can use."""
-    chosen = _setup(organization).get("embeddings") or {}
+    chosen = setup_of(organization).get("embeddings") or {}
     names = [chosen["provider"]] if chosen.get("provider") else list(DEFAULT_MODELS)
     for name in names:
-        if name in DEFAULT_MODELS and _provider(organization, name):
+        if name in DEFAULT_MODELS and provider_of(organization, name):
             return profile(name, chosen.get("model") or DEFAULT_MODELS[name])
     raise EmbeddingError("not_configured")
 
 
-def _raise(response: httpx.Response) -> None:
+def raise_problem(response: httpx.Response) -> None:
     code = response.status_code
     if code < 400:
         return
@@ -89,12 +89,12 @@ async def _request(client: httpx.AsyncClient, provider: str, config: dict, model
         response = await client.post(
             config["base_url"] + "/embeddings", headers={"Authorization": f"Bearer {config['api_key']}"},
             json={"model": model, "input": texts, "encoding_format": "float"})
-        _raise(response)
+        raise_problem(response)
         rows = sorted(response.json()["data"], key=lambda row: row["index"])
         return [row["embedding"] for row in rows]
     response = await client.post(config["base_url"].rstrip("/") + "/api/embed",
                                  json={"model": model, "input": texts, "truncate": False})
-    _raise(response)
+    raise_problem(response)
     return response.json()["embeddings"]
 
 
@@ -115,8 +115,8 @@ def _matrix(rows: list, expected: int) -> np.ndarray:
 async def embed(organization_id: str, profile: dict, texts: list[str], *, query: bool = False,
                 timeout: float = 120) -> np.ndarray:
     """One row for each text. ``timeout`` covers each request to the provider."""
-    organization = await asyncio.to_thread(_organization, organization_id)
-    config = _provider(organization, profile["provider"])
+    organization = await asyncio.to_thread(organization_of, organization_id)
+    config = provider_of(organization, profile["provider"])
     if config is None:
         raise EmbeddingError("not_configured")
     prefix = profile.get("query_prefix" if query else "document_prefix", "")

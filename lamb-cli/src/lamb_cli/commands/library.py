@@ -54,6 +54,7 @@ ITEM_DETAIL_FIELDS = [
     ("error_message", "Error"),
     ("page_count", "Pages"),
     ("image_count", "Images"),
+    ("summary", "Summary"),
     ("permalink_base", "Permalink"),
     ("created_at", "Created"),
     ("updated_at", "Updated"),
@@ -262,6 +263,8 @@ def get_item(
     fmt = output or get_output_format()
     with get_client() as client:
         data = client.get(f"/creator/libraries/{library_id}/items/{item_id}")
+    if fmt != "json" and isinstance(data.get("summary"), dict):
+        data["summary"] = data["summary"]["text"] or data["summary"]["problem"] or data["summary"]["status"]
     format_output(data, ITEM_LIST_COLUMNS, fmt, detail_fields=ITEM_DETAIL_FIELDS)
 
 
@@ -283,22 +286,34 @@ def update_item(
     library_id: str = typer.Argument(..., help="Library ID."),
     item_id: str = typer.Argument(..., help="Item ID."),
     title: Optional[str] = typer.Option(None, "--title", "-t", help="New title."),
+    summary: Optional[str] = typer.Option(None, "--summary", help="What the document is about. Empty takes it away."),
     figure: Optional[str] = typer.Option(None, "--figure", help="Name of a figure, as `library figures` lists it."),
     description: Optional[str] = typer.Option(
         None, "--description", "-d", help="What an assistant reads for the figure. Empty leaves it out."),
     original: bool = typer.Option(False, "--original", help="Bring back the description of the import."),
 ) -> None:
-    """Correct the title of a document or the description of a figure. The original file does not change."""
-    if title is None and figure is None:
-        raise typer.BadParameter("Provide --title, or --figure with --description.")
+    """Correct the title or the summary of a document, or the description of a figure. The original does not change."""
+    if title is None and summary is None and figure is None:
+        raise typer.BadParameter("Provide --title, --summary, or --figure with --description.")
     if (description is not None) + original != (figure is not None):
         raise typer.BadParameter("Provide --figure with either --description or --original.")
-    body: dict = {} if title is None else {"title": title}
+    body: dict = {name: value for name, value in (("title", title), ("summary", summary)) if value is not None}
     if figure is not None:
         body["figures"] = {figure: description}
     with get_client() as client:
         client.put(f"/creator/libraries/{library_id}/items/{item_id}", json=body)
     print_success("Item corrected. The Knowledge Bases that use it are being updated.")
+
+
+@app.command("summarize")
+def summarize_item(
+    library_id: str = typer.Argument(..., help="Library ID."),
+    item_id: str = typer.Argument(..., help="Item ID."),
+) -> None:
+    """Ask the organization's fast model for a new summary of a document, if the administrator allows it."""
+    with get_client() as client:
+        client.post(f"/creator/libraries/{library_id}/items/{item_id}/summary")
+    print_success("Summary requested. See it with `lamb library item`.")
 
 
 @app.command("delete-item")
