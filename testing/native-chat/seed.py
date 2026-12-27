@@ -83,6 +83,19 @@ LtiActivityManager().configure_activity("file-seminar", owner["organization_id"]
                                         owner["email"], activity_name="File seminar", chat_visibility_enabled=True)
 print("Three synthetic seminars ready", flush=True)
 
+# Two instructors of the LMS review the same submission. Only one of them configured the activity.
+from lamb import activity_access
+from lamb.modules.file_evaluation import FileEvalModule
+
+for resource in ("grades-cancel", "grades-second-save", "grades-feedback"):
+    assessed = LtiActivityManager().configure_activity(
+        resource, owner["organization_id"], [ids[0]], owner["email"],
+        activity_name=resource, activity_type="file_evaluation")
+    activity_access.record_launch(db, assessed, {
+        "lti_lms_instance": "local-fixture",
+        "lti_lms_user_id": "Configuring Teacher", "lti_display_name": "Configuring Teacher"}, setup=True)
+    FileEvalModule().on_activity_configured(assessed["id"], {"title": resource, "assistant_ids": [ids[0]]})
+
 # Simulate the records and saved volume supplied by a previous release.
 # The same resource_link_id and LMS subject must recover this enrollment.
 import sqlite3

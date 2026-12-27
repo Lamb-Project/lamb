@@ -28,6 +28,10 @@ The suite sends the parabola lesson in [markdown-sample.md](markdown-sample.md) 
 
 In student chat, a standalone Markdown link or image pointing to a direct MP4, WebM or Ogg video becomes a player. A standalone HTML video element can also supply a source. Ordinary web pages remain links. Fenced Mermaid diagrams render on completion, with an expandable source view.
 
+## Two teachers and one grade
+
+In Supervised Assessment, two teachers with different LMS accounts open the same submission in their own browsers. The second save is refused, with the saved grade next to the unsaved one. The suite cancels it, saves it after the review, and repeats it with only the feedback changed. It uses LTI 1.1, one invented PDF and no model.
+
 ## JAP teacher cases
 
 The teacher must open every transcript listed in the small test class. A read counts when the requested conversation ID, returned ID and number of messages agree. A premature report in JSON mode returns the remaining tasks to the teacher. Both runner modes check all reads again when the exercise ends. The evidence checks run offline with `python -m unittest discover -s testing/native-chat -p test_jap_evidence.py`.

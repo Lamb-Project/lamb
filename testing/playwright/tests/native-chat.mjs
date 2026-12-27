@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkGradeConflicts } from './native-assessment-grades.mjs';
 import { checkEmbedded } from './native-chat-embedded.mjs';
 import { checkMarkdown } from './native-chat-markdown.mjs';
 import { checkStudentFiles } from './native-chat-uploads.mjs';
@@ -57,6 +58,7 @@ const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL || 'chro
 try {
     await checkEmbedded(browser, base, sign);
     await checkStudentFiles(browser, base, launch);
+    await checkGradeConflicts(browser, base, sign);
     for(const [resource,named,mobile] of [['named-seminar',true,false],['anonymous-seminar',false,true]]) {
         const ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1024,height:768}});
         // Keep these launch credentials confined to the synthetic installation.
