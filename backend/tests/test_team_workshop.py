@@ -178,10 +178,38 @@ def test_only_the_owner_can_select_a_team_publication_for_another_class(place):
     assert aid not in offered(other_uid)
     assert aid not in {a["id"] for a in db.get_published_assistants_for_org_user(
         place["orgs"]["other"], place["people"][uid][0]["id"], place["people"][uid][0]["user_email"])}
-    for user, expected in ((other_uid, 400), (uid, 200)):
+    for user, expected in ((other_uid, 403), (uid, 200)):
         payload = setup(place, user, team, uuid4().hex)
         response = client.post(LTI + "/configure", json={**payload, "activity_type": "chat", "assistant_ids": [aid]})
         assert response.status_code == expected, response.text
+
+
+def test_an_activity_of_a_team_uses_the_assistants_of_the_team_from_the_start(place):
+    client, db = place["client"], place["db"]
+    uid, team = instructor(place)
+    person, home = place["people"][uid][0], place["orgs"]["home"]
+    session = {"Authorization": "Bearer " + call(place, f"/{team}/session", uid, "POST").json()["token"]}
+    of_team, personal = create(place, session), create(place, place["people"][uid][1])
+    for aid, who in ((of_team, session), (personal, place["people"][uid][1])):
+        assert client.put(f"/creator/assistant/publish/{aid}", headers=who, json={"publish_status": True}).status_code == 200
+
+    link = uuid4().hex
+    data = {**setup(place, uid, team, link), "activity_type": "chat"}
+    info = client.get(LTI + "/setup/info", params={"token": data["token"]}).json()
+    # For a personal activity both serve. For one of the Team only its own does.
+    assert {row["id"] for row in info["orgs_with_assistants"][str(home)]} == {of_team, personal}
+    assert [row["id"] for row in info["team_assistants"][str(team)]] == [of_team]
+    assert client.post(LTI + "/configure", json={**data, "assistant_ids": [personal]}).status_code == 400
+    assert db.get_lti_activity_by_resource_link(link) is None
+    assert client.post(LTI + "/configure", json={**data, "assistant_ids": [of_team]}).status_code == 200
+
+    # The page that opens it again offers what was saved.
+    activity = db.get_lti_activity_by_resource_link(link)
+    claims = {"lti_type": "dashboard", "lti_activity_id": activity["id"], "lti_resource_link_id": link,
+              "lti_lms_user_id": uid, "lti_lms_instance": "campus", "lti_launched_at": teams.now()}
+    account = lti.activity_access.selection_account(db, activity, claims)
+    offered = db.get_published_assistants_for_org_user(home, account["id"], account["user_email"])
+    assert [row["id"] for row in offered] == [of_team] and account["id"] == team != person["id"]
 
 
 def test_workshop_management_requires_the_course_launch(place):

@@ -106,6 +106,12 @@ def selection_account(db, activity, payload):
     return creator
 
 
+def team_assistants(db, team_id):
+    """What an activity of this Team can use: its own publications and what others share with it."""
+    account = db.get_creator_user_by_id(team_id)
+    return db.get_published_assistants_for_org_user(account['organization_id'], account['id'], account['user_email'])
+
+
 def valid_activity_session(db, payload):
     """Reject old Creator shortcuts, including those issued before an upgrade."""
     if "activity_creator_id" in payload:

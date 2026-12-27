@@ -6672,45 +6672,26 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def add_assistants_to_activity(self, activity_id: int, assistant_ids: List[int]) -> bool:
-        """Add assistants to an LTI activity (junction table)."""
-        connection = self.get_connection()
-        if not connection:
-            return False
-        try:
-            with connection:
-                cursor = connection.cursor()
-                now = int(time.time())
-                for aid in assistant_ids:
-                    cursor.execute(f"""
-                        INSERT OR IGNORE INTO {self.table_prefix}lti_activity_assistants
-                        (activity_id, assistant_id, added_at)
-                        VALUES (?, ?, ?)
-                    """, (activity_id, aid, now))
-                return True
-        except sqlite3.Error as e:
-            logger.error(f"Error adding assistants to activity: {e}")
-            return False
-        finally:
-            connection.close()
+    def set_activity_assistants(self, activity_id: int, assistant_ids: List[int]) -> Tuple[List[int], List[int]]:
+        """Replace the assistants of an LTI activity in one step. Returns what was added and removed.
 
-    def remove_assistants_from_activity(self, activity_id: int, assistant_ids: List[int]) -> bool:
-        """Remove assistants from an LTI activity."""
+        A database error leaves the earlier assistants in place and reaches the caller.
+        """
         connection = self.get_connection()
         if not connection:
-            return False
+            raise sqlite3.OperationalError("Cannot save the assistants of this activity")
+        table, chosen, now = f"{self.table_prefix}lti_activity_assistants", set(assistant_ids), int(time.time())
         try:
             with connection:
-                cursor = connection.cursor()
-                placeholders = ",".join("?" for _ in assistant_ids)
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}lti_activity_assistants
-                    WHERE activity_id = ? AND assistant_id IN ({placeholders})
-                """, [activity_id] + list(assistant_ids))
-                return True
-        except sqlite3.Error as e:
-            logger.error(f"Error removing assistants from activity: {e}")
-            return False
+                connection.execute("BEGIN IMMEDIATE")
+                current = {row[0] for row in connection.execute(
+                    f"SELECT assistant_id FROM {table} WHERE activity_id=?", (activity_id,))}
+                added, removed = sorted(chosen - current), sorted(current - chosen)
+                connection.executemany(f"DELETE FROM {table} WHERE activity_id=? AND assistant_id=?",
+                                       [(activity_id, aid) for aid in removed])
+                connection.executemany(f"INSERT INTO {table} (activity_id, assistant_id, added_at) VALUES (?,?,?)",
+                                       [(activity_id, aid, now) for aid in added])
+            return added, removed
         finally:
             connection.close()
 

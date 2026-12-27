@@ -124,6 +124,7 @@
 		"teamDescription": "Sortu eta probatu laguntzaileak elkarrekin. Kalifikaziorik eta eperik gabe.",
 		"chooseTeam": "Aukeratu talde bat",
 		"teamWarning": "Jarduera hau irekitzen duten irakasleak taldean sartuko dira. Ikasleek jarduera hau bakarrik erabili ahal izango dute.",
+		"teamNoAssistants": "Talde honek ez du oraindik argitaratutako laguntzailerik. Argitaratu bat taldearen espaziotik LAMBen, eta ireki berriro jarduera hau.",
 		"personal": "Nire kontu pertsonala",
 		"yourOrganization": "Zure erakundea",
 		"chooseOrganization": "Aukeratu erakundea",
