@@ -12,6 +12,7 @@ from .import_store import ImportStore
 from .destination import bounded, check_batch, create_library, destination_for, require_library, require_new_name
 
 MAX_FILES = 20
+LIBRARY_PAUSE = 90  # Seconds that a batch waits for the Library limit. A longer wait ends this run.
 MAX_ENTRIES = 100
 MAX_BATCH_BYTES = 20 * 1024 * 1024
 
@@ -172,7 +173,7 @@ async def deliver_folder(prepared, http, runtime, emit=None):
 
 
 async def transfer(prepared, http, runtime, emit, stopped):
-    from .import_delivery import deliver
+    from .import_delivery import deliver, limited, seconds_left
     storage, ticket = prepared.store, prepared.ticket
     identity = ticket['review']['review_id']
     with storage.lock():
@@ -207,7 +208,9 @@ async def transfer(prepared, http, runtime, emit, stopped):
         library_id = ticket['library_creation']['library_id']
     scope = dict(ticket['binding'], course_id=ticket['review']['source']['course_id'])
     total = len(ticket['children'])
-    for child in prepared.children:
+    waiting = list(prepared.children)
+    while waiting:
+        child = waiting[0]
         if stopped():
             break
         if runtime.result_binding() != ticket['binding']:
@@ -232,8 +235,18 @@ async def transfer(prepared, http, runtime, emit, stopped):
         if stopped():
             break
         try:
-            await deliver(delivery, http, runtime)
+            receipt = await deliver(delivery, http, runtime)
+            if limited(receipt):
+                pause = seconds_left(receipt)
+                if pause > LIBRARY_PAUSE:
+                    break  # The status says when the rest can go.
+                until = time.monotonic() + pause
+                while time.monotonic() < until and not stopped():
+                    await asyncio.sleep(min(1, max(0, until - time.monotonic())))
+                continue  # The same file, after the same checks.
+            waiting.pop(0)
         except Exception:
+            waiting.pop(0)
             # The receipt tells an interrupted upload from a file that was never sent.
             with storage.lock():
                 ticket = storage.get('reviews', identity)
