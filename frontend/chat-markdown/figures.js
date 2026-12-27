@@ -1,5 +1,5 @@
-/** A document title inside Markdown. @param {string} text */
-const plain = text => text.replace(/[\\`*_[\]()<>#$!|~]/g, '\\$&');
+/** A document title inside Markdown. A backslash before a bracket would start a formula. @param {string} text */
+const plain = text => text.replace(/[\\`*_<>#$!|~]/g, '\\$&').replace(/[[\]()]/g, sign => '&#' + sign.charCodeAt(0) + ';');
 
 /**
  * An answer shows a figure of the course documents with a link such as ![A filter](figure:3fa9c21b77d0).

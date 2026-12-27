@@ -276,6 +276,18 @@ class TestKbDocuments:
         result = runner.invoke(app, ["kb", "wait", "kb-1"])
         assert result.exit_code == 1 and "1 documents failed" in result.output
 
+    def test_wait_for_a_corrected_document(self, httpx_mock, mock_token, no_pause):
+        def corrected(update):
+            data = documents("ready")
+            data["documents"][0]["update"] = update
+            return data
+
+        for state in ("running", None, "failed"):
+            httpx_mock.add_response(json=corrected(state))
+        assert runner.invoke(app, ["kb", "wait", "kb-1"]).exit_code == 0
+        assert len(httpx_mock.get_requests()) == 2
+        assert runner.invoke(app, ["kb", "wait", "kb-1"]).exit_code == 1
+
     def test_wait_gives_up(self, httpx_mock, mock_token):
         httpx_mock.add_response(json=documents("processing"))
         result = runner.invoke(app, ["kb", "wait", "kb-1", "--timeout", "0"])
