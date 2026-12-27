@@ -110,6 +110,13 @@ def read_page_markdown(
     return _corrected(path.read_text(encoding="utf-8"), read_corrections(base) if corrected else {})
 
 
+def read_pages(organization_id: str, library_id: str, item_id: str) -> list[tuple[int | None, str]]:
+    """The whole text by page number, or as one part without a number when the format has no pages."""
+    where = (organization_id, library_id, item_id)
+    pages = sorted((int(re.search(r"\d+", name)[0]), read_page_markdown(*where, name) or "") for name in list_pages(*where))
+    return pages or [(None, read_full_markdown(*where) or "")]
+
+
 def figure_text(value: str) -> str:
     """One line that fits between the brackets of a Markdown picture."""
     return " ".join(value.replace("[", "(").replace("]", ")").split())

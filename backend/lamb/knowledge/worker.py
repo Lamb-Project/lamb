@@ -6,7 +6,6 @@ appears in the search only when all its passages and vectors are stored.
 import asyncio
 import json
 import logging
-import re
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
@@ -86,14 +85,7 @@ def _still_mine(job: dict):
 
 
 def _read(job: dict) -> list[chunking.Passage]:
-    names = content_service.list_pages(*job["where"])
-    if names:
-        numbered = [(int(re.search(r"\d+", name)[0]), content_service.read_page_markdown(*job["where"], name) or "")
-                    for name in names]
-        pages = sorted(numbered)
-    else:
-        pages = [(None, content_service.read_full_markdown(*job["where"]) or "")]
-    return chunking.split(pages, job["settings"]["passage_bytes"])
+    return chunking.split(content_service.read_pages(*job["where"]), job["settings"]["passage_bytes"])
 
 
 def _store(job: dict, found: list[chunking.Passage], vectors) -> None:
