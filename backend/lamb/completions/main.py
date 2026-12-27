@@ -175,10 +175,23 @@ def _provider_for_connector(connector: str) -> str | None:
     return {"openai": "openai", "anthropic": "anthropic"}.get(connector)
 
 
-def _check_quota(assistant_id: int, assistant_details) -> None:
+def _free(plugin_config: dict, owner: str) -> bool:
+    """The model of this call has no price in LAMB, so it spends nothing."""
+    provider, model = _provider_for_connector(plugin_config["connector"]), plugin_config.get("llm")
+    if not provider:
+        return True
+    if (provider, model) in db_manager.priced_models():
+        return False
+    # Another model answers instead of one that the organization does not offer, and it can have a price.
+    from lamb.completions.org_config_resolver import OrganizationConfigResolver
+    offered = OrganizationConfigResolver(owner).get_provider_config(provider) or {}
+    return model in (offered.get("models") or [])
+
+
+def _check_quota(assistant_id: int, assistant_details, free: bool = False) -> None:
     """Raise HTTP 429 if the assistant has exceeded its configured cost limit or is blocked in quota alerts."""
     # First check the new fast checking table
-    is_under_quota = db_manager.check_assistant_quota(assistant_id)
+    is_under_quota = db_manager.check_assistant_quota(assistant_id, free=free)
     if not is_under_quota:
         raise HTTPException(
             status_code=429,
@@ -190,6 +203,9 @@ def _check_quota(assistant_id: int, assistant_details) -> None:
                 }
             }
         )
+
+    if free:
+        return
 
     # Legacy check for quota defined in metadata (assistant_details.metadata)
     try:
@@ -500,7 +516,7 @@ async def run_lamb_assistant(
         call.note(organization_id=assistant_details.organization_id, model=plugin_config.get("llm"),
                   provider=provider or connector)
         if connector != "ollama":
-            _check_quota(assistant, assistant_details)
+            _check_quota(assistant, assistant_details, free=_free(plugin_config, assistant_details.owner))
 
         from .conversation_state import prepare_assistant, PromptContext
         if return_prompt_context and prompt_context is None and conversation is None:

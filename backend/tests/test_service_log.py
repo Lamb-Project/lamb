@@ -145,7 +145,8 @@ def test_each_failure_of_the_old_kb_server_is_counted_without_its_words(place, m
 def test_model_failures_include_streams_and_configuration_but_not_cancellation(scenario):
     from lamb.access_keys import migrate
     assistant, _, connector, manager, path = scenario
-    manager.check_assistant_quota = lambda _: True
+    manager.check_assistant_quota = lambda *_, **__: True
+    manager.priced_models = set
     with sqlite3.connect(path) as db:
         db.execute("CREATE TABLE T_organizations(id INTEGER PRIMARY KEY,name TEXT,slug TEXT)")
         db.execute("INSERT INTO T_organizations VALUES(9,'Owner','owner')")

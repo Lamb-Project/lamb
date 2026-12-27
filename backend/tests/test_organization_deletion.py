@@ -36,7 +36,7 @@ def test_people_and_their_work_stay_where_they_were(place, school):  # noqa: F81
     before = rows(db, "SELECT * FROM {p}Creator_users"), rows(db, "SELECT * FROM {p}assistants")
     refused = delete(place, slug)
     assert refused.status_code == 409
-    assert "1 users, 1 assistants" in refused.json()["detail"] and "Nothing was deleted" in refused.json()["detail"]
+    assert "1 users, 1 assistants" in refused.json()["detail"] and "Move them" not in refused.json()["detail"] and "Nothing was deleted" in refused.json()["detail"]
     assert (rows(db, "SELECT * FROM {p}Creator_users"), rows(db, "SELECT * FROM {p}assistants")) == before
     assert db.get_organization_by_id(org) and db.get_assistant_by_id(aid)
     assert db.get_creator_user_by_id(user)["organization_id"] == org

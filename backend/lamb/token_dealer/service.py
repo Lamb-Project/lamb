@@ -43,11 +43,12 @@ def teacher_usage(store, ledger, organization_id, settings, now):
     return owners, ledger.teacher_totals(organization_id, accounts, start, end), addresses
 
 
-def teacher_stop(settings, email, usage, activity=None):
+def teacher_stop(settings, email, usage, activity=None, identity=None):
     if not settings.enabled:
         return 'LLM access is disabled for this organization.'
     owners, totals, addresses = usage
-    account = owners.get(activity) or email.lower()
+    # Before an activity exists, the teacher of the launch says whose spending counts.
+    account = owners.get(activity) or identity or email.lower()
     total, interval = totals.get(account, (0, 0))
     known = addresses.get(account, [])
     # Every activity of this teacher follows the same allowance. A new one may bring a new address.
@@ -271,12 +272,12 @@ class TokenDealerService:
         return self._ledger
 
     # ── allocation ─────────────────────────────────────────────────────
-    def teacher_stop(self, org, owner, now, activity=None):
+    def teacher_stop(self, org, owner, now, activity=None, identity=None):
         settings = self.settings_for(org)
-        return teacher_stop(settings, owner, teacher_usage(self.store, self.ledger, org, settings, now), activity)
+        return teacher_stop(settings, owner, teacher_usage(self.store, self.ledger, org, settings, now), activity, identity)
 
-    def can_create_activity(self, organization_id, owner_email):
-        return not self.teacher_stop(organization_id, owner_email, datetime.now(timezone.utc))
+    def can_create_activity(self, organization_id, owner_email, identity=None):
+        return not self.teacher_stop(organization_id, owner_email, datetime.now(timezone.utc), identity=identity)
 
     # ── activities ─────────────────────────────────────────────────────
     def configure_activity(self, organization_id, resource_link_id, owner_email, models, schedule,

@@ -59,13 +59,14 @@ class ActivityModule(ABC):
         return True
 
     def unavailable_reason(self, organization_id: int, assistants: List[Dict[str, Any]],
-                           teacher_email: str = "") -> Optional[str]:
+                           teacher_email: str = "", teacher_identity: Optional[int] = None) -> Optional[str]:
         """Why this teacher cannot create an activity of this kind in this organization, or None
         when they can. The setup page offers only the kinds that answer None.
         Availability depends on the organization settings and the Creator account.
 
         `assistants`: the published assistants this teacher can offer in the organization.
         `teacher_email`: the email the LMS sends for the teacher, else the account's.
+        `teacher_identity`: the teacher in the LMS of this launch, when LAMB already knows them.
         Reasons are short codes: "not_enabled", "no_published_assistant", and a module's own.
         """
         if not self.enabled_for_org(organization_id):

@@ -1048,7 +1048,8 @@ async def get_assistant_usage(assistant_id: int, auth: AuthContext = Depends(get
 
         tokens = db_manager.get_assistant_token_usage(assistant_id)
         cost_usd = db_manager.get_assistant_cost_usd(assistant_id)
-        quota_exceeded = quota_enabled and cost_limit_usd is not None and cost_usd >= cost_limit_usd
+        quota_exceeded = (quota_enabled and cost_limit_usd is not None and cost_usd >= cost_limit_usd
+                          and (metadata.get("connector"), metadata.get("llm")) in db_manager.priced_models())
 
         return {
             "assistant_id": assistant_id,
