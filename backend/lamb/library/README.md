@@ -55,7 +55,7 @@ Creator has one way to import a PDF. Teachers never choose a converter. `plugins
 - **Pages.** One file per physical page, blank pages included, so `page_012.md` is page 12 of the PDF. `full.md` holds the same text without page marks.
 - **Headings** come from the outline of the PDF. Without an outline a title is only a separate paragraph.
 - **Tables** become markdown tables when the page draws a grid, or at least three horizontal rules. A table that would cut or lose a word stays as text. A table with fewer rules also stays as text.
-- **Headers and footers** that repeat on more than a third of the pages, and on at least four, are kept only where they first appear. Page numbers count as the same text. A numbered title at the top, such as "Exercise 2", does not. Only the top and bottom margins are looked at, and a heading of the outline always stays.
+- **Headers and footers** that repeat on more than a third of the pages, and on at least four, are kept only where they first appear. They have to say exactly the same in the same place. The only exception is a counter of the pages, such as "8 / 124", whose number follows them. Texts such as "Answer: 12" and "Answer: 27" all stay. Only the top and bottom margins are looked at, and a heading of the outline always stays.
 - **Figures** are stored once each and linked where they appear. The caption in the document describes them. A picture repeated on most pages, such as a logo, is left out. Charts drawn with lines instead of a picture are not stored. A transparent background becomes white, as on the page.
 - **Pages without text**, such as scans, are listed in `pages_without_text` of the metadata.
 

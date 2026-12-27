@@ -316,6 +316,33 @@ def test_a_chapter_title_stays_when_it_repeats_in_the_margin(tmp_path):
     assert [page.text for page in pages] == [f"# Exercises\n\nTask {number}" for number in range(1, 7)]
 
 
+@pytest.mark.parametrize("answers", [
+    ("Answer: 12", "Answer: 27", "Answer: 39", "Answer: 51"), ("12", "27", "39", "51"),
+    ("Figure 1. A net", "Figure 2. A net", "Figure 3. A net", "Figure 4. A net"),
+    ("x = +2", "x = -2", "x = 2", "x = 3"), ("$ 1", "$ 2", "$ 3", "$ 4")])
+def test_different_texts_at_the_foot_all_stay(tmp_path, answers):
+    document = pymupdf.open()
+    for number, answer in enumerate(answers, 1):
+        page = document.new_page()
+        page.insert_text((72, 300), f"Question {number}.")
+        page.insert_text((72, 770), answer)
+        page.insert_text((72, 800), "Free to share with credit.", fontsize=8)
+        page.insert_text((500, 825), f"Page {number + 8} of 40", fontsize=8)
+    pages = [page.text for page in pdf.read_pdf(_file(tmp_path, document)).pages]
+    first = f"Question 1.\n\n{answers[0]}\n\nFree to share with credit.\n\nPage 9 of 40"
+    assert pages == [first, *(f"Question {n}.\n\n{answer}" for n, answer in enumerate(answers[1:], 2))]
+
+
+@pytest.mark.parametrize("counter", ["{}", "- {} -", "{} / 6", "pàg. {}", "Página {} de 6", "{}. orrialdea"])
+def test_page_counters_in_several_forms(tmp_path, counter):
+    document = pymupdf.open()
+    for number in range(1, 7):
+        document.new_page().insert_text((72, 300), "Water.")
+        document[-1].insert_text((300, 810), counter.format(number))
+    pages = [page.text for page in pdf.read_pdf(_file(tmp_path, document)).pages]
+    assert pages == [f"Water.\n\n{counter.format(1)}", *["Water."] * 5]
+
+
 def _file(tmp_path, document):
     path = tmp_path / "repeated.pdf"
     document.save(path)
