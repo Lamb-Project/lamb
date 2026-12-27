@@ -169,7 +169,7 @@ export function activityClient(activity) {
 						for (const line of lines) {
 							if (!line.trim()) continue;
 							const event = JSON.parse(line);
-							if (event.error) throw new Error(event.error === 'imageRejected' ? 'imageRejected' : 'interrupted');
+							if (event.error) throw new Error(['imageRejected', 'requestTooLong'].includes(event.error) ? event.error : 'interrupted');
 							if (event.done) return;
 							if (typeof event.delta === 'string') onText(event.delta);
 						}

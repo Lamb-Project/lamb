@@ -195,6 +195,7 @@
     "tooLarge": "Aquest fitxer és massa gran.",
     "fileType": "Aquest tipus de fitxer no es pot adjuntar. Fes servir una imatge o un fitxer PDF, Word, de text, Markdown, JSON o CSV.",
     "imageRejected": "L’assistent no ha pogut llegir la imatge. Obre un xat nou sense la imatge o demana ajuda al professorat.",
+    "requestTooLong": "És massa llarg per a l’assistent. Fes una pregunta més curta o comença un xat nou. Si torna a passar, avisa el professorat.",
     "noPictures": "Aquest assistent no llegeix imatges.",
     "imageUnavailable": "La generació d’imatges no està disponible",
     "readerBusy": "El lector de documents està ocupat. Torna-ho a provar d’aquí a uns instants.",

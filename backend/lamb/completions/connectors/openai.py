@@ -5,8 +5,9 @@ from openai import AsyncOpenAI, APIError, APIConnectionError, RateLimitError, Au
 from httpx import Timeout
 import config as app_config
 from lamb.logging_config import get_logger
+from lamb.aac.context_metrics import is_context_rejection
 from lamb.completions.generation_options import resolve_temperature
-from lamb.completions.image_input import ImageInputRejected
+from lamb.completions.image_input import ImageInputRejected, RequestTooLong
 from lamb.completions.provider_error import IncompleteStream, MissingModelKey
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.completions.provider_config import effective_openai_config
@@ -459,6 +460,8 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
             if attempt_fallback and org_default_for_fallback and current_model != org_default_for_fallback:
                 return await _make_api_call_with_fallback(
                     {**params_to_use, "model": org_default_for_fallback}, attempt_fallback=False)
+            if is_context_rejection(e):
+                raise RequestTooLong() from None
             raise ValueError("The configured model could not answer") from None
         except Exception as problem:
             logger.warning("Model request failed (%s)", type(problem).__name__)

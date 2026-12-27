@@ -195,6 +195,7 @@
     "tooLarge": "Este archivo es demasiado grande.",
     "fileType": "Este tipo de archivo no se puede adjuntar. Usa una imagen o un archivo PDF, Word, de texto, Markdown, JSON o CSV.",
     "imageRejected": "El asistente no ha podido leer la imagen. Inicia un chat nuevo sin la imagen o pide ayuda al profesorado.",
+    "requestTooLong": "Es demasiado largo para el asistente. Haz una pregunta más corta o empieza un chat nuevo. Si vuelve a pasar, avisa al profesorado.",
     "noPictures": "Este asistente no lee imágenes.",
     "imageUnavailable": "La generación de imágenes no está disponible",
     "readerBusy": "El lector de documentos está ocupado. Vuelve a intentarlo en unos instantes.",

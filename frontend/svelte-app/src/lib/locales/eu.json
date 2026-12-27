@@ -425,6 +425,7 @@
         "unsupported": "Eredu honek testua soilik onartzen du. Ikusmena aktibatzeko, aukeratu irudiak onartzen dituen eredu bat.",
         "unconfirmed": "Ez dago baieztatuta eredu honek irudiak onartzen dituenik. Probatu irudi batekin argitaratu aurretik.",
         "rejected": "Ereduak ezin izan du irudia irakurri. Egiaztatu irudia edo aukeratu irudiak onartzen dituen eredu bat.",
+        "tooLong": "Jarraibideak, dokumentuak eta elkarrizketa hau luzeegiak dira ereduarentzat. Hasi beste txat bat, erabili dokumentu laburrago bat edo aukeratu testu luzeagoak onartzen dituen eredu bat.",
         "failed": "Laguntzaileak ezin izan du erantzuna amaitu. Saiatu berriro.",
         "label": "Ikusmen Gaitasuna Gaitu",
         "description": "Baimendu laguntzaile honi irudiak testu mezuekin batera prozesatzea",

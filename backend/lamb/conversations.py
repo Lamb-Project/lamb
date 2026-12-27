@@ -491,7 +491,7 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
     import sqlite3
     from lamb.completions.conversation_state import Conversation
     from lamb.completions.main import run_lamb_assistant
-    from lamb.completions.image_input import ImageInputRejected
+    from lamb.completions.image_input import REFUSALS, ModelRefusal, RequestTooLong
 
     request_id = str(request_id)
     lease = str(uuid4())
@@ -628,11 +628,11 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
                     yield ("delta", value)
             if reply.complete:
                 outcome = "completed"
-        except ImageInputRejected:
-            outcome, detail = "refused", ImageInputRejected.code
+        except ModelRefusal as problem:
+            outcome, detail = "refused", problem.code
         except ErrorEvent as event:
             if event.refused:
-                outcome, detail = "refused", ImageInputRejected.code
+                outcome, detail = "refused", event.refused
             else:
                 failure = ProviderFailure(timeout=event.timeout)
                 outcome, detail = "failed", failure.code
@@ -648,6 +648,10 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
                 if receipt is not None:
                     receipt.failure = ProviderFailure(timeout=problem.status == 504)
         finally:
+            if detail == RequestTooLong.code:
+                rejection = detail  # The question stays a draft: its writer can shorten it or move it.
+            if receipt is not None and detail in REFUSALS:
+                receipt.failure = REFUSALS[detail]()
             try:
                 if not settle(reply.text, interrupted=outcome != "completed", rejected=bool(rejection)):
                     outcome, detail = "interrupted", "writer_replaced"
@@ -667,7 +671,7 @@ async def turn(db, key, conversation_id, content, revision, request_id, *, guard
                     receipt.usage = dict(usage)
                 if hasattr(answer.body_iterator, "aclose"):
                     await answer.body_iterator.aclose()
-        failure = ImageInputRejected.code if outcome == "refused" else "interrupted"
+        failure = detail if outcome == "refused" else "interrupted"
         yield ("done", None) if outcome == "completed" else ("error", failure)
 
     stream = events()

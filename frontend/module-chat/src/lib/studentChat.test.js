@@ -35,13 +35,13 @@ describe('the chat request', () => {
 				.rejects.toThrow('imageUnavailable');
 		} finally { vi.unstubAllGlobals(); }
 	});
-	it.each(['imageRejected', 'unrecognized'])('filters the stream error %s', async code => {
+	it.each(['imageRejected', 'requestTooLong', 'unrecognized'])('filters the stream error %s', async code => {
 		const response = new Response(JSON.stringify({error:code}) + '\n');
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
 		try {
 			const text = vi.fn();
 			await expect(activityClient('12').turn('chat', {}, new AbortController().signal, text))
-				.rejects.toThrow(code === 'imageRejected' ? code : 'interrupted');
+				.rejects.toThrow(code === 'unrecognized' ? 'interrupted' : code);
 			expect(text).not.toHaveBeenCalled();
 		} finally { vi.unstubAllGlobals(); }
 	});

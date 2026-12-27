@@ -250,6 +250,7 @@
         "unsupported": "Este modelo solo admite texto. Elige un modelo que admita imágenes para activar la visión.",
         "unconfirmed": "No se ha confirmado si este modelo admite imágenes. Prueba con una imagen antes de publicar.",
         "rejected": "El modelo no ha podido leer la imagen. Revisa la imagen o elige un modelo que admita imágenes.",
+        "tooLong": "Las instrucciones, los documentos y esta conversación son demasiado largos para el modelo. Empieza un chat nuevo, usa un documento más corto o elige un modelo que admita textos más largos.",
         "failed": "El asistente no ha podido terminar la respuesta. Inténtalo de nuevo.",
         "label": "Habilitar Capacidad de Visión",
         "description": "Permitir que este asistente procese imágenes junto con mensajes de texto",

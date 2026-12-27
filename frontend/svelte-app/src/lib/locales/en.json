@@ -425,6 +425,7 @@
         "unsupported": "This model accepts text only. Choose a model that supports images to turn on vision.",
         "unconfirmed": "Image support is unconfirmed for this model. Test an image before publishing.",
         "rejected": "The model could not read this image. Check the image or select a model that supports images.",
+        "tooLong": "The instructions, the documents and this conversation are too long for the model. Start a new chat, use a shorter document or choose a model that accepts longer texts.",
         "failed": "The assistant could not finish its answer. Please try again.",
         "label": "Enable Vision Capability",
         "description": "Allow this assistant to process images alongside text messages",

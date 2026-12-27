@@ -13,7 +13,7 @@ export function chatEvent(data: string) {
     let value;
     try { value = JSON.parse(data); } catch { return undefined; }
     if (value?.error) {
-        throw new Error(value.error.code === 'imageRejected' ? 'imageRejected' : 'failed');
+        throw new Error(['imageRejected', 'requestTooLong'].includes(value.error.code) ? value.error.code : 'failed');
     }
     return value;
 }

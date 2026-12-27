@@ -195,6 +195,7 @@
     "tooLarge": "Fitxategi hau handiegia da.",
     "fileType": "Fitxategi mota hau ezin da erantsi. Erabili irudi bat edo PDF, Word, testu, Markdown, JSON edo CSV fitxategi bat.",
     "imageRejected": "Laguntzaileak ezin izan du irudia irakurri. Hasi beste txat bat irudirik gabe edo eskatu laguntza irakasleari.",
+    "requestTooLong": "Luzeegia da laguntzailearentzat. Egin galdera laburrago bat edo hasi beste txat bat. Berriro gertatzen bada, esan irakasleari.",
     "noPictures": "Laguntzaile honek ez ditu irudiak irakurtzen.",
     "imageUnavailable": "Ezin da irudirik sortu",
     "readerBusy": "Dokumentu-irakurgailua lanpetuta dago. Saiatu berriro hemendik pixka batera.",
