@@ -3,6 +3,7 @@ from lamb import figure_links, service_log
 from lamb.completions.fixed_document import PICTURE, without_pictures
 from lamb.completions.passage_sources import one_line
 from lamb.knowledge import figures
+from lamb.knowledge.chunking import HEADING, plain
 from lamb.knowledge.search import Hit, search
 from lamb.library.services.content_service import FIGURE
 from lamb.logging_config import get_logger
@@ -18,6 +19,16 @@ def _name(hit: Hit) -> str:
     return f"{title}, p. {hit.first_page}" if hit.first_page else title
 
 
+def _section(hit: Hit) -> str:
+    """The chapter and section of a passage. Without them a model asked for the chapter makes one up."""
+    headings = list(hit.headings)
+    opening = HEADING.match(hit.text.lstrip().partition("\n")[0])
+    if headings and opening and plain(opening[2]) == headings[-1]:
+        headings.pop()  # The passage starts with it.
+    trail = " > ".join(filter(None, map(one_line, headings)))
+    return f"[Section: {trail}]\n" if trail else ""
+
+
 def _text(hit: Hit, links: bool = False) -> str:
     def linked(found):
         figure = FIGURE.fullmatch(found[0])
@@ -25,7 +36,7 @@ def _text(hit: Hit, links: bool = False) -> str:
         return figure_links.link(described, figure_links.code(hit.item_id, figure[3])) if described else without_pictures(found[0])
 
     text = PICTURE.sub(linked, hit.text) if links else without_pictures(hit.text)
-    return f"[Source: {_name(hit)}]\n{text.strip()}"
+    return f"[Source: {_name(hit)}]\n{_section(hit)}{text.strip()}"
 
 
 async def retrieve(kb_ids: list[str], question: str, top_k: int, organization_id: int | None,
