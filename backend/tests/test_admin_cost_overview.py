@@ -17,6 +17,7 @@ def overview(monkeypatch):
     usage = Mock(return_value=[])
     monkeypatch.setattr(router, "verify_admin_access", admin)
     monkeypatch.setattr(router.db_manager, "get_all_assistants_with_usage", usage)
+    monkeypatch.setattr(router.db_manager, "priced_models", lambda: {("openai", "chosen")})
     app = FastAPI()
     app.include_router(router.router)
     with TestClient(app) as client:
