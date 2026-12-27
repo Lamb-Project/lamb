@@ -441,7 +441,7 @@ async def get_cost_overview(request: Request):
                 raw_cl = quota_obj.get("cost_limit_usd")
                 if raw_cl is not None and str(raw_cl).strip() != "":
                     try:
-                        cost_limit_usd = float(raw_cl)
+                        cost_limit_usd = float(raw_cl) or None  # zero is no limit
                     except ValueError:
                         cost_limit_usd = None
                 else:

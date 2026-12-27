@@ -1044,11 +1044,11 @@ async def get_assistant_usage(assistant_id: int, auth: AuthContext = Depends(get
             metadata = {}
         quota = metadata.get("quota", {})
         quota_enabled = bool(quota.get("enabled", False))
-        cost_limit_usd = quota.get("cost_limit_usd")
+        cost_limit_usd = float(quota.get("cost_limit_usd") or 0) or None  # zero is no limit
 
         tokens = db_manager.get_assistant_token_usage(assistant_id)
         cost_usd = db_manager.get_assistant_cost_usd(assistant_id)
-        quota_exceeded = quota_enabled and cost_limit_usd is not None and cost_usd >= float(cost_limit_usd)
+        quota_exceeded = quota_enabled and cost_limit_usd is not None and cost_usd >= cost_limit_usd
 
         return {
             "assistant_id": assistant_id,
@@ -1057,7 +1057,7 @@ async def get_assistant_usage(assistant_id: int, auth: AuthContext = Depends(get
             "tokens": tokens,
             "quota": {
                 "enabled": quota_enabled,
-                "cost_limit_usd": float(cost_limit_usd) if cost_limit_usd is not None else None,
+                "cost_limit_usd": cost_limit_usd,
             },
             "quota_exceeded": quota_exceeded,
         }
