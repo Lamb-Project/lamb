@@ -471,7 +471,7 @@
                     }
                     return;
                 }
-                throw new Error(problem?.detail?.code === 'imageRejected' ? 'imageRejected' : 'failed');
+                throw new Error(['imageRejected', 'requestTooLong'].includes(problem?.detail?.code) ? problem.detail.code : 'failed');
             }
 
             if (isMounted && attachments === pending) attachments = [];
@@ -542,7 +542,9 @@
             // Session-expired errors from apiFetch are already redirecting.
             if (isSessionExpired(error)) return;
             if (isMounted && messages.some(msg => msg.id === assistantMessageId)) {
-                chatError = error?.message === 'imageUnavailable' ? 'imageUnavailable' : error?.message === 'imageRejected' ? 'rejected' : 'failed';
+                const reason = error?.message;
+                chatError = reason === 'imageUnavailable' ? reason : reason === 'imageRejected' ? 'rejected'
+                    : reason === 'requestTooLong' ? 'tooLong' : 'failed';
                 // Keep actual text if a reply was interrupted. Never send an alert in later model context.
                 if (!currentAssistantContent.trim()) {
                     messages = messages.filter(msg => msg.id !== assistantMessageId);

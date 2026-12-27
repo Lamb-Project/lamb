@@ -3,7 +3,7 @@ from lamb.completions.prompt_starters import rag_prompt_starters
 from fastapi.responses import StreamingResponse, Response
 from lamb.completions import fixed_document
 from lamb.completions.fixed_document import RequiredSourceError
-from lamb.completions.image_input import ImageInputRejected
+from lamb.completions.image_input import ModelRefusal
 from lamb.knowledge import figures
 from fastapi.security import HTTPBearer
 bearer_security = HTTPBearer()
@@ -585,11 +585,11 @@ async def run_lamb_assistant(
                     async for chunk in service_log.monitored_stream(db_manager, org_id, generator):
                         yield chunk
                     outcome = "completed"
-                except ImageInputRejected as problem:
+                except ModelRefusal as problem:
                     outcome, detail = "refused", problem.code
                     if durable:
                         raise
-                    yield "data: " + json.dumps({"error": {**problem.detail, "type": "invalid_request_error"}}) + "\n\n"
+                    yield "data: " + json.dumps({"error": problem.error()}) + "\n\n"
                 except Exception as problem:
                     outcome, detail = "failed", type(problem).__name__
                     if durable and isinstance(problem, IncompleteStream):

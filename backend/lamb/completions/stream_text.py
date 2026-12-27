@@ -1,11 +1,14 @@
 """Accumulate OpenAI text events for saved chats, independent of HTTP chunk boundaries."""
 import json
 
+from lamb.completions.image_input import REFUSALS
+
 
 class ErrorEvent(ValueError):
     """Expose the rejection category without retaining the provider payload."""
     def __init__(self, error):
-        self.refused = isinstance(error, dict) and error.get("code") == "imageRejected"
+        code = error.get("code") if isinstance(error, dict) else None
+        self.refused = code if code in REFUSALS else None
         self.timeout = isinstance(error, dict) and error.get("code") == "provider_timeout"
         super().__init__("The assistant returned an error")
 

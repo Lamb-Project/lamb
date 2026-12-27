@@ -35,7 +35,7 @@ async def saved_stream(response, chats, chat_id, reply_to):
                             pass
                     except ErrorEvent as event:
                         outcome = "refused" if event.refused else "failed"
-                        detail = "imageRejected" if event.refused else "provider_error"
+                        detail = event.refused or "provider_error"
                     except (ValueError, TypeError, KeyError, AttributeError):
                         outcome, detail = "failed", "invalid_stream"
                 # Capture before yielding. The client may disconnect while sending this chunk.

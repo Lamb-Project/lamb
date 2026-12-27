@@ -195,6 +195,7 @@
     "tooLarge": "This file is too large.",
     "fileType": "This kind of file cannot be attached. Use a picture, or a PDF, Word, text, Markdown, JSON or CSV file.",
     "imageRejected": "The assistant could not read that picture. Start a new chat without the picture or ask your teacher for help.",
+    "requestTooLong": "This is too long for the assistant. Ask a shorter question or start a new chat. If it happens again, tell your teacher.",
     "noPictures": "This assistant does not read pictures.",
     "imageUnavailable": "Image generation is not available",
     "readerBusy": "The document reader is busy. Please try again in a moment.",

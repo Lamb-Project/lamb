@@ -250,6 +250,7 @@
         "unsupported": "Aquest model només admet text. Per activar la visió, tria un model que admeti imatges.",
         "unconfirmed": "No s’ha confirmat si aquest model admet imatges. Prova’l amb una imatge abans de publicar.",
         "rejected": "El model no ha pogut llegir la imatge. Revisa-la o tria un model que admeti imatges.",
+        "tooLong": "Les instruccions, els documents i aquesta conversa són massa llargs per al model. Comença un xat nou, fes servir un document més curt o tria un model que admeti textos més llargs.",
         "failed": "L’assistent no ha pogut acabar la resposta. Torna-ho a provar.",
         "label": "Habilitar Capacitat de Visió",
         "description": "Permetre que aquest assistent processi imatges juntament amb missatges de text",

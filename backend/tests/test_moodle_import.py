@@ -127,6 +127,34 @@ def test_a_refresh_adds_the_new_version_and_names_who_uses_the_earlier_one(sourc
     assert {row['import_id'] for row in listed.data} == {first.data['import_id'], same.data['import_id'], second.data['import_id']}
 
 
+@respx.mock
+def test_a_teacher_who_loses_the_role_keeps_what_was_imported(source, monkeypatch):
+    """#660. LAMB stops reading the course at once, also with an approval given before. The Library does not change."""
+    from lamb.moodle import scope
+    rt, state, fetched = source
+    http = FakeLibrary(rt.store.db)
+    shell = shell_for(rt, http)
+    command = listed_file(shell)
+    first = asyncio.run(shell.execute(command, confirmed=True, review=review(rt, command)))
+    assert first.success, first.error
+    refresh = 'moodle import refresh ' + first.data['import_id']
+    state['content'] = b'Second edition'
+    approval = review(rt, refresh)
+    library, items, reads = dict(rt.store.db.libraries), dict(http.items), len(fetched.calls)
+
+    monkeypatch.setattr(scope.CourseIdentityService, 'own_course_profile',
+                        lambda self, course, owner: {'id': 7, 'roles': [{'shortname': 'student'}]})
+    assert not asyncio.run(shell.execute(refresh, confirmed=True, review=approval)).success
+    for again in (refresh, command):
+        with pytest.raises(PermissionError):
+            review(rt, again)
+    assert not asyncio.run(shell.execute('moodle file list 201 --component mod_resource --filearea content')).success
+    assert len(fetched.calls) == reads and len(http.uploads) == 1
+    assert rt.store.db.libraries == library and http.items == items
+    # The list of imports describes the course, so it needs the role. The document is still in the Library.
+    assert asyncio.run(shell.execute('moodle import list')).data == []
+
+
 @pytest.mark.parametrize('destination', [{'single_file': False, 'kb_id': 12}, {'single_file': True, 'kb_id': None}])
 @respx.mock
 def test_imports_made_before_the_library_stay_readable(source, destination):
