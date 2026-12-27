@@ -16,7 +16,10 @@ UNAVAILABLE = "[Some documents could not be searched just now. Say so if the ans
 
 def _name(hit: Hit) -> str:
     title = one_line(hit.title) or "Document"
-    return f"{title}, p. {hit.first_page}" if hit.first_page else title
+    if not hit.first_page:
+        return title
+    several = hit.last_page and hit.last_page != hit.first_page
+    return f"{title}, pp. {hit.first_page}–{hit.last_page}" if several else f"{title}, p. {hit.first_page}"
 
 
 def _section(hit: Hit) -> str:
@@ -69,7 +72,8 @@ async def retrieve(kb_ids: list[str], question: str, top_k: int, organization_id
         linked.append(UNAVAILABLE)
     sources = [{"title": _name(hit), "similarity": hit.similarity, "item_id": hit.item_id,
                 **({"url": hit.source_url} if hit.source_url else {}),
-                **({"page": hit.first_page} if hit.first_page else {})} for hit in hits]
+                **({"page": hit.first_page, "last_page": hit.last_page or hit.first_page} if hit.first_page else {})}
+               for hit in hits]
     answer = {"context": "\n\n".join(parts), "sources": sources, "figures": figures.of(hits, _name)}
     if any(figure["description"] for figure in answer["figures"]):
         answer["linked_context"] = "\n\n".join([*linked, figure_links.REQUEST])

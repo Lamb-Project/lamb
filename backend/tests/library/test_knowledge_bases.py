@@ -152,6 +152,19 @@ async def test_examples_that_differ_only_in_their_indentation_are_both_found(que
 
 
 @pytest.mark.asyncio
+async def test_the_same_words_in_two_chapters_are_two_passages(queue, library, provider):
+    rule = "Wear boots near the water. " + "Mud is deep here. " * 12
+    text = f"# Rivers\n\n{rule}\n\n# Lakes\n\n{rule}\n"
+    kb, other = new_base(provider), new_base(provider)
+    item = await document(queue, library, "rules.md", text)
+    for base in (kb, other):
+        operations.add(base, [item])
+        await settled(base)
+    hits = (await search([kb, other], "boots near water", 5)).hits
+    assert sorted(hit.headings[0] for hit in hits) == ["Lakes", "Rivers"], "Each place once, although two Knowledge Bases have it"
+
+
+@pytest.mark.asyncio
 async def test_removing_a_document_removes_its_passages(queue, library, provider):
     kb, other = new_base(provider), new_base(provider)
     rivers, birds = [await document(queue, library, name, text) for name, text in (("r.md", RIVERS), ("b.md", BIRDS))]

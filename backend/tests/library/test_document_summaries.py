@@ -249,6 +249,20 @@ async def test_the_text_goes_only_to_the_model_that_the_teacher_saw(client, libr
     assert provider["requests"][-1]["model"] == "other"
 
 
+async def test_a_passage_on_two_pages_names_both(monkeypatch):
+    def hit(first, last):
+        return Hit("kb", "a", "lib", "Rivers", "The gate opens at 8:40.", 0.5, [], first, last, 0, "", None, None)
+
+    async def search(*_):
+        return Found([hit(12, 13), hit(14, 14), hit(None, None)])
+
+    monkeypatch.setattr(completion, "search", search)
+    found = await completion.retrieve(["kb"], "?", 3, None)
+    assert [source["title"] for source in found["sources"]] == ["Rivers, pp. 12–13", "Rivers, p. 14", "Rivers"]
+    assert [(source.get("page"), source.get("last_page")) for source in found["sources"]] == [(12, 13), (14, 14), (None, None)]
+    assert found["context"].startswith("[Source: Rivers, pp. 12–13]\n")
+
+
 async def test_each_passage_says_its_chapter(monkeypatch):
     def hit(text, headings):
         return Hit("kb", "a", "lib", "Rivers", text, 0.5, headings, 9, 9, 0, "", None, None)
