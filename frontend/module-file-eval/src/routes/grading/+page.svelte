@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import { _, locale } from 'svelte-i18n';
 	import { learnerLabel as memberLabel } from '$lib/services/learnerLabel.js';
-	import { proposalsOnPage, validGrade } from '$lib/services/gradeReview.js';
+	import { newFailure, proposalsOnPage, validGrade } from '$lib/services/gradeReview.js';
 	import { assessmentMessage } from '$lib/services/assessmentMessage.js';
 	import { setLocale, supportedLocales } from '$lib/i18n.js';
 	import {
@@ -60,8 +60,14 @@
 
 	/** @type {string | null} */
 	let editingGrade = $state(null);
-	let editScore = $state(0);
+	/** @type {number | null} */
+	let editScore = $state(null);
 	let editComment = $state('');
+	/** The final grade that this teacher had on screen. @type {{score: number|null, comment: string|null}} */
+	let editSeen = $state({ score: null, comment: null });
+	let editConflict = $state(false);
+	let editAcknowledged = $state(false);
+	const editNeedsTick = $derived(newFailure(editScore, editSeen.score));
 
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let pollInterval = $state();
@@ -383,23 +389,40 @@
 	/** @param {import('$lib/services/assessment').Review} sub */
 	function startEditGrade(sub) {
 		editingGrade = sub.file_submission.id;
-		editScore = sub.grade?.score ?? sub.grade?.ai_score ?? 0;
+		editScore = sub.grade?.score ?? sub.grade?.ai_score ?? null;
 		editComment = sub.grade?.comment ?? sub.grade?.ai_comment ?? '';
+		editSeen = finalGrade(sub.file_submission.id);
+		editConflict = false;
+		editAcknowledged = false;
+	}
+
+	/** @param {string} fsId */
+	function finalGrade(fsId) {
+		const grade = data?.submissions.find(({ file_submission }) => file_submission.id === fsId)?.grade;
+		return { score: grade?.score ?? null, comment: grade?.comment ?? null };
 	}
 
 	/** @param {string} fsId */
 	async function saveGrade(fsId) {
 		resetMessages();
-		if (!validGrade(editScore)) {
+		if (editScore === null || !validGrade(editScore)) {
 			error = $_('fileEval.grading.syncProblems.invalid_score');
 			return;
 		}
 		try {
-			await updateGrade(fsId, editScore, editComment);
+			await updateGrade(fsId, { score: editScore, comment: editComment, seen: editSeen,
+				acknowledged_failure: editNeedsTick && editAcknowledged });
 			editingGrade = null;
 			await refresh();
 		} catch (e) {
 			error = assessmentMessage(e, $_);
+			if (e instanceof Error && 'code' in e && e.code === 'grade_changed' && await refresh()) {
+				// Keep this teacher's edit next to the grade that is saved now.
+				editSeen = finalGrade(fsId);
+				editConflict = true;
+				editAcknowledged = false;
+				error = assessmentMessage(e, $_);
+			}
 		}
 	}
 
@@ -940,8 +963,22 @@
 													<textarea id="review-comment" class="w-full rounded-lg border border-gray-300 p-2 text-sm" rows="2" bind:value={editComment} placeholder={$_('fileEval.grading.commentPlaceholder')}></textarea>
 												</div>
 											</div>
+											{#if editConflict}
+												<div class="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-saved-grade>
+													<p class="font-medium">{$_('fileEval.grading.savedMeanwhile')} {editSeen.score != null ? `${editSeen.score}/10` : '-'}</p>
+													{#if editSeen.comment}
+														<p class="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{editSeen.comment}</p>
+													{/if}
+												</div>
+											{/if}
+											{#if editNeedsTick}
+												<label class="mt-2 flex items-center gap-2 text-sm font-medium text-red-800">
+													<input type="checkbox" bind:checked={editAcknowledged} />
+													{$_('fileEval.grading.confirmFailure', { values: { name: fs.group_display_name || memberLabel(sub.members[0]) } })}
+												</label>
+											{/if}
 											<div class="flex gap-2 mt-2">
-												<button onclick={() => saveGrade(fs.id)} class="rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700">
+												<button onclick={() => saveGrade(fs.id)} disabled={editNeedsTick && !editAcknowledged} class="rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
 													{$_('fileEval.grading.saveGrade')}
 												</button>
 												<button onclick={() => editingGrade = null} class="rounded-lg bg-gray-100 px-4 py-1.5 text-sm text-gray-700 hover:bg-gray-200">

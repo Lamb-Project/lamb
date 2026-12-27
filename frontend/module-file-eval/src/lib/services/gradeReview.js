@@ -6,6 +6,15 @@ export function validGrade(score) {
 }
 
 /**
+ * A new grade below 5 needs its own confirmation. Correcting the comment of a saved one does not.
+ * @param {unknown} score
+ * @param {number | null} saved
+ */
+export function newFailure(score, saved) {
+	return validGrade(score) && Number(score) < 5 && score !== saved;
+}
+
+/**
  * Snapshot exactly what the teacher can review on this page.
  * @param {import('./assessment').Review[]} rows
  * @param {Set<string>} selected
