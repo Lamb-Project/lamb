@@ -448,3 +448,38 @@ def test_the_teacher_sees_what_a_removal_would_affect(school):
     assert uses("member", f"?item_id={unused}").json() == {
         "knowledge_bases": [], "others": 0, "assistants": [], "other_assistants": 0}
     assert uses("colleague").status_code == 403
+
+
+def test_legatus_imports_the_file_that_its_user_attached(school, tmp_path, monkeypatch):
+    from lamb.aac import files
+    from lamb.aac.approvals import basic_values
+
+    monkeypatch.setattr(files, "ROOT", tmp_path)
+
+    def attach(who):
+        sent = school["client"].post("/creator/aac/files", headers=school["people"][who][1],
+                                     files={"file": ("Birds of the delta.md", BIRDS.encode())})
+        assert sent.status_code == 200, sent.text
+        return sent.json()["path"]
+
+    shell = legatus(school)
+    shell.user_id = school["people"]["member"][0]["id"]
+    lib, _ = library(school, "member", MILLS)
+    mine, theirs = attach("member"), attach("colleague")
+
+    def run(reference, options='--title "Birds of the delta"'):
+        return asyncio.run(shell.execute(f"lamb library upload {lib} {reference} {options}"))
+
+    card = basic_values({"command": f'lamb library upload {lib} {mine} --title "Birds of the delta"',
+                         "names": asyncio.run(shell.resource_names("library.upload", [lib, mine]))}, "ca")
+    assert "Importar el fitxer adjunt" in card and "Birds of the delta" in card
+    done = run(mine)
+    assert done.success, done.error
+    item = library_operations.get_item(lib, done.data["item_id"])
+    assert (item["title"], item["original_filename"]) == ("Birds of the delta", "Birds of the delta.md")
+    assert run(mine).data["already_present"]
+
+    for reference in ("/etc/passwd", "notes.md", f"{mine}/../x.md", "../" + mine):
+        assert "Hold your horses" in run(reference).error, reference
+    assert "must belong to the authenticated user" in run(theirs).error
+    assert "--title" in run(mine, "").error
