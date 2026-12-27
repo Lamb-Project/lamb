@@ -22,6 +22,9 @@ _MARGIN = 0.12  # Share of the page, at the top and at the bottom, where headers
 _MONOSPACED = 8  # PyMuPDF's flag of a fixed-width font
 _BOLD = 16
 _CAPTION = re.compile(r"(?:fig(?:ure|ura)?|image|imagen|imatge|irudia|diagram)\b", re.IGNORECASE)
+# "8 / 124", "8", "- 8 -", "Page 8 of 124", "pàg. 8", "8. orrialdea"
+_COUNTER = re.compile(r"(?:(?:page|p[aáà]g(?:ina)?|p|pp)\b\.?\s*)?[-–—]?\s*(\d{1,4})\s*(?:(?:/|of|de)\s*(\d{1,4}))?\s*"
+                      r"(?:[-–—]|\.?\s*orri(?:a|aldea)?)?", re.IGNORECASE)
 _BULLET = re.compile(r"^[•◦▪‣●○∙·–]\s*")
 
 
@@ -78,20 +81,22 @@ def _outline(document) -> dict[int, dict[str, int]]:
     return found
 
 
-def _margin(page, box, text) -> tuple[str, str] | None:
-    """A text in the margin of a page: where it is and what it says, whatever the page number.
+def _margin(page, box, text) -> tuple | None:
+    """A text in the margin of a page, or the counter of the page: what it says and where.
 
-    At the top a number can be part of a title. "Exercise 1" and "Exercise 2" are two texts.
+    Everything but the counter is compared as it is. "Answer: 12" and "Answer: 27" are two texts.
     """
-    where = ("top" if box[3] <= page.rect.height * _MARGIN
-             else "bottom" if box[1] >= page.rect.height * (1 - _MARGIN) else None)
-    words = _plain(text)
-    if where == "bottom" or words.isdigit():
-        words = re.sub(r"\d+", "0", words)
-    return (where, words) if where and words else None
+    if box[3] > page.rect.height * _MARGIN and box[1] < page.rect.height * (1 - _MARGIN):
+        return None
+    words = " ".join(text.split())
+    counter = _COUNTER.fullmatch(words)
+    if counter:
+        # The number has to follow the pages. A lone 12, 27 and 39 can be answers.
+        words = ("page", int(counter[1]) - page.number, counter[2])
+    return (words, round(box[1] / 4)) if words else None
 
 
-def _repeated(document) -> set[tuple[str, str]]:
+def _repeated(document) -> set[tuple]:
     """Headers and footers. A licence under every page would be found for any question."""
     import pymupdf  # noqa: PLC0415
 
@@ -208,7 +213,7 @@ def _page(page, headings, figures, result, repeated, shown) -> tuple[str, bool]:
 def _again(page, block, headings, repeated, shown) -> bool:
     """A header or footer that an earlier page already gave. The document keeps the first one."""
     box, lines = block
-    text = "".join(span["text"] for line in lines for span in line["spans"])
+    text = "\n".join("".join(span["text"] for span in line["spans"]) for line in lines)
     entry = _margin(page, box, text)
     if entry not in repeated or _plain(text) in headings:
         return False
