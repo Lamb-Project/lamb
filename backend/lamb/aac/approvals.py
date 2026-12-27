@@ -370,6 +370,8 @@ def card_of_a_library(key, args, values, names, language, steps=None):
         fields.update(corrected(values, names, language))
     if figure:
         fields[CORRECTED.get(language, CORRECTED['en'])[1]] = figure[0]
+    if key == 'library.upload' and 'title' in values:
+        fields[CORRECTED.get(language, CORRECTED['en'])[0]] = values.pop('title')
     from lamb.aac.liteshell.libraries import RECIPIENTS
     if RECIPIENTS.get(key) in names:
         fields[RECIPIENT.get(language, RECIPIENT['en'])] = names[RECIPIENTS[key]]

@@ -144,12 +144,12 @@ async def _send(ctx, key, route):
 
 
 async def _upload(ctx, route, reference, title):
-    from lamb.aac.files import owned_file
+    from lamb.aac.files import original_name, owned_file
 
     # Only a file of this user, whatever the model wrote.
     path = owned_file(reference, ctx.user_id)
     content = await asyncio.to_thread(path.read_bytes)
-    name = title if title.lower().endswith(path.suffix) else title + path.suffix
+    name = original_name(path) or (title if title.lower().endswith(path.suffix) else title + path.suffix)
     return await ctx.http.post(route, files={"file": (name, content)}, data={"title": title})
 
 
@@ -248,7 +248,7 @@ async def execute(ctx, key, args, options):
     return await http.post(root + "/rebuild", json={} if size is None else {"passage_bytes": size})
 
 
-async def names(http, key, args, options=None):
+async def names(http, key, args, options=None, user_id=None):
     """The names behind the IDs of a command, for the person who has to approve it."""
     kind = key.split(".")[0]
     if key == "library.create" or key == "kb.create" or not args:
@@ -285,6 +285,12 @@ async def names(http, key, args, options=None):
     if library:
         root = f"{LIBRARIES}/{quote(library, safe='')}"
         await look(root, library, "name")
+        if key == "library.upload":
+            from lamb.aac.files import original_name, owned_file
+            # The title is a proposal of the model. The name says which file it is.
+            with suppress(ValueError):
+                found |= {file: name for file in args[1:2] if (name := original_name(owned_file(file, user_id)))}
+            return found
         for item in args[1:2] if kind == "library" else args[2:22]:
             await look(f"{root}/items/{quote(item, safe='')}", item, "title")
         if options.get("figure") and len(args) > 1:

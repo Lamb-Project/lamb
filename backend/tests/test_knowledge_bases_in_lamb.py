@@ -456,9 +456,9 @@ def test_legatus_imports_the_file_that_its_user_attached(school, tmp_path, monke
 
     monkeypatch.setattr(files, "ROOT", tmp_path)
 
-    def attach(who):
+    def attach(who, name="birds v2.md", text=BIRDS):
         sent = school["client"].post("/creator/aac/files", headers=school["people"][who][1],
-                                     files={"file": ("Birds of the delta.md", BIRDS.encode())})
+                                     files={"file": (name, text.encode())})
         assert sent.status_code == 200, sent.text
         return sent.json()["path"]
 
@@ -470,13 +470,20 @@ def test_legatus_imports_the_file_that_its_user_attached(school, tmp_path, monke
     def run(reference, options='--title "Birds of the delta"'):
         return asyncio.run(shell.execute(f"lamb library upload {lib} {reference} {options}"))
 
-    card = basic_values({"command": f'lamb library upload {lib} {mine} --title "Birds of the delta"',
-                         "names": asyncio.run(shell.resource_names("library.upload", [lib, mine]))}, "ca")
-    assert "Importar el fitxer adjunt" in card and "Birds of the delta" in card
+    def card(reference):
+        return basic_values({"command": f'lamb library upload {lib} {reference} --title "Birds of the delta"',
+                             "names": asyncio.run(shell.resource_names("library.upload", [lib, reference]))}, "ca")
+
+    # The title is the same for both. The name of the file tells them apart.
+    for reference, name in ((mine, "birds v2.md"), (attach("member", "mills draft.md", MILLS), "mills draft.md")):
+        shown = card(reference).replace("\\", "").replace("*", "")
+        assert all(text in shown for text in ("Importar el fitxer adjunt", name, "Títol nou: Birds of the delta")), shown
+        assert reference not in shown and lib not in shown, shown
+    assert theirs in card(theirs).replace("\\", ""), "Nothing about a file of someone else"
     done = run(mine)
     assert done.success, done.error
     item = library_operations.get_item(lib, done.data["item_id"])
-    assert (item["title"], item["original_filename"]) == ("Birds of the delta", "Birds of the delta.md")
+    assert (item["title"], item["original_filename"]) == ("Birds of the delta", "birds v2.md")
     assert run(mine).data["already_present"]
 
     for reference in ("/etc/passwd", "notes.md", f"{mine}/../x.md", "../" + mine):

@@ -446,7 +446,7 @@ class LiteShell:
         """The names behind the IDs of a Library or Knowledge Base command, and of the material of an
         assistant, read like ``assistant_name``."""
         try:
-            return await libraries.names(self._get_http(), key, args, options)
+            return await libraries.names(self._get_http(), key, args, options, self.user_id)
         except Exception:
             return {}
 

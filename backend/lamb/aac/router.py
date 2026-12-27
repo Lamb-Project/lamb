@@ -67,7 +67,7 @@ async def attach_file(file: UploadFile = File(...), auth: AuthContext = Depends(
     folder.mkdir(parents=True, exist_ok=True)
     if folder.is_symlink():
         raise HTTPException(400, "Invalid upload directory")
-    path = stage_attachment(folder, suffix, content)
+    path = stage_attachment(folder, suffix, content, Path(file.filename).name)
     return {"path": str(path.relative_to(ROOT)), "name": Path(file.filename).name, "size": len(content)}
 
 
