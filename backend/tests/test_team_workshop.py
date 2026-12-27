@@ -277,3 +277,82 @@ def test_a_workshop_student_deletes_only_their_own_draft(place):
     assert client.delete(path, headers=outside).status_code in (403, 404)
     assert client.delete(path, headers=headers).status_code == 200
     assert offered(headers) == []
+
+
+def test_a_co_owner_without_an_account_sets_up_activities_of_their_teams_only(place, monkeypatch):
+    client, db, home = place["client"], place["db"], place["orgs"]["home"]
+    uid, team = instructor(place)
+    _, other = instructor(place)
+    session = {"Authorization": "Bearer " + call(place, f"/{team}/session", uid, "POST").json()["token"]}
+    of_team, personal = create(place, session), create(place, place["people"][uid][1])
+    for aid, who in ((of_team, session), (personal, place["people"][uid][1])):
+        assert client.put(f"/creator/assistant/publish/{aid}", headers=who, json={"publish_status": True}).status_code == 200
+    joan = "joan-" + uuid4().hex[:8]
+    code = call(place, f"/{team}/invitation", uid, "POST").json()["code"]
+    profile, _ = handoff(client.post(LTI + "/teams/guest", data={"ticket": ticket(joan), "team_code": code}))
+    member = f"/{team}/members/{profile['team']['member_id']}"
+
+    def launch(roles="Instructor", who=joan):
+        monkeypatch.setattr(lti.manager, "get_lti_credentials", lambda: ("key", "a-long-test-secret-for-lti-1234567890"))
+        monkeypatch.setattr(lti.manager, "validate_oauth_signature", lambda *a: True)
+        monkeypatch.setattr("lamb.lti_security.stale_launch", lambda *a: "")
+        return client.post(LTI + "/launch", follow_redirects=False, data={
+            "oauth_consumer_key": "key", "resource_link_id": uuid4().hex, "user_id": who, "roles": roles,
+            "context_id": "math", "tool_consumer_instance_guid": "campus", "lis_person_name_full": "Joan"})
+
+    def info(token):
+        return client.get(LTI + "/setup/info", params={"token": token})
+
+    def configure_as_joan(**changes):
+        body = {**setup(place, joan, team, uuid4().hex), "activity_type": "chat", "assistant_ids": [of_team], **changes}
+        return client.post(LTI + "/configure", json=body), body
+
+    # A member who is not a co-owner still gets the page with the code.
+    assert "creator-code" in launch().text and info(setup(place, joan, team, "x")["token"]).status_code == 403
+    assert configure_as_joan()[0].status_code == 403
+    accounts = count_creators(db)
+    assert call(place, member + "/co-owner", uid, "PUT", {"enabled": True}).status_code == 204
+
+    moved = launch()
+    assert moved.status_code == 303 and "/m/chat/setup?token=" in moved.headers["location"]
+    page_data = info(moved.headers["location"].split("token=")[1]).json()
+    key = str(home)
+    assert page_data["team_only"] == [home] and page_data["creator_access"] == []
+    assert page_data["org_teams"] == {key: [{"id": team, "name": "Methods & maps"}]}
+    assert [a["id"] for a in page_data["orgs_with_assistants"][key]] == [of_team]
+    assert set(page_data["org_modules"][key]) == {"chat", "teams"}
+    # Never on a student launch, nor from another LMS.
+    assert launch("Learner").status_code == 200
+    assert info(setup(place, joan, team, "x", instance="second")["token"]).status_code == 403
+
+    for changes, status in (({"team_id": None}, 403), ({"team_id": other}, 403), ({"team_id": str(team)}, 403),
+                            ({"organization_id": place["orgs"]["other"]}, 403), ({"assistant_ids": [personal]}, 400),
+                            ({"activity_type": "llm_access", "assistant_ids": []}, (400, 403))):
+        reply, body = configure_as_joan(**changes)
+        assert reply.status_code in (status if isinstance(status, tuple) else (status,)), (changes, reply.text)
+
+    reply, body = configure_as_joan()
+    assert reply.status_code == 200, reply.text
+    link = lti.lamb_auth.decode_token(body["token"])["lti_resource_link_id"]
+    activity = db.get_lti_activity_by_resource_link(link)
+    claims = {"lti_type": "dashboard", "lti_activity_id": activity["id"], "lti_resource_link_id": link,
+              "lti_lms_user_id": joan, "lti_lms_instance": "campus", "lti_launched_at": teams.now()}
+    assert lti.activity_access.selection_account(db, activity, claims)["id"] == team
+    assert activity["owner_name"] == "Instructor"
+    reply, _ = configure_as_joan(activity_type="teams", assistant_ids=[])
+    assert reply.status_code == 200, reply.text
+    assert count_creators(db) == accounts
+
+    # The page behind the link opens the Team, or takes a code and goes back.
+    page_with_code = client.get(LTI + "/onboarding", params={"token": moved.headers["location"].split("token=")[1]}).text
+    assert "Methods &amp; maps" in page_with_code and "Back to the activity setup" in page_with_code
+
+    # With an account of their own in the organization, the ordinary setup returns.
+    assert call(place, member + "/co-owner", uid, "PUT", {"enabled": False}).status_code == 204
+    assert configure_as_joan()[0].status_code == 403
+    assert call(place, member + "/co-owner", uid, "PUT", {"enabled": True}).status_code == 204
+    proof = onboarding.read_ticket(ticket(joan))
+    assert onboarding.redeem(db, lti.manager, proof, onboarding.create_code(db, home)["code"]).ok
+    mine = info(setup(place, joan, team, uuid4().hex)["token"]).json()
+    assert mine["team_only"] == [] and mine["org_teams"][key] == [{"id": team, "name": "Methods & maps"}]
+    assert configure_as_joan()[0].status_code == 200

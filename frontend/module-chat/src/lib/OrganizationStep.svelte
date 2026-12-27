@@ -56,6 +56,12 @@
 	let settled = $derived(organizations.length === 1 && selected === organizations[0].id);
 	/** The chosen organization's account for entering LAMB Creator from here, if it has one. */
 	let account = $derived(selected ? creatorAccountFor(info?.creator_access, selected) : undefined);
+	/** The instructor co-owns a Team in the chosen organization and has no account of their own there. */
+	let teamOnly = $derived(
+		(info?.team_only ?? []).some((/** @type {number} */ id) => String(id) === String(selected))
+	);
+	/** With no account anywhere, the page behind the link also opens the Team. */
+	let guest = $derived(teamOnly && !info?.creator_access?.length);
 </script>
 
 {#snippet label(/** @type {{ id: string, name: string, count: number }} */ organization)}
@@ -130,7 +136,7 @@
 		{#if info?.can_add_organization === true}
 			<p class="text-sm text-gray-500">
 				<a href="/lamb/v1/lti/onboarding?token={encodeURIComponent(token)}" class={LINK}>
-					{$_('setupHub.addOrganization')}
+					{guest ? $_('setupHub.teamOrCode') : $_('setupHub.addOrganization')}
 				</a>
 			</p>
 		{/if}
@@ -152,6 +158,8 @@
 					/>
 				{/key}
 			</div>
+		{:else if teamOnly}
+			<p class="mt-4 text-sm text-gray-600" data-team-only>{$_('setupHub.teamOnly')}</p>
 		{:else if selected}
 			<!-- No account to enter from this page: the four hours of the launch are over. The
 			     instructor's accounts have no password, so the way in is the LMS, never a login

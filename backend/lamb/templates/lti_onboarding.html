@@ -22,7 +22,7 @@
 </head>
 <body class="bg-gray-50 min-h-screen flex items-center justify-center p-4">
     <div class="bg-white rounded-xl shadow-lg max-w-lg w-full p-8">
-        {% if back_url %}
+        {% if adding %}
         <h1 class="text-xl font-bold text-gray-900 mb-3 text-center">Add an organization</h1>
 
         <p class="text-gray-600 mb-4">
@@ -62,7 +62,7 @@
             </p>
             <button id="redeem-code" type="submit"
                     class="mt-4 w-full bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg px-4 py-2">
-                {% if back_url %}Add this organization{% else %}Create my account and continue{% endif %}
+                {% if adding %}Add this organization{% else %}Create my account and continue{% endif %}
             </button>
         </form>
         {% endif %}
@@ -98,7 +98,7 @@
 
         {% if back_url %}
         <p class="text-sm text-gray-600 mt-6 text-center">
-            <a id="back-to-organizations" class="text-blue-600 hover:text-blue-700 font-medium" href="{{ back_url }}">&larr; Back to your organizations</a>
+            <a id="back-to-organizations" class="text-blue-600 hover:text-blue-700 font-medium" href="{{ back_url }}">&larr; {% if adding %}Back to your organizations{% else %}Back to the activity setup{% endif %}</a>
         </p>
         {% endif %}
 

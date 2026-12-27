@@ -124,6 +124,8 @@
 		"teamDescription": "Cread y probad asistentes en grupo. Sin calificaciones ni plazos.",
 		"chooseTeam": "Elige un equipo",
 		"teamWarning": "Los docentes que abran esta actividad se incorporarán al equipo. El alumnado solo podrá acceder a esta actividad.",
+		"teamOnly": "Compartes la propiedad de un equipo en esta organización y no tienes cuenta propia en ella. La actividad será del equipo.",
+		"teamOrCode": "Abre tu equipo o crea tu propia cuenta con un código de creador",
 		"teamNoAssistants": "Este equipo todavía no tiene asistentes publicados. Publica uno desde el espacio del equipo en LAMB y vuelve a abrir esta actividad.",
 		"personal": "Mi cuenta personal",
 		"yourOrganization": "Tu organización",

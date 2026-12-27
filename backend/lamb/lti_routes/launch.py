@@ -218,7 +218,11 @@ async def lti_launch(request: Request):
         lms_identity.enter(db_manager, lms_instance, lms_user_id)
         creator_users = manager.identify_instructor(lms_user_id=lms_user_id, lms_instance=lms_instance)
 
-        if not creator_users:
+        # A co-owner of a Team can set up its activities without a personal account.
+        if not creator_users and not team_workshop.co_owned(db_manager, {
+                "lti_lms_user_id": lms_user_id, "lti_lms_instance": lms_instance, "lti_display_name": display_name,
+                "lti_resource_link_id": resource_link_id, "lti_context_id": context_id,
+                "lti_launched_at": launched_at}):
             # No LAMB account for this instructor (#467, #562): the launch itself returns the
             # creator-code page, with a ticket that carries what the LMS just asserted.
             logger.info(f"Instructor {lms_user_id} has no Creator account - showing the creator-code page")
