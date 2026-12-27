@@ -18,6 +18,7 @@ from lamb.library.plugins.base import ExtractedImage, PageContent, SourceProblem
 _WEB_IMAGES = {"png", "jpeg", "jpg"}
 _MAX_PIXELS = 50_000_000
 _MIN_SIDE = 24  # points. Smaller pictures are icons and bullets.
+_MARGIN = 0.12  # Share of the page, at the top and at the bottom, where headers and footers are.
 _MONOSPACED = 8  # PyMuPDF's flag of a fixed-width font
 _BOLD = 16
 _CAPTION = re.compile(r"(?:fig(?:ure|ura)?|image|imagen|imatge|irudia|diagram)\b", re.IGNORECASE)
@@ -52,8 +53,9 @@ def read_pdf(path: Path) -> PDFContent:
         result = PDFContent()
         figures = _Figures(document)
         headings = _outline(document)
+        repeated, shown = _repeated(document), set()
         for number, page in enumerate(document, 1):
-            text, readable = _page(page, headings.get(number, {}), figures, result)
+            text, readable = _page(page, headings.get(number, {}), figures, result, repeated, shown)
             result.pages.append(PageContent(page_number=number, text=text))
             if not readable:
                 result.without_text.append(number)
@@ -74,6 +76,33 @@ def _outline(document) -> dict[int, dict[str, int]]:
         if _plain(title):
             found.setdefault(number, {})[_plain(title)] = min(level, 6)
     return found
+
+
+def _margin(page, box, text) -> tuple[str, str] | None:
+    """A text in the margin of a page: where it is and what it says, whatever the page number.
+
+    At the top a number can be part of a title. "Exercise 1" and "Exercise 2" are two texts.
+    """
+    where = ("top" if box[3] <= page.rect.height * _MARGIN
+             else "bottom" if box[1] >= page.rect.height * (1 - _MARGIN) else None)
+    words = _plain(text)
+    if where == "bottom" or words.isdigit():
+        words = re.sub(r"\d+", "0", words)
+    return (where, words) if where and words else None
+
+
+def _repeated(document) -> set[tuple[str, str]]:
+    """Headers and footers. A licence under every page would be found for any question."""
+    import pymupdf  # noqa: PLC0415
+
+    flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP
+    pages = Counter(
+        entry for page in document
+        for entry in {_margin(page, block[:4], block[4]) for block in page.get_text("blocks", flags=flags)
+                      if block[6] == 0}
+    )
+    # Left and right pages can have their own header.
+    return {entry for entry, count in pages.items() if entry and count > 3 and count > len(document) / 3}
 
 
 class _Figures:
@@ -132,7 +161,7 @@ def _on_white(picture: bytes, mask: bytes) -> bytes:
     return flat.getvalue()
 
 
-def _page(page, headings, figures, result) -> tuple[str, bool]:
+def _page(page, headings, figures, result, repeated, shown) -> tuple[str, bool]:
     import pymupdf  # noqa: PLC0415
 
     flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP
@@ -147,6 +176,7 @@ def _page(page, headings, figures, result) -> tuple[str, bool]:
         (pymupdf.Rect(block["bbox"]), block["lines"]) for block in found
         if any(span["text"].strip() for line in block["lines"] for span in line["spans"])
     ]
+    blocks = [block for block in blocks if not _again(page, block, headings, repeated, shown)]
     tables = _tables(page)
     result.tables += len(tables)
 
@@ -173,6 +203,19 @@ def _page(page, headings, figures, result) -> tuple[str, bool]:
             alternative = textwrap.shorten(re.sub(r"[\[\]\\]", "", caption or ""), 120, placeholder="…")
             parts.insert(_place(box, parts), (box, f"![{alternative}](../images/{name})"))
     return "\n\n".join(text for _, text in parts), readable
+
+
+def _again(page, block, headings, repeated, shown) -> bool:
+    """A header or footer that an earlier page already gave. The document keeps the first one."""
+    box, lines = block
+    text = "".join(span["text"] for line in lines for span in line["spans"])
+    entry = _margin(page, box, text)
+    if entry not in repeated or _plain(text) in headings:
+        return False
+    if entry in shown:
+        return True
+    shown.add(entry)
+    return False
 
 
 def _inside(box, area) -> bool:
