@@ -251,8 +251,8 @@
             const limitVal = String(quotaEditLimitStr ?? '').trim();
             /** @type {number | null} */
             const cost_limit_usd = limitVal === '' ? null : parseFloat(limitVal);
-            if (limitVal !== '' && (cost_limit_usd === null || isNaN(cost_limit_usd) || cost_limit_usd <= 0)) {
-                quotaSaveError = 'Cost limit must be a positive number (or leave blank for unlimited).';
+            if (limitVal !== '' && (cost_limit_usd === null || isNaN(cost_limit_usd) || cost_limit_usd < 0)) {
+                quotaSaveError = 'Cost limit must be a positive number (0 or blank for unlimited).';
                 return;
             }
 
@@ -2728,7 +2728,7 @@
                 <div class="mb-5">
                     <label for="quota-limit" class="block text-sm font-medium text-gray-700 mb-1">
                         Cost limit (USD)
-                        <span class="font-normal text-gray-400">— leave blank for unlimited</span>
+                        <span class="font-normal text-gray-400">— 0 or blank for unlimited</span>
                     </label>
                     <div class="relative">
                         <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400 text-sm pointer-events-none">$</span>

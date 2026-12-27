@@ -879,7 +879,7 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `PromptTemplateUpdate` | `name? string length >= 1 length <= 255 or null`, `description? string length <= 1000 or null`, `system_prompt? string or null`, `prompt_template? string or null`, `is_shared? boolean or null`, `metadata? object or null` |
 | `PublishRequest` | `publish_status boolean` |
 | `PurgeOriginalsBody` | `confirm 'purge-private-originals'`, extra fields refused |
-| `QuotaUpdate` | `enabled boolean`, `cost_limit_usd? number > 0.0 or null`, `alert_thresholds? [number] or null` |
+| `QuotaUpdate` | `enabled boolean`, `cost_limit_usd? number >= 0.0 or null`, `alert_thresholds? [number] or null` |
 | `Rebuild` | `passage_bytes? integer or null` |
 | `Recipient` | `provider string`, `model string` |
 | `RetrievedImages` | `enabled boolean` |

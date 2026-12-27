@@ -201,12 +201,12 @@ def _check_quota(assistant_id: int, assistant_details) -> None:
     if not quota.get("enabled"):
         return
 
-    limit = quota.get("cost_limit_usd")
-    if limit is None:
-        return
+    limit = float(quota.get("cost_limit_usd") or 0)
+    if not limit:
+        return  # zero and blank are no limit
 
     spent = db_manager.get_assistant_cost_usd(assistant_id)
-    if spent >= float(limit):
+    if spent >= limit:
         raise HTTPException(
             status_code=429,
             detail={

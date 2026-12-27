@@ -1,6 +1,6 @@
 """Request and response models for school administration."""
 
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool, field_validator
 from typing import List, Dict, Any, Optional, Literal
 from lamb.completions import ollama_context
 
@@ -220,6 +220,11 @@ class SystemStatsResponse(BaseModel):
 
 class QuotaUpdate(BaseModel):
     enabled: bool = Field(..., description="Whether quota enforcement is active")
-    cost_limit_usd: Optional[float] = Field(None, gt=0, allow_inf_nan=False,
-                                            description="Spending cap in USD (omit or null for no limit)")
+    cost_limit_usd: Optional[float] = Field(None, ge=0, allow_inf_nan=False,
+                                            description="Spending cap in USD (0, null or omitted: no limit)")
     alert_thresholds: Optional[List[float]] = Field(None, description="List of alert percentages (e.g., [50, 80])")
+
+    @field_validator("cost_limit_usd")
+    @classmethod
+    def zero_is_unlimited(cls, value):
+        return value or None

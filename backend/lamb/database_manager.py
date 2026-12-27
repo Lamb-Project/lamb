@@ -2812,7 +2812,7 @@ class LambDatabaseManager:
                 if is_blocked:
                     return False
 
-                if quota_limit_usd is not None and cost_usd_total is not None:
+                if quota_limit_usd and cost_usd_total is not None:  # zero is no limit
                     if float(cost_usd_total) >= float(quota_limit_usd):
                         return False
 
