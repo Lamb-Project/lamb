@@ -22,7 +22,7 @@ def env(monkeypatch):
     calls, created = [], {}
     monkeypatch.setattr(wiring, 'settings_for', lambda org: Settings(enabled=True, proxy_url='http://p', models=['m']))
     # The setup page asks the service whether this teacher could hand out keys; no allowance limit here.
-    monkeypatch.setattr(wiring, 'service', lambda: TokenDealerService(SimpleNamespace(teacher_accounts=lambda org: ({}, {})), lambda org: wiring.settings_for(org), lambda org: None))
+    monkeypatch.setattr(wiring, 'service', lambda: TokenDealerService(SimpleNamespace(teacher_accounts=lambda org: ({}, {}, {})), lambda org: wiring.settings_for(org), lambda org: None))
     monkeypatch.setattr(lti_router, '_validate_lti_jwt', lambda token, kind: JWT if kind == 'setup' else None)
     db = SimpleNamespace(
         get_creator_user_by_id=lambda i: CU, get_organization_by_id=lambda i: {'name': 'UPC'},

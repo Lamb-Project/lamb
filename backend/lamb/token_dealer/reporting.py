@@ -39,7 +39,7 @@ def usage_report(service, ledger, organization_id, settings):
     rows, pending = ledger.organization_usage(organization_id, keys)
     from datetime import datetime, timezone
     from .service import teacher_usage
-    owners, balances = teacher_usage(service.store, ledger, organization_id, settings, datetime.now(timezone.utc))
+    owners, balances, addresses = teacher_usage(service.store, ledger, organization_id, settings, datetime.now(timezone.utc))
     teachers, courses, models = {}, {}, {}
     for a in activities:
         aid = a['id']
@@ -62,7 +62,7 @@ def usage_report(service, ledger, organization_id, settings):
         email = (a.get('owner_email') or '').lower()
         account = owners.get(aid) or email
         teacher = teachers.setdefault(account, dict(
-            email=email, name=a.get('owner_name') or email, allowance=settings.allowance_for(email),
+            email=email, name=a.get('owner_name') or email, allowance=settings.allowance_for(*addresses.get(account, [email])),
             interval_used=balances.get(account, (0, 0))[1], used=balances.get(account, (0, 0))[0], activities=[]))
         teacher['activities'].append(dict(
             id=aid, name=label, course=course['name'], override=a.get('override'),
