@@ -69,7 +69,11 @@ def _update(source: KnowledgeSource) -> str | None:
     """The document was corrected and its earlier passages still answer: new ones are coming, or they failed."""
     if source.status != "ready" or source.changed_at is None:
         return None
-    return "failed" if source.attempts >= MAX_ATTEMPTS else "running"
+    if source.attempts < MAX_ATTEMPTS:
+        return "running"
+    # The last attempt has ended when it left its problem, or when its time is over.
+    over = source.problem or source.next_attempt.replace(tzinfo=UTC) <= datetime.now(UTC)
+    return "failed" if over else "running"
 
 
 def document_changed(db, item_id: str) -> None:
