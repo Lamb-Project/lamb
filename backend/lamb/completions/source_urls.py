@@ -1,6 +1,9 @@
 """Build citation links from KB server metadata (#420)."""
 from urllib.parse import urlsplit
 
+# Seconds to connect to the old KB Server, and to wait for its answer.
+KB_SERVER_TIMEOUT = (5, 60)
+
 
 def kb_file_url(kb_server_url: str, value: str) -> str:
     """Return metadata URLs that are already absolute unchanged; prefix relative paths with the KB server.

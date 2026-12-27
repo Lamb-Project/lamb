@@ -322,8 +322,9 @@ async def get_rag_context(request: Dict[str, Any], rag_processors: Dict[str, Any
             logger.debug(f"RAG processor '{rag_processor}' is async, awaiting...")
             rag_context = await rag_func(messages=messages, assistant=assistant_details, request=request)
         else:
-            logger.debug(f"RAG processor '{rag_processor}' is sync, calling directly...")
-            rag_context = rag_func(messages=messages, assistant=assistant_details, request=request)
+            logger.debug(f"RAG processor '{rag_processor}' is sync, calling in a thread...")
+            # It may wait for the old KB Server. Other chats go on meanwhile.
+            rag_context = await asyncio.to_thread(rag_func, messages=messages, assistant=assistant_details, request=request)
         
         _check_required_source(rag_processor, rag_context)
         logger.debug("RAG context prepared by %s", rag_processor)

@@ -38,7 +38,8 @@ def test_query_document_and_server_details_do_not_reach_diagnostics(monkeypatch,
     rows = [{"data":"PRIVATE_READING","similarity":0.9,
              "metadata":{"filename":"PRIVATE_FILE","file_url":"7/kb/document.html"}}]
 
-    def answer(url, headers, json):
+    def answer(url, headers, json, timeout):
+        assert timeout
         assert json["query_text"] == "QUESTION_MARKER"
         if mode == "transport":
             raise RuntimeError("PRIVATE_EXCEPTION")

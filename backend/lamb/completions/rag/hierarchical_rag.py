@@ -1,10 +1,11 @@
+import asyncio
 import json
 import requests
 from typing import Dict, Any, List
 from lamb.lamb_classes import Assistant
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.logging_config import get_logger
-from lamb.completions.source_urls import kb_file_url
+from lamb.completions.source_urls import KB_SERVER_TIMEOUT, kb_file_url
 from lamb.completions.passage_sources import passage, source_title
 
 logger = get_logger(__name__, component="RAG")
@@ -255,7 +256,8 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
             
             try:
                 # Make the request to the KB server
-                response = requests.post(url, headers=headers, json=payload)
+                response = await asyncio.to_thread(
+                    requests.post, url, headers=headers, json=payload, timeout=KB_SERVER_TIMEOUT)
                 
                 if response.status_code == 200:
                     # Parse the JSON response

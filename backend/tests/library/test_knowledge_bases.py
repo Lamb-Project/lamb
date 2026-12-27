@@ -137,6 +137,21 @@ async def test_import_and_ask(queue, library, provider):
 
 
 @pytest.mark.asyncio
+async def test_examples_that_differ_only_in_their_indentation_are_both_found(queue, library, provider):
+    always, sometimes = "if ready:\n    save()\nnotify()", "if ready:\n    save()\n    notify()"
+    # A fenced block of 396 bytes fills a passage of 400, so each example has its own.
+    blocks = [f"```python\n{code}\n# {'x' * (381 - len(code))}\n```" for code in (always, sometimes)]
+    kb, other = new_base(provider), new_base(provider)
+    item = await document(queue, library, "code.md", "\n\n".join(blocks))
+    for base in (kb, other):
+        operations.add(base, [item])
+        await settled(base)
+    texts = [hit.text for hit in (await search([kb, other], "ready save notify", 5)).hits]
+    # Both of them, and each one once although two Knowledge Bases have it.
+    assert len(texts) == 2 and sum(always in text for text in texts) == sum(sometimes in text for text in texts) == 1
+
+
+@pytest.mark.asyncio
 async def test_removing_a_document_removes_its_passages(queue, library, provider):
     kb, other = new_base(provider), new_base(provider)
     rivers, birds = [await document(queue, library, name, text) for name, text in (("r.md", RIVERS), ("b.md", BIRDS))]
