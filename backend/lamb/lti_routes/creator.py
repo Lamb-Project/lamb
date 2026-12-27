@@ -6,7 +6,7 @@ from fastapi.responses import RedirectResponse, JSONResponse, HTMLResponse
 from lamb.modules.base import LTIContext
 from lamb.lti13 import is_scoped
 from lamb import lti_onboarding, activity_access
-from lamb.teams import launch as team_launch
+from lamb.teams import launch as team_launch, workshop as team_workshop
 
 router = APIRouter()
 
@@ -65,11 +65,12 @@ def _onboarding_page(request: Request, ticket_token: str, reason: str = "", orga
     try:
         allowed = lti_onboarding.allowed_organizations(db_manager, ticket)
         accounts = _creator_users_for(ticket)
+        can_go_back = accounts or team_workshop.co_owned(db_manager, ticket)
     except ValueError:
         return HTMLResponse(SESSION_EXPIRED_HTML, status_code=403)
     back_url = ""
-    if accounts:
-        # Already a creator somewhere: this is "add an organization", with the way back to the choice.
+    if can_go_back:
+        # Already a creator somewhere, or co-owner of a Team: there is a setup page to return to.
         back_url = f"/m/chat/setup?token={_setup_jwt_from(ticket, accounts)}"
     organization_text = ""
     if reason in lti_onboarding.SHOW_ORGANIZATION_TEXT and organization:
@@ -84,6 +85,7 @@ def _onboarding_page(request: Request, ticket_token: str, reason: str = "", orga
         "organization_text": organization_text,
         "can_retry": reason != "rate_limited",
         "back_url": back_url,
+        "adding": bool(accounts),
         "context_title": ticket.get("lti_context_title") or "",
     }, status_code=status_code, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
         "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"})

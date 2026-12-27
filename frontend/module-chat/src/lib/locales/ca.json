@@ -124,6 +124,8 @@
 		"teamDescription": "Creeu i proveu assistents en grup. Sense qualificacions ni terminis.",
 		"chooseTeam": "Tria un equip",
 		"teamWarning": "Els docents que obrin aquesta activitat s’incorporaran a l’equip. Els estudiants només podran accedir a aquesta activitat.",
+		"teamOnly": "Comparteixes la propietat d’un equip en aquesta organització i no hi tens cap compte propi. L’activitat serà de l’equip.",
+		"teamOrCode": "Obre el teu equip o crea el teu compte amb un codi de creador",
 		"teamNoAssistants": "Aquest equip encara no té cap assistent publicat. Publica’n un des de l’espai de l’equip a LAMB i torna a obrir aquesta activitat.",
 		"personal": "El meu compte personal",
 		"yourOrganization": "La teva organització",

@@ -39,7 +39,8 @@ async def lti_setup_info(request: Request, token: str = ""):
     creator_users = ([activity_access.selection_account(db_manager, existing, data)]
                      if existing else _creator_users_for(data))
 
-    if not creator_users:
+    co_owned = {} if existing else team_workshop.co_owned(db_manager, data)
+    if not creator_users and not co_owned:
         return JSONResponse({"detail": "Could not identify your Creator account."}, status_code=403)
 
     orgs_with_assistants = manager.get_published_assistants_for_instructor(creator_users)
@@ -51,11 +52,16 @@ async def lti_setup_info(request: Request, token: str = ""):
     # follows the organization's settings and the creator user in it.
     # A kind that cannot be created is not offered at all.
     org_teams = team_workshop.choices(db_manager, data, creator_users)
+    org_teams.update(co_owned)
     # An activity of a Team always uses the assistants of the Team, from its first setup on.
     team_assistants = {team["id"]: activity_access.team_assistants(db_manager, team["id"])
                        for teams in org_teams.values() for team in teams}
+    # Where the instructor has no personal account, only the Teams they co-own.
+    for org_id, teams in co_owned.items():
+        orgs_with_assistants[org_id] = list({a["id"]: a for team in teams for a in team_assistants[team["id"]]}.values())
     org_modules = {
         org_id: [m.name for m in get_all_modules()
+                 if org_id not in co_owned or team_workshop.offered_to_co_owner(m)
                  if m.name != "teams" or org_id in org_teams
                  if m.unavailable_reason(org_id, assistants, _teacher_email(data, creator_users, org_id)) is None]
         for org_id, assistants in orgs_with_assistants.items()
@@ -104,6 +110,7 @@ async def lti_setup_info(request: Request, token: str = ""):
         "org_modules": org_modules,
         "org_teams": org_teams,
         "team_assistants": team_assistants,
+        "team_only": sorted(co_owned),
         "modules": [{"name": m.name, "display_name": getattr(m, 'display_name', m.name),
                      "description": getattr(m, 'description', ''),
                      "requires_assistants": getattr(m, 'requires_assistants', True)} for m in offered_modules],
@@ -209,6 +216,10 @@ async def lti_configure_activity(request: Request):
                 raise HTTPException(403, 'Reopen this activity from your course')
             creator_user = next((cu for cu in _creator_users_for(data) if cu["organization_id"] == organization_id), None)
 
+        if not creator_user and not existing_activity:
+            creator_user = team_workshop.co_owner_account(db_manager, data, organization_id, payload.get("team_id"))
+            if creator_user and not team_workshop.offered_to_co_owner(requested_module):
+                creator_user = None
         if not creator_user:
             return JSONResponse({"detail": "You don't have access to this organization"}, status_code=403)
 

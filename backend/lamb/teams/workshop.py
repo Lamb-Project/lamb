@@ -64,12 +64,50 @@ def choices(db, claims, creators):
     return result
 
 
+def co_owned(db, claims):
+    """The Teams this instructor co-owns in the organizations where they have no personal account."""
+    from lamb.lti_onboarding import within_session
+    from lamb.teams.launch import instructor
+    if (not claims.get("lti_lms_instance") or not claims.get("lti_context_id")
+            or not claims.get("lti_resource_link_id") or not within_session(claims)):
+        return {}
+    actor, result = instructor(claims), {}
+    with teams.connection(db) as (c, p):
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                         (p + "creator_teams",)).fetchone():
+            return {}
+        rows = c.execute(teams._select(p) + f"""
+            AND m.actor_key=? AND m.kind='instructor' AND m.co_owner=1 AND m.identity_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM {p}lti_creators x
+                            WHERE x.identity_id=m.identity_id AND x.organization_id=t.organization_id)
+            ORDER BY t.name, t.id""", (actor.key,)).fetchall()
+    for row in rows:
+        if lti_access.organization_allowed(db, row["organization_id"], actor.instance):
+            result.setdefault(row["organization_id"], []).append({"id": row["team_id"], "name": row["name"]})
+    return result
+
+
+def co_owner_account(db, claims, organization_id, team_id):
+    """The Team's account, for a co-owner without a personal one. None when the Team is not theirs."""
+    if type(team_id) is not int or team_id not in {
+            row["id"] for row in co_owned(db, claims).get(organization_id, [])}:
+        return None
+    return {**db.get_creator_user_by_id(team_id), "user_name": claims.get("lti_display_name") or "Instructor"}
+
+
+def offered_to_co_owner(module):
+    """What a Team can hold: its assistants in a class, or its workshop."""
+    return module.requires_assistants or module.name == "teams"
+
+
 def setup(db, claims, creator, team_id):
-    available = choices(db, claims, [creator]).get(creator["organization_id"], [])
+    org = creator["organization_id"]
+    available = choices(db, claims, [creator]).get(org) or co_owned(db, claims).get(org, [])
     if type(team_id) is not int or team_id not in {row["id"] for row in available}:
         raise HTTPException(403, "Choose a Team you own in this organization")
     return {"team_id": team_id, "instance": claims["lti_lms_instance"],
-            "course": claims["lti_context_id"], "link": claims["lti_resource_link_id"]}
+            "course": claims["lti_context_id"], "link": claims["lti_resource_link_id"],
+            "member_key": teams.lms_actor(claims["lti_lms_instance"], claims["lti_lms_user_id"], "").key}
 
 
 def bind(db, activity_id, data):
@@ -80,12 +118,12 @@ def bind(db, activity_id, data):
             AND context_id=? AND COALESCE(setup_config,'{{}}')='{{}}' AND owner_email=?
             AND EXISTS (SELECT 1 FROM {p}team_members m
                 JOIN {p}creator_teams t ON t.id=m.team_id
-                JOIN {p}Creator_users u ON u.id=m.creator_user_id
+                LEFT JOIN {p}Creator_users u ON u.id=m.creator_user_id
                 WHERE m.team_id=? AND (m.role='owner' OR m.co_owner=1) AND m.removed_at IS NULL
-                AND u.user_email=? AND u.enabled=1 AND u.organization_id=t.organization_id
+                AND m.actor_key=? AND COALESCE(u.enabled,1)=1
                 AND t.organization_id={p}lti_activities.organization_id)""",
             (json.dumps(config), activity_id, config["link"], config["course"],
-             data["configured_by_email"], config["team_id"], data["configured_by_email"]))
+             data["configured_by_email"], config["team_id"], data["member_key"]))
         if changed.rowcount != 1:
             raise unavailable()
 

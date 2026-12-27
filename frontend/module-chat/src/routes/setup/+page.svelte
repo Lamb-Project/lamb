@@ -70,6 +70,9 @@
     let selectedTeam = $state(/** @type {number | string} */ (''));
     /** @type {Array<{id: number, name: string}>} */
     let teams = $derived(setupData?.org_teams?.[selectedOrg] || []);
+    // The instructor co-owns a Team here and has no personal account: the activity is always the Team's.
+    let teamOnly = $derived((setupData?.team_only ?? []).some(/** @param {number} id */ id => String(id) === String(selectedOrg)));
+    let teamRequired = $derived(teamOnly || selectedActivity === 'teams');
     $effect(() => {
         if (selectedTeam && !teams.some(team => team.id === selectedTeam)) selectedTeam = '';
     });
@@ -88,7 +91,7 @@
     let availableAssistants = $derived(
         !setupData || !selectedOrg ? []
             : selectedTeam ? (setupData.team_assistants?.[selectedTeam] || [])
-            : (setupData.orgs_with_assistants[selectedOrg] || [])
+            : teamOnly ? [] : (setupData.orgs_with_assistants[selectedOrg] || [])
     );
 
     // An activity of a Team uses the assistants of the Team. Leave out the others when the Team changes.
@@ -150,7 +153,7 @@
         if (scope === lastScope) return;
         untrack(() => {
             if (lastScope) drafts.set(lastScope, { values: draft, assistants: selectedAssistants });
-            selectedTeam = '';
+            selectedTeam = teamOnly && teams.length === 1 ? teams[0].id : '';
             const previous = drafts.get(scope);
             const saved = existing && existing.activity_type === selectedActivity
                 && String(existing.organization_id) === String(selectedOrg) ? existing : null;
@@ -226,7 +229,7 @@
 
     let canSubmit = $derived(
         selectedActivity && selectedOrg
-        && (selectedActivity !== 'teams' || teams.some(team => team.id === selectedTeam))
+        && (!teamRequired || teams.some(team => team.id === selectedTeam))
         && (!needsAssistants || (selectedAssistants.length > 0
             && selectedAssistants.every(id => assistantsForCurrentActivity.some(a => a.id === id))))
         && hasRequiredFields() && !invalidDeadline && !saving
@@ -357,8 +360,8 @@
                 {#if selectedOrg && selectedActivity && !setupData?.existing_activity && (selectedActivity === 'teams' || teams.length)}
                     <div class="mb-6">
                         <label for="workshop-team" class="block mb-2 font-semibold">{$locale ? $_('setupHub.chooseTeam') : 'Choose a Team'}</label>
-                        <select id="workshop-team" required={selectedActivity === 'teams'} bind:value={selectedTeam} class="w-full p-3 border rounded-lg bg-white" aria-describedby="team-warning">
-                            <option value="" disabled={selectedActivity === 'teams'}>{selectedActivity === 'teams' ? ($locale ? $_('setupHub.chooseTeam') : 'Choose a Team') : ($locale ? $_('setupHub.personal') : 'My personal account')}</option>
+                        <select id="workshop-team" required={teamRequired} bind:value={selectedTeam} class="w-full p-3 border rounded-lg bg-white" aria-describedby="team-warning">
+                            <option value="" disabled={teamRequired}>{teamRequired ? ($locale ? $_('setupHub.chooseTeam') : 'Choose a Team') : ($locale ? $_('setupHub.personal') : 'My personal account')}</option>
                             {#each teams as team (team.id)}
                                 <option value={team.id}>{team.name}</option>
                             {/each}
