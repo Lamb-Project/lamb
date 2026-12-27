@@ -31,7 +31,7 @@ from lamb.attachment_text import ReaderUnavailable
 from lamb.completions.stream_text import ErrorEvent, ReplyText
 
 from lamb.native_chat import (historical_file_id, message_text, normalize_file_parts, pack,
-                              selected_line, selected_messages, validate_prefix)
+                              selected_line, selected_messages, shown_figures, validate_prefix)
 
 logger = logging.getLogger(__name__)
 LEASE_SECONDS = 300
@@ -260,26 +260,18 @@ def assistants_of(c, p, conversation_id) -> set:
 
 def messages(row, figures=False) -> list:
     """The line of messages the conversation stands on, as a reader sees it. ``figures`` leaves the links to
-    them in the text, for a reader that opens them through ``figure``."""
+    them in the text, for a reader that opens them through ``native_chat.figure``."""
     result = []
     for message in selected_messages(json.loads(row["chat"])):
         if message["role"] not in {"user", "assistant"}:
             continue
         content = message_text(message.get("content"))
-        entry = {"id": message["id"], "role": message["role"], "content": content}
-        if figures and message.get("figures") and isinstance(message["content"], str):
-            entry.update(content=message["content"], figures=[
-                {"code": code, "source": figure["source"]} for code, figure in message["figures"].items()])
+        entry = {"id": message["id"], "role": message["role"], "content": content,
+                 **(shown_figures(message) if figures else {})}
         if message.get("interrupted"):
             entry["interrupted"] = True
         result.append(entry)
     return result
-
-
-def figure(row, code):
-    """Where the figure is that an answer of this conversation shows, or ``None``."""
-    return next((message["figures"][code] for message in selected_messages(json.loads(row["chat"]))
-                 if code in (message.get("figures") or {})), None)
 
 
 def attachments(c, p, conversation_id) -> list:

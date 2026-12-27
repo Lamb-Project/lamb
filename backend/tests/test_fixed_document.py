@@ -372,3 +372,20 @@ def test_legatus_reads_it_only_from_a_library_the_user_can_open(school):  # noqa
     assert [(row["kind"], row["item_id"], row["title"]) for row in read("member")] == [("library", rules, "Rules")]
     with pytest.raises((PermissionError, HTTPException)):
         read("colleague")
+
+
+def test_the_assistant_can_cite_the_page(school, model):  # noqa: F811
+    lib, (guide, rules) = library(school, "member", "# Guide\n\nTake the sample. Wash the box.", RULES)
+    pages = settings.CONTENT_DIR / str(school["orgs"]["home"]) / lib / guide / "content" / "pages"
+    pages.mkdir()
+    # An empty page keeps its number, and page 10 comes after page 9.
+    for number, text in {10: "Wash the box.", 9: "Take the sample. ![pH](../images/img_001.png)", 11: ""}.items():
+        (pages / f"page_{number:03d}.md").write_text(text)
+    system = model(tutor(school, guide), "And the box?")[1][0]["content"]
+    assert "[Page 9]\nTake the sample. [Figure: pH]\n\n[Page 10]\nWash the box.\n\n[Page 11]" in system
+    # A text without pages gets no invented number.
+    assert "[Page" not in model(tutor(school, rules), "When?")[1][0]["content"]
+    # Page numbers are not text.
+    for page in pages.iterdir():
+        page.write_text("")
+    assert fixed_document.look(guide, school["people"]["member"][0]["id"]).problem == "empty"

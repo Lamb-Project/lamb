@@ -1,6 +1,6 @@
 # Creator input validation
 
-This checkout registers **312 operations** at **243 paths**. FastAPI declares request bodies for 100 operations. The review accounts for 47 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
+This checkout registers **312 operations** at **243 paths**. FastAPI declares request bodies for 99 operations. The review accounts for 47 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
 
 Use the operation row to find its handler. Plain field names are query parameters unless marked as path or header inputs. A question mark means the field may be omitted. An equals sign introduces the declared default. The body model table below expands JSON model names. The table excludes response models, authentication credentials and example data.
 
@@ -64,12 +64,12 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Private storage](#private-storage) (4)
 - [Prompt templates](#prompt-templates) (9)
 - [Rubrics](#rubrics) (15)
-- [Saved chats](#saved-chats) (5)
+- [Saved chats](#saved-chats) (6)
 - [School news](#school-news) (1)
 - [Summaries of the documents](#summaries-of-the-documents) (2)
 - [Teams](#teams) (16)
 - [Transcription](#transcription) (2)
-- [Usage totals and quotas](#usage-totals-and-quotas) (6)
+- [Usage totals and quotas](#usage-totals-and-quotas) (5)
 - [Body models](#body-models)
 
 ## Administration keys and service history
@@ -250,8 +250,8 @@ Verify current access to the assistant. Bind any saved thread to this account an
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
 | `GET assistant/{assistant_id}/chat/attachments` | `path assistant_id integer` | [`chat_attachment_policy`](../backend/creator_interface/learning_assistant_proxy.py#L61)<br>`verify_assistant_access_via_auth_context` |
-| `GET assistant/{assistant_id}/info` | `path assistant_id integer` | [`get_assistant_info`](../backend/creator_interface/learning_assistant_proxy.py#L333)<br>`verify_assistant_access_via_auth_context` |
-| `GET models` | No declared inputs | [`get_available_models`](../backend/creator_interface/learning_assistant_proxy.py#L382) |
+| `GET assistant/{assistant_id}/info` | `path assistant_id integer` | [`get_assistant_info`](../backend/creator_interface/learning_assistant_proxy.py#L335)<br>`verify_assistant_access_via_auth_context` |
+| `GET models` | No declared inputs | [`get_available_models`](../backend/creator_interface/learning_assistant_proxy.py#L384) |
 | `POST assistant/{assistant_id}/chat/completions` | `path assistant_id integer`<br>Chat JSON. Send messages, optional chat_id, persist_chat and stream. Other model parameters follow the chat contract.<br>On builds with temporary uploads, the chat attachment policy and multipart parser also apply. | [`proxy_assistant_chat`](../backend/creator_interface/learning_assistant_proxy.py#L72)<br>`require_inspection`, `verify_assistant_access_via_auth_context` |
 
 ## Delegated support
@@ -602,14 +602,14 @@ Apply the site role required by the operation. Validate the selected organizatio
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE admin/organizations/{slug}` | `path slug string` | [`delete_organization`](../backend/creator_interface/organizations/orgs.py#L583)<br>`verify_admin_access` |
-| `GET admin/organizations/list` | No declared inputs | [`list_organizations_for_users`](../backend/creator_interface/organizations/orgs.py#L20)<br>`verify_admin_access` |
-| `GET admin/organizations/{slug}` | `path slug string` | [`get_organization`](../backend/creator_interface/organizations/orgs.py#L429)<br>`sanitize_organization`, `verify_admin_access` |
-| `GET admin/organizations` | `status? string or null` | [`list_organizations`](../backend/creator_interface/organizations/orgs.py#L62)<br>`sanitize_organizations_list`, `verify_admin_access` |
-| `POST admin/organizations/enhanced` | JSON `OrganizationCreateEnhanced` | [`create_organization_enhanced`](../backend/creator_interface/organizations/orgs.py#L220)<br>`sanitize_org_config`, `validate_signup_key_format`, `validate_signup_key_uniqueness`, `verify_admin_access` |
-| `POST admin/organizations` | JSON `OrganizationCreate` | [`create_organization`](../backend/creator_interface/organizations/orgs.py#L128)<br>`sanitize_organization`, `verify_admin_access` |
-| `PUT admin/organizations/{slug}/members/{user_id}/role` | `path slug string`<br>`path user_id integer`<br>JSON `UpdateMemberRole` | [`update_member_role`](../backend/creator_interface/organizations/orgs.py#L332)<br>`verify_admin_access` |
-| `PUT admin/organizations/{slug}` | `path slug string`<br>JSON `OrganizationUpdate` | [`update_organization`](../backend/creator_interface/organizations/orgs.py#L495)<br>`sanitize_organization`, `verify_admin_access` |
+| `DELETE admin/organizations/{slug}` | `path slug string` | [`delete_organization`](../backend/creator_interface/organizations/orgs.py#L584)<br>`verify_admin_access` |
+| `GET admin/organizations/list` | No declared inputs | [`list_organizations_for_users`](../backend/creator_interface/organizations/orgs.py#L21)<br>`verify_admin_access` |
+| `GET admin/organizations/{slug}` | `path slug string` | [`get_organization`](../backend/creator_interface/organizations/orgs.py#L430)<br>`sanitize_organization`, `verify_admin_access` |
+| `GET admin/organizations` | `status? string or null` | [`list_organizations`](../backend/creator_interface/organizations/orgs.py#L63)<br>`sanitize_organizations_list`, `verify_admin_access` |
+| `POST admin/organizations/enhanced` | JSON `OrganizationCreateEnhanced` | [`create_organization_enhanced`](../backend/creator_interface/organizations/orgs.py#L221)<br>`sanitize_org_config`, `validate_signup_key_format`, `validate_signup_key_uniqueness`, `verify_admin_access` |
+| `POST admin/organizations` | JSON `OrganizationCreate` | [`create_organization`](../backend/creator_interface/organizations/orgs.py#L129)<br>`sanitize_organization`, `verify_admin_access` |
+| `PUT admin/organizations/{slug}/members/{user_id}/role` | `path slug string`<br>`path user_id integer`<br>JSON `UpdateMemberRole` | [`update_member_role`](../backend/creator_interface/organizations/orgs.py#L333)<br>`verify_admin_access` |
+| `PUT admin/organizations/{slug}` | `path slug string`<br>JSON `OrganizationUpdate` | [`update_organization`](../backend/creator_interface/organizations/orgs.py#L496)<br>`sanitize_organization`, `verify_admin_access` |
 
 ## Organization media and library choices
 
@@ -632,11 +632,11 @@ Check membership and privileges for the current school before applying the reque
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE admin/org-admin/users/{user_id}` | `path user_id integer`<br>`org? string or null` | [`delete_organization_user`](../backend/creator_interface/organizations/users.py#L285)<br>`verify_organization_admin_access` |
+| `DELETE admin/org-admin/users/{user_id}` | `path user_id integer`<br>`org? string or null` | [`delete_organization_user`](../backend/creator_interface/organizations/users.py#L276)<br>`verify_organization_admin_access` |
 | `GET admin/org-admin/users` | `org? string or null` | [`list_organization_users`](../backend/creator_interface/organizations/users.py#L16)<br>`verify_organization_admin_access` |
-| `POST admin/org-admin/users/disable-bulk` | `org? string or null`<br>JSON `BulkUserActionRequest` | [`org_admin_bulk_disable_users`](../backend/creator_interface/organizations/users.py#L459)<br>`verify_organization_admin_access` |
-| `POST admin/org-admin/users/enable-bulk` | `org? string or null`<br>JSON `BulkUserActionRequest` | [`org_admin_bulk_enable_users`](../backend/creator_interface/organizations/users.py#L357)<br>`verify_organization_admin_access` |
-| `POST admin/org-admin/users/{user_id}/password` | `path user_id integer`<br>`org? string or null`<br>JSON `OrgAdminPasswordChange` | [`change_user_password`](../backend/creator_interface/organizations/users.py#L226)<br>`verify_organization_admin_access` |
+| `POST admin/org-admin/users/disable-bulk` | `org? string or null`<br>JSON `BulkUserActionRequest` | [`org_admin_bulk_disable_users`](../backend/creator_interface/organizations/users.py#L450)<br>`verify_organization_admin_access` |
+| `POST admin/org-admin/users/enable-bulk` | `org? string or null`<br>JSON `BulkUserActionRequest` | [`org_admin_bulk_enable_users`](../backend/creator_interface/organizations/users.py#L348)<br>`verify_organization_admin_access` |
+| `POST admin/org-admin/users/{user_id}/password` | `path user_id integer`<br>`org? string or null`<br>JSON `OrgAdminPasswordChange` | [`change_user_password`](../backend/creator_interface/organizations/users.py#L217)<br>`verify_organization_admin_access` |
 | `POST admin/org-admin/users` | `org? string or null`<br>JSON `OrgAdminUserCreate` | [`create_organization_user`](../backend/creator_interface/organizations/users.py#L81)<br>`verify_organization_admin_access` |
 | `PUT admin/org-admin/users/{user_id}` | `path user_id integer`<br>`org? string or null`<br>JSON `OrgAdminUserUpdate` | [`update_organization_user`](../backend/creator_interface/organizations/users.py#L154)<br>`verify_organization_admin_access` |
 
@@ -738,11 +738,12 @@ Check the account and assistant for every history operation. Retain the associat
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE chats/{chat_id}` | `path chat_id string` | [`delete_chat`](../backend/creator_interface/chats_router.py#L296) |
-| `GET chats/{chat_id}` | `path chat_id string` | [`get_chat`](../backend/creator_interface/chats_router.py#L215) |
-| `GET chats` | `assistant_id integer`<br>`include_archived? boolean = false`<br>`page? integer >= 1 = 1`<br>`per_page? integer >= 1 <= 100 = 20` | [`list_chats`](../backend/creator_interface/chats_router.py#L167) |
-| `POST chats` | JSON `CreateChatRequest` | [`create_chat`](../backend/creator_interface/chats_router.py#L128) |
-| `PUT chats/{chat_id}` | `path chat_id string`<br>Optional JSON `UpdateChatRequest` | [`update_chat`](../backend/creator_interface/chats_router.py#L250) |
+| `DELETE chats/{chat_id}` | `path chat_id string` | [`delete_chat`](../backend/creator_interface/chats_router.py#L326) |
+| `GET chats/{chat_id}/figures/{code}` | `path chat_id string`<br>`path code string` | [`get_figure`](../backend/creator_interface/chats_router.py#L259) |
+| `GET chats/{chat_id}` | `path chat_id string`<br>`figures? boolean = false` | [`get_chat`](../backend/creator_interface/chats_router.py#L223) |
+| `GET chats` | `assistant_id integer`<br>`include_archived? boolean = false`<br>`page? integer >= 1 = 1`<br>`per_page? integer >= 1 <= 100 = 20` | [`list_chats`](../backend/creator_interface/chats_router.py#L175) |
+| `POST chats` | JSON `CreateChatRequest` | [`create_chat`](../backend/creator_interface/chats_router.py#L136) |
+| `PUT chats/{chat_id}` | `path chat_id string`<br>Optional JSON `UpdateChatRequest` | [`update_chat`](../backend/creator_interface/chats_router.py#L280) |
 
 ## School news
 
@@ -813,8 +814,7 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `GET admin/org-admin/dashboard` | `org? string or null` | [`get_organization_dashboard`](../backend/creator_interface/organizations/stats.py#L19)<br>`check_organization_api_status`, `verify_organization_admin_access` |
 | `GET admin/system-stats` | No declared inputs | [`get_system_stats`](../backend/creator_interface/organizations/stats.py#L166)<br>`verify_admin_access` |
 | `GET admin/users/{user_id}/profile` | `path user_id integer` | [`get_user_profile`](../backend/creator_interface/organizations/stats.py#L328) |
-| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organizations/stats.py#L507)<br>`verify_admin_access` |
-| `PUT admin/model-price` | JSON `ModelPrice` | [`set_model_price`](../backend/creator_interface/organizations/stats.py#L570)<br>`verify_admin_access` |
+| `PUT admin/assistant/{assistant_id}/quota` | `path assistant_id integer`<br>JSON `QuotaUpdate` | [`update_assistant_quota`](../backend/creator_interface/organizations/stats.py#L504)<br>`verify_admin_access` |
 
 ## Body models
 
@@ -853,7 +853,6 @@ Check the scope of each dashboard and preserve the assistant and Team owner rule
 | `LtiCreatorKeySettings` | `oauth_consumer_key? string or null`, `oauth_consumer_secret? string or null`, `enabled? boolean or null` |
 | `MigrationRequest` | `target_organization_slug string`, `conflict_strategy? rename / skip / fail = "rename"`, `preserve_admin_roles? boolean = false`, `delete_source? boolean = false` |
 | `MigrationValidateRequest` | `target_organization_slug string` |
-| `ModelPrice` | `provider openai / anthropic`, `model string length >= 1 length <= 200`, `input_per_1m number >= 0.0`, `output_per_1m number >= 0.0` |
 | `NewCreatorCode` | `label? string length <= 120 = ""`, `expires_at? integer or null`, `max_uses? integer >= 1.0 or null` |
 | `NewKnowledgeBase` | `name string`, `description? string = ""`, `passage_bytes? integer or null` |
 | `NewTeam` | `name string length >= 1 length <= 100`, extra fields refused |

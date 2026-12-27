@@ -1783,15 +1783,6 @@
         "label": "Plataformaren totalak:",
         "cost": "Kostu total estimatua:",
         "tokens": "Token guztira:"
-      },
-      "price": {
-        "unknown": "Preziorik gabe: kostua ez da zenbatzen",
-        "notApplied": "Ez da aplikatzen: prezioa falta da",
-        "explain": "LAMBek ez daki zein den {model} ereduaren prezioa. Ez du haren kostua zenbatzen, eta USDtan jarritako muga batek ezin du gelditu. Idatzi zure hornitzaileak kobratzen duen prezioa, edo 0 eredua doakoa bada. Erakunde guztiei aplikatzen zaie, hemendik aurrera.",
-        "input": "Sarrera, USD milioi token bakoitzeko",
-        "output": "Irteera, USD milioi token bakoitzeko",
-        "save": "Gorde prezioa",
-        "failed": "Ezin izan da prezioa gorde."
       }
     }
   },

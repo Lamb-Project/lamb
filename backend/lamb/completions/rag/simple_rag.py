@@ -4,7 +4,7 @@ from typing import Dict, Any, List, Optional
 from lamb.lamb_classes import Assistant
 from lamb.completions.org_config_resolver import OrganizationConfigResolver
 from lamb.logging_config import get_logger
-from lamb.completions.source_urls import kb_file_url
+from lamb.completions.source_urls import KB_SERVER_TIMEOUT, kb_file_url
 from lamb.completions.passage_sources import passage, source_title
 from lamb import service_log
 
@@ -116,7 +116,7 @@ def rag_processor(
 
             try:
                 # Make the request to the KB server
-                response = requests.post(url, headers=headers, json=payload)
+                response = requests.post(url, headers=headers, json=payload, timeout=KB_SERVER_TIMEOUT)
 
                 logger.debug(f"Status Code: {response.status_code}")
 

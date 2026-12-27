@@ -191,28 +191,19 @@ async def update_organization_user(request: Request, user_id: int, user_data: Or
             raise HTTPException(status_code=404, detail="User not found in this organization")
         refuse_system_administrator_target(admin_info, user)
 
-        # Update the user’s display name in LAMB.
-        if user_data.name is not None:
-            name = user_data.name.strip()
-            if not name or len(name) > 255:
-                raise HTTPException(status_code=422, detail="The name must have between 1 and 255 characters")
-            if not school.db_manager.update_creator_user_name(user_id, name):
-                raise HTTPException(status_code=500, detail="Failed to update user name")
+        # Check the whole request before saving any of it.
+        name = user_data.name.strip() if user_data.name is not None else None
+        if name is not None and not 1 <= len(name) <= 255:
+            raise HTTPException(status_code=422, detail="The name must have between 1 and 255 characters")
+        if user_data.enabled is False and user.get('user_email') == admin_info.get('user_email'):
+            raise HTTPException(
+                status_code=403,
+                detail="You cannot disable your own account. Please ask another administrator to disable your account if needed."
+            )
 
-        # Update enabled status if provided
-        if user_data.enabled is not None:
-            # Prevent users from disabling themselves
-            current_user_email = admin_info.get('user_email')
-            if user.get('user_email') == current_user_email and not user_data.enabled:
-                raise HTTPException(
-                    status_code=403,
-                    detail="You cannot disable your own account. Please ask another administrator to disable your account if needed."
-                )
-
-            change_status = school.db_manager.enable_user if user_data.enabled else school.db_manager.disable_user
-            if school.db_manager.is_user_enabled(user_id) != user_data.enabled and not change_status(user_id):
-                logger.error(f"Failed to update enabled status for user {user.get('user_email')}")
-                raise HTTPException(status_code=500, detail="Failed to update user status")
+        if (name is not None or user_data.enabled is not None) and not school.db_manager.update_creator_user(
+                user_id, user_name=name, enabled=user_data.enabled):
+            raise HTTPException(status_code=500, detail="Failed to update the user")
 
         return {"message": "User updated successfully"}
 

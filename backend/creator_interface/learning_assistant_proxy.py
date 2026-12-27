@@ -178,6 +178,7 @@ async def proxy_assistant_chat(
         # 5. Extract chat persistence parameters
         chat_id = body.pop("chat_id", None)  # Remove from body before passing to LLM
         persist_chat = body.pop("persist_chat", True)  # Default to persisting
+        show_figures = body.pop("show_figures", False) is True  # The reader opens them through its saved chat
         if getattr(auth, "team", None):
             # Other members must never inherit a person's test conversation.
             if chat_id:
@@ -240,6 +241,7 @@ async def proxy_assistant_chat(
             conversation=Conversation('creator', chat_id, str(user_id)) if chat_id else None,
             key=key,
             defer_stream_finish=bool(stream_mode and persist_chat and chat_id),
+            **({"show_figures": True} if show_figures and stream_mode and persist_chat and chat_id else {}),
         )
 
         # Preserve provider/configuration failures before wrapping a successful

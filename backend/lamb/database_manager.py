@@ -982,81 +982,14 @@ class LambDatabaseManager:
         return self.update_organization(org_id, config=config)
 
     def delete_organization(self, org_id: int) -> bool:
-        """Delete an organization (cannot delete system organization)"""
+        """Delete an organization that nobody uses. OrganizationInUse says what it still has."""
+        from lamb.organization_migration import remove_empty
         connection = self.get_connection()
         if not connection:
             return False
-
         try:
             with connection:
-                cursor = connection.cursor()
-
-                # Check if it's a system organization
-                cursor.execute(f"""
-                    SELECT is_system FROM {self.table_prefix}organizations WHERE id = ?
-                """, (org_id,))
-
-                result = cursor.fetchone()
-                if result and result[0]:
-                    logger.error("Cannot delete system organization")
-                    return False
-
-                # Explicitly delete related records in dependency order before
-                # deleting the organization.  Several child tables reference
-                # LAMB_organizations without ON DELETE CASCADE, so the DELETE
-                # below would raise a FOREIGN KEY constraint error without
-                # these explicit cleanups.
-
-                # 1. usage_logs references organizations, assistants and users –
-                #    must be deleted first so later steps can remove assistants/users.
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}usage_logs
-                    WHERE organization_id = ?
-                """, (org_id,))
-
-                # 2. lti_activities (child tables lti_activity_assistants and
-                #    lti_activity_users carry ON DELETE CASCADE so they follow).
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}lti_activities
-                    WHERE organization_id = ?
-                """, (org_id,))
-
-                # 3. assistants (assistant_publish, assistant_shares and
-                #    lamb_chats all carry ON DELETE CASCADE and follow).
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}assistants
-                    WHERE organization_id = ?
-                """, (org_id,))
-
-                # 4. Creator_users — move them to the system org rather than
-                #    deleting them, so users survive organization deletion.
-                cursor.execute(f"""
-                    SELECT id FROM {self.table_prefix}organizations
-                    WHERE is_system = 1 LIMIT 1
-                """)
-                sys_row = cursor.fetchone()
-                system_org_id = sys_row[0] if sys_row else None
-                cursor.execute(f"""
-                    UPDATE {self.table_prefix}Creator_users
-                    SET organization_id = ?, updated_at = ?
-                    WHERE organization_id = ?
-                """, (system_org_id, int(time.time()), org_id))
-
-                # 5. collections
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}collections
-                    WHERE organization_id = ?
-                """, (org_id,))
-
-                # 6. Delete organization itself (remaining FK children such as
-                #    organization_roles, rubrics, prompt_templates, kb_registry,
-                #    bulk_import_logs and lti_creator_keys carry ON DELETE CASCADE).
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}organizations WHERE id = ?
-                """, (org_id,))
-
-                return cursor.rowcount > 0
-
+                return remove_empty(connection.cursor(), self.table_prefix, org_id)
         except sqlite3.Error as e:
             logger.error(f"Error deleting organization: {e}")
             return False
@@ -1938,22 +1871,21 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def update_creator_user_name(self, user_id: int, user_name: str) -> bool:
-        """Set the display name of a creator user. True when a row changed."""
+    def update_creator_user(self, user_id: int, *, user_name: Optional[str] = None,
+                            enabled: Optional[bool] = None) -> bool:
+        """Change the display name, the enabled status or both, in one step. False when nothing was saved."""
+        values = {key: value for key, value in (("user_name", user_name), ("enabled", enabled)) if value is not None}
         connection = self.get_connection()
         if not connection:
             return False
         try:
             with connection:
-                cursor = connection.cursor()
-                cursor.execute(f"""
-                    UPDATE {self.table_prefix}Creator_users
-                    SET user_name = ?, updated_at = ?
-                    WHERE id = ?
-                """, (user_name, int(time.time()), user_id))
-                return cursor.rowcount > 0
+                return connection.execute(
+                    f"UPDATE {self.table_prefix}Creator_users "
+                    f"SET {', '.join(f'{key} = ?' for key in values)}, updated_at = ? WHERE id = ?",
+                    (*values.values(), int(time.time()), user_id)).rowcount > 0
         except sqlite3.Error as e:
-            logger.error(f"Error updating name for creator user {user_id}: {e}")
+            logger.error(f"Error updating creator user {user_id}: {e}")
             return False
         finally:
             connection.close()
@@ -2894,7 +2826,7 @@ class LambDatabaseManager:
     def get_assistant_cost_usd(self, assistant_id: int) -> float:
         """What the calls of this assistant cost, each at the price of its moment. The limit reads the same total.
 
-        A call to a model without a price adds nothing. See ``priced_models``.
+        A call to a model without a price adds nothing, so a limit in USD does not stop it.
         """
         try:
             connection = self.get_connection()
@@ -2910,23 +2842,6 @@ class LambDatabaseManager:
         except Exception as e:
             logger.error(f"Error computing cost for assistant {assistant_id}: {e}")
             return 0.0
-
-    def priced_models(self) -> set:
-        """The (provider, model) pairs whose cost LAMB can count. A price of zero is a price."""
-        from contextlib import closing
-        with closing(self.get_connection()) as connection:
-            return {tuple(row) for row in connection.execute(
-                f"SELECT provider, model_name FROM {self.table_prefix}model_pricing")}
-
-    def set_model_price(self, provider: str, model: str, input_per_1m: float, output_per_1m: float) -> None:
-        """For the calls from now on. What earlier calls added to an assistant's cost stays."""
-        from contextlib import closing
-        with closing(self.get_connection()) as connection, connection:
-            connection.execute(f"""INSERT INTO {self.table_prefix}model_pricing
-                (provider, model_name, input_per_1m, output_per_1m, updated_at) VALUES (?,?,?,?,?)
-                ON CONFLICT(provider, model_name) DO UPDATE SET input_per_1m=excluded.input_per_1m,
-                output_per_1m=excluded.output_per_1m, updated_at=excluded.updated_at""",
-                (provider, model, input_per_1m, output_per_1m, int(time.time())))
 
     def get_assistant_token_usage(self, assistant_id: int) -> dict:
         """Return aggregate token counts for a single assistant.
@@ -6312,6 +6227,7 @@ class LambDatabaseManager:
         *,
         interrupted: bool = False,
         reply_to: str | None = None,
+        figures: dict | None = None,
     ) -> bool:
         """Append to the selected dialogue, preserving other tabs and imported branches."""
         from contextlib import closing
@@ -6332,7 +6248,7 @@ class LambDatabaseManager:
                 data = json.loads(row[0]) if row[0] else {}
                 now = int(time.time())
                 add_creator_message(data, message_id, role, content, timestamp or now,
-                                    interrupted=interrupted, reply_to=reply_to)
+                                    interrupted=interrupted, reply_to=reply_to, figures=figures)
                 conn.execute(f"UPDATE {table} SET chat=?, updated_at=? WHERE id=?",
                              (json.dumps(data), now, chat_id))
                 return True
@@ -6672,45 +6588,26 @@ class LambDatabaseManager:
         finally:
             connection.close()
 
-    def add_assistants_to_activity(self, activity_id: int, assistant_ids: List[int]) -> bool:
-        """Add assistants to an LTI activity (junction table)."""
-        connection = self.get_connection()
-        if not connection:
-            return False
-        try:
-            with connection:
-                cursor = connection.cursor()
-                now = int(time.time())
-                for aid in assistant_ids:
-                    cursor.execute(f"""
-                        INSERT OR IGNORE INTO {self.table_prefix}lti_activity_assistants
-                        (activity_id, assistant_id, added_at)
-                        VALUES (?, ?, ?)
-                    """, (activity_id, aid, now))
-                return True
-        except sqlite3.Error as e:
-            logger.error(f"Error adding assistants to activity: {e}")
-            return False
-        finally:
-            connection.close()
+    def set_activity_assistants(self, activity_id: int, assistant_ids: List[int]) -> Tuple[List[int], List[int]]:
+        """Replace the assistants of an LTI activity in one step. Returns what was added and removed.
 
-    def remove_assistants_from_activity(self, activity_id: int, assistant_ids: List[int]) -> bool:
-        """Remove assistants from an LTI activity."""
+        A database error leaves the earlier assistants in place and reaches the caller.
+        """
         connection = self.get_connection()
         if not connection:
-            return False
+            raise sqlite3.OperationalError("Cannot save the assistants of this activity")
+        table, chosen, now = f"{self.table_prefix}lti_activity_assistants", set(assistant_ids), int(time.time())
         try:
             with connection:
-                cursor = connection.cursor()
-                placeholders = ",".join("?" for _ in assistant_ids)
-                cursor.execute(f"""
-                    DELETE FROM {self.table_prefix}lti_activity_assistants
-                    WHERE activity_id = ? AND assistant_id IN ({placeholders})
-                """, [activity_id] + list(assistant_ids))
-                return True
-        except sqlite3.Error as e:
-            logger.error(f"Error removing assistants from activity: {e}")
-            return False
+                connection.execute("BEGIN IMMEDIATE")
+                current = {row[0] for row in connection.execute(
+                    f"SELECT assistant_id FROM {table} WHERE activity_id=?", (activity_id,))}
+                added, removed = sorted(chosen - current), sorted(current - chosen)
+                connection.executemany(f"DELETE FROM {table} WHERE activity_id=? AND assistant_id=?",
+                                       [(activity_id, aid) for aid in removed])
+                connection.executemany(f"INSERT INTO {table} (activity_id, assistant_id, added_at) VALUES (?,?,?)",
+                                       [(activity_id, aid, now) for aid in added])
+            return added, removed
         finally:
             connection.close()
 

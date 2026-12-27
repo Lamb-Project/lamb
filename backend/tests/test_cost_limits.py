@@ -1,4 +1,4 @@
-"""A limit in USD works, or LAMB says that it cannot."""
+"""Limits in USD for an assistant."""
 import json
 from unittest.mock import AsyncMock
 
@@ -41,24 +41,14 @@ def shown(client, aid):
     return next(row for row in client.get("/cost-overview").json()["assistants"] if row["id"] == aid)
 
 
-def test_a_limit_needs_the_price_of_the_model(costs):
+def test_a_model_without_a_price_has_no_limit(costs):
     db, aid, client, model = costs
     model("new-model")
-    refused = limit(client, aid, 5)
-    assert refused.status_code == 409 and "new-model" in refused.json()["detail"]
-    assert shown(client, aid)["quota_enabled"] is False and shown(client, aid)["price_known"] is False
-    # No limit, and switching a limit off, need no price.
-    assert limit(client, aid, None).status_code == limit(client, aid, None, False).status_code == 200
-
-    price = {"provider": "openai", "model": "new-model", "input_per_1m": 2, "output_per_1m": 10}
-    for wrong in ({"input_per_1m": -1}, {"provider": "elsewhere"}, {"model": ""}):
-        assert client.put("/model-price", json={**price, **wrong}).status_code == 422
-    assert client.put("/model-price", json=price).status_code == 200
-    assert limit(client, aid, 5).status_code == 200
+    assert limit(client, aid, 0.01).status_code == 200
     db.log_token_usage(aid, 1, "new-model", "openai", CALL)
-    assert shown(client, aid)["cost_usd"] == 3 and db.check_assistant_quota(aid)
-    db.log_token_usage(aid, 1, "new-model", "openai", CALL)
-    assert not db.check_assistant_quota(aid)
+    row = shown(client, aid)
+    assert row["total_tokens"] == CALL["total_tokens"] and row["cost_usd"] == 0
+    assert not row["quota_exceeded"] and db.check_assistant_quota(aid)
 
 
 def test_a_new_price_does_not_change_what_was_spent(costs):
@@ -68,15 +58,13 @@ def test_a_new_price_does_not_change_what_was_spent(costs):
     db.log_token_usage(aid, 1, "gpt-4o-mini", "openai", CALL)
     before = db.get_assistant_cost_usd(aid)
     assert before == pytest.approx(0.21)
-    assert client.put("/model-price", json={"provider": "openai", "model": "gpt-4o-mini",
-                                            "input_per_1m": 0, "output_per_1m": 0}).status_code == 200
+    sql(db, f"UPDATE {db.table_prefix}model_pricing SET input_per_1m=0, output_per_1m=0 WHERE model_name=?", "gpt-4o-mini")
     # The list, the answer to a new limit and the check before a call agree.
     assert limit(client, aid, 0.2).json()["spend_usd"] == shown(client, aid)["cost_usd"] == pytest.approx(before)
     assert shown(client, aid)["quota_exceeded"] and not db.check_assistant_quota(aid)
-    # A free model has a price, and spends nothing.
+    # A free model spends nothing.
     db.log_token_usage(aid, 1, "gpt-4o-mini", "openai", CALL)
     assert db.get_assistant_cost_usd(aid) == pytest.approx(before)
-    assert shown(client, aid)["price_known"] is True
 
 
 @pytest.mark.parametrize("value", [0, -1])

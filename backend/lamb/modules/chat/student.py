@@ -3,6 +3,8 @@
 from contextlib import aclosing, closing, contextmanager
 from datetime import timedelta
 import hashlib
+import json
+import re
 import secrets
 import sqlite3
 import time
@@ -254,6 +256,13 @@ def assistants(db, p, activity):
     return activity_assistant_rows(db, p, activity)
 
 
+def named(assigned):
+    """The names a student reads. Creator puts the number of the teacher's account before the name (``12_tutor``)."""
+    short = [re.sub(r"^\d+_", "", item["name"]) for item in assigned]
+    return [{**item, "name": name if name and short.count(name) == 1 else item["name"]}
+            for item, name in zip(assigned, short)]
+
+
 def activity_key(activity):
     """The activity's access key: every conversation of this activity belongs to it."""
     from lamb import access_keys
@@ -416,7 +425,7 @@ def history(activity: int, request: Request):
         assigned = assistants(db, p, activity)
         uploads, sites = _media(db, p, activity, assigned)
         return {
-            "assistants": assigned,
+            "assistants": named(assigned),
             "chats": _participant_chats(db, p, uid, activity, assigned),
             "dashboard": _back_claims(request, activity) is not None,
             "uploads": uploads,
@@ -497,11 +506,11 @@ def download_attachment(activity: int, cid: UUID, file_id: UUID, request: Reques
 @router.get("/{activity}/chats/{cid}/figures/{code}")
 def answer_figure(activity: int, cid: UUID, code: str, request: Request):
     """A figure of the course documents that an answer in this conversation shows (#652)."""
-    from lamb import conversations
     from lamb.knowledge import figures
+    from lamb.native_chat import figure
     uid = session(request, activity)
     with database() as (db, p):
-        shown = conversations.figure(find_chat(db, p, cid, uid, activity, read_only_ok=True), code)
+        shown = figure(json.loads(find_chat(db, p, cid, uid, activity, read_only_ok=True)["chat"]), code)
     picture = shown and figures.open_cited(shown)
     if not picture:
         raise HTTPException(404, "Figure unavailable")

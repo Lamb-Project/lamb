@@ -223,33 +223,8 @@
     /** @type {string | null} */
     let quotaSaveSuccess = $state(null);
 
-    let priceInput = $state(/** @type {number | null} */ (null));
-    let priceOutput = $state(/** @type {number | null} */ (null));
-    let isSavingPrice = $state(false);
-
-    // Without a price LAMB cannot count the cost of a model, nor apply a limit in USD.
-    async function saveModelPrice() {
-        const { provider, model_name } = quotaEditAssistant;
-        isSavingPrice = true;
-        quotaSaveError = null;
-        try {
-            await axios.put(getApiUrl('/admin/model-price'),
-                { provider, model: model_name, input_per_1m: priceInput, output_per_1m: priceOutput },
-                { headers: { 'Authorization': `Bearer ${getAuthToken()}` } });
-            costData = costData.map(a => a.provider === provider && a.model_name === model_name
-                ? { ...a, price_known: true } : a);
-            if (quotaEditAssistant) quotaEditAssistant = { ...quotaEditAssistant, price_known: true };
-        } catch (err) {
-            const detail = axios.isAxiosError(err) ? err.response?.data?.detail : null;
-            quotaSaveError = typeof detail === 'string' ? detail : $_('admin.costManagement.price.failed');
-        } finally {
-            isSavingPrice = false;
-        }
-    }
-
     /** @param {any} assistant */
     function openQuotaEditModal(assistant) {
-        priceInput = priceOutput = null;
         quotaEditAssistant = assistant;
         quotaEditEnabled = !!assistant.quota_enabled;
         quotaEditLimitStr = assistant.cost_limit_usd != null ? String(assistant.cost_limit_usd) : '';
@@ -2477,9 +2452,6 @@
                                         <td class="px-4 py-3 text-right tabular-nums text-gray-600">{assistant.completion_tokens.toLocaleString()}</td>
                                         <td class="px-4 py-3 text-right tabular-nums font-medium {assistant.cost_usd > 0 ? 'text-gray-800' : 'text-gray-400'}">
                                             ${assistant.cost_usd.toFixed(4)}
-                                            {#if assistant.model_name && !assistant.price_known}
-                                                <div class="text-xs font-normal text-amber-700">{$_('admin.costManagement.price.unknown')}</div>
-                                            {/if}
                                         </td>
                                         <td class="px-4 py-3">
                                             {#if !assistant.quota_enabled}
@@ -2501,10 +2473,6 @@
                                             {#if assistant.quota_exceeded}
                                                 <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">
                                                     {localeLoaded ? $_('admin.costManagement.quota.exceeded', { default: 'Exceeded' }) : 'Exceeded'}
-                                                </span>
-                                            {:else if assistant.quota_enabled && assistant.cost_limit_usd != null && !assistant.price_known}
-                                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
-                                                    {$_('admin.costManagement.price.notApplied')}
                                                 </span>
                                             {:else if assistant.quota_enabled}
                                                 <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">
@@ -2680,7 +2648,7 @@
     bind:isOpen={showDeleteOrgModal}
     bind:isLoading={isDeletingOrg}
     title="Delete Organization"
-    message={`Are you sure you want to delete organization '${orgToDelete}'? This action cannot be undone and will remove all associated data.`}
+    message={`Are you sure you want to delete organization '${orgToDelete}'? This action cannot be undone. Only an organization without users, assistants or activities can be deleted.`}
     confirmText="Delete"
     variant="danger"
     onconfirm={confirmDeleteOrganization}
@@ -2734,24 +2702,6 @@
                 </div>
                 {/if}
             </div>
-
-            {#if quotaEditAssistant.model_name && !quotaEditAssistant.price_known}
-                <form class="mb-5 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-model-price
-                    onsubmit={(e) => { e.preventDefault(); saveModelPrice(); }}>
-                    <p>{$_('admin.costManagement.price.explain', { values: { model: quotaEditAssistant.model_name } })}</p>
-                    {#if ['openai', 'anthropic'].includes(quotaEditAssistant.provider)}
-                        <div class="mt-2 flex flex-wrap items-end gap-2">
-                            <label class="flex-1 text-xs">{$_('admin.costManagement.price.input')}
-                                <input type="number" min="0" step="any" required bind:value={priceInput} class="mt-1 block w-full rounded-md border border-gray-300 px-2 py-1 text-sm" />
-                            </label>
-                            <label class="flex-1 text-xs">{$_('admin.costManagement.price.output')}
-                                <input type="number" min="0" step="any" required bind:value={priceOutput} class="mt-1 block w-full rounded-md border border-gray-300 px-2 py-1 text-sm" />
-                            </label>
-                            <button type="submit" disabled={isSavingPrice} class="rounded-md bg-brand px-3 py-1.5 text-sm text-white disabled:opacity-60">{$_('admin.costManagement.price.save')}</button>
-                        </div>
-                    {/if}
-                </form>
-            {/if}
 
             <!-- Form -->
             <form onsubmit={(e) => { e.preventDefault(); saveQuota(); }}>

@@ -223,10 +223,3 @@ class QuotaUpdate(BaseModel):
     cost_limit_usd: Optional[float] = Field(None, gt=0, allow_inf_nan=False,
                                             description="Spending cap in USD (omit or null for no limit)")
     alert_thresholds: Optional[List[float]] = Field(None, description="List of alert percentages (e.g., [50, 80])")
-
-
-class ModelPrice(BaseModel):
-    provider: Literal["openai", "anthropic"]
-    model: str = Field(..., min_length=1, max_length=200)
-    input_per_1m: float = Field(..., ge=0, allow_inf_nan=False, description="USD per million input tokens")
-    output_per_1m: float = Field(..., ge=0, allow_inf_nan=False, description="USD per million output tokens")

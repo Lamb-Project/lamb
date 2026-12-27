@@ -54,17 +54,26 @@ def test_an_admin_cannot_disable_their_own_account(system_admin, own_id):
 
     assert isinstance(refused, HTTPException) and refused.status_code == 403
     assert 'cannot disable your own account' in refused.detail
-    db.disable_user.assert_not_called()
+    db.update_creator_user.assert_not_called()
 
 
 def test_an_admin_can_disable_another_user_and_enable_themselves():
     result, db = _update(12, False)
     assert result == {'message': 'User updated successfully'}
-    db.disable_user.assert_called_once_with(12)
+    db.update_creator_user.assert_called_once_with(12, user_name=None, enabled=False)
 
     result, db = _update(11, True)
     assert result == {'message': 'User updated successfully'}
-    db.enable_user.assert_called_once_with(11)
+    db.update_creator_user.assert_called_once_with(11, user_name=None, enabled=True)
+
+
+def test_a_refused_change_does_not_leave_a_new_name_behind():
+    refused, db = _call(r.update_organization_user, 11, r.OrgAdminUserUpdate(name='Another name', enabled=False))
+    assert refused.status_code == 403
+    db.update_creator_user.assert_not_called()
+
+    _, db = _call(r.update_organization_user, 12, r.OrgAdminUserUpdate(name='Another name', enabled=False))
+    db.update_creator_user.assert_called_once_with(12, user_name='Another name', enabled=False)
 
 
 def test_an_admin_cannot_delete_their_own_account():

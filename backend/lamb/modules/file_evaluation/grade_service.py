@@ -19,12 +19,23 @@ def _now() -> int:
     return int(time.time())
 
 
+PASS = 5
+
+
 def valid_score(score) -> bool:
     return type(score) in (float, int) and 0 <= score <= 10 and math.isfinite(score)
 
 
 class SupersededEvaluation(RuntimeError):
     """The result belongs to an earlier attempt at this submission."""
+
+
+class GradeChanged(RuntimeError):
+    """Another teacher saved this grade after the page showed it."""
+
+
+class FailureNotAcknowledged(ValueError):
+    """A new failing grade needs its own confirmation, also when a teacher types it."""
 
 
 class GradeService:
@@ -54,7 +65,11 @@ class GradeService:
         file_submission_id: str,
         score: float,
         comment: Optional[str] = None,
+        *,
+        seen: Optional[Dict[str, Any]] = None,
+        acknowledged_failure: bool = True,
     ) -> Dict[str, Any]:
+        """Save a teacher's grade. ``seen`` is the final grade that the teacher had on screen, if there was one."""
         if not valid_score(score):
             raise ValueError("Enter a grade from 0 to 10.")
         conn = self.db.get_connection()
@@ -65,9 +80,15 @@ class GradeService:
             conn.execute("BEGIN IMMEDIATE")
             require_current(conn, file_submission_id)
             existing = conn.execute(
-                "SELECT id FROM mod_file_eval_grades WHERE file_submission_id = ?",
+                "SELECT id, score, comment FROM mod_file_eval_grades WHERE file_submission_id = ?",
                 (file_submission_id,),
             ).fetchone()
+            saved = _final(existing)
+            # Compare the grade itself. Two saves can share the same second.
+            if saved != _final(seen):
+                raise GradeChanged("Another teacher changed this grade. Review it before saving yours.")
+            if score < PASS and score != saved[0] and not acknowledged_failure:
+                raise FailureNotAcknowledged("Confirm that you reviewed this grade below 5/10.")
 
             now = _now()
             if existing:
@@ -175,6 +196,11 @@ class GradeService:
             return accepted
         finally:
             conn.close()
+
+
+def _final(grade) -> tuple:
+    grade = grade or {}
+    return grade.get("score"), grade.get("comment") or ""
 
 
 def _commit_grade(conn, file_submission_id: str) -> Dict[str, Any]:

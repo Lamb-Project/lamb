@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { savedTurn, turnId, activityClient, messageTooLong, withFigures } from './studentChat.js';
+import { savedTurn, turnId, activityClient, messageTooLong } from './studentChat.js';
 
 describe('the chat request', () => {
 	it('counts the same characters as Turn.content without splitting emoji', () => {
@@ -45,20 +45,3 @@ describe('the chat request', () => {
 			expect(text).not.toHaveBeenCalled();
 		} finally { vi.unstubAllGlobals(); }
 	});
-
-describe('the figures of an answer', () => {
-	const code = '3fa9c21b77d0';
-	const answer = `See ![A sand filter](figure:${code}) and ![Invented](figure:000000000000).`;
-	const known = [{ code, source: 'Guide *2*, p. 3' }];
-	it('opens those of the conversation and leaves the words of any other', () => {
-		expect(withFigures(answer, known, id => '/figures/' + id)).toBe(
-			`See ![A sand filter](/figures/${code}) (Guide \\*2\\*, p. 3) and [Invented].`);
-		expect(withFigures('![x](https://example.org/a.png)', known, id => id)).toBe('![x](https://example.org/a.png)');
-	});
-	it('shows only words while the answer arrives', () => {
-		const finished = `See ![A sand filter](figure:${code})`;
-		for (let end = 6; end < finished.length; end++) expect(withFigures(finished.slice(0, end))).toBe('See ');
-		expect(withFigures(finished)).toBe('See [A sand filter]');
-		expect(withFigures('Wow! [link](https://example.org)')).toBe('Wow! [link](https://example.org)');
-	});
-});

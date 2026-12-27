@@ -16,7 +16,10 @@ FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 LINK = re.compile(r"!?\[([^\]]*)\]\([^)\s]*(?:\s+\"[^\"]*\")?\)")
 
+PICTURE = re.compile(r"!\[([^\]]*)\](\([^)\s]*(?:\s+\"[^\"]*\")?\))")
+
 CONTEXT_BYTES = 300
+SHORT_DESCRIPTION = 60
 
 
 @dataclass
@@ -78,6 +81,21 @@ def _blocks(pages: list[tuple[int | None, str]]) -> list[Block]:
     return found
 
 
+def _around_pictures(text: str, limit: int) -> list[str]:
+    """Never cut the reference of a picture: half of one is no picture. A long description continues after it."""
+    found, start = [], 0
+    for picture in PICTURE.finditer(text):
+        description, target = picture[1].strip(), picture[2]
+        room = limit - size(target) - len("![]")
+        if room < SHORT_DESCRIPTION:
+            continue  # An address this long belongs to another site.
+        found.append(text[start:picture.start()])
+        kept = description if size(description) <= room else _clip(description, room).rsplit(" ", 1)[0]
+        found += [f"![{kept}]{target}", description[len(kept):] if kept != description else ""]
+        start = picture.end()
+    return [part.strip() for part in (*found, text[start:]) if part.strip()]
+
+
 def _split(block: Block, limit: int) -> list[Block]:
     """A block longer than a passage. The rows of a table keep their header."""
     if size(block.text) <= limit:
@@ -97,7 +115,15 @@ def _split(block: Block, limit: int) -> list[Block]:
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=limit, chunk_overlap=0, length_function=size, keep_separator="end", strip_whitespace=True,
         separators=["\n\n", "\n", ". ", "? ", "! ", "; ", ", ", " ", ""])
-    texts = [part for piece in pieces for part in (splitter.split_text(piece) if size(piece) > limit else [piece])]
+    texts = []
+    for piece in pieces:
+        if size(piece) <= limit:
+            texts.append(piece)
+        elif block.kind == "code":
+            texts += splitter.split_text(piece)
+        else:
+            for part in _around_pictures(piece, limit):
+                texts += splitter.split_text(part) if size(part) > limit else [part]
     return [Block(block.kind, text, block.page, block.headings) for text in texts]
 
 

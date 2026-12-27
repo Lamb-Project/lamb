@@ -1,1 +1,1 @@
-export { renderMarkdownWithMath } from '@lamb/chat-markdown';
+export { renderMarkdownWithMath, withFigures } from '@lamb/chat-markdown';

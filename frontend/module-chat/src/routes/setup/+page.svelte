@@ -86,10 +86,17 @@
 
     /** @type {Assistant[]} */
     let availableAssistants = $derived(
-        (setupData && selectedOrg) 
-            ? (setupData.orgs_with_assistants[selectedOrg] || []) 
-            : []
+        !setupData || !selectedOrg ? []
+            : selectedTeam ? (setupData.team_assistants?.[selectedTeam] || [])
+            : (setupData.orgs_with_assistants[selectedOrg] || [])
     );
+
+    // An activity of a Team uses the assistants of the Team. Leave out the others when the Team changes.
+    $effect(() => {
+        const offered = new Set(availableAssistants.map(a => a.id));
+        const kept = selectedAssistants.filter(id => offered.has(id));
+        if (kept.length !== selectedAssistants.length) selectedAssistants = kept;
+    });
 
     /** @param {Assistant[]} list @param {string} activity @param {boolean} showShared @param {boolean} includeRubric */
     function filterAndSortAssistants(list, activity, showShared, includeRubric) {
@@ -396,7 +403,7 @@
                                         onchange={() => toggleAssistant(a.id)}
                                         class="mt-1 text-blue-600 rounded focus:ring-blue-500">
                                     <div>
-                                        <span class="font-medium text-gray-900">{a.name}</span>
+                                        <span class="font-medium text-gray-900">{a.name.replace(/^\d+_(?=.)/, '')}</span>
                                         {#if a.access_type === 'shared'}
                                             <span class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full ml-2 font-medium">{step('shared', "shared")}</span>
                                         {/if}
@@ -404,6 +411,9 @@
                                     </div>
                                 </label>
                             {/each}
+                            {#if selectedTeam && availableAssistants.length === 0}
+                                <p class="text-sm text-gray-700 p-4 border rounded-lg bg-gray-50">{$locale ? $_('setupHub.teamNoAssistants') : "This Team has no published assistants yet. Publish one from the Team's space in LAMB, and reopen this activity."}</p>
+                            {/if}
                             {#if assistantsForCurrentActivity.length === 0 && emptyDueToFilters}
                                 <p class="text-sm text-gray-500 p-4 border rounded-lg bg-gray-50 italic">{step('noMatch', "No assistants match the current filters. Adjust the filters above.")}</p>
                             {/if}

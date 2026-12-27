@@ -26,6 +26,8 @@ import rehypeStringify from 'rehype-stringify';
 import DOMPurify from 'dompurify';
 import 'katex/dist/katex.min.css';
 
+export { withFigures } from './figures.js';
+
 const digit = (code) => code !== null && code >= 48 && code <= 57;
 const lineEnd = (code) => code !== null && code < -2;
 const blank = (code) => lineEnd(code) || code === -2 || code === -1 || code === 32;
@@ -266,7 +268,10 @@ const tooDeep = /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t]))){100}/m;
 
 const escapeHtml = (text) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-function render(source, video, media) {
+// Figures that the page has already read are blob addresses, which DOMPurify leaves out by default.
+const withBlobs = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|blob):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
+
+function render(source, video, media, blobs) {
 	const videos = video ? videoHandlers(defaultHandlers, media) : {};
 	const handlers = {
 		...videos,
@@ -294,6 +299,7 @@ function render(source, video, media) {
 		// KaTeX draws radicals and stretchy delimiters with SVG paths and lines.
 		ADD_TAGS: ['svg', 'path', 'line'],
 		ADD_ATTR: ['viewBox', 'preserveAspectRatio', 'd', 'x1', 'x2', 'y1', 'y2', 'stroke-width'],
+		...(blobs ? { ALLOWED_URI_REGEXP: withBlobs } : {})
 	});
 }
 
@@ -302,9 +308,10 @@ function render(source, video, media) {
  *
  * @param {string} text - Markdown source (may contain $$...$$, $...$, \[...\] and \(...\) LaTeX).
  *   Any other value is converted to text first.
- * @param {{video?: boolean, sites?: string[], labels?: {hidden?: string, play?: string}}} [options] - `video: true`
+ * @param {{video?: boolean, sites?: string[], labels?: {hidden?: string, play?: string}, blobs?: boolean}} [options] - `video: true`
  *   turns video links and elements into players. `sites`, when given, is the list of outside sites
  *   whose pictures and video show; others become links, and YouTube links become players that load on a click.
+ *   `blobs: true` also shows pictures that the page holds in memory.
  * @returns {string} Sanitized HTML with rendered math. If the message cannot be rendered, the
  *   escaped text inside `<pre class="chat-markdown-fallback">`.
  */
@@ -314,7 +321,7 @@ export function renderMarkdownWithMath(text, options) {
 	try {
 		source = typeof text === 'string' ? text : String((typeof text === 'object' && JSON.stringify(text)) || text);
 		if (tooDeep.test(source)) throw new RangeError('Markdown nested too deeply');
-		return render(source, Boolean(options?.video), mediaPolicy(options?.sites, options?.labels));
+		return render(source, Boolean(options?.video), mediaPolicy(options?.sites, options?.labels), Boolean(options?.blobs));
 	} catch {
 		// Whatever went wrong, the reader still gets the words.
 		if (!source) try { source = String(text); } catch { /* Shown empty. */ }

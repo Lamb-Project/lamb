@@ -515,9 +515,16 @@ async def update_grade(file_submission_id: str, body: GradeUpdate, request: Requ
     payload = _decode_jwt(request)
     _require_instructor(payload)
     _assert_activity(payload, _lookup_submission_activity_id(file_submission_id))
+    from .grade_service import FailureNotAcknowledged, GradeChanged
     from .replacement import SubmissionReplaced
     try:
-        grade = _grade_svc.create_or_update_grade(file_submission_id, body.score, body.comment)
+        grade = _grade_svc.create_or_update_grade(
+            file_submission_id, body.score, body.comment, seen=body.seen and body.seen.model_dump(),
+            acknowledged_failure=body.acknowledged_failure)
+    except GradeChanged as exc:
+        raise HTTPException(status_code=409, detail={"code": "grade_changed", "message": str(exc)}) from exc
+    except FailureNotAcknowledged as exc:
+        raise HTTPException(status_code=422, detail={"code": "failure_not_acknowledged", "message": str(exc)}) from exc
     except SubmissionReplaced as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"success": True, "grade": grade}

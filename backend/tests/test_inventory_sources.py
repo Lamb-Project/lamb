@@ -69,6 +69,7 @@ def school(tmp_path):
         assistant(5, {"rag_processor": "my_school_rag"}, hook="https://hook.private-school.example"),
         assistant(6, {"rag_processor": "no_rag"}, owner="left@example.edu", template="{user_input}"),
         assistant(7, {"rag_processor": "simple_rag"}, sources="1", template="No place for it"),
+        assistant(8, {"rag_processor": "rubric_rag", "rubric_id": "gone"}, template="{user_input}"),
         ("LAMB_lti_activity_assistants", (1, 5, 1)), ("LAMB_lti_activity_assistants", (2, 6, 1)),
     ])
     write(root / "lamb-static/public/7/exam.md", "The leaf exam")
@@ -223,6 +224,7 @@ def test_assistants_and_creator_files(school):
     assert reasons(objects, "assistant", 5) == ["custom_retrieval", "external_hook"]
     assert reasons(objects, "assistant", 6) == ["owner_missing"]
     assert reasons(objects, "assistant", 7) == ["context_missing_from_template"]
+    assert reasons(objects, "assistant", 8) == ["rubric_missing"]  # Its rubric needs no place in the template.
     files = [entry for (kind, _), entry in objects.items() if kind == "creator_file"]
     assert sorted(entry["assistants"] for entry in files) == [0, 0, 1]
 

@@ -51,12 +51,16 @@ export async function getEvaluationStatus(activityId) {
 	return apiFetch(`/activities/${activityId}/evaluation-status`);
 }
 
-/** @param {string} fileSubmissionId @param {number} score @param {string} [comment] */
-export async function updateGrade(fileSubmissionId, score, comment) {
+/**
+ * @param {string} fileSubmissionId
+ * @param {{score: number, comment: string, seen: {score: number|null, comment: string|null},
+ *   acknowledged_failure: boolean}} grade `seen` is the final grade that the teacher had on screen.
+ */
+export async function updateGrade(fileSubmissionId, grade) {
 	return apiFetch(`/grades/${fileSubmissionId}`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ score, comment })
+		body: JSON.stringify(grade)
 	});
 }
 

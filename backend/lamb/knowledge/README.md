@@ -48,4 +48,4 @@ Each figure goes once, after the question, with the source and the description t
 
 ## Figures in an answer
 
-The student chat asks for `linked_context` (`show_figures` in `run_lamb_assistant`). There, each described figure is a line such as `![A sand filter](figure:3fa9c21b77d0)` (`lamb/figure_links.py`). If the answer copies one, the message keeps where the figure is, and `GET .../chats/{chat}/figures/{code}` opens it for the student of that conversation. Every other reader gets `[Figure: A sand filter]`.
+The student chat and Creator's test chat ask for `linked_context` (`show_figures` in `run_lamb_assistant`). There, each described figure is a line such as `![A sand filter](figure:3fa9c21b77d0)` (`lamb/figure_links.py`). If the answer copies one, the message keeps where the figure is, and `GET .../chats/{chat}/figures/{code}` opens it for the person of that conversation. Every other reader gets `[Figure: A sand filter]`.

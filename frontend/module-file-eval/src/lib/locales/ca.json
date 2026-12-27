@@ -28,7 +28,8 @@
 			"syncFailed": "Ha fallat l'enviament de notes. Comprova el llibre de qualificacions abans de repetir-lo.",
 			"missingFile": "Fitxer no disponible",
 			"offline": "S'ha interromput la connexió. Comprova l'activitat abans de repetir una acció.",
-			"unexpected": "No s'ha pogut llegir la resposta. Comprova l'activitat abans de repetir una acció."
+			"unexpected": "No s'ha pogut llegir la resposta. Comprova l'activitat abans de repetir una acció.",
+			"gradeChanged": "Un altre docent ha canviat aquesta nota mentre l’editaves. Compara-les abans de desar la teva."
 		},
 		"incompleteDeadline": "Indica la data i l’hora o deixa tots dos camps buits.",
 		"checkStatus": "Consulta l’estat de l’avaluació",
@@ -181,7 +182,8 @@
 			"assignmentPlacement": "On llegeix l’avaluador la descripció",
 			"placementSystemPrompt": "A les instruccions de l’avaluador (recomanat)",
 			"placementSubmission": "Abans de cada lliurament",
-			"placementNone": "No s’envia: les instruccions de l’avaluador ja descriuen la tasca"
+			"placementNone": "No s’envia: les instruccions de l’avaluador ja descriuen la tasca",
+			"savedMeanwhile": "Desada ara per un altre docent:"
 		},
 		"status": {
 			"pending": "Pendent",

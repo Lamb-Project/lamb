@@ -1,7 +1,8 @@
 <script>
 	import { onMount, tick } from 'svelte';
 	import { _, locale, initI18n, waitLocale } from '$lib/i18n.js';
-	import { activityClient, messageLimit, messageTooLong, turnId, withFigures } from '$lib/studentChat.js';
+	import { activityClient, messageLimit, messageTooLong, turnId } from '$lib/studentChat.js';
+	import { withFigures } from '@lamb/chat-markdown';
 	import { savedAnswer } from '$lib/savedAnswer.js';
 	import ChatMarkdown from '$lib/ChatMarkdown.svelte';
 	import { EditOutline, PlusOutline, ArchiveOutline, UndoOutline, OpenSidebarOutline, CloseOutline,

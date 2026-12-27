@@ -1,6 +1,6 @@
 # A document that an assistant always has
 
-An assistant can have one document of a Library. LAMB sends its whole text to the model with every question. Use it for one document that every answer needs, such as a syllabus, an assignment or the rules of a course.
+An assistant can have one document of a Library. LAMB sends its whole text to the model with every question. In a document with pages, such as a PDF, the text says where each page starts, and the assistant can cite the page. Use it for one document that every answer needs, such as a syllabus, an assignment or the rules of a course.
 
 Use Knowledge Bases for long documents, or for many. LAMB searches them and sends only the passages that it finds. An assistant can have both. The search leaves out passages of the document that it already has. A rubric assistant can have a document too.
 

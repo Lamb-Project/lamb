@@ -28,7 +28,8 @@
 			"syncFailed": "Grade return failed. Check the gradebook before trying again.",
 			"missingFile": "File unavailable",
 			"offline": "Connection interrupted. Check the activity before repeating an action.",
-			"unexpected": "Could not read the response. Check the activity before repeating an action."
+			"unexpected": "Could not read the response. Check the activity before repeating an action.",
+			"gradeChanged": "Another teacher changed this grade while you were editing it. Compare both before saving yours."
 		},
 		"incompleteDeadline": "Enter both a date and a time, or clear both fields.",
 		"checkStatus": "Check evaluation status",
@@ -181,7 +182,8 @@
 			"assignmentPlacement": "Where the evaluator reads the description",
 			"placementSystemPrompt": "In the evaluator's instructions (recommended)",
 			"placementSubmission": "Before each submission",
-			"placementNone": "Not sent: the evaluator's instructions already describe the assignment"
+			"placementNone": "Not sent: the evaluator's instructions already describe the assignment",
+			"savedMeanwhile": "Saved now by another teacher:"
 		},
 		"status": {
 			"pending": "Pending",

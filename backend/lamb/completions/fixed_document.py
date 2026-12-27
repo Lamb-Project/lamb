@@ -91,8 +91,10 @@ def look(item_id: str, owner_id: int | None) -> Document:
     if status != "ready":
         problem = "failed" if status == "failed" else "processing"
     else:
-        text = without_pictures(content_service.read_full_markdown(organization_id, library_id, item_id) or "").strip()
-        if not re.search(r"\w", text):
+        pages = [(number, without_pictures(part).strip())
+                 for number, part in content_service.read_pages(organization_id, library_id, item_id)]
+        text = "\n\n".join(part if number is None else f"[Page {number}]\n{part}" for number, part in pages).strip()
+        if not any(re.search(r"\w", part) for _, part in pages):
             problem = "empty"
         elif len(text) > MAX_CHARS:
             problem = "too_long"

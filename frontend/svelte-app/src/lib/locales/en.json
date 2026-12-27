@@ -1783,15 +1783,6 @@
         "label": "Platform totals:",
         "cost": "Total estimated cost:",
         "tokens": "Total tokens:"
-      },
-      "price": {
-        "unknown": "No price: cost not counted",
-        "notApplied": "Not applied: no price",
-        "explain": "LAMB does not know the price of {model}. It does not count its cost, and a limit in USD cannot stop it. Enter the price that your provider charges, or 0 for a free model. It applies to every organization, from now on.",
-        "input": "Input, USD per million tokens",
-        "output": "Output, USD per million tokens",
-        "save": "Save price",
-        "failed": "Could not save the price."
       }
     }
   },

@@ -3,7 +3,7 @@
     import { _, locale } from '$lib/i18n.js';
     import { page } from '$app/stores';
     import CreatorAccess from '$lib/CreatorAccess.svelte';
-    import { dashboardUrl, pageSize, read } from './dashboard';
+    import { dashboardUrl, pageSize, read, shownName } from './dashboard';
     import type { Activity, Stats, Students, Chats, Transcript } from './dashboard';
 
     let token = $state('');
@@ -19,6 +19,7 @@
     let studentError = $state(false);
     let chatError = $state(false);
     let chatFilterAsst = $state('');
+    const assistantNames = $derived((stats?.assistants || []).map((assistant) => assistant.name));
     const exportUrl = $derived(dashboardUrl('chats/export', token, resource, chatFilterAsst));
     const enterUrl = $derived('/lamb/v1/lti/enter-chat?' + new URLSearchParams({ resource_link_id: resource, token }));
     let expandedChats = $state<Record<string, boolean>>({});
@@ -266,7 +267,7 @@
                         <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="w-2 h-2 rounded-full bg-green-500 shrink-0"></span>
-                                <span class="font-medium text-gray-900 text-sm whitespace-nowrap">{asst.name}</span>
+                                <span class="font-medium text-gray-900 text-sm whitespace-nowrap">{shownName(asst.name, assistantNames)}</span>
                                 <span class="text-xs text-gray-400 whitespace-nowrap">{#if asst.owner_name || asst.owner}{$_('courseDashboard.author', { values: { owner: asst.owner_name || asst.owner || '' } })}{/if}</span>
                             </div>
                             <div class="text-xs text-gray-500 text-right shrink-0 ml-2">
@@ -337,7 +338,7 @@
                                 onchange={(event) => loadChats(1, event.currentTarget.value)} class="text-sm border border-gray-300 rounded-lg px-3 py-1.5 focus:border-blue-500 focus:ring-blue-500 outline-none">
                                 <option value="">{$_('courseDashboard.all')}</option>
                                 {#each (stats.assistants || []) as asst}
-                                    <option value={String(asst.id)}>{asst.name}</option>
+                                    <option value={String(asst.id)}>{shownName(asst.name, assistantNames)}</option>
                                 {/each}
                             </select>
                         </div>
@@ -362,7 +363,7 @@
                                         <div class="text-xs text-gray-500 mt-1 flex items-center gap-2 flex-wrap">
                                             <span class="bg-gray-200 text-gray-700 px-1.5 py-0.5 rounded font-mono">{(activityInfo.identify_chat_originator && chat.student_name) || $_('courseDashboard.student')}</span>
                                             <span class="text-gray-400">→</span> 
-                                            <span class="font-medium text-gray-700">{chat.assistant_name}</span>
+                                            <span class="font-medium text-gray-700">{shownName(chat.assistant_name, assistantNames)}</span>
                                             <span class="text-gray-300">|</span>
                                             {$_('courseDashboard.messageCount', { values: { count: chat.message_count } })}
                                             <span class="text-gray-300">|</span>

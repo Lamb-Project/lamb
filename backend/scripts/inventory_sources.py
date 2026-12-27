@@ -481,9 +481,10 @@ class Inventory:
         elif retrieval == "rubric" and settings.get("rubric_id") not in self.rubrics:
             reasons.append("rubric_missing")
         template = row.get("prompt_template") or ""
-        if retrieval in ("search", "file", "rubric") and template.count("{context}") != 1:
-            reasons.append("context_missing_from_template" if "{context}" not in template
-                           else "context_repeated_in_template")
+        if retrieval in ("search", "file") and "{context}" not in template:  # A rubric goes in the system prompt.
+            reasons.append("context_missing_from_template")
+        elif retrieval in ("search", "file", "rubric") and template.count("{context}") > 1:
+            reasons.append("context_repeated_in_template")
         # A picture or page linked from the text of the assistant.
         text = "\n".join([json.dumps(settings, ensure_ascii=False), row.get("description") or "",
                           row.get("system_prompt") or "", template])
