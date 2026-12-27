@@ -33,6 +33,19 @@ it('shows the frozen page labels without opening a transcript', async () => {
     expect(calls.some(u => u.pathname.endsWith('/session-1'))).toBe(false);
 });
 
+it('shows the names of the assistants without the number of the account', async () => {
+    const names = ['12_Tutor', '12_Lab', '15_Lab'];
+    serve((route) => route === 'stats' ? feedback({ ...stats, assistants: names.map((name, id) => (
+        { id, name, chat_count: 1, message_count: 1 })) })
+        : route === 'chats' ? feedback({ chats: [{ ...chat(1), assistant_name: '12_Tutor' }], total: 1 }) : undefined);
+    render(Dashboard);
+    // The card, the filter and the conversation.
+    await waitFor(() => expect(screen.getAllByText('Tutor')).toHaveLength(3));
+    // Two equal names keep it.
+    expect(screen.getAllByText('12_Lab')).toHaveLength(2);
+    expect(screen.queryByText('Lab')).not.toBeInTheDocument();
+});
+
 function chat(n: number) {
     return { chat_id: 'session-' + n, title: 'Topic ' + n, student_name: 'Example name',
         assistant_name: 'Tutor 1', message_count: 1, updated_at: 1700000000 };

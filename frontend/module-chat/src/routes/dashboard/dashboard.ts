@@ -9,6 +9,12 @@ export function dashboardUrl(segment: string, token: string, resource: string, a
     return '/lamb/v1/lti/dashboard/' + segment + '?' + params;
 }
 
+/** Creator puts the number of the account before the name (``12_tutor``). It stays only when two names would be equal. */
+export function shownName(name: string, all: string[] = []) {
+    const short = (value: string) => value.replace(/^\d+_(?=.)/, '');
+    return all.filter((other) => short(other) === short(name)).length > 1 ? name : short(name);
+}
+
 export const pageSize = 20;
 type Account = { creator_user_id: number; organization_id?: number; organization_name?: string; user_name?: string };
 export type Activity = {
