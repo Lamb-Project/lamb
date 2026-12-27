@@ -182,6 +182,7 @@ class LambChatsService:
         *,
         interrupted: bool = False,
         reply_to: str | None = None,
+        figures: dict | None = None,
     ) -> Optional[str]:
         """
         Add a message to an existing chat.
@@ -212,6 +213,7 @@ class LambChatsService:
             timestamp=timestamp,
             interrupted=interrupted,
             reply_to=reply_to,
+            figures=figures,
         )
         
         if success:
@@ -274,6 +276,7 @@ class LambChatsService:
         *,
         interrupted: bool = False,
         reply_to: str | None = None,
+        figures: dict | None = None,
     ) -> Optional[str]:
         """
         Add assistant response to a chat.
@@ -292,6 +295,7 @@ class LambChatsService:
             content=content,
             interrupted=interrupted,
             reply_to=reply_to,
+            figures=figures,
         )
 
     def archive_chat(

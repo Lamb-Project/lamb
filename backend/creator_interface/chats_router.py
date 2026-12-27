@@ -11,13 +11,14 @@ Endpoints:
 - POST /creator/chats - Create new chat
 - GET /creator/chats - List user's chats for an assistant
 - GET /creator/chats/{chat_id} - Get chat with messages
+- GET /creator/chats/{chat_id}/figures/{code} - A figure that an answer shows
 - PUT /creator/chats/{chat_id} - Update chat (title, archive)
 - DELETE /creator/chats/{chat_id} - Delete chat
 
 Created: December 29, 2025
 """
 
-from fastapi import APIRouter, HTTPException, Query, Path, Depends
+from fastapi import APIRouter, HTTPException, Query, Path, Depends, Response
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict
@@ -26,7 +27,7 @@ from lamb.services.lamb_chats_service import LambChatsService
 from lamb.database_manager import LambDatabaseManager
 from lamb.auth_context import AuthContext, get_auth_context
 from lamb.logging_config import get_logger
-from lamb.native_chat import transcript
+from lamb.native_chat import figure, transcript
 
 logger = get_logger(__name__, component="API")
 
@@ -75,6 +76,12 @@ class ChatsListResponse(BaseModel):
     total_estimate: int
 
 
+class ShownFigure(BaseModel):
+    """A figure that an answer shows with a link to its code"""
+    code: str
+    source: str
+
+
 class ChatMessage(BaseModel):
     """Individual message in a chat"""
     id: str
@@ -84,6 +91,7 @@ class ChatMessage(BaseModel):
     parentId: Optional[str] = None
     childrenIds: List[str] = []
     interrupted: bool = False
+    figures: Optional[List[ShownFigure]] = None
 
 
 class ChatDetailResponse(BaseModel):
@@ -118,9 +126,9 @@ class DeleteChatResponse(BaseModel):
 
 # --- Helper Functions ---
 
-def parse_messages_from_chat(chat_data: Dict) -> List[Dict]:
+def parse_messages_from_chat(chat_data: Dict, figures: bool = False) -> List[Dict]:
     """The selected dialogue, in the same order used for analytics."""
-    return transcript(chat_data, links=True)
+    return transcript(chat_data, links=True, figures=figures)
 
 
 # --- Endpoints ---
@@ -220,6 +228,7 @@ async def list_chats(
 )
 async def get_chat(
     chat_id: str = Path(..., description="ID of the chat"),
+    figures: bool = Query(False, description="Leave the links to figures in the answers and list them"),
     auth: AuthContext = Depends(get_auth_context)
 ):
     """Get a specific chat with all messages"""
@@ -233,7 +242,7 @@ async def get_chat(
         raise HTTPException(status_code=404, detail="Chat not found or access denied")
     
     # Parse messages from chat JSON
-    messages = parse_messages_from_chat(chat.get("chat", {}))
+    messages = parse_messages_from_chat(chat.get("chat", {}), figures)
     
     return ChatDetailResponse(
         id=chat["id"],
@@ -245,6 +254,27 @@ async def get_chat(
         messages=[ChatMessage(**m) for m in messages],
         archived=chat.get("archived", 0)
     )
+
+
+@router.get("/{chat_id}/figures/{code}", summary="Get a figure that an answer shows", response_class=Response)
+def get_figure(
+    chat_id: str = Path(..., description="ID of the chat"),
+    code: str = Path(..., description="Code in the link of the answer"),
+    auth: AuthContext = Depends(get_auth_context)
+):
+    """Only for the person of this chat, while they can use its assistant (#652)."""
+    from lamb.knowledge.figures import open_cited
+
+    chat = chats_service.get_chat(chat_id)
+    if (not chat or chat["user_id"] != auth.user.get("id")
+            or auth.can_access_assistant(chat["assistant_id"]) == "none"):
+        raise HTTPException(status_code=404, detail="Figure unavailable")
+    shown = figure(chat.get("chat") or {}, code)
+    picture = shown and open_cited(shown)
+    if not picture:
+        raise HTTPException(status_code=404, detail="Figure unavailable")
+    return Response(picture[1], media_type=picture[0],
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @router.put(

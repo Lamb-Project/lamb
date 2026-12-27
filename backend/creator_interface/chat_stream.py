@@ -4,6 +4,7 @@ import logging
 import anyio
 from fastapi.responses import StreamingResponse
 
+from lamb import figure_links
 from lamb.completions.stream_text import ErrorEvent, ReplyText
 
 
@@ -47,9 +48,11 @@ async def saved_stream(response, chats, chat_id, reply_to):
         finally:
             with anyio.CancelScope(shield=True):
                 if reply.text.strip():
+                    shown = figure_links.cited(reply.text, getattr(response, "figures", None) or [])
                     try:
                         saved = chats.add_assistant_response(chat_id, reply.text, reply_to=reply_to,
-                                                             interrupted=outcome != "completed")
+                                                             interrupted=outcome != "completed",
+                                                             **({"figures": shown} if shown else {}))
                     except Exception:
                         saved = None
                     if not saved:

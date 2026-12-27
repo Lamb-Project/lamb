@@ -6311,6 +6311,7 @@ class LambDatabaseManager:
         *,
         interrupted: bool = False,
         reply_to: str | None = None,
+        figures: dict | None = None,
     ) -> bool:
         """Append to the selected dialogue, preserving other tabs and imported branches."""
         from contextlib import closing
@@ -6331,7 +6332,7 @@ class LambDatabaseManager:
                 data = json.loads(row[0]) if row[0] else {}
                 now = int(time.time())
                 add_creator_message(data, message_id, role, content, timestamp or now,
-                                    interrupted=interrupted, reply_to=reply_to)
+                                    interrupted=interrupted, reply_to=reply_to, figures=figures)
                 conn.execute(f"UPDATE {table} SET chat=?, updated_at=? WHERE id=?",
                              (json.dumps(data), now, chat_id))
                 return True
