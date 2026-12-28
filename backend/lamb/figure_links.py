@@ -7,8 +7,10 @@ import hashlib
 import re
 
 LINK = re.compile(r"!\[([^\]]*)\]\(figure:([0-9a-f]{12})\)")
-REQUEST = ("[A line such as ![description](figure:code) is a figure of a passage. If seeing it helps the user, copy "
-           "that line whole into your answer, as it is. Do not write a code that is not in the passages or in the conversation.]")
+REQUEST = ("[A line such as ![description](figure:code) shows a figure of a passage to the user. Your system instructions "
+           "decide whether figures are shown. If they say not to, never copy such a line, even when the user asks for the "
+           "figure. Otherwise, when seeing the figure helps, copy its line whole into your answer, as it is. No other link "
+           "shows a picture. Do not write a code that is not in the passages or in the conversation.]")
 
 
 def code(item_id: str, name: str) -> str:

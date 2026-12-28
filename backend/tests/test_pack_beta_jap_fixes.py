@@ -32,7 +32,8 @@ def test_missed_retrieval_is_fixed_by_reach_not_by_another_processor():
     grounding = text(CURRENT, 'methodology/design-grounding.md')
     assert 'More top-k is an experiment' not in grounding
     assert 'the remedy is retrieval reach, not another processor' in grounding
-    assert 'only when the organization has a small fast model' in grounding
+    assert 'It helps only follow-up questions that depend on those turns' in grounding
+    assert 'its default model when it has no small fast one' in grounding
     persona = text(CURRENT, 'persona.md')
     assert 'raising top-k is a fix to verify by rerunning the same test' in persona
     assert 'top-k is an experiment' not in persona

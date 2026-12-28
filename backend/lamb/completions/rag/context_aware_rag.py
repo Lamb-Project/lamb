@@ -12,11 +12,22 @@ from lamb.completions.passage_sources import passage, source_title
 
 logger = get_logger(__name__, component="RAG")
 
+# A rewriting that adds keywords pulls in the earlier topic, and loses the title that the user wrote.
+COMPLETE_QUESTION = """You prepare the question for a semantic search in the course documents.
+
+Read the conversation and return the last message of the user as one question that can be understood without the conversation.
+
+- If the last message can already be understood alone, return it exactly as it is.
+- Otherwise change only what depends on the conversation: put the name of the thing in the place of "it", "that" or "the second one".
+- Keep names, titles, quoted words, numbers and the language of the user.
+- Do not answer the question, and do not add topics, synonyms or keywords.
+- Return only the question."""
+
 
 async def _generate_optimal_query(messages: List[Dict[str, Any]], assistant: Assistant) -> str:
     """
-    Use the small-fast-model to analyze the full conversation and generate
-    an optimal query for RAG retrieval.
+    Use the small-fast-model, or the organization's default model without one, to analyze
+    the full conversation and generate an optimal query for RAG retrieval.
 
     Args:
         messages: Full conversation history
@@ -31,7 +42,7 @@ async def _generate_optimal_query(messages: List[Dict[str, Any]], assistant: Ass
         # Check if small-fast-model is configured
         if not is_small_fast_model_configured(assistant.owner):
             logger.info(
-                "Small-fast-model not configured, using last user message as query")
+                "No model to rewrite the query, using last user message as query")
             # Fallback: return last user message
             for msg in reversed(messages):
                 if msg.get("role") == "user":
@@ -48,7 +59,7 @@ async def _generate_optimal_query(messages: List[Dict[str, Any]], assistant: Ass
         conversation_summary = []
         recent_messages = messages[-10:] if len(messages) > 10 else messages
 
-        for msg in recent_messages:
+        for position, msg in enumerate(recent_messages, 1):
             role = msg.get("role", "")
             content = msg.get("content", "")
 
@@ -58,46 +69,20 @@ async def _generate_optimal_query(messages: List[Dict[str, Any]], assistant: Ass
                               for item in content if item.get('type') == 'text']
                 content = ' '.join(text_parts)
 
-            # Truncate very long messages
-            if len(content) > 500:
-                content = content[:500] + "..."
+            # Truncate very long messages. The last one is the question, and comes back as it is.
+            limit = 6000 if position == len(recent_messages) else 500
+            if len(content) > limit:
+                content = content[:limit] + "..."
 
             conversation_summary.append(f"{role.upper()}: {content}")
 
         conversation_text = "\n".join(conversation_summary)
 
-        # Create prompt for query optimization
-        system_prompt = """You are a query optimization assistant for a RAG (Retrieval-Augmented Generation) system.
-
-Your task is to analyze the conversation history and generate an optimal search query that will retrieve the most relevant documents from a knowledge base.
-
-Guidelines:
-1. Consider the full conversation context, not just the last message
-2. Identify the core information need
-3. Include relevant keywords and concepts
-4. If the conversation references previous topics, incorporate them
-5. Make the query specific and focused
-6. Keep the query concise (1-3 sentences max)
-7. Return ONLY the optimized query, nothing else
-
-Example:
-CONVERSATION:
-USER: What is photosynthesis?
-ASSISTANT: Photosynthesis is the process by which plants convert light energy into chemical energy.
-USER: How does it work in detail?
-
-OPTIMAL QUERY: detailed explanation of photosynthesis process mechanism light energy conversion chlorophyll
-
-Now generate the optimal query for the following conversation:"""
-
-        user_prompt = f"""CONVERSATION:
-{conversation_text}
-
-OPTIMAL QUERY:"""
+        user_prompt = f"CONVERSATION:\n{conversation_text}\n\nQUESTION:"
 
         # Invoke small-fast-model
         enhancement_messages = [
-            {"role": "system", "content": system_prompt},
+            {"role": "system", "content": COMPLETE_QUESTION},
             {"role": "user", "content": user_prompt}
         ]
 
@@ -415,8 +400,8 @@ PROMPT_TEMPLATES = {
 AAC_DESCRIPTION = 'Queries the selected knowledge bases. A model rewrites follow-up questions using the conversation.'
 
 
-def aac_organization_note(small_fast_model, provider_ready):
+def aac_organization_note(rewriter, provider_ready):
     """What this processor does in one organization, for LEGATUS's capability map."""
     from lamb.completions.small_fast_model_helper import query_rewrite_note
-    return query_rewrite_note(small_fast_model, provider_ready,
+    return query_rewrite_note(rewriter, provider_ready,
                               'It then retrieves exactly as simple_rag does, so only the query can differ.')

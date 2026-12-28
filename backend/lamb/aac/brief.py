@@ -46,13 +46,14 @@ async def capability_map(auth, routes=()):
         item['configured'] = bool(providers.get(item['id'])) and providers[item['id']].get('enabled') is not False
     # A processor whose behaviour depends on the organization says what it does in this one, so
     # LEGATUS does not choose it for an effect it cannot have here (JAP DEMO-07).
-    small_fast_model = setup.get('small_fast_model') or {}
-    provider_ready = any(item['id'] == small_fast_model.get('provider') and item['configured']
+    from lamb.completions.small_fast_model_helper import rewriting_model
+    rewriter = rewriting_model(setup.get('small_fast_model'), setup.get('global_default_model'))
+    provider_ready = any(item['id'] == rewriter.get('provider') and item['configured']
                          for item in result['connectors'])
     for item in result['rag_processors']:
         note = getattr(importlib.import_module(f"lamb.completions.rag.{item['id']}"), 'aac_organization_note', None)
         if note:
-            item['in_this_organization'] = note(small_fast_model, provider_ready)
+            item['in_this_organization'] = note(rewriter, provider_ready)
     result['lti'] = {'available':any('lti' in path.lower() for path in route_paths(routes))}
     return result
 

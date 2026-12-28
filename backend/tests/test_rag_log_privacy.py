@@ -61,7 +61,8 @@ async def test_optimizer_provider_details_are_not_logged(monkeypatch, diagnostic
     check = diagnostics(fast)
     from lamb.completions.connectors import openai
     monkeypatch.setattr(fast, 'OrganizationConfigResolver', lambda owner: SimpleNamespace(
-        get_small_fast_model_config=lambda: {'provider': 'openai', 'model': 'sample'}))
+        get_small_fast_model_config=lambda: {'provider': 'openai', 'model': 'sample'},
+        get_global_default_model_config=lambda: {}))
     monkeypatch.setattr(openai, 'llm_connect', AsyncMock(side_effect=RuntimeError('PRIVATE_UPSTREAM_DETAIL')))
     with pytest.raises(RuntimeError, match='PRIVATE_UPSTREAM_DETAIL'):
         await fast.invoke_small_fast_model([{'role': 'user', 'content': 'QUESTION_MARKER'}], 'user@example.invalid')

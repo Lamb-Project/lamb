@@ -48,6 +48,10 @@ An empty template is valid for no_rag but does not inject RAG context. For a cus
 
 Find the ID with `lamb library items LIBRARY_ID`. The document must be ready and have at most 300,000 characters. A model of the school with a small context can take less, and then LAMB refuses to answer. The assistant stops answering if its owner loses access to the document. Everybody who uses the assistant can receive its content in the answers: say so when the document looks private, for example an answer key.
 
+## Citing the sources
+
+Each passage arrives with its document, pages and section, but the assistant names them only if the system prompt asks for it. Some teachers want citations and others do not want their material named, so do not add either by yourself. See `lamb docs read design-prompts`.
+
 ## Workflow
 
 1. Use the stated purpose, audience and sources; ask only for a missing choice.

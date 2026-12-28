@@ -540,7 +540,8 @@ async def run_lamb_assistant(
             await fixed_document.check_window(plugin_config, assistant_details, messages)
         found = rag_context.get("figures") if isinstance(rag_context, dict) else None
         if found and await asyncio.to_thread(figures.wanted, db_manager, org_id, plugin_config, answering):
-            messages = await asyncio.to_thread(figures.attach, messages, found, preview=connector != answering)
+            messages = await asyncio.to_thread(figures.attach, messages, found, preview=connector != answering,
+                                               links=show_figures)
         stream = request.get("stream", False)
         llm = plugin_config.get("llm") # Get LLM from config
 
