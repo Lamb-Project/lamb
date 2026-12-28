@@ -2,8 +2,6 @@
 import importlib
 import json
 
-from lamb.completions.small_fast_model_helper import rewriting_model
-
 
 def role_axes(auth):
     creator_kind = 'lti_creator' if auth.user.get('auth_provider') == 'lti_creator' else 'creator'
@@ -48,6 +46,7 @@ async def capability_map(auth, routes=()):
         item['configured'] = bool(providers.get(item['id'])) and providers[item['id']].get('enabled') is not False
     # A processor whose behaviour depends on the organization says what it does in this one, so
     # LEGATUS does not choose it for an effect it cannot have here (JAP DEMO-07).
+    from lamb.completions.small_fast_model_helper import rewriting_model
     rewriter = rewriting_model(setup.get('small_fast_model'), setup.get('global_default_model'))
     provider_ready = any(item['id'] == rewriter.get('provider') and item['configured']
                          for item in result['connectors'])
