@@ -38,6 +38,10 @@ def recover() -> None:
         db.execute(unfinished.values(status="pending"))
         db.execute(update(KnowledgeSource).where(KnowledgeSource.changed_at.is_not(None)).values(
             next_attempt=datetime.now(UTC)))
+        # This was the last attempt of a correction. The earlier passages keep answering.
+        db.execute(update(KnowledgeSource).where(
+            KnowledgeSource.changed_at.is_not(None), KnowledgeSource.problem.is_(None),
+            KnowledgeSource.attempts >= operations.MAX_ATTEMPTS).values(problem="other"))
         db.commit()
 
 

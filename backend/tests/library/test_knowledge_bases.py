@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 import zlib
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
@@ -18,7 +19,7 @@ from lamb.knowledge import access, embeddings, operations, worker
 from lamb.knowledge.search import search
 from lamb.library import operations as library_operations, settings
 from lamb.library.database.connection import get_session_direct
-from lamb.library.database.models import ContentItem
+from lamb.library.database.models import ContentItem, KnowledgeSource
 from tests.library.polling import wait_for_ready
 from tests.library.test_library_pdf import lesson
 
@@ -479,6 +480,46 @@ async def test_a_failed_update_keeps_the_earlier_passages(queue, library, provid
     operations.add(kb, [item], library["id"])  # Try again.
     assert (await updated(kb))[item]["update"] is None
     assert provider["requests"][sent]["input"][0].startswith("Rivers of the Pyrenees")
+
+
+@pytest.mark.parametrize("end", ["works", "fails", "restart", "never"])
+@pytest.mark.asyncio
+async def test_the_last_attempt_of_an_update_fails_only_when_it_ends(client, library, provider, end):
+    item, kb = await document(client, library, "rivers.md", RIVERS), new_base(provider)
+    assert await wait_for_ready(client, library["id"], item) == "ready"
+    operations.add(kb, [item], library["id"])
+    await worker._prepare(worker._claim())
+    library_operations.correct_item(library["id"], item, title="Rivers of the Pyrenees")
+
+    def store(**values):
+        with get_session_direct() as db:
+            db.execute(update(KnowledgeSource).values(**values))
+            db.commit()
+
+    def state():
+        (row,) = operations.get(kb)["documents"]
+        return row["status"], row["update"], row["problem"]
+
+    store(attempts=operations.MAX_ATTEMPTS - 1)
+    last = worker._claim()
+    assert last["attempts"] == operations.MAX_ATTEMPTS and state() == ("ready", "running", None)
+    if end == "works":
+        await worker._prepare(last)
+        assert state() == ("ready", None, None)
+        return
+    if end == "fails":
+        provider["status"] = [500]
+        await worker._prepare(last)
+    elif end == "restart":
+        worker.recover()
+    else:
+        store(next_attempt=datetime.now(UTC) - timedelta(seconds=1))
+    assert state() == ("ready", "failed", {"fails": "unavailable", "restart": "other", "never": None}[end])
+    assert worker._claim() is None and (await search([kb], "millstone", 1)).hits
+    operations.add(kb, [item], library["id"])  # Try again.
+    assert state()[1] == "running"
+    await worker._prepare(worker._claim())
+    assert state() == ("ready", None, None)
 
 
 @pytest.mark.asyncio

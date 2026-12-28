@@ -183,7 +183,8 @@ def _wait(client, kb_id: str, timeout: float, interval: float = 2.0) -> dict:
     until = time.monotonic() + timeout
     while True:
         data = client.get(f"/creator/knowledgebases/kb/{kb_id}")
-        busy = [row for row in _rows(data) if row["status"] in ("importing", "pending", "processing")]
+        busy = [row for row in _rows(data) if row["status"] in ("importing", "pending", "processing")
+                or row.get("update") == "running"]  # Corrected: its earlier passages still answer.
         if not busy:
             return data
         if time.monotonic() >= until:
@@ -195,7 +196,7 @@ def _wait(client, kb_id: str, timeout: float, interval: float = 2.0) -> dict:
 def _report(data: dict, fmt: str) -> None:
     """Show the documents. A failed one makes the command fail, so a script notices."""
     format_output(data if fmt == "json" else data["documents"], DOCUMENT_COLUMNS, fmt)
-    failed = [row for row in _rows(data) if row["status"] == "failed"]
+    failed = [row for row in _rows(data) if "failed" in (row["status"], row.get("update"))]
     if failed:
         print_error(f"{len(failed)} documents failed. Add them again to retry.")
         raise typer.Exit(1)

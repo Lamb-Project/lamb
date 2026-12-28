@@ -458,6 +458,14 @@ test('an answer opens the figures of its conversation and leaves the words of an
 	assert.equal(withFigures('![x](https://example.org/a.png)', known, (code) => code), '![x](https://example.org/a.png)');
 });
 
+test('the title of a document is shown as written under its figure', () => {
+	for (const source of ['Agents (draft 2), p. 26', 'Agents [draft 2] $5 *and* \\(x\\), p. 26']) {
+		const shown = show(withFigures(`![A filter](figure:${figure})`, [{ code: figure, source }], (code) => 'https://lamb.test/' + code));
+		assert.equal(shown.root.textContent.trim(), `(${source})`);
+		assert.equal(shown.root.querySelectorAll('.katex').length, 0);
+	}
+});
+
 test('a figure shows only words while the answer arrives', () => {
 	const finished = `See ![A sand filter](figure:${figure})`;
 	for (let end = 6; end < finished.length; end++) assert.equal(withFigures(finished.slice(0, end)), 'See ');
