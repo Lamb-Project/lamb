@@ -136,8 +136,9 @@ async def search(kb_ids: list[str], question: str, top_k: int, leave_out: str | 
             found.problems[kb_id] = error
     # The same document can be in two Knowledge Bases. Send each of its passages once.
     # Compare the exact text: the indentation of an example of code can change what it does.
-    once: dict[tuple[str, str], Hit] = {}
+    # The same words in two chapters are two passages, each with its own place.
+    once: dict[tuple, Hit] = {}
     for hit in found.hits:
-        once.setdefault((hit.item_id, hit.text), hit)
+        once.setdefault((hit.item_id, hit.text, hit.first_page, hit.last_page, *hit.headings), hit)
     found.hits = list(once.values())
     return found

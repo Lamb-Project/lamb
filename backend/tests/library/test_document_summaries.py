@@ -247,3 +247,32 @@ async def test_the_text_goes_only_to_the_model_that_the_teacher_saw(client, libr
     operations.summarize(library["id"], item, {"provider": "openai", "model": "other"})
     await summaries._prepare(summaries._claim())
     assert provider["requests"][-1]["model"] == "other"
+
+
+async def test_a_passage_on_two_pages_names_both(monkeypatch):
+    def hit(first, last):
+        return Hit("kb", "a", "lib", "Rivers", "The gate opens at 8:40.", 0.5, [], first, last, 0, "", None, None)
+
+    async def search(*_):
+        return Found([hit(12, 13), hit(14, 14), hit(None, None)])
+
+    monkeypatch.setattr(completion, "search", search)
+    found = await completion.retrieve(["kb"], "?", 3, None)
+    assert [source["title"] for source in found["sources"]] == ["Rivers, pp. 12–13", "Rivers, p. 14", "Rivers"]
+    assert [(source.get("page"), source.get("last_page")) for source in found["sources"]] == [(12, 13), (14, 14), (None, None)]
+    assert found["context"].startswith("[Source: Rivers, pp. 12–13]\n")
+
+
+async def test_each_passage_says_its_chapter(monkeypatch):
+    def hit(text, headings):
+        return Hit("kb", "a", "lib", "Rivers", text, 0.5, headings, 9, 9, 0, "", None, None)
+
+    async def search(*_):
+        return Found([hit("Wear boots.", ["C03. Fieldwork", "Safety [rules]\n1"]),
+                      hit("## [Tools](x.md)\n\nA net.", ["C03. Fieldwork", "Tools"]), hit("# Notes\n\nNone.", ["Notes"])])
+
+    monkeypatch.setattr(completion, "search", search)
+    context = (await completion.retrieve(["kb"], "?", 3, None))["context"]
+    assert context == ("[Source: Rivers, p. 9]\n[Section: C03. Fieldwork > Safety rules 1]\nWear boots.\n\n"
+                       "[Source: Rivers, p. 9]\n[Section: C03. Fieldwork]\n## [Tools](x.md)\n\nA net.\n\n"
+                       "[Source: Rivers, p. 9]\n# Notes\n\nNone.")
