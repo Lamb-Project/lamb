@@ -448,3 +448,45 @@ def test_the_teacher_sees_what_a_removal_would_affect(school):
     assert uses("member", f"?item_id={unused}").json() == {
         "knowledge_bases": [], "others": 0, "assistants": [], "other_assistants": 0}
     assert uses("colleague").status_code == 403
+
+
+def test_legatus_imports_the_file_that_its_user_attached(school, tmp_path, monkeypatch):
+    from lamb.aac import files
+    from lamb.aac.approvals import basic_values
+
+    monkeypatch.setattr(files, "ROOT", tmp_path)
+
+    def attach(who, name="birds v2.md", text=BIRDS):
+        sent = school["client"].post("/creator/aac/files", headers=school["people"][who][1],
+                                     files={"file": (name, text.encode())})
+        assert sent.status_code == 200, sent.text
+        return sent.json()["path"]
+
+    shell = legatus(school)
+    shell.user_id = school["people"]["member"][0]["id"]
+    lib, _ = library(school, "member", MILLS)
+    mine, theirs = attach("member"), attach("colleague")
+
+    def run(reference, options='--title "Birds of the delta"'):
+        return asyncio.run(shell.execute(f"lamb library upload {lib} {reference} {options}"))
+
+    def card(reference):
+        return basic_values({"command": f'lamb library upload {lib} {reference} --title "Birds of the delta"',
+                             "names": asyncio.run(shell.resource_names("library.upload", [lib, reference]))}, "ca")
+
+    # The title is the same for both. The name of the file tells them apart.
+    for reference, name in ((mine, "birds v2.md"), (attach("member", "mills draft.md", MILLS), "mills draft.md")):
+        shown = card(reference).replace("\\", "").replace("*", "")
+        assert all(text in shown for text in ("Importar el fitxer adjunt", name, "Títol nou: Birds of the delta")), shown
+        assert reference not in shown and lib not in shown, shown
+    assert theirs in card(theirs).replace("\\", ""), "Nothing about a file of someone else"
+    done = run(mine)
+    assert done.success, done.error
+    item = library_operations.get_item(lib, done.data["item_id"])
+    assert (item["title"], item["original_filename"]) == ("Birds of the delta", "birds v2.md")
+    assert run(mine).data["already_present"]
+
+    for reference in ("/etc/passwd", "notes.md", f"{mine}/../x.md", "../" + mine):
+        assert "Hold your horses" in run(reference).error, reference
+    assert "must belong to the authenticated user" in run(theirs).error
+    assert "--title" in run(mine, "").error

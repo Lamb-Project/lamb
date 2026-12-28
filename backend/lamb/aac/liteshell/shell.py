@@ -123,7 +123,7 @@ COMMAND_CONTRACTS = {
 
 
 # User-local paths are unavailable in frontend AAC, even if a staged server path exists.
-FILESYSTEM_COMMANDS = {"aac.attach", "kb.upload", "library.upload", "library.import",
+FILESYSTEM_COMMANDS = {"aac.attach", "kb.upload", "library.import",
                        "rubric.import"}
 FILESYSTEM_OPTIONS = {
     "assistant.create": {"system_prompt_file"},
@@ -446,7 +446,7 @@ class LiteShell:
         """The names behind the IDs of a Library or Knowledge Base command, and of the material of an
         assistant, read like ``assistant_name``."""
         try:
-            return await libraries.names(self._get_http(), key, args, options)
+            return await libraries.names(self._get_http(), key, args, options, self.user_id)
         except Exception:
             return {}
 

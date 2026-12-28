@@ -8631,6 +8631,11 @@
       2,
       ""
     ],
+    "library.upload": [
+      2,
+      2,
+      "title"
+    ],
     "library.import-url": [
       1,
       1,
@@ -9310,7 +9315,7 @@
     "library.plugins": "not exposed: read or change in Creator",
     "library.set-import-config": "not exposed: read or change in Creator",
     "library.share": "supported: authenticated Creator API; frontend-safe inline input/output; confirmation for mutations",
-    "library.upload": "intentional-filesystem-exclusion: frontend UI required; explicit liteshell boundary error",
+    "library.upload": "supported: authenticated Creator API; only a file that the user staged with lamb aac attach; confirmation",
     "login": "not exposed: local client identity/connectivity",
     "logout": "not exposed: local client identity/connectivity",
     "model.list": "adapter: assistant.config supplies model inventory; CLI spelling not registered",

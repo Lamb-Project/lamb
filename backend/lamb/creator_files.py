@@ -9,6 +9,7 @@ from urllib.parse import unquote
 from fastapi import HTTPException
 
 from lamb import uploaded_files, reference_files
+from lamb.aac.files import forget_name
 from lamb.database_manager import LambDatabaseManager
 
 DOCUMENTS = {".txt", ".json", ".md"}
@@ -149,6 +150,7 @@ def delete_unused(reference, owner, expected=None):
                 reference_files.remove(path)
             else:
                 path.unlink()
+                forget_name(path)
         except FileNotFoundError:
             raise HTTPException(404, "File not found") from None
 

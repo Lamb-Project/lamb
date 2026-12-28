@@ -236,7 +236,7 @@ LIBRARY_LABELS = {
             'library.delete': 'Delete a library and its documents', 'library.delete-item': 'Delete a document',
             'library.update-item': 'Correct a document', 'library.summarize': 'Ask for a new summary of a document',
             'library.describe-figure': 'Send a figure to a model that describes it',
-            'library.import-url': 'Import a web page', 'library.import-youtube': 'Import a video transcript'},
+            'library.upload': 'Import the attached file', 'library.import-url': 'Import a web page', 'library.import-youtube': 'Import a video transcript'},
            'Library', 'Knowledge base', 'Document', 'All of them', 'The result of step {n}'),
     'es': ({'kb.create': 'Crear una base de conocimiento', 'kb.update': 'Cambiar una base de conocimiento',
             'kb.delete': 'Eliminar una base de conocimiento', 'kb.delete-file': 'Eliminar un archivo',
@@ -247,7 +247,8 @@ LIBRARY_LABELS = {
             'library.share': 'Cambiar acceso compartido', 'library.delete': 'Eliminar una biblioteca y sus documentos',
             'library.delete-item': 'Eliminar un documento', 'library.update-item': 'Corregir un documento',
             'library.summarize': 'Pedir un resumen nuevo de un documento',
-            'library.describe-figure': 'Enviar una figura a un modelo que la describe', 'library.import-url': 'Importar una página web',
+            'library.describe-figure': 'Enviar una figura a un modelo que la describe', 'library.upload': 'Importar el archivo adjunto',
+            'library.import-url': 'Importar una página web',
             'library.import-youtube': 'Importar la transcripción de un vídeo'},
            'Biblioteca', 'Base de conocimiento', 'Documento', 'Todos', 'El resultado del paso {n}'),
     'ca': ({'kb.create': 'Crear una base de coneixement', 'kb.update': 'Canviar una base de coneixement',
@@ -259,7 +260,8 @@ LIBRARY_LABELS = {
             'library.share': 'Canviar accés compartit', 'library.delete': 'Eliminar una biblioteca i els seus documents',
             'library.delete-item': 'Eliminar un document', 'library.update-item': 'Corregir un document',
             'library.summarize': 'Demanar un resum nou d’un document',
-            'library.describe-figure': 'Enviar una figura a un model que la descriu', 'library.import-url': 'Importar una pàgina web',
+            'library.describe-figure': 'Enviar una figura a un model que la descriu', 'library.upload': 'Importar el fitxer adjunt',
+            'library.import-url': 'Importar una pàgina web',
             'library.import-youtube': 'Importar la transcripció d’un vídeo'},
            'Biblioteca', 'Base de coneixement', 'Document', 'Tots', 'El resultat del pas {n}'),
     'eu': ({'kb.create': 'Ezagutza-base bat sortu', 'kb.update': 'Ezagutza-base bat aldatu', 'kb.delete': 'Ezagutza-base bat ezabatu',
@@ -270,7 +272,8 @@ LIBRARY_LABELS = {
             'library.share': 'Partekatzea aldatu', 'library.delete': 'Liburutegi bat eta bere dokumentuak ezabatu',
             'library.delete-item': 'Dokumentu bat ezabatu', 'library.update-item': 'Dokumentu bat zuzendu',
             'library.summarize': 'Dokumentu baten laburpen berria eskatu',
-            'library.describe-figure': 'Irudi bat deskribatzen duen eredu bati bidali', 'library.import-url': 'Web-orri bat inportatu',
+            'library.describe-figure': 'Irudi bat deskribatzen duen eredu bati bidali', 'library.upload': 'Erantsitako fitxategia inportatu',
+            'library.import-url': 'Web-orri bat inportatu',
             'library.import-youtube': 'Bideo baten transkripzioa inportatu'},
            'Liburutegia', 'Ezagutza-basea', 'Dokumentua', 'Denak', '{n}. urratsaren emaitza'),
 }
@@ -367,6 +370,8 @@ def card_of_a_library(key, args, values, names, language, steps=None):
         fields.update(corrected(values, names, language))
     if figure:
         fields[CORRECTED.get(language, CORRECTED['en'])[1]] = figure[0]
+    if key == 'library.upload' and 'title' in values:
+        fields[CORRECTED.get(language, CORRECTED['en'])[0]] = values.pop('title')
     from lamb.aac.liteshell.libraries import RECIPIENTS
     if RECIPIENTS.get(key) in names:
         fields[RECIPIENT.get(language, RECIPIENT['en'])] = names[RECIPIENTS[key]]

@@ -2,6 +2,7 @@
 
 They call the same Creator routes as lamb-cli, with the user's own access.
 """
+import asyncio
 import re
 import time
 from contextlib import suppress
@@ -23,6 +24,7 @@ COMMANDS = {
     "library.update-item": (2, 2, "title summary figure description original", "ask"),
     "library.summarize": (2, 2, "", "ask"),
     "library.delete-item": (2, 2, "", "ask"),
+    "library.upload": (2, 2, "title", "ask"),
     "library.import-url": (1, 1, "url title depth", "ask"),
     "library.import-youtube": (1, 1, "url language title", "ask"),
     "kb.documents": (1, 1, "", "auto"),
@@ -52,6 +54,7 @@ DESCRIPTIONS = {
     "library.summarize": "Ask the organization's fast model for a new summary of a document: library summarize LIBRARY ITEM_ID. It works only if the administrator allows it. Read the result with library item.",
     "library.update-item": "Correct the title or the summary of a document, or what an assistant reads for one figure: library update-item LIBRARY ITEM_ID [--title TEXT] [--summary TEXT] [--figure NAME --description TEXT]. An empty description leaves the figure out and --original brings back the one of the import. The knowledge bases that use the document are updated by themselves.",
     "library.delete-item": "Delete a document. It stops answering in every knowledge base, and an assistant that has it as its fixed document stops working: library delete-item LIBRARY ITEM_ID.",
+    "library.upload": "Import a file that the user attached with lamb aac attach, by the reference in their message: library upload LIBRARY REFERENCE --title TEXT. It reaches no other file.",
     "library.import-url": "Import a web page into a library: library import-url LIBRARY --url URL [--title TEXT] [--depth N].",
     "library.import-youtube": "Import a video transcript into a library: library import-youtube LIBRARY --url URL [--language en] [--title TEXT].",
     "kb.documents": "List the documents of a knowledge base, their state and any problem: kb documents KB_ID.",
@@ -68,6 +71,8 @@ DESCRIPTIONS = {
 }
 
 
+# What lamb aac attach returns. Anything else would be a path on some computer.
+ATTACHED = re.compile(r"[0-9]+/aac_[0-9a-f]{32}\.(?:txt|md|json|pdf)")
 NUMBERS = {"limit": 1, "offset": 0, "depth": 0, "passage_bytes": 1}
 
 
@@ -86,6 +91,12 @@ def chosen(options, name):
 
 def validate(key, args, options):
     """What can be refused before asking anybody."""
+    if key == "library.upload":
+        if not ATTACHED.fullmatch(args[1]):
+            from .shell import FILESYSTEM_MESSAGE
+            raise ValueError(FILESYSTEM_MESSAGE)
+        if not str(options.get("title", "")).strip():
+            raise ValueError("Provide --title with the name of the file. The reference does not hold it")
     if key.startswith("library.import-") and not str(options.get("url", "")).startswith(("http://", "https://")):
         raise ValueError("Provide --url with an http or https address")
     if key == "library.update-item":
@@ -130,6 +141,16 @@ async def _send(ctx, key, route):
             raise
         raise ValueError("The organization uses another model now, so nothing was sent. "
                          "Propose it again: the new card shows which model receives it.") from None
+
+
+async def _upload(ctx, route, reference, title):
+    from lamb.aac.files import original_name, owned_file
+
+    # Only a file of this user, whatever the model wrote.
+    path = owned_file(reference, ctx.user_id)
+    content = await asyncio.to_thread(path.read_bytes)
+    name = original_name(path) or (title if title.lower().endswith(path.suffix) else title + path.suffix)
+    return await ctx.http.post(route, files={"file": (name, content)}, data={"title": title})
 
 
 async def _move(http, root, kind, action, options):
@@ -190,6 +211,8 @@ async def execute(ctx, key, args, options):
             return await _send(ctx, key, f"{root}/items/{item}/summary")
         if action == "delete-item":
             return await http.delete(f"{root}/items/{item}")
+        if action == "upload":
+            return await _upload(ctx, root + "/upload", args[1], options["title"].strip())
         title = options.get("title", options["url"])
         if action == "import-url":
             depth = number(options, "depth")
@@ -225,7 +248,7 @@ async def execute(ctx, key, args, options):
     return await http.post(root + "/rebuild", json={} if size is None else {"passage_bytes": size})
 
 
-async def names(http, key, args, options=None):
+async def names(http, key, args, options=None, user_id=None):
     """The names behind the IDs of a command, for the person who has to approve it."""
     kind = key.split(".")[0]
     if key == "library.create" or key == "kb.create" or not args:
@@ -262,6 +285,12 @@ async def names(http, key, args, options=None):
     if library:
         root = f"{LIBRARIES}/{quote(library, safe='')}"
         await look(root, library, "name")
+        if key == "library.upload":
+            from lamb.aac.files import original_name, owned_file
+            # The title is a proposal of the model. The name says which file it is.
+            with suppress(ValueError):
+                found |= {file: name for file in args[1:2] if (name := original_name(owned_file(file, user_id)))}
+            return found
         for item in args[1:2] if kind == "library" else args[2:22]:
             await look(f"{root}/items/{quote(item, safe='')}", item, "title")
         if options.get("figure") and len(args) > 1:

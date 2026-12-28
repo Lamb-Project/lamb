@@ -13,7 +13,24 @@ def attachment_name(suffix):
     return 'aac_' + uuid4().hex + suffix
 
 
-def stage_attachment(folder, suffix, content):
+def _name_file(path):
+    """Next to the attachment. Its owner's list of files leaves out what starts with a dot."""
+    return path.with_name(f'.{path.name}.name')
+
+
+def original_name(path):
+    """The name the file had on the teacher's computer, to show it on an approval card."""
+    try:
+        return _name_file(path).read_text(encoding='utf-8') or None
+    except (OSError, UnicodeDecodeError):
+        return None  # Attached by an earlier version.
+
+
+def forget_name(path):
+    _name_file(path).unlink(missing_ok=True)
+
+
+def stage_attachment(folder, suffix, content, name=''):
     from lamb.private_storage import sync_directory
     path = folder / attachment_name(suffix)
     fd, temporary = tempfile.mkstemp(dir=folder,prefix='.stage-')
@@ -24,6 +41,9 @@ def stage_attachment(folder, suffix, content):
             os.fsync(output.fileno())
         # Publish only a complete file. An existing reference is never overwritten.
         os.link(temporary,path)
+        name = ''.join(char for char in name if char.isprintable())
+        if name:
+            _name_file(path).write_text(name[:200-len(suffix)] + suffix if len(name) > 200 else name, encoding='utf-8')
         sync_directory(folder)
         return path
     finally:
