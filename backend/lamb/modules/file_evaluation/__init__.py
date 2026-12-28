@@ -41,8 +41,8 @@ class FileEvalModule(ActivityModule):
     display_name = "Supervised Assessment"
     description = "Students submit files; AI evaluates them; instructor reviews and sends grades to the LMS."
 
-    def unavailable_reason(self, organization_id, assistants, teacher_email=""):
-        reason = super().unavailable_reason(organization_id, assistants, teacher_email)
+    def unavailable_reason(self, organization_id, assistants, teacher_email="", teacher_identity=None):
+        reason = super().unavailable_reason(organization_id, assistants, teacher_email, teacher_identity)
         if reason:
             return reason
         if not any(a.get("rubric_eval_ready") for a in assistants):

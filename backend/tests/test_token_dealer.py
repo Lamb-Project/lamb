@@ -321,6 +321,10 @@ def test_class_balance_follows_the_setup_identity_across_addresses(svc):
     same_teacher(store, "rl-one", "rl-two", "rl-other")
     assert service.teacher_stop(1, "second@example.org", MONDAY_1600_MADRID, ids[1])
     assert not service.teacher_stop(1, "first@example.org", MONDAY_1600_MADRID, ids[2])
+    # The menu of a new activity counts the same spending, with any address of the same teacher or a new one.
+    for address in ("first@example.org", "second@example.org", "account-7@lamb.invalid"):
+        assert not service.can_create_activity(1, address, 91), address
+        assert service.can_create_activity(1, address, 92), address
 
 
 def test_worker_reconciles_per_key_and_only_on_change(svc, tmp_path):

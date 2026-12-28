@@ -2784,9 +2784,21 @@ class LambDatabaseManager:
         except Exception as e:
             logger.error(f"Failed to log token usage for assistant {assistant_id}: {e}")
 
-    def check_assistant_quota(self, assistant_id: int) -> bool:
+    def priced_models(self) -> set[tuple[str, str]]:
+        """The provider and the name of every model that costs something. The others have no limit in USD."""
+        connection = self.get_connection()
+        if not connection:
+            return set()
+        try:
+            return set(connection.execute(f"""SELECT provider, model_name FROM {self.table_prefix}model_pricing
+                WHERE COALESCE(input_per_1m, 0) > 0 OR COALESCE(output_per_1m, 0) > 0"""))
+        finally:
+            connection.close()
+
+    def check_assistant_quota(self, assistant_id: int, free: bool = False) -> bool:
         """
         Check if the assistant is within its quota limit and isn't blocked.
+        A call to a free model spends nothing, so only a block stops it.
         Returns True if they can continue, False if blocked or over hard limit.
         """
         try:
@@ -2812,7 +2824,7 @@ class LambDatabaseManager:
                 if is_blocked:
                     return False
 
-                if quota_limit_usd and cost_usd_total is not None:  # zero is no limit
+                if quota_limit_usd and cost_usd_total is not None and not free:  # zero is no limit
                     if float(cost_usd_total) >= float(quota_limit_usd):
                         return False
 

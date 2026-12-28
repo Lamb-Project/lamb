@@ -97,6 +97,21 @@ def grant(env, activity=1, user=2):
         {'lti_lms_user_id': f'teacher-{user}', 'lti_lms_instance': INSTANCE})
 
 
+def test_the_identity_of_a_launch_is_only_read(env):
+    from lamb import lms_identity
+    grant(env)
+
+    def stored():
+        with env.db.get_connection() as c:
+            return dict(c.execute(f'SELECT lms_user_id, id FROM {env.db.table_prefix}lms_identities'))
+
+    before = stored()
+    assert lms_identity.known(env.db, INSTANCE, 'teacher-2') == before['teacher-2']
+    for instance, subject in ((INSTANCE, 'teacher-9'), ('other.example', 'teacher-2'), (INSTANCE, ''), ('', 'teacher-2')):
+        assert lms_identity.known(env.db, instance, subject) is None
+    assert stored() == before
+
+
 def test_shared_assistant_user_owns_activity_but_assistant_owner_does_not(env):
     activity = access.activity_by_id(env.db, 1)
     creator = env.db.get_creator_user_by_id(env.users[1])

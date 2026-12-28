@@ -60,11 +60,42 @@ def test_a_new_price_does_not_change_what_was_spent(costs):
     assert before == pytest.approx(0.21)
     sql(db, f"UPDATE {db.table_prefix}model_pricing SET input_per_1m=0, output_per_1m=0 WHERE model_name=?", "gpt-4o-mini")
     # The list, the answer to a new limit and the check before a call agree.
-    assert limit(client, aid, 0.2).json()["spend_usd"] == shown(client, aid)["cost_usd"] == pytest.approx(before)
-    assert shown(client, aid)["quota_exceeded"] and not db.check_assistant_quota(aid)
-    # A free model spends nothing.
+    saved = limit(client, aid, 0.2).json()
+    assert saved["spend_usd"] == shown(client, aid)["cost_usd"] == pytest.approx(before)
+    # A free model spends nothing, so the limit reached before does not stop it.
+    assert not saved["quota_exceeded"] and not shown(client, aid)["quota_exceeded"]
+    assert not db.check_assistant_quota(aid) and db.check_assistant_quota(aid, free=True)
     db.log_token_usage(aid, 1, "gpt-4o-mini", "openai", CALL)
     assert db.get_assistant_cost_usd(aid) == pytest.approx(before)
+
+
+def test_an_assistant_that_reached_its_limit_goes_on_with_a_free_model(costs, world):  # noqa: F811
+    from fastapi import HTTPException
+    from lamb.completions import main
+    db, aid, client, model = costs
+    offered = {"api_key": "test", "models": ["gpt-4o-mini", "new-model"], "default_model": "gpt-4o-mini"}
+    db.update_organization_config(world["org_a"], {"setups": {"default": {"providers": {"openai": offered}}}})
+    model("gpt-4o-mini")
+    assert limit(client, aid, 0.01).status_code == 200
+
+    def call(name):
+        assistant = db.get_assistant_by_id(aid)
+        config = {"connector": "openai", "llm": name}
+        main._check_quota(aid, assistant, free=main._free(config, assistant.owner))
+
+    call("gpt-4o-mini")
+    db.log_token_usage(aid, 1, "gpt-4o-mini", "openai", CALL)
+    spent = db.get_assistant_cost_usd(aid)
+    call("new-model")
+    for stopped in ("gpt-4o-mini", "not-offered"):  # The default model, which has a price, answers for the second.
+        with pytest.raises(HTTPException) as refused:
+            call(stopped)
+        assert refused.value.status_code == 429
+    assert shown(client, aid)["quota_exceeded"] and db.get_assistant_cost_usd(aid) == spent
+    # An administrator's block stops every model.
+    sql(db, f"UPDATE {db.table_prefix}assistant_quota_alerts SET is_blocked=1 WHERE assistant_id=?", aid)
+    with pytest.raises(HTTPException):
+        call("new-model")
 
 
 @pytest.mark.parametrize("value", [0, None])

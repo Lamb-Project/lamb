@@ -60,6 +60,22 @@ def instructor(c, p, oid, subject):
                      (oid, subject)).fetchone()[0]
 
 
+def known(db, instance, subject):
+    """The number of the instructor of a verified launch, when LAMB already has it. Writes nothing."""
+    from lamb.lti13.store import installation_of
+    if not instance or not subject:
+        return None
+    p = db.table_prefix
+    try:
+        name = installation_of(instance, db)
+    except ValueError:
+        return None
+    with closing(db.get_connection()) as c:
+        row = c.execute(f"""SELECT i.id FROM {p}lms_identities i JOIN {p}lms_origins o ON o.id=i.origin_id
+            WHERE o.declared_id=? AND i.lms_user_id=?""", (recorded_name(c, p, name), str(subject))).fetchone()
+    return row and row[0]
+
+
 def creator(c, p, org, name, subject, uid):
     oid = assign(c, p, org, name)
     who = instructor(c, p, oid, subject)

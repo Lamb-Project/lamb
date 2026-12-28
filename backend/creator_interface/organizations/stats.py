@@ -416,6 +416,7 @@ async def get_cost_overview(request: Request):
         await school.verify_admin_access(request)
 
         rows = school.db_manager.get_all_assistants_with_usage()
+        priced = school.db_manager.priced_models()
 
         result = []
         team_totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0}
@@ -452,6 +453,7 @@ async def get_cost_overview(request: Request):
                 quota_enabled
                 and cost_limit_usd is not None
                 and cost_usd >= cost_limit_usd
+                and (metadata.get("connector"), metadata.get("llm")) in priced
             )
 
             # Determine model/provider from metadata connector config
@@ -535,7 +537,12 @@ async def update_assistant_quota(assistant_id: int, body: QuotaUpdate, request: 
 
         # Return the updated usage+quota state
         cost_usd = school.db_manager.get_assistant_cost_usd(assistant_id)
-        quota_exceeded = body.enabled and body.cost_limit_usd is not None and cost_usd >= body.cost_limit_usd
+        try:
+            metadata = json.loads(assistant_data.get("api_callback") or "{}")
+        except ValueError:
+            metadata = {}
+        quota_exceeded = (body.enabled and body.cost_limit_usd is not None and cost_usd >= body.cost_limit_usd
+                          and (metadata.get("connector"), metadata.get("llm")) in school.db_manager.priced_models())
         return {
             "success": True,
             "assistant_id": assistant_id,

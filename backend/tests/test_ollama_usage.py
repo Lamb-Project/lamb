@@ -94,7 +94,7 @@ def test_rejected_stream_never_reports_or_books_usage(local):
 def test_local_statistics_do_not_activate_dollar_quota(local, monkeypatch):
     from lamb.completions import main
     checked = []
-    monkeypatch.setattr(main, "_check_quota", lambda *args: checked.append(args))
+    monkeypatch.setattr(main, "_check_quota", lambda *args, **_: checked.append(args))
     assert local.send().status_code == 200
     assert not checked
     assert receipt(local) == [("completed", "fixture", "ollama", 11, 7, 18)]
@@ -127,7 +127,7 @@ def test_paid_model_still_checks_the_dollar_quota(local, world, monkeypatch, str
     config = dict(json.loads(BYPASS), connector="openai", llm="gpt-4o")
     sql(db, f"UPDATE {db.table_prefix}assistants SET api_callback=? WHERE id=?", json.dumps(config), aid)
     checked = []
-    monkeypatch.setattr(main.db_manager, "check_assistant_quota", lambda i: checked.append(int(i)) or False)
+    monkeypatch.setattr(main.db_manager, "check_assistant_quota", lambda i, **_: checked.append(int(i)) or False)
     before = rows(local)
     assert local.send(stream=stream).status_code == 429
     assert checked == [aid] and rows(local) == before

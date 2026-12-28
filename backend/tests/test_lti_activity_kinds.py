@@ -170,6 +170,20 @@ def test_the_allowance_is_read_for_the_email_the_lms_sends(page):
     assert kinds(page.info())['3'] == set()
 
 
+def test_the_menu_and_the_save_ask_for_the_teacher_of_the_launch(page, monkeypatch):
+    from lamb.lti_routes import setup
+    page.dealer.settings[3] = Settings(**ON)
+    monkeypatch.setattr(setup.team_workshop, 'choices', lambda *a: {})
+    monkeypatch.setattr(setup.team_workshop, 'co_owned', lambda *a: {})
+    asked = []
+    monkeypatch.setitem(JWT, 'lti_lms_instance', 'campus')
+    monkeypatch.setattr(setup.lms_identity, 'known', lambda db, instance, subject: asked.append((instance, subject)) or 91)
+    monkeypatch.setattr(page.dealer.service, 'can_create_activity', lambda org, email, identity: identity != 91)
+    assert kinds(page.info())['3'] == set()
+    assert page.save(organization_id=3, activity_type='llm_access', assistant_ids=[]).status_code == 400
+    assert asked == [('campus', 'teacher-1')] * 2 and not page.calls
+
+
 def test_saving_a_kind_that_is_not_offered_is_refused(page):
     page.published[3] = [PLAIN]
     page.dealer.settings[4] = Settings(**ON, teacher_allowance_tokens=0)

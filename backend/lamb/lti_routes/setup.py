@@ -7,7 +7,7 @@ from lamb.modules import get_all_modules, get_module
 from lamb.modules.setup import module_options, positive_id, selected_assistants
 import json
 from lamb.lti13 import is_scoped
-from lamb import lti_onboarding, activity_access
+from lamb import lms_identity, lti_onboarding, activity_access
 from lamb.teams import workshop as team_workshop
 
 router = APIRouter()
@@ -59,11 +59,12 @@ async def lti_setup_info(request: Request, token: str = ""):
     # Where the instructor has no personal account, only the Teams they co-own.
     for org_id, teams in co_owned.items():
         orgs_with_assistants[org_id] = list({a["id"]: a for team in teams for a in team_assistants[team["id"]]}.values())
+    who = lms_identity.known(db_manager, data.get("lti_lms_instance"), data.get("lti_lms_user_id"))
     org_modules = {
         org_id: [m.name for m in get_all_modules()
                  if org_id not in co_owned or team_workshop.offered_to_co_owner(m)
                  if m.name != "teams" or org_id in org_teams
-                 if m.unavailable_reason(org_id, assistants, _teacher_email(data, creator_users, org_id)) is None]
+                 if m.unavailable_reason(org_id, assistants, _teacher_email(data, creator_users, org_id), who) is None]
         for org_id, assistants in orgs_with_assistants.items()
     }
     if existing:
@@ -269,7 +270,8 @@ async def lti_configure_activity(request: Request):
         # The page offers only the kinds this teacher can create in this organization; the
         # server holds the same line for a new activity, whatever the page sent.
         if not existing_activity and requested_module.unavailable_reason(
-                organization_id, allowed, _teacher_email(data, [creator_user], organization_id)):
+                organization_id, allowed, _teacher_email(data, [creator_user], organization_id),
+                lms_identity.known(db_manager, data.get("lti_lms_instance"), data.get("lti_lms_user_id"))):
             return JSONResponse(
                 {"detail": f"Activity type '{activity_type}' is not available to you in this organization"},
                 status_code=400)

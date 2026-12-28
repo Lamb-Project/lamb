@@ -108,7 +108,7 @@ def test_replay_preserves_the_run_summary_and_rejects_a_change_of_mode(case, deb
 @pytest.mark.parametrize("batch", [False, True])
 def test_quota_refusal_is_traced_and_never_graded_as_an_answer(case, monkeypatch, batch):
     c = case
-    monkeypatch.setattr(runner.db_manager, "check_assistant_quota", lambda aid: False)
+    monkeypatch.setattr(runner.db_manager, "check_assistant_quota", lambda aid, **_: False)
     reply = c.client.post(c.path + "/run", headers=c.headers, json={} if batch else c.body)
     if batch:
         assert reply.is_success and "quota" in reply.json()["runs"][0]["error"].lower()

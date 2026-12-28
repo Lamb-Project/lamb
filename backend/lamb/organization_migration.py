@@ -286,7 +286,7 @@ def remove_empty(cursor, prefix, organization):
     if found:
         shown = [f"{found[table]} {name}" for table, name in _NAMES.items() if table in found]
         raise OrganizationInUse("This organization still has " + (", ".join(shown) or "records of earlier use")
-                                + ". Move them to another organization first. Nothing was deleted.")
+                                + ". Nothing was deleted.")
     for table in _SETTINGS:
         if cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (prefix + table,)).fetchone():
             cursor.execute(f"DELETE FROM {prefix}{table} WHERE organization_id=?", (organization,))
