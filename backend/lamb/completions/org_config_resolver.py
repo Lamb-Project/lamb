@@ -214,6 +214,13 @@ class OrganizationConfigResolver:
                 result[provider] = [m for m in models if isinstance(m, str)] if models else None
         return result
 
+    def default_model_on(self, provider):
+        """The organization's default model when this provider serves it, else the provider's own one."""
+        try:
+            return self.resolve_model_for_completion(available_providers={provider}, model_role="default")["model"]
+        except ValueError:
+            return None
+
     def resolve_model_for_completion(self, requested_model=None, requested_provider=None,
                                      available_providers=None, *, model_role=None):
         """Resolve preferences against enabled org configuration, never a live model probe.

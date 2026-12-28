@@ -23,6 +23,17 @@ export function modelChoices(capabilities, connector) {
 	return Array.isArray(allowed) ? discovered.filter((name) => allowed.includes(name)) : discovered;
 }
 
+/**
+ * The enabled models of the organization, for the list of the custom model.
+ * @param {any} capabilities
+ */
+export function customChoices(capabilities) {
+	return providerChoices(capabilities)
+		.filter((connector) => !special(connector))
+		.map((connector) => ({ connector, models: modelChoices(capabilities, connector) }))
+		.filter(({ models }) => models.length > 0);
+}
+
 /** @param {string} role @param {any} state */
 export function roleChoice(role, state) {
 	const choices = state.systemCapabilities?.model_roles;

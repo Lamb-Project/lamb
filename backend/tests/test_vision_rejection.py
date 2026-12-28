@@ -50,7 +50,8 @@ def test_image_rejected_without_transport_details_or_false_answer(uploads, monke
     models = ["course-text", "other"]
     config = {"enabled": True, "api_key": "test-key", "base_url": "http://offline.invalid/v1",
               "models": models, "default_model": models[1]}
-    resolver = SimpleNamespace(organization={"name": "example"}, get_provider_config=lambda _: config)
+    resolver = SimpleNamespace(organization={"name": "example"}, get_provider_config=lambda _: config,
+                               default_model_on=lambda _: models[1])
     monkeypatch.setattr(connector, "OrganizationConfigResolver", lambda owner: resolver)
     monkeypatch.setattr(runner, "resolve_completion_config",
                         lambda _, settings: {**settings, "connector": "openai", "llm": models[0]})

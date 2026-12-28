@@ -62,7 +62,7 @@ Each passage arrives with its document, pages and section, but the assistant nam
    - `--system-prompt` and `--prompt-template`
    - `--rag-processor`, `--rag-collections` (if using a KB)
    - `--fixed-document` (if it always has one document)
-   - `--model-role default` unless the teacher wants Fast or a specific model
+   - `--model-role default` unless the teacher wants Fast or a custom model
    Do NOT create first and then update to add RAG. Put everything in one command.
 5. Verify with `lamb assistant get ASSISTANT_ID`
 6. Offer to run a quick test with a sample question
@@ -72,7 +72,7 @@ the raw prompt assembly which is expected and not useful to show the user. Just 
 
 ## Model selection
 
-Run `lamb assistant config` to check `capabilities.model_roles` and the installed command reference. Use `--model-role default` for the organization's general model and `--model-role fast` when the teacher wants Fast. The school can change either model at any time. A Fast choice with `uses_default` currently uses Default and returns to Fast when available. Explain a missing target. Keep the saved role in the command. Do not copy the provider and model that happen to serve it today.
+Run `lamb assistant config` to check `capabilities.model_roles` and the installed command reference. Use `--model-role default` for the organization's general model and `--model-role fast` when the teacher wants Fast. The school can change either model at any time. A Fast choice with `uses_default` currently uses Default and returns to Fast when available. Explain a missing target. Keep the saved role in the command. Do not copy the provider and model that happen to serve it today. When the teacher asks for one particular model, that is a custom model: check that `capabilities.enabled_text_models` includes it, use `--connector PROVIDER --llm MODEL` instead of the role, and tell the teacher that the assistant will use the organization's default model if that model stops being available.
 
 For an explicit named choice, check `capabilities.enabled_text_models` and `capabilities.connectors`. Supply `--connector PROVIDER --llm MODEL` together and omit `--model-role`. Report a failed discovery as unverified. If a text model is later disabled, LAMB uses the organization default. A retired image assistant requires the teacher to choose a text model. Never use a diagnostic connector as a fallback. The assistant's choice leaves the LEGATUS and translation models alone.
 

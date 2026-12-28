@@ -24,7 +24,8 @@ def model(uploads, monkeypatch):
     config = {"enabled": True, "api_key": "test-key", "base_url": "http://offline.invalid/v1",
               "models": list(answers), "default_model": "other"}
     monkeypatch.setattr(connector, "OrganizationConfigResolver", lambda owner: SimpleNamespace(
-        organization={"name": "example"}, get_provider_config=lambda _: config))
+        organization={"name": "example"}, get_provider_config=lambda _: config,
+        default_model_on=lambda _: config["default_model"]))
     monkeypatch.setattr(runner, "resolve_completion_config",
                         lambda _, settings: {**settings, "connector": "openai", "llm": "small"})
 

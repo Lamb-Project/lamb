@@ -99,15 +99,15 @@
     "label": "Eredua",
     "default": "Eredu lehenetsia",
     "fast": "Eredu azkarra",
-    "named": "Eredu zehatza",
+    "named": "Eredu pertsonalizatua",
     "explain": "Zure erakundeak aukeratzen du eredu hau eta edozein unetan egunera dezake.",
     "fallback": "Eredu azkarra ez dago erabilgarri. Laguntzaileak eredu lehenetsia erabiliko du azkarra berriz erabilgarri egon arte.",
     "missing": "Ez dago eredurik gaituta aukera honetarako. Jarri harremanetan zure erakundeko administratzailearekin.",
-    "specific": "Aktibatu modu aurreratua eredu hau ikusteko edo aldatzeko.",
+    "later": "Eredu hau erabilgarri egoteari uzten badio, laguntzaileak zure erakundeko eredu lehenetsia erabiliko du.",
     "replaced": "Aurreko eredua ez dago gaituta. Gordetzean, laguntzaileak eredu lehenetsia erabiliko du.",
-    "imported": "Inportatutako laguntzaileak eredu zehatz bat zuen. Zure erakundeko eredu lehenetsia erabiliko du beste bat aukeratu ezean.",
+    "imported": "Inportatutako laguntzaileak eredu pertsonalizatu bat erabiltzen zuen. Zure erakundeko eredu lehenetsia erabiliko du beste bat aukeratu ezean.",
     "saved": "Gordetako aukera",
-    "select": "Aukeratu eredu zehatz bat edo erabili erakundeko eredu lehenetsia."
+    "select": "Aukeratu eredu pertsonalizatu bat edo erabili erakundeko eredu lehenetsia."
   },
   "chatFiles": {
     "assistant": "Laguntzaile honen eranskinen gehieneko tamaina MB-tan",
