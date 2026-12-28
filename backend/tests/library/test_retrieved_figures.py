@@ -29,7 +29,7 @@ async def test_a_figure_goes_once_with_its_passage(queue, library, provider):  #
 
     messages = figures.attach(QUESTION, [sand])
     question, introduction, label, picture = messages[0]["content"]
-    assert question["text"] == QUESTION[0]["content"] and introduction["text"] == figures.INTRODUCTION
+    assert question["text"] == QUESTION[0]["content"] and introduction["text"] == figures.INTRODUCTION + figures.IN_WORDS
     assert label["text"] == f"[Source: {sand['source']}] [Figure: {sand['description']}]"
     stored = library_operations.read(library["id"], item, f"content/images/{sand['name']}")
     with open(stored.path, "rb") as file:

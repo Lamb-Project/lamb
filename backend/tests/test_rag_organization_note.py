@@ -97,6 +97,23 @@ def test_without_small_fast_model_the_default_model_rewrites_the_question(name, 
     assert asked == ['gpt-default']
 
 
+def test_the_model_reads_the_whole_last_question_and_may_only_complete_it(monkeypatch):
+    long = 'Explain this exercise. ' + 'word ' * 300 + 'THE END'
+    asked = []
+
+    async def connect(**options):
+        asked.append(options['messages'])
+        return {'choices': [{'message': {'content': long}}]}
+    monkeypatch.setattr('lamb.completions.connectors.openai.llm_connect', connect)
+    conversation = [{'role': 'user', 'content': 'x' * 900}, {'role': 'assistant', 'content': 'y'},
+                    {'role': 'user', 'content': [{'type': 'text', 'text': long}]}]
+    monkeypatch.setattr(__name__ + '.MESSAGES', conversation)
+    assert query_used(context_aware_rag, {'provider': 'openai', 'model': 'small'}) == long
+    system, question = (message['content'] for message in asked[0])
+    assert system == context_aware_rag.COMPLETE_QUESTION and 'return it exactly as it is' in system
+    assert long in question and 'x' * 501 not in question
+
+
 def test_the_small_fast_model_comes_before_the_default_one():
     fast, default = {'provider': 'openai', 'model': 'small'}, {'provider': 'ollama', 'model': 'large'}
     assert rewriting_model(fast, default) == {**fast, 'role': 'small-fast model'}
