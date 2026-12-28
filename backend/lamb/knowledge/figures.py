@@ -20,6 +20,9 @@ SETTING = "retrieved_images"  # The same name for the organization and for the a
 MAX_FIGURES = 6
 MAX_TOTAL = 20 * 1024 * 1024
 INTRODUCTION = "The figures of the passages above. They come from the course documents. The user did not send them."
+# A model that receives a picture otherwise writes a link of its own, which shows nothing.
+IN_WORDS = " You cannot show them. Use words."
+BY_LINK = " Only the line that a passage gives for a figure can show it."
 
 
 def allowed(organization: dict | None) -> bool:
@@ -72,9 +75,12 @@ def open_cited(figure: dict) -> tuple[str, bytes] | None:
         return None
 
 
-def attach(messages: list[dict], figures: list[dict], preview: bool = False) -> list[dict]:
-    """Add the pictures to the last question. A preview names them and leaves their data out."""
+def attach(messages: list[dict], figures: list[dict], preview: bool = False, links: bool = False) -> list[dict]:
+    """Add the pictures to the last question. A preview names them and leaves their data out.
+
+    ``links`` is for a reader that can open the figures (lamb.figure_links)."""
     parts, total = [], 0
+    introduction = INTRODUCTION + (BY_LINK if links else IN_WORDS)
     for figure in figures:
         if len(parts) == MAX_FIGURES:
             break
@@ -96,12 +102,12 @@ def attach(messages: list[dict], figures: list[dict], preview: bool = False) -> 
     if preview:
         names = "\n".join(f"{label} (picture)" for label, _ in parts)
         if isinstance(messages[last].get("content"), list):
-            content.append({"type": "text", "text": f"{INTRODUCTION}\n{names}"})
+            content.append({"type": "text", "text": f"{introduction}\n{names}"})
         else:
-            content = f"{content[0]['text']}\n\n{INTRODUCTION}\n{names}"
+            content = f"{content[0]['text']}\n\n{introduction}\n{names}"
     else:
         # The mark lets a connector take them out again. It does not reach the provider.
-        content.append({"type": "text", "text": INTRODUCTION, "figure": True})
+        content.append({"type": "text", "text": introduction, "figure": True})
         for label, (kind, data) in parts:
             content += [{"type": "text", "text": label, "figure": True},
                         {"type": "image_url", "image_url": {"url": f"data:{kind};base64,{b64encode(data).decode()}"},
