@@ -1,4 +1,5 @@
 import json
+from contextlib import asynccontextmanager
 from typing import Dict, Any, Optional
 import time
 import asyncio
@@ -209,7 +210,7 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
     created = int(time.time())
     identity = {"id": f"ollama-{created}", "created": created, "model": resolved_model}
 
-    def open_chat():
+    def post():
         session = _get_ollama_session(base_url)
         url = f"{base_url.rstrip('/')}/api/chat"
         if stream:
@@ -220,8 +221,30 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
                 total=None, connect=delay, sock_read=delay))
         return session.post(url, json=payload)
 
+    usage = _Result(resolved_model)
+
+    @asynccontextmanager
+    async def open_chat():
+        nonlocal payload
+        async with post() as response:
+            try:
+                response.raise_for_status()
+            except aiohttp.ClientResponseError as problem:
+                default = config_resolver.default_model_on("ollama")
+                if problem.status != 404 or default in (None, resolved_model):
+                    raise
+            else:
+                yield response
+                return
+        # The server no longer has the model of this assistant.
+        logger.warning("Ollama no longer has %s. Using the default model %s", resolved_model, default)
+        payload = _chat_payload(default, messages, stream, body, temperature_preset, ollama_config)
+        identity["model"] = usage.served_model = default
+        async with post() as response:
+            response.raise_for_status()
+            yield response
+
     if stream:
-        usage = _Result(resolved_model)
         include = ((body or {}).get("stream_options") or {}).get("include_usage") is True
 
         async def generate_stream():
@@ -236,7 +259,6 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
 
             try:
                 async with open_chat() as response:
-                    response.raise_for_status()
                     async for line in response.content:
                         if not line.strip():
                             continue
@@ -274,7 +296,6 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
 
     try:
         async with open_chat() as response:
-            response.raise_for_status()
             result = await response.json()
             content = result.get("message", {}).get("content")
             if (result.get("error") or result.get("done") is not True
@@ -286,7 +307,7 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
     except Exception:
         raise ProviderFailure() from None
 
-    return _Result(resolved_model, {
+    return _Result(usage.served_model, {
         **identity,
         "object": "chat.completion",
         "choices": [{"index": 0, "message": {"role": "assistant", "content": content},

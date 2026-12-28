@@ -48,7 +48,7 @@ Use a verified ASSISTANT_ID from the selected resource or `lamb assistant list`;
 ```aac-command
 lamb assistant get ASSISTANT_ID
 ```
-Explain the saved `model_role` as Default or Fast. A saved role follows organization settings at each call. Check `lamb assistant config` for the current target in `capabilities.model_roles`. If Fast reports `uses_default`, explain that it temporarily uses Default. A saved specific model can also fall back to Default if it is disabled. A failed discovery alone cannot establish that the school disabled a model.
+Explain the saved `model_role` as Default or Fast. A saved role follows organization settings at each call. Check `lamb assistant config` for the current target in `capabilities.model_roles`. If Fast reports `uses_default`, explain that it temporarily uses Default. A custom model names one provider and model. If the organization disables it, the assistant uses Default and keeps the saved choice. A failed discovery alone cannot establish that the school disabled a model.
 
 Summarize saved name, description, prompts, model preference, RAG processor and bindings. State absent values as unspecified. For a requested pipeline inspection:
 ```aac-command

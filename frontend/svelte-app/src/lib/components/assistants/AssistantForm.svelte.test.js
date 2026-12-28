@@ -146,13 +146,13 @@ describe('AssistantForm.svelte — baseline contract tests', () => {
 			});
 		});
 
-		test('shows just Default and Fast in simple mode', async () => {
+		test('offers Default, Fast and a custom model in simple mode', async () => {
 			const component = await import('./AssistantForm.svelte');
 			render(component.default, { props: { assistant: null } });
 			const role = await screen.findByLabelText('modelChoice.label');
 			if (!(role instanceof HTMLSelectElement)) throw new Error('Expected the model role selector');
 			expect(role.value).toBe('default');
-			expect(Array.from(role.options, (option) => option.value)).toEqual(['default', 'fast']);
+			expect(Array.from(role.options, (option) => option.value)).toEqual(['default', 'fast', 'named']);
 			await fireEvent.change(role, { target: { value: 'fast' } });
 			expect(role.value).toBe('fast');
 			expect(document.getElementById('connector')).toBeNull();

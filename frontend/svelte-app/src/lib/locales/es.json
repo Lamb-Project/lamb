@@ -99,15 +99,15 @@
     "label": "Modelo",
     "default": "Modelo predeterminado",
     "fast": "Modelo rápido",
-    "named": "Modelo específico",
+    "named": "Modelo personalizado",
     "explain": "Tu organización elige este modelo y puede actualizarlo en cualquier momento.",
     "fallback": "El modelo rápido no está disponible. Este asistente usará el modelo predeterminado hasta que vuelva a estarlo.",
     "missing": "No hay ningún modelo habilitado para esta opción. Contacta con la administración de tu organización.",
-    "specific": "Activa el modo avanzado para ver o cambiar este modelo.",
+    "later": "Si este modelo deja de estar disponible, el asistente usará el modelo predeterminado de tu organización.",
     "replaced": "El modelo anterior ya no está habilitado. Al guardar, el asistente pasará a usar el modelo predeterminado.",
-    "imported": "El asistente importado indicaba un modelo específico. Usará el modelo predeterminado de tu organización si no eliges otro.",
+    "imported": "El asistente importado usaba un modelo personalizado. Usará el modelo predeterminado de tu organización si no eliges otro.",
     "saved": "Selección guardada",
-    "select": "Elige un modelo específico o usa el predeterminado de la organización."
+    "select": "Elige un modelo personalizado o usa el predeterminado de la organización."
   },
   "chatFiles": {
     "assistant": "Tamaño máximo de adjuntos para este asistente en MB",

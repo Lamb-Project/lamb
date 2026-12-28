@@ -109,7 +109,7 @@ Translate the user's suggestion into specific fields and queue the complete upda
 lamb assistant update ASSISTANT_ID --system-prompt "Original instructions plus the approved shorter-answer constraint"
 lamb assistant get ASSISTANT_ID
 ```
-Keep the saved `model_role` or the explicit connector and model on unrelated edits. When asked to change the model, check `lamb assistant config` and the installed command reference. Use `--model-role default` or `--model-role fast` for a role. To switch to a specific enabled model, supply both `--connector PROVIDER --llm MODEL` and omit the role. Confirm through the application and verify with `lamb assistant get ASSISTANT_ID`.
+Keep the saved `model_role` or the explicit connector and model on unrelated edits. When asked to change the model, check `lamb assistant config` and the installed command reference. Use `--model-role default` or `--model-role fast` for a role. To switch to a custom model, choose one that is enabled in the organization, supply both `--connector PROVIDER --llm MODEL` and omit the role. Tell the teacher that the assistant will use the organization's default model if that model stops being available. Confirm through the application and verify with `lamb assistant get ASSISTANT_ID`.
 
 Compare requested changes and unrelated model/RAG/rubric/template settings with the original. On an error, report it and inspect before retrying. Never reset model or RAG settings during a text-only edit. Use chat-with-assistant for the same representative question before/after; use test-and-evaluate to rerun the user's selected saved scenarios. A debug result is not a behavioral pass.
 

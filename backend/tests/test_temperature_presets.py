@@ -80,7 +80,8 @@ async def test_model_capability_preserves_existing_fields(monkeypatch):
 def provider(monkeypatch, connector, model, fallback):
     config = {"enabled": True, "api_key": "inert-for-double", "base_url": "http://offline.invalid/v1",
               "models": [model, fallback], "default_model": fallback}
-    resolver = SimpleNamespace(organization={"name": "example"}, get_provider_config=lambda _: config)
+    resolver = SimpleNamespace(organization={"name": "example"}, get_provider_config=lambda _: config,
+                               default_model_on=lambda _: fallback)
     monkeypatch.setattr(connector, "OrganizationConfigResolver", lambda owner: resolver)
 
 

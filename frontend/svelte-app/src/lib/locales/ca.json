@@ -99,15 +99,15 @@
     "label": "Model",
     "default": "Model per defecte",
     "fast": "Model ràpid",
-    "named": "Model específic",
+    "named": "Model personalitzat",
     "explain": "La teva organització tria aquest model i el pot actualitzar en qualsevol moment.",
     "fallback": "El model ràpid no està disponible. L'assistent farà servir el model per defecte fins que torni a estar disponible.",
     "missing": "No hi ha cap model habilitat per a aquesta opció. Contacta amb l'administració de la teva organització.",
-    "specific": "Activa el mode avançat per veure o canviar aquest model.",
+    "later": "Si aquest model deixa d'estar disponible, l'assistent farà servir el model per defecte de la teva organització.",
     "replaced": "El model anterior ja no està habilitat. Quan desis, l'assistent passarà a fer servir el model per defecte.",
-    "imported": "L'assistent importat indicava un model específic. Farà servir el model per defecte de la teva organització si no en tries cap altre.",
+    "imported": "L'assistent importat feia servir un model personalitzat. Farà servir el model per defecte de la teva organització si no en tries cap altre.",
     "saved": "Selecció desada",
-    "select": "Tria un model específic o fes servir el model per defecte de l'organització."
+    "select": "Tria un model personalitzat o fes servir el model per defecte de l'organització."
   },
   "chatFiles": {
     "assistant": "Mida màxima dels adjunts per a aquest assistent en MB",

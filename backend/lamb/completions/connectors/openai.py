@@ -386,9 +386,7 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
     org_default_for_fallback = None
     if assistant_owner and config_source == "organization":
         try:
-            config_resolver = OrganizationConfigResolver(assistant_owner)
-            openai_config = config_resolver.get_provider_config("openai")
-            org_default_for_fallback = openai_config.get("default_model")
+            org_default_for_fallback = OrganizationConfigResolver(assistant_owner).default_model_on("openai")
         except:
             pass
 
@@ -457,7 +455,9 @@ async def llm_connect(messages: list, stream: bool = False, body: Dict[str, Any]
                 return await _make_api_call_with_fallback({**params_to_use, "messages": plain}, attempt_fallback)
             if has_images and _rejected_image(e):
                 raise ImageInputRejected() from None
-            if attempt_fallback and org_default_for_fallback and current_model != org_default_for_fallback:
+            # A model that the provider no longer has never saw the pictures, so another one can answer.
+            gone = getattr(e, "status_code", None) == 404
+            if (attempt_fallback or gone) and org_default_for_fallback and current_model != org_default_for_fallback:
                 return await _make_api_call_with_fallback(
                     {**params_to_use, "model": org_default_for_fallback}, attempt_fallback=False)
             if is_context_rejection(e):

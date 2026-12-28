@@ -99,15 +99,15 @@
     "label": "Model",
     "default": "Default model",
     "fast": "Fast model",
-    "named": "Specific model",
+    "named": "Custom model",
     "explain": "Your organization chooses this model and can update it at any time.",
     "fallback": "Fast is currently unavailable. This assistant will use the default model until Fast is available.",
     "missing": "No model is enabled for this choice. Contact your organization administrator.",
-    "specific": "Turn on Advanced mode to view or change this model.",
+    "later": "If this model stops being available, the assistant will use your organization's default model.",
     "replaced": "The previous model is no longer enabled. Saving will switch this assistant to the default model.",
-    "imported": "The imported assistant named a specific model. It will use your organization's default model unless you choose another.",
+    "imported": "The imported assistant used a custom model. It will use your organization's default model unless you choose another.",
     "saved": "Saved choice",
-    "select": "Choose a specific model or use the organization default."
+    "select": "Choose a custom model or use the organization default."
   },
   "chatFiles": {
     "assistant": "Maximum attachment size for this assistant in MB",

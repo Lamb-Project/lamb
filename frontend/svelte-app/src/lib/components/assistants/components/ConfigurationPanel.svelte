@@ -3,7 +3,7 @@
 	import { _ } from '$lib/i18n';
 	import { tick } from 'svelte';
 	import { assistantConfigStore } from '$lib/stores/assistantConfigStore';
-	import { roleChoice } from '../logic/modelChoice.js';
+	import { customChoices, roleChoice } from '../logic/modelChoice.js';
 	import { visionSupport } from '$lib/utils/visionInput';
 	import { hasRagOptions } from '$lib/utils/ragProcessorHelpers.js';
 	import {
@@ -74,6 +74,17 @@
 		onchange?.();
 	}
 
+	const custom = $derived(customChoices($assistantConfigStore?.systemCapabilities));
+	const customValue = $derived(selectedLlm ? JSON.stringify([selectedConnector, selectedLlm]) : '');
+	const customListed = $derived(
+		custom.some(({ connector, models }) => connector === selectedConnector && models.includes(selectedLlm)));
+
+	/** @param {string} value */
+	function chooseCustom(value) {
+		[selectedConnector, selectedLlm] = JSON.parse(value);
+		handleConnectorChange();
+	}
+
 	async function handleConnectorChange() {
 		await tick();
 		if (!availableModels.includes(selectedLlm)) {
@@ -107,9 +118,7 @@
 			class="mt-1 block w-full pl-3 pr-10 py-2 text-base border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand focus:border-brand sm:text-sm bg-white text-gray-900">
 			<option value="default">{$_('modelChoice.default')}</option>
 			<option value="fast">{$_('modelChoice.fast')}</option>
-			{#if isAdvancedMode || modelRole === 'named'}
-				<option value="named">{$_('modelChoice.named')}</option>
-			{/if}
+			<option value="named">{$_('modelChoice.named')}</option>
 		</select>
 		<div id="model-role-help" class="mt-1 text-sm text-gray-600" aria-live="polite">
 			{#if modelNotice === 'replaced'}
@@ -118,7 +127,9 @@
 				<p data-testid="model-imported">{$_('modelChoice.imported')}</p>
 			{/if}
 			{#if modelRole === 'named'}
-				{#if !isAdvancedMode}<p>{$_('modelChoice.specific')}</p>{/if}
+				{#if !unavailableImage && selectedConnector !== 'bypass'}
+					<p data-testid="model-custom">{$_('modelChoice.later')}</p>
+				{/if}
 			{:else if roles?.[modelRole] === null}
 				<p class="text-amber-900" data-testid="model-missing">{$_('modelChoice.missing')}</p>
 			{:else if modelRole === 'fast' && roles?.fast?.uses_default}
@@ -128,6 +139,34 @@
 			{/if}
 		</div>
 	</div>
+
+	{#if !isAdvancedMode && modelRole === 'named'}
+		<div>
+			<label for="custom-model" class="block text-sm font-medium text-gray-700">{$_('modelChoice.named')}</label>
+			<select id="custom-model" value={customValue}
+				aria-describedby="model-role-help" onchange={(event) => chooseCustom(event.currentTarget.value)}
+				class="mt-1 block w-full pl-3 pr-10 py-2 text-base border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand focus:border-brand sm:text-sm bg-white text-gray-900">
+				{#if !selectedLlm}
+					<option value="" disabled>{$_(custom.length ? 'modelChoice.select' : 'modelChoice.missing')}</option>
+				{:else if !customListed}
+					<option value={customValue}>{unavailableImage ? $_('assistants.form.vision.imageUnavailable') : `${selectedLlm} (${$_('modelChoice.saved')})`}</option>
+				{/if}
+				{#if custom.length > 1}
+					{#each custom as { connector, models } (connector)}
+						<optgroup label={connector}>
+							{#each models as model (model)}
+								<option value={JSON.stringify([connector, model])}>{model}</option>
+							{/each}
+						</optgroup>
+					{/each}
+				{:else}
+					{#each custom[0]?.models ?? [] as model (model)}
+						<option value={JSON.stringify([custom[0].connector, model])}>{model}</option>
+					{/each}
+				{/if}
+			</select>
+		</div>
+	{/if}
 
 	{#if isAdvancedMode || formState === 'edit'}
 		<div>
