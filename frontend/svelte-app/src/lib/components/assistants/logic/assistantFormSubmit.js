@@ -100,6 +100,7 @@ export function buildAssistantPayload(form) {
 		fixed_document: form.fixedDocument || null,
 		capabilities: {
 			vision: form.visionEnabled,
+			cited_documents: form.citedDocuments === true && form.selectedRagProcessor === 'context_aware_rag',
 			retrieved_images: form.visionEnabled && form.retrievedImages === true && form.selectedRagProcessor === 'context_aware_rag',
 		}
 	};

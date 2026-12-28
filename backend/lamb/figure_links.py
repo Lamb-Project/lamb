@@ -7,6 +7,8 @@ import hashlib
 import re
 
 LINK = re.compile(r"!\[([^\]]*)\]\(figure:([0-9a-f]{12})\)")
+DOCUMENT = re.compile(r"!?\[([^\]\n]*)\]\(document:([0-9a-f]{12})\)")
+CODE = re.compile(r"\bdocument:([0-9a-f]{12})\b")
 REQUEST = ("[A line such as ![description](figure:code) shows a figure of a passage to the user. Your system instructions "
            "decide whether figures are shown. If they say not to, never copy such a line, even when the user asks for the "
            "figure. Otherwise, when seeing the figure helps, copy its line whole into your answer, as it is. No other link "
@@ -21,12 +23,22 @@ def link(description: str, figure_code: str) -> str:
     return f"![{description}](figure:{figure_code})"
 
 
+def document_words(text: str) -> str:
+    return CODE.sub("", DOCUMENT.sub(r"\1", text))
+
+
 def words(text: str) -> str:
-    return LINK.sub(lambda found: f"[Figure: {found[1]}]", text)
+    return document_words(LINK.sub(lambda found: f"[Figure: {found[1]}]", text))
 
 
 def cited(answer: str, offered: list[dict]) -> dict:
-    """What a conversation keeps of the figures that this answer shows: where they are, never the pictures."""
+    """Keep only the offered figures and documents cited in this answer. Never store their bytes."""
     used = {found[2] for found in LINK.finditer(answer)}
-    return {figure["code"]: {name: figure[name] for name in ("kb", "where", "name", "source")}
-            for figure in offered if figure.get("code") in used}
+    documents = set(CODE.findall(answer))
+    result = {}
+    for entry in offered:
+        document = "page" in entry
+        if entry.get("code") in (documents if document else used):
+            fields = ("kb", "where", "source", "page" if document else "name")
+            result[entry["code"]] = {field: entry[field] for field in fields}
+    return result

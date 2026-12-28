@@ -49,6 +49,16 @@ class EducatorParity(unittest.IsolatedAsyncioTestCase):
                 p.responses.append(message('Cancelled'));await a.chat('no')
                 s.execute.assert_not_awaited();self.assertIsNone(a.pending_action)
 
+    async def test_cited_documents_change_only_by_choice(self):
+        shell, http = self.shell()
+        for flag, enabled in (('--cited-documents', True), ('--no-cited-documents', False)):
+            http.get.return_value = {'name': 'Mills', 'metadata': json.dumps({
+                'capabilities': {'vision': False, 'cited_documents': not enabled}})}
+            result = await shell.execute('lamb assistant update 30 ' + flag)
+            self.assertTrue(result.success, result.error)
+            metadata = json.loads(http.put.call_args.kwargs['json']['metadata'])
+            self.assertEqual(metadata['capabilities'], {'vision': False, 'cited_documents': enabled})
+
     async def test_capabilities_and_multiturn_preserve_data(self):
         shell,http=self.shell();http.get.return_value={'name':'Original','metadata':json.dumps({'capabilities':{'vision':True,'custom':7},'llm':'saved'})}
         result=await shell.execute('lamb assistant update 30 --no-vision -s "New prompt"')

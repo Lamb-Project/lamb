@@ -258,6 +258,11 @@
         "disabled": "Desactivada",
         "imageUnavailable": "La generación de imágenes no está disponible"
       },
+      "citedDocuments": {
+        "label": "Permitir que los estudiantes abran los documentos citados",
+        "help": "Los estudiantes pueden abrir y descargar el archivo completo desde su conversación. El mensaje de sistema determina si el asistente cita las fuentes.",
+        "unavailable": "Este documento no está disponible."
+      },
       "retrievedImages": {
         "label": "Incluir las imágenes de los fragmentos recuperados",
         "help": "El modelo recibe las figuras de los fragmentos que encuentra, junto con sus descripciones. Cada figura aumenta el coste de una respuesta.",

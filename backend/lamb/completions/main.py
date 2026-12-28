@@ -532,7 +532,18 @@ async def run_lamb_assistant(
         with service_log.monitor(db_manager, org_id, "connector", reason="configuration"):
             pps, connectors, rag_processors = load_and_validate_plugins(plugin_config)
         document = await fixed_document.for_completion(plugin_config, assistant_details, conversation)
-        rag_context = await get_rag_context(request, rag_processors, plugin_config["rag_processor"], assistant_details)
+        # Only the two saved chats can open a source. Never trust a flag in the caller's request.
+        from lamb import figure_links
+        from lamb.knowledge.documents import enabled as documents_enabled
+        link_documents = show_figures and documents_enabled(plugin_config)
+        if show_figures and not link_documents:
+            # A teacher can switch access off between turns. Keep the titles in the saved history.
+            request = {**request, "messages": [
+                {**m, "content": figure_links.document_words(m["content"])}
+                if m.get("role") == "assistant" and isinstance(m.get("content"), str) else m
+                for m in request["messages"]]}
+        rag_request = {**request, "_cited_documents": link_documents}
+        rag_context = await get_rag_context(rag_request, rag_processors, plugin_config["rag_processor"], assistant_details)
         if show_figures and isinstance(rag_context, dict) and rag_context.get("linked_context"):
             rag_context = {**rag_context, "context": rag_context["linked_context"]}
         messages = process_completion_request(request, assistant_details, plugin_config, rag_context, pps, document)
@@ -631,7 +642,8 @@ async def run_lamb_assistant(
                 headers=final_headers
             )
             if show_figures:
-                streamed.figures = found or []
+                documents = rag_context.get("documents", []) if isinstance(rag_context, dict) else []
+                streamed.figures = [*(found or []), *documents]
             if settle_after_save:
                 streamed.finish_stream = finish_stream
                 streamed.usage_out = usage_out

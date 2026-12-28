@@ -2960,6 +2960,21 @@
           "is_flag": true
         },
         {
+          "name": "cited_documents",
+          "kind": "TyperOption",
+          "opts": [
+            "--cited-documents"
+          ],
+          "secondary_opts": [
+            "--no-cited-documents"
+          ],
+          "required": false,
+          "default": "False",
+          "type": "BOOL",
+          "nargs": 1,
+          "is_flag": true
+        },
+        {
           "name": "rag_top_k",
           "kind": "TyperOption",
           "opts": [
@@ -3279,6 +3294,21 @@
           ],
           "secondary_opts": [
             "--no-retrieved-images"
+          ],
+          "required": false,
+          "default": "None",
+          "type": "BOOL",
+          "nargs": 1,
+          "is_flag": true
+        },
+        {
+          "name": "cited_documents",
+          "kind": "TyperOption",
+          "opts": [
+            "--cited-documents"
+          ],
+          "secondary_opts": [
+            "--no-cited-documents"
           ],
           "required": false,
           "default": "None",
@@ -9059,12 +9089,12 @@
     "assistant.create": [
       1,
       1,
-      "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format fixed_document no_fixed_document vision no_vision retrieved_images no_retrieved_images random_filter no_random_filter prompt_filters notepad"
+      "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format fixed_document no_fixed_document vision no_vision retrieved_images no_retrieved_images cited_documents no_cited_documents random_filter no_random_filter prompt_filters notepad"
     ],
     "assistant.update": [
       1,
       1,
-      "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format fixed_document no_fixed_document vision no_vision retrieved_images no_retrieved_images random_filter no_random_filter prompt_filters notepad"
+      "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format fixed_document no_fixed_document vision no_vision retrieved_images no_retrieved_images cited_documents no_cited_documents random_filter no_random_filter prompt_filters notepad"
     ],
     "assistant.publish": [
       1,

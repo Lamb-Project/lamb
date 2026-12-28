@@ -177,7 +177,8 @@ async def rag_processor(messages: List[Dict[str, Any]], assistant: Assistant = N
             question = " ".join(part.get("text", "") for part in question if part.get("type") == "text")
         found = await retrieve(ours, question, int(getattr(assistant, 'RAG_Top_k', None) or 3),
                                getattr(assistant, 'organization_id', None),
-                               leave_out=chosen(getattr(assistant, 'metadata', None)))
+                               leave_out=chosen(getattr(assistant, 'metadata', None)),
+                               link_documents=(request or {}).get("_cited_documents", False))
         return {**found, "assistant_data": assistant_dict}
 
     # Generate optimal query from full conversation context

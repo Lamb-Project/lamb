@@ -17,6 +17,20 @@ afterEach(() => {
 	capabilities.retrieved_images = true;
 });
 
+it('lets the teacher offer cited files without turning on vision', async () => {
+	const label = en.assistants.form.citedDocuments.label;
+	const onchange = vi.fn();
+	show({ visionEnabled: false, onchange });
+	const box = screen.getByLabelText(new RegExp(label));
+	expect(box).not.toBeChecked();
+	await fireEvent.click(box);
+	expect(box).toBeChecked();
+	expect(onchange).toHaveBeenCalled();
+	cleanup();
+	show({ selectedRagProcessor: 'no_rag' });
+	expect(screen.queryByText(label)).not.toBeInTheDocument();
+});
+
 const text = en.assistants.form.retrievedImages;
 const show = (props = {}) => render(ConfigurationPanel, { formState: 'edit', selectedConnector: 'openai', selectedLlm: 'eyes',
 	ragProcessors: ['no_rag', 'context_aware_rag'], selectedRagProcessor: 'context_aware_rag', visionEnabled: true, onchange: () => {}, ...props });

@@ -129,3 +129,26 @@ it('reads the figures of a new answer when it is complete', async () => {
     await ask();
     expect(await screen.findByAltText('A wheel')).toHaveAttribute('src', 'blob:http://localhost/two');
 });
+
+it('waits for a click before requesting the cited file with the Creator session', async () => {
+    const code = '3fa9c21b77d0';
+    const usual = vi.mocked(apiFetch).getMockImplementation();
+    const read = vi.fn(() => new Response('', {status:404}));
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(apiFetch).mockImplementation(async (url, options) => {
+        if (url === '/chats/saved?figures=true') return Response.json({id:'saved', title:'Saved chat', messages:[
+            {id:'b', role:'assistant', content:'[Wheel](document:' + code + ')',
+                documents:[{code, source:'Mills, p. 7'}]}]});
+        if (url === '/chats/saved/documents/' + code) return read();
+        return usual?.(url, options) ?? Response.error();
+    });
+    try {
+        render(ChatInterface, {props:{assistantId:'7'}});
+        await fireEvent.click(await screen.findByText('Saved chat'));
+        const link = await screen.findByRole('link', {name:'Wheel'});
+        expect(read).not.toHaveBeenCalled();
+        await fireEvent.click(link);
+        expect(read).toHaveBeenCalledTimes(1);
+        expect(await screen.findByRole('alert')).toHaveTextContent('This document is unavailable.');
+    } finally { open.mockRestore(); }
+});

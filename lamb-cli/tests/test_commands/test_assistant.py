@@ -345,6 +345,15 @@ class TestAssistantUpdate:
         assert metadata["capabilities"]["retrieved_images"] is True
         assert metadata["capabilities"].get("vision") is False
 
+    def test_change_cited_documents_alone(self, httpx_mock, mock_token):
+        for flag, enabled in (("--cited-documents", True), ("--no-cited-documents", False)):
+            httpx_mock.add_response(json=SAMPLE_ASSISTANT_WITH_METADATA)
+            httpx_mock.add_response(json={"assistant_id": "ast-1", "message": "Updated"})
+            assert runner.invoke(app, ["assistant", "update", "ast-1", flag]).exit_code == 0
+            metadata = json.loads(json.loads(httpx_mock.get_requests()[-1].content)["metadata"])
+            assert metadata["capabilities"]["cited_documents"] is enabled
+            assert metadata["capabilities"]["vision"] is False
+
     def test_update_name_no_metadata_fetch(self, httpx_mock, mock_token):
         """Update --name alone does NOT fetch current metadata."""
         httpx_mock.add_response(json={"assistant_id": "ast-1", "message": "Updated"})

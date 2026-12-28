@@ -433,6 +433,11 @@
         "disabled": "Desgaituta",
         "imageUnavailable": "Ezin da irudirik sortu"
       },
+      "citedDocuments": {
+        "label": "Utzi ikasleei aipatutako dokumentuak irekitzen",
+        "help": "Ikasleek fitxategi osoa ireki eta deskarga dezakete beren elkarrizketatik. Sistemaren mezuak zehazten du laguntzaileak iturriak aipatzen dituen ala ez.",
+        "unavailable": "Dokumentu hau ez dago erabilgarri."
+      },
       "retrievedImages": {
         "label": "Sartu berreskuratutako zatien irudiak",
         "help": "Ereduak aurkitzen dituen zatien irudiak jasotzen ditu, haien deskribapenekin batera. Irudi bakoitzak erantzunaren kostua handitzen du.",

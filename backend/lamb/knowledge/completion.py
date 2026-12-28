@@ -1,4 +1,6 @@
 """What an assistant receives from the Knowledge Bases inside LAMB."""
+import asyncio
+
 from lamb import figure_links, service_log
 from lamb.completions.fixed_document import PICTURE, without_pictures
 from lamb.completions.passage_sources import one_line
@@ -43,7 +45,7 @@ def _text(hit: Hit, links: bool = False) -> str:
 
 
 async def retrieve(kb_ids: list[str], question: str, top_k: int, organization_id: int | None,
-                   leave_out: str | None = None) -> dict:
+                   leave_out: str | None = None, *, link_documents: bool = False) -> dict:
     """The context, its figures, and its sources as the prompt lists them. ``leave_out`` is a document the model already has.
 
     ``linked_context`` is the same context for a reader that can show the figures."""
@@ -75,6 +77,9 @@ async def retrieve(kb_ids: list[str], question: str, top_k: int, organization_id
                 **({"page": hit.first_page, "last_page": hit.last_page or hit.first_page} if hit.first_page else {})}
                for hit in hits]
     answer = {"context": "\n\n".join(parts), "sources": sources, "figures": figures.of(hits, _name)}
+    if link_documents:
+        from lamb.knowledge.documents import offer
+        answer["documents"] = await asyncio.to_thread(offer, hits, sources)
     if any(figure["description"] for figure in answer["figures"]):
         answer["linked_context"] = "\n\n".join([*linked, figure_links.REQUEST])
     if problems and not hits:

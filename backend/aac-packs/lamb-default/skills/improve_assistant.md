@@ -73,6 +73,13 @@ lamb assistant update ASSISTANT_ID --vision --retrieved-images
 lamb assistant update ASSISTANT_ID --no-retrieved-images
 ```
 
+For a Knowledge Base, ask whether students may open and download the whole files cited in their chat. Leave access off by default. Use `--cited-documents` only with the teacher's explicit agreement. The system prompt decides whether to cite sources. Ask it to copy the links from Available Sources exactly if the teacher wants clickable citations. The fixed document is outside this option. `--no-cited-documents` also closes earlier links.
+
+```aac-command
+lamb assistant update ASSISTANT_ID --cited-documents
+lamb assistant update ASSISTANT_ID --no-cited-documents
+```
+
 ## If the assistant has a fixed document
 
 `fixed_document` in the saved metadata is the ID of a library document that every answer receives whole. `lamb document list assistant ASSISTANT_ID` returns it to read. Unrelated edits keep it. To change it use `--fixed-document ITEM_ID`, and to take it out `--no-fixed-document`. An answer that ignores the document is a matter of instructions, not of retrieval. When the document is long and each question needs only a part, propose a knowledge base. When every answer needs all of a short document, propose the fixed document instead of a higher top-k.

@@ -176,6 +176,7 @@
     "stopped": "S’ha aturat la resposta. Pots tornar a enviar el missatge.",
     "answerStopped": "Aquesta resposta es va aturar abans d’acabar.",
     "exit": "Surt",
+    "documentUnavailable": "Aquest document no està disponible.",
     "playVideo": "Reprodueix el vídeo de YouTube",
     "hiddenPicture": "Imatge de {host}, no es mostra aquí",
     "attach": "Adjunta un fitxer o una imatge",

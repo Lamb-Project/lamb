@@ -994,10 +994,9 @@ def _switch(kwargs):
 
 def _capabilities(metadata, kwargs):
     values = dict(metadata.get('capabilities') or {})
-    if 'vision' in kwargs or 'no_vision' in kwargs:
-        values['vision'] = 'vision' in kwargs and kwargs['vision'] not in (False, 'false')
-    if 'retrieved_images' in kwargs or 'no_retrieved_images' in kwargs:
-        values['retrieved_images'] = 'retrieved_images' in kwargs and kwargs['retrieved_images'] not in (False, 'false')
+    for option in ('vision', 'retrieved_images', 'cited_documents'):
+        if option in kwargs or 'no_' + option in kwargs:
+            values[option] = option in kwargs and kwargs[option] not in (False, 'false')
     if values:
         metadata['capabilities'] = values
 

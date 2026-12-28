@@ -258,6 +258,11 @@
         "disabled": "Desactivada",
         "imageUnavailable": "La generació d’imatges no està disponible"
       },
+      "citedDocuments": {
+        "label": "Permet que els estudiants obrin els documents citats",
+        "help": "Els estudiants poden obrir i descarregar el fitxer sencer des de la seva conversa. El missatge de sistema determina si l’assistent cita les fonts.",
+        "unavailable": "Aquest document no està disponible."
+      },
       "retrievedImages": {
         "label": "Inclou les imatges dels fragments recuperats",
         "help": "El model rep les figures dels fragments que troba, juntament amb les seves descripcions. Cada figura augmenta el cost d’una resposta.",

@@ -142,6 +142,15 @@ describe('buildAssistantPayload', () => {
 		expect(metadata.capabilities.vision).toBe(true);
 	});
 
+	test('keeps the choice to open citations on a text-only assistant', () => {
+		const form = { name: 'test', selectedRagProcessor: 'context_aware_rag', selectedKnowledgeBases: ['kb1'] };
+		/** @param {Record<string, unknown>} values */
+		const options = (values) => JSON.parse(buildAssistantPayload(values).metadata).capabilities;
+		expect(options(form).cited_documents).toBe(false);
+		expect(options({ ...form, citedDocuments: true }).cited_documents).toBe(true);
+		expect(options({ ...form, citedDocuments: true, selectedRagProcessor: 'no_rag' }).cited_documents).toBe(false);
+	});
+
 	test.each([
 		[{}, true],
 		[{ visionEnabled: false }, false],

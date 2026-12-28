@@ -480,3 +480,14 @@ test('a picture held in memory shows only where the page asks for it', () => {
 	assert.equal(root.querySelector('a').getAttribute('href'), null);
 	assert.equal(show(markdown).root.querySelector('img').getAttribute('src'), null);
 });
+test('only documents cited in this saved chat have an action, including a bare citation', () => {
+	const code = '3fa9c21b77d0';
+	const text = '[Wheel](document:' + code + ') and [missing](document:000000000000) and [web](https://example.org)';
+	const docs = [{ code, source: 'Wheel, p. 7' }];
+	const { root } = show(withFigures(text, [], undefined, docs));
+	assert.deepEqual([...root.querySelectorAll('a')].map(a => a.getAttribute('href')),
+		['#lamb-document-' + code, 'https://example.org']);
+	assert.equal(withFigures(text), 'Wheel and missing and [web](https://example.org)');
+	assert.equal(withFigures('[Wheel](document:3fa9c'), '[Wheel]');
+	assert.equal(withFigures('document:' + code, [], undefined, docs), '[Wheel, p. 7](#lamb-document-' + code + ')');
+});

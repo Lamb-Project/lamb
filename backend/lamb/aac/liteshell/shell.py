@@ -96,8 +96,8 @@ COMMAND_CONTRACTS = {
     "notepad.get": (1, 1, "page"),
     "notepad.create": (1, 1, "pages"),
     "notepad.add-page": (1, 1, "revision title text"),
-    "assistant.create": (1, 1, "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format fixed_document no_fixed_document vision no_vision retrieved_images no_retrieved_images random_filter no_random_filter prompt_filters notepad"),
-    "assistant.update": (1, 1, "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format fixed_document no_fixed_document vision no_vision retrieved_images no_retrieved_images random_filter no_random_filter prompt_filters notepad"),
+    "assistant.create": (1, 1, "system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format fixed_document no_fixed_document vision no_vision retrieved_images no_retrieved_images cited_documents no_cited_documents random_filter no_random_filter prompt_filters notepad"),
+    "assistant.update": (1, 1, "name n system_prompt s description d prompt_template rag_top_k rag_collections model_role llm connector prompt_processor rag_processor temperature rubric_id rubric_format fixed_document no_fixed_document vision no_vision retrieved_images no_retrieved_images cited_documents no_cited_documents random_filter no_random_filter prompt_filters notepad"),
     "assistant.publish": (1, 1, ""), "assistant.unpublish": (1, 1, ""),
     "assistant.delete": (1, 1, ""), "assistant.list-published": (0, 0, ""),
     "assistant.chat": (1, 1, "message m bypass b chat_id persist"),
@@ -171,6 +171,7 @@ def validate_command(key, args, kwargs):
     if not minimum <= len(args) <= maximum:
         raise ValueError(f"{key} expects {minimum}..{maximum} positional arguments" + _quote_hint(key, args, maximum))
     for positive, negative in [('enable', 'disable'), ('vision', 'no_vision'), ('retrieved_images', 'no_retrieved_images'),
+                               ('cited_documents', 'no_cited_documents'),
                                ('random_filter', 'no_random_filter'),
                                ('fixed_document', 'no_fixed_document')]:
         if positive in kwargs and negative in kwargs:
@@ -666,7 +667,7 @@ class CommandContext:
 
 
 BOOLEAN_OPTIONS = {'no_fixed_document', 'random_filter', 'no_random_filter', 'debug', 'bypass', 'b', 'persist', 'enable', 'disable', 'vision', 'no_vision',
-                   'retrieved_images', 'no_retrieved_images',
+                   'retrieved_images', 'no_retrieved_images', 'cited_documents', 'no_cited_documents',
                    'shared', 'help', 'h', 'all', 'cancel', 'accept_missing', 'original'}
 
 

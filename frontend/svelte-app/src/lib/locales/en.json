@@ -433,6 +433,11 @@
         "disabled": "Disabled",
         "imageUnavailable": "Image generation is not available"
       },
+      "citedDocuments": {
+        "label": "Let students open the cited documents",
+        "help": "Students can open and download the whole file from their conversation. The system prompt decides whether the assistant cites sources.",
+        "unavailable": "This document is unavailable."
+      },
       "retrievedImages": {
         "label": "Include images from retrieved passages",
         "help": "The model receives the figures of the passages it finds, along with their descriptions. Each figure adds to the cost of an answer.",

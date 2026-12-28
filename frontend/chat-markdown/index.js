@@ -26,7 +26,7 @@ import rehypeStringify from 'rehype-stringify';
 import DOMPurify from 'dompurify';
 import 'katex/dist/katex.min.css';
 
-export { withFigures } from './figures.js';
+export { withFigures, documentLinks } from './figures.js';
 
 const digit = (code) => code !== null && code >= 48 && code <= 57;
 const lineEnd = (code) => code !== null && code < -2;
