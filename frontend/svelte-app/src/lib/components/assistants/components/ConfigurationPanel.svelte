@@ -126,15 +126,11 @@
 			{:else if modelNotice === 'imported'}
 				<p data-testid="model-imported">{$_('modelChoice.imported')}</p>
 			{/if}
-			{#if modelRole === 'named'}
-				{#if !unavailableImage && selectedConnector !== 'bypass'}
-					<p data-testid="model-custom">{$_('modelChoice.later')}</p>
-				{/if}
-			{:else if roles?.[modelRole] === null}
+			{#if modelRole !== 'named' && roles?.[modelRole] === null}
 				<p class="text-amber-900" data-testid="model-missing">{$_('modelChoice.missing')}</p>
 			{:else if modelRole === 'fast' && roles?.fast?.uses_default}
 				<p data-testid="model-fallback">{$_('modelChoice.fallback')}</p>
-			{:else if !modelNotice}
+			{:else if modelRole !== 'named' && !modelNotice}
 				<p>{$_('modelChoice.explain')}</p>
 			{/if}
 		</div>
@@ -144,7 +140,7 @@
 		<div>
 			<label for="custom-model" class="block text-sm font-medium text-gray-700">{$_('modelChoice.named')}</label>
 			<select id="custom-model" value={customValue}
-				aria-describedby="model-role-help" onchange={(event) => chooseCustom(event.currentTarget.value)}
+				aria-describedby="custom-model-help" onchange={(event) => chooseCustom(event.currentTarget.value)}
 				class="mt-1 block w-full pl-3 pr-10 py-2 text-base border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand focus:border-brand sm:text-sm bg-white text-gray-900">
 				{#if !selectedLlm}
 					<option value="" disabled>{$_(custom.length ? 'modelChoice.select' : 'modelChoice.missing')}</option>
@@ -164,18 +160,6 @@
 						<option value={JSON.stringify([custom[0].connector, model])}>{model}</option>
 					{/each}
 				{/if}
-			</select>
-		</div>
-	{/if}
-
-	{#if isAdvancedMode || formState === 'edit'}
-		<div>
-			<label for="prompt-processor" class="block text-sm font-medium text-gray-700">{$_('assistants.form.promptProcessor.label', { default: 'Prompt Processor' })}</label>
-			<select id="prompt-processor" name="prompt_processor" bind:value={selectedPromptProcessor} onchange={onchange}
-				class="mt-1 block w-full pl-3 pr-10 py-2 text-base border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand focus:border-brand sm:text-sm bg-white text-gray-900">
-				{#each promptProcessors as processor (processor)}
-					<option value={processor}>{processor}</option>
-				{/each}
 			</select>
 		</div>
 	{/if}
@@ -217,6 +201,22 @@
 				{:else}
 					<option value="" disabled>{$_('assistants.form.llm.noneAvailable', { default: 'No models available for selected connector' })}</option>
 				{/if}
+			</select>
+		</div>
+	{/if}
+
+	{#if modelRole === 'named' && !unavailableImage && selectedConnector !== 'bypass'}
+		<p id="custom-model-help" class="text-sm text-gray-600">{$_('modelChoice.later')}</p>
+	{/if}
+
+	{#if isAdvancedMode || formState === 'edit'}
+		<div>
+			<label for="prompt-processor" class="block text-sm font-medium text-gray-700">{$_('assistants.form.promptProcessor.label', { default: 'Prompt Processor' })}</label>
+			<select id="prompt-processor" name="prompt_processor" bind:value={selectedPromptProcessor} onchange={onchange}
+				class="mt-1 block w-full pl-3 pr-10 py-2 text-base border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-brand focus:border-brand sm:text-sm bg-white text-gray-900">
+				{#each promptProcessors as processor (processor)}
+					<option value={processor}>{processor}</option>
+				{/each}
 			</select>
 		</div>
 	{/if}
