@@ -15,8 +15,8 @@ logger = get_logger(__name__, component="RAG")
 
 async def _generate_optimal_query(messages: List[Dict[str, Any]], assistant: Assistant) -> str:
     """
-    Use the small-fast-model to analyze the full conversation and generate
-    an optimal query for RAG retrieval.
+    Use the small-fast-model, or the organization's default model without one, to analyze
+    the full conversation and generate an optimal query for RAG retrieval.
 
     Args:
         messages: Full conversation history
@@ -31,7 +31,7 @@ async def _generate_optimal_query(messages: List[Dict[str, Any]], assistant: Ass
         # Check if small-fast-model is configured
         if not is_small_fast_model_configured(assistant.owner):
             logger.info(
-                "Small-fast-model not configured, using last user message as query")
+                "No model to rewrite the query, using last user message as query")
             # Fallback: return last user message
             for msg in reversed(messages):
                 if msg.get("role") == "user":
@@ -415,8 +415,8 @@ PROMPT_TEMPLATES = {
 AAC_DESCRIPTION = 'Queries the selected knowledge bases. A model rewrites follow-up questions using the conversation.'
 
 
-def aac_organization_note(small_fast_model, provider_ready):
+def aac_organization_note(rewriter, provider_ready):
     """What this processor does in one organization, for LEGATUS's capability map."""
     from lamb.completions.small_fast_model_helper import query_rewrite_note
-    return query_rewrite_note(small_fast_model, provider_ready,
+    return query_rewrite_note(rewriter, provider_ready,
                               'It then retrieves exactly as simple_rag does, so only the query can differ.')

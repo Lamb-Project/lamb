@@ -13,8 +13,8 @@ which chunks came back), the remedy is retrieval reach, not another processor: r
 for example from 3 to 5, or fix the source or how it was split into chunks, then rerun the
 same test. A larger top-k adds text to every answer, so check the rerun before calling it
 fixed. Context-aware retrieval rewrites the query from earlier turns. It helps only
-follow-up questions that depend on those turns, and only when the organization has a
-small fast model: without one it searches with the last message. The rewriting adds
+follow-up questions that depend on those turns. The organization's small fast model does
+it, or its default model when it has no small fast one. The rewriting adds
 latency and another possible failure, so test follow-up questions too. Ask about material
 size, stability and follow-up needs; do not create a knowledge base merely because a user
 mentions a document.

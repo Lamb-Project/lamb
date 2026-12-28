@@ -1,6 +1,6 @@
 """The capability map says what query-rewriting retrieval does in this organization (JAP DEMO-07).
 
-Without a usable small-fast model the rewriting processors query with the last user message,
+Without a usable small-fast or default model the rewriting processors query with the last user message,
 so switching from simple_rag changes nothing; LEGATUS must see that where it chooses a processor.
 """
 import asyncio
@@ -13,16 +13,19 @@ import pytest
 
 from lamb.aac.brief import capability_map, processor_registry
 from lamb.completions.rag import context_aware_rag, hierarchical_rag
+from lamb.completions.small_fast_model_helper import rewriting_model
 
 MESSAGES = [{'role': 'user', 'content': 'What attendance does the course require?'}]
 REWRITERS = {'context_aware_rag': context_aware_rag, 'hierarchical_rag': hierarchical_rag}
 NO_MODEL = (None, {'provider': '', 'model': ''}, {'provider': 'openai', 'model': ''})
 
 
-def auth(small_fast_model=None, openai=None):
+def auth(small_fast_model=None, openai=None, default=None):
     setup = {'providers': {'openai': {'enabled': True} if openai is None else openai}}
     if small_fast_model is not None:
         setup['small_fast_model'] = small_fast_model
+    if default is not None:
+        setup['global_default_model'] = default
     return N(user={'id': 7, 'email': 'teacher@test', 'auth_provider': 'creator'},
              organization={'id': 4, 'name': 'School', 'slug': 'school', 'config': {'setups': {'default': setup}}},
              is_org_admin=False, is_system_admin=False)
@@ -33,9 +36,10 @@ def rag_items(organization_auth):
     return {item['id']: item for item in result['rag_processors']}
 
 
-def query_used(module, small_fast_model, openai=None):
+def query_used(module, small_fast_model, openai=None, default=None):
     """The query the processor really builds, with the same organization settings the map read."""
-    resolver = N(get_small_fast_model_config=lambda: small_fast_model, organization={'name': 'School'},
+    resolver = N(get_small_fast_model_config=lambda: small_fast_model,
+                 get_global_default_model_config=lambda: default or {}, organization={'name': 'School'},
                  get_provider_config=lambda provider: openai or {})
     with patch('lamb.completions.small_fast_model_helper.OrganizationConfigResolver', return_value=resolver), \
             patch('lamb.completions.connectors.openai.OrganizationConfigResolver', return_value=resolver):
@@ -75,6 +79,29 @@ def test_with_usable_small_fast_model_the_map_names_it_and_says_it_helps_follow_
     assert 'Rewrites the query' in note and 'openai/gpt-small' in note
     assert 'follow-up' in note and 'first question' in note
     assert 'no small-fast model' not in note and 'not an enabled connector' not in note
+
+
+@pytest.mark.parametrize('name', sorted(REWRITERS))
+@pytest.mark.parametrize('small_fast', NO_MODEL)
+def test_without_small_fast_model_the_default_model_rewrites_the_question(name, small_fast, monkeypatch):
+    default = {'provider': 'openai', 'model': 'gpt-default'}
+    note = rag_items(auth(small_fast, default=default))[name]['in_this_organization']
+    assert "organization's default model (openai/gpt-default)" in note and 'follow-up' in note
+    asked = []
+
+    async def connect(**options):
+        asked.append(options['llm'])
+        return {'choices': [{'message': {'content': 'who built the liteshell'}}]}
+    monkeypatch.setattr('lamb.completions.connectors.openai.llm_connect', connect)
+    assert query_used(REWRITERS[name], small_fast or {}, default=default) == 'who built the liteshell'
+    assert asked == ['gpt-default']
+
+
+def test_the_small_fast_model_comes_before_the_default_one():
+    fast, default = {'provider': 'openai', 'model': 'small'}, {'provider': 'ollama', 'model': 'large'}
+    assert rewriting_model(fast, default) == {**fast, 'role': 'small-fast model'}
+    assert rewriting_model({'provider': 'openai', 'model': ''}, default) == {**default, 'role': 'default model'}
+    assert rewriting_model(None, None) == {}
 
 
 def test_hierarchical_note_says_what_differs_from_simple_rag():

@@ -62,8 +62,8 @@ is retrieval reach, not another processor. See where the passage ranks with
 `lamb kb query KB_ID "the same question" --top-k 10`. If it appears there below the
 assistant's RAG_Top_k, propose raising `--rag-top-k` (for example from 3 to 5). If it does not
 appear, the source or its chunking needs fixing.
-context_aware_rag rewrites only follow-up questions that depend on earlier turns. Without the
-organization's small fast model it searches with the last message.
+context_aware_rag rewrites only follow-up questions that depend on earlier turns, with the
+organization's small fast model or, without one, its default model.
 Rerun the same test before you call it fixed.
 
 When the passage is found but the answer depends on what its figure shows, first check the description of the figure with `lamb library figures LIBRARY_ID ITEM_ID` and offer to correct it. If words are not enough, propose sending the pictures too. `capabilities.retrieved_images` in `lamb assistant config` says whether the organization allows it.
