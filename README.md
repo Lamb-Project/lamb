@@ -21,6 +21,8 @@ Educators can build context-aware assistants grounded in their own teaching mate
 
 Developed by Marc Alier and Juanan Pereira, professors and researchers at the Universitat Politècnica de Catalunya (UPC) and Universidad del País Vasco (UPV/EHU), LAMB promotes **AI sovereignty, responsible adoption, and pedagogical autonomy** in education.
 
+> 🥉 LAMB [won bronze](https://www.upc.edu/en/press-room/news/the-lamb-project-wins-at-the-2026-qs-reimagine-education-awards) in the **AI Innovation in Education** category at the [2026 QS Reimagine Education Awards](https://qsrea.evessiocloud.com/Reimagine2026/en/page/innovations-directory-2026).
+
 ## 🎯 Key Features
 
 ### 🎓 **Specialized Subject Tutors**
