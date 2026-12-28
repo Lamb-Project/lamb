@@ -13,9 +13,13 @@
 
 ## 📋 Project Description
 
-**LAMB** (Learning Assistants Manager and Builder) is an open-source web platform that enables educators to design, test, and publish AI-based learning assistants into your Learning Management System (LMS like Moodle) without writing any code. It functions as a visual "teaching chatbot builder" that seamlessly combines large language models (GPT-4, Mistral, local models) with your own educational materials.
+**LAMB** (Learning Assistants Manager and Builder) is an open-source web platform that enables educators to design, test, and publish AI-based learning assistants into your Learning Management System (LMS like Moodle) without writing any code. 
 
-Developed by Marc Alier and Juanan Pereira, professors and researchers at the Universitat Politècnica de Catalunya (UPC) and Universidad del País Vasco (UPV/EHU), LAMB addresses the critical need for educational AI tools that maintain student privacy while providing powerful, context-aware learning support.
+Designed with **flexibility, privacy, and institutional control** in mind, LAMB supports a wide range of large language models, from commercial cloud-based services to **open-weight models running locally on institutional infrastructure**, including integration with Ollama and OpenAI-compatible APIs.
+
+Educators can build context-aware assistants grounded in their own teaching materials, while institutions retain control over model selection, deployment, and student data.
+
+Developed by Marc Alier and Juanan Pereira, professors and researchers at the Universitat Politècnica de Catalunya (UPC) and Universidad del País Vasco (UPV/EHU), LAMB promotes **AI sovereignty, responsible adoption, and pedagogical autonomy** in education.
 
 ## 🎯 Key Features
 
