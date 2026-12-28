@@ -46,4 +46,11 @@ def test_repeated_slots_in_the_template_and_unrecognized_text():
 
 def test_matching_source_strings_stay_literal():
     result = render("{context}", "Question", {"context": "{user_input}", "sources": [{"title": "{context}"}]})
-    assert result == "\n\n{user_input}\n\n## Available Sources\n\n1. {context}\n\n\n"
+    assert result == "\n\n{user_input}\n\n## Available Sources\n\n1. {context} (no link)\n\n\n"
+
+
+def test_only_a_source_without_a_link_says_so():
+    linked = {"title": "Web page", "url": "https://example.test/page"}
+    text = render("{context}", "Question", {"context": "Text", "sources": [{"title": "notes.pdf, p. 4"}, linked]})
+    assert "1. notes.pdf, p. 4 (no link)\n2. [Web page](https://example.test/page)\n" in text
+    assert "no link" not in render("{context}", "Question", {"context": "Text", "sources": [linked]})

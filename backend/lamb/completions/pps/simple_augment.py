@@ -15,7 +15,9 @@ def _format_sources(sources: List[Dict[str, Any]]) -> str:
     for i, source in enumerate(sources, 1):
         title = source.get("title") or source.get("source") or "Untitled source"
         url = source.get("url")
-        label = f"[{title}]({url})" if url else str(title)
+        # Unmarked, an uploaded file gets the address of some page that its text mentions. A longer
+        # explanation makes the model cite where the teacher did not ask for it.
+        label = f"[{title}]({url})" if url else f"{title} (no link)"
         similarity = source.get("similarity")
         score = f" (similarity: {similarity:.3f})" if isinstance(similarity, (int, float)) else ""
         lines.append(f"{i}. {label}{score}")
