@@ -64,7 +64,7 @@ class RetrievedImages(BaseModel):
 
 
 @router.get("/org-admin/settings/retrieved-images", tags=["Organization Admin - Settings"],
-            summary="Figures of the retrieved passages", dependencies=[Depends(security)])
+            summary="Figures from fixed documents and retrieved passages", dependencies=[Depends(security)])
 async def get_retrieved_images(request: Request, org: Optional[str] = None):
     school = current()
     admin = await school._settings_admin(request, org)
@@ -72,7 +72,7 @@ async def get_retrieved_images(request: Request, org: Optional[str] = None):
 
 
 @router.put("/org-admin/settings/retrieved-images", tags=["Organization Admin - Settings"],
-            summary="Let the assistants receive the figures of the passages they find", dependencies=[Depends(security)])
+            summary="Let teachers send document figures to the model", dependencies=[Depends(security)])
 async def set_retrieved_images(request: Request, setting: RetrievedImages, org: Optional[str] = None):
     """A teacher still turns it on for each assistant. Off by default, and withdrawn from the next answer."""
     school = current()

@@ -142,6 +142,18 @@ def test_wizard_edit_defaults_keep_valid_choices_and_extra_metadata(httpx_mock, 
     assert md["capabilities"]["vision"] is True and md["capabilities"]["extra_flag"] == 5
 
 
+def test_wizard_keeps_document_figures_without_search(httpx_mock, mock_token):
+    metadata = {**BASE, "model_role": "default", "fixed_document": "guide",
+                "capabilities": {"vision": True, "retrieved_images": True}}
+    httpx_mock.add_response(json={"name": "Test", "metadata": metadata})
+    httpx_mock.add_response(json={**CAPS, "retrieved_images": True})
+    httpx_mock.add_response(json={"config": {**NAMED, **BASE}})
+    httpx_mock.add_response(json={"message": "Updated"})
+    md = submit(httpx_mock, ["update", "42", "--interactive"], "\n"*7)
+    assert md["fixed_document"] == "guide" and md["rag_processor"] == "no_rag"
+    assert md["capabilities"]["retrieved_images"] is True
+
+
 def test_outage_and_missing_policy_do_not_retire_a_named_preference(httpx_mock, mock_token):
     httpx_mock.add_response(json={"name": "Test", "metadata": {**BASE, **NAMED}})
     httpx_mock.add_response(status_code=503, json={"detail":"discovery timeout"})

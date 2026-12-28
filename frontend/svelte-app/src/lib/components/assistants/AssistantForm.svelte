@@ -587,6 +587,7 @@
 					bind:attachmentLimit={form.attachmentLimit}
 					bind:selectedRagProcessor={form.selectedRagProcessor}
 					bind:visionEnabled={form.visionEnabled}
+					hasFixedDocument={!!form.fixedDocument}
 					bind:retrievedImages={form.retrievedImages}
 					bind:RAG_Top_k={form.RAG_Top_k}
 					ownedKnowledgeBases={form.ownedKnowledgeBases}

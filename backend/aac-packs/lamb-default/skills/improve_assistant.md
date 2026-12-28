@@ -66,7 +66,7 @@ context_aware_rag rewrites only follow-up questions that depend on earlier turns
 organization's small fast model or, without one, its default model.
 Rerun the same test before you call it fixed.
 
-When the passage is found but the answer depends on what its figure shows, first check the description of the figure with `lamb library figures LIBRARY_ID ITEM_ID` and offer to correct it. If words are not enough, propose sending the pictures too. `capabilities.retrieved_images` in `lamb assistant config` says whether the organization allows it.
+When the answer depends on a figure in the fixed document or a retrieved passage, first check the description of the figure with `lamb library figures LIBRARY_ID ITEM_ID` and offer to correct it. If words are not enough, propose sending the pictures too. `capabilities.retrieved_images` in `lamb assistant config` says whether the organization allows it.
 
 ```aac-command
 lamb assistant update ASSISTANT_ID --vision --retrieved-images

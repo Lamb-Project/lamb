@@ -100,7 +100,8 @@ export function buildAssistantPayload(form) {
 		fixed_document: form.fixedDocument || null,
 		capabilities: {
 			vision: form.visionEnabled,
-			retrieved_images: form.visionEnabled && form.retrievedImages === true && form.selectedRagProcessor === 'context_aware_rag',
+			retrieved_images: form.visionEnabled && form.retrievedImages === true &&
+				(!!form.fixedDocument || form.selectedRagProcessor === 'context_aware_rag'),
 		}
 	};
 	if (form.temperature && form.temperature !== 'standard') metadataObj.temperature = form.temperature;

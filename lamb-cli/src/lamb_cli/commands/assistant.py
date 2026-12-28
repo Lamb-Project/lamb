@@ -159,8 +159,8 @@ def _saved_metadata(assistant: dict) -> dict:
     return raw
 
 
-_RETRIEVED_IMAGES = ("Send the figures of the retrieved passages to the model. Needs --vision, "
-                     "context_aware_rag and the permission of the organization.")
+_RETRIEVED_IMAGES = ("Send figures from the fixed document and retrieved passages to the model. "
+                     "Needs --vision and permission from the organization.")
 
 
 def _build_metadata(
@@ -249,8 +249,9 @@ def _interactive_wizard(client, current: Optional[dict] = None) -> dict:
     flags = current.get("capabilities") or {}
     vision = typer.confirm("Enable vision?", default=flags.get("vision", False))
 
-    retrieved_images = vision and rag == "context_aware_rag" and bool(capabilities.get("retrieved_images")) and typer.confirm(
-        "Include images from retrieved passages?", default=flags.get("retrieved_images", False))
+    has_documents = bool(current.get("fixed_document")) or rag == "context_aware_rag"
+    retrieved_images = vision and has_documents and bool(capabilities.get("retrieved_images")) and typer.confirm(
+        "Send document figures to the model?", default=flags.get("retrieved_images", False))
 
     stderr_console.print("\n[bold cyan]--- Configuration Summary ---[/bold cyan]")
     stderr_console.print(f"  Model:            {connector + '/' + llm if connector and llm else choice}")

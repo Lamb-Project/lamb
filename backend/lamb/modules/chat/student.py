@@ -510,8 +510,9 @@ def answer_figure(activity: int, cid: UUID, code: str, request: Request):
     from lamb.native_chat import figure
     uid = session(request, activity)
     with database() as (db, p):
-        shown = figure(json.loads(find_chat(db, p, cid, uid, activity, read_only_ok=True)["chat"]), code)
-    picture = shown and figures.open_cited(shown)
+        chat = find_chat(db, p, cid, uid, activity, read_only_ok=True)
+        shown = figure(json.loads(chat["chat"]), code)
+    picture = shown and figures.open_cited(shown, chat["assistant_id"])
     if not picture:
         raise HTTPException(404, "Figure unavailable")
     return Response(picture[1], media_type=picture[0],

@@ -1,4 +1,4 @@
-"""The pictures in the passages that a search found, for a model that can see them (#652).
+"""Pictures in the fixed document and the passages that a search found, for a model that can see them (#652).
 
 An organization administrator allows it and a teacher turns it on for one assistant. Without
 both, or if a picture cannot be read, the model answers with the passages and the descriptions.
@@ -19,10 +19,10 @@ logger = get_logger(__name__, component="RAG")
 SETTING = "retrieved_images"  # The same name for the organization and for the assistant.
 MAX_FIGURES = 6
 MAX_TOTAL = 20 * 1024 * 1024
-INTRODUCTION = "The figures of the passages above. They come from the course documents. The user did not send them."
+INTRODUCTION = "These figures come from the course documents. The user did not send them."
 # A model that receives a picture otherwise writes a link of its own, which shows nothing.
 IN_WORDS = " You cannot show them. Use words."
-BY_LINK = " Only the line that a passage gives for a figure can show it."
+BY_LINK = " Only the line that a document gives for a figure can show it."
 
 
 def allowed(organization: dict | None) -> bool:
@@ -36,16 +36,26 @@ def wanted(db, organization_id, settings: dict, connector: str) -> bool:
             and settings["capabilities"].get(SETTING) is True and allowed(db.get_organization_by_id(organization_id)))
 
 
-def of(hits, name_of) -> list[dict]:
-    """The figures that these passages show, each one once. Those with a description go first."""
-    found: dict[tuple, dict] = {}
-    for hit in hits:
-        for description, _, name in content_service.FIGURE.findall(hit.text):
-            where = (hit.organization_id, hit.library_id, hit.item_id)
-            found.setdefault((hit.item_id, name), {
-                "kb": hit.kb_id, "code": figure_links.code(hit.item_id, name),
-                "where": where, "name": name, "source": name_of(hit), "description": one_line(description)})
+def in_text(text, where, source, kb=None):
+    """Only Library image references can identify a file. A fixed document has no Knowledge Base."""
+    for description, _, name in content_service.FIGURE.findall(text):
+        yield {"kb": kb, "code": figure_links.code(where[2], name), "where": where,
+               "name": name, "source": source, "description": one_line(description)}
+
+
+def unique(pictures) -> list[dict]:
+    """Once per file, preferring a reference with a description."""
+    found = {}
+    for picture in pictures:
+        key = (picture["where"][-1], picture["name"])
+        if key not in found or not found[key]["description"]:
+            found[key] = picture
     return sorted(found.values(), key=lambda figure: not figure["description"])
+
+
+def of(hits, name_of) -> list[dict]:
+    return unique(figure for hit in hits for figure in in_text(
+        hit.text, (hit.organization_id, hit.library_id, hit.item_id), name_of(hit), hit.kb_id))
 
 
 def _read(figure: dict) -> tuple[str, bytes] | None:
@@ -60,14 +70,23 @@ def _read(figure: dict) -> tuple[str, bytes] | None:
     return kind, path.read_bytes()
 
 
-def open_cited(figure: dict) -> tuple[str, bytes] | None:
-    """A figure that an answer shows, while its document exists and the Knowledge Base can read the Library."""
-    _, library, item = figure["where"]
+def open_cited(figure: dict, assistant_id: int) -> tuple[str, bytes] | None:
+    """The saved answer identifies the file. Check current access through the same source."""
+    organization, library, item = figure["where"]
     with get_session_direct() as db:
         # The files of a deleted document can take a while to go.
-        if content_service.get_content_item(db, item) is None:
+        document = content_service.get_content_item(db, item)
+        if not document or (document.organization_id, document.library_id) != (organization, library):
             return None
-    if library not in access.readable(figure["kb"], [library]):
+    if figure["kb"] is None:
+        from lamb.database_manager import LambDatabaseManager
+
+        manager = LambDatabaseManager()
+        assistant = manager.get_assistant_by_id(assistant_id)
+        owner = assistant and manager.get_creator_user_by_email(assistant.owner)
+        if not owner or not manager.user_can_access_library(library, owner["id"])[0]:
+            return None
+    elif library not in access.readable(figure["kb"], [library]):
         return None
     try:
         return _read(figure)

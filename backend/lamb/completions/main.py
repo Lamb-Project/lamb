@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, Depends
 from lamb.completions.prompt_starters import rag_prompt_starters
 from fastapi.responses import StreamingResponse, Response
+from lamb import figure_links
 from lamb.completions import fixed_document
 from lamb.completions.fixed_document import RequiredSourceError
 from lamb.completions.image_input import ModelRefusal
@@ -349,7 +350,7 @@ async def get_rag_context(request: Dict[str, Any], rag_processors: Dict[str, Any
     return None
 
 def process_completion_request(request: Dict[str, Any], assistant_details: Any, plugin_config: Dict[str, str], rag_context: Any, pps: Dict[str, Any],
-                               document: Any = None) -> Any:
+                               document: Any = None, link_document: bool = False) -> Any:
     """
     Process the prompt using the specified prompt processor and return prepared messages.
     """
@@ -369,7 +370,8 @@ def process_completion_request(request: Dict[str, Any], assistant_details: Any, 
         return "\n\n".join(([base.rstrip()] if base.rstrip() else []) + parts) if parts else base
 
     emitted = ending_with(extra)
-    owned = ending_with(document and fixed_document.as_instructions(document), extra)
+    owned = ending_with(document and fixed_document.as_instructions(document, links=link_document),
+                        figure_links.REQUEST if link_document else None, extra)
     if owned:
         messages = [{"role": "system", "content": owned}] + [
             message for message in messages
@@ -533,12 +535,20 @@ async def run_lamb_assistant(
             pps, connectors, rag_processors = load_and_validate_plugins(plugin_config)
         document = await fixed_document.for_completion(plugin_config, assistant_details, conversation)
         rag_context = await get_rag_context(request, rag_processors, plugin_config["rag_processor"], assistant_details)
+        link_document = bool(show_figures and document and any(f["description"] for f in document.figures))
         if show_figures and isinstance(rag_context, dict) and rag_context.get("linked_context"):
-            rag_context = {**rag_context, "context": rag_context["linked_context"]}
-        messages = process_completion_request(request, assistant_details, plugin_config, rag_context, pps, document)
+            # Give the instruction once, in the stable prefix whenever the fixed document has links.
+            context = rag_context["linked_context"]
+            if not link_document:
+                context += "\n\n" + figure_links.REQUEST
+            rag_context = {**rag_context, "context": context}
+        messages = process_completion_request(request, assistant_details, plugin_config, rag_context, pps,
+                                              document, link_document)
         if document:
             await fixed_document.check_window(plugin_config, assistant_details, messages)
         found = rag_context.get("figures") if isinstance(rag_context, dict) else None
+        if document and document.figures:
+            found = figures.unique([*document.figures, *(found or [])])
         if found and await asyncio.to_thread(figures.wanted, db_manager, org_id, plugin_config, answering):
             messages = await asyncio.to_thread(figures.attach, messages, found, preview=connector != answering,
                                                links=show_figures)
@@ -631,7 +641,7 @@ async def run_lamb_assistant(
                 headers=final_headers
             )
             if show_figures:
-                streamed.figures = found or []
+                streamed.figures = [f for f in found or [] if f["description"]]
             if settle_after_save:
                 streamed.finish_stream = finish_stream
                 streamed.usage_out = usage_out

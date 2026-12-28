@@ -1,11 +1,10 @@
 """What an assistant receives from the Knowledge Bases inside LAMB."""
-from lamb import figure_links, service_log
-from lamb.completions.fixed_document import PICTURE, without_pictures
+from lamb import service_log
+from lamb.completions.fixed_document import with_links, without_pictures
 from lamb.completions.passage_sources import one_line
 from lamb.knowledge import figures
 from lamb.knowledge.chunking import HEADING, plain
 from lamb.knowledge.search import Hit, search
-from lamb.library.services.content_service import FIGURE
 from lamb.logging_config import get_logger
 
 logger = get_logger(__name__, component="RAG")
@@ -33,12 +32,7 @@ def _section(hit: Hit) -> str:
 
 
 def _text(hit: Hit, links: bool = False) -> str:
-    def linked(found):
-        figure = FIGURE.fullmatch(found[0])
-        described = figure and figure[1].strip()
-        return figure_links.link(described, figure_links.code(hit.item_id, figure[3])) if described else without_pictures(found[0])
-
-    text = PICTURE.sub(linked, hit.text) if links else without_pictures(hit.text)
+    text = with_links(hit.text, hit.item_id) if links else without_pictures(hit.text)
     return f"[Source: {_name(hit)}]\n{_section(hit)}{text.strip()}"
 
 
@@ -76,7 +70,7 @@ async def retrieve(kb_ids: list[str], question: str, top_k: int, organization_id
                for hit in hits]
     answer = {"context": "\n\n".join(parts), "sources": sources, "figures": figures.of(hits, _name)}
     if any(figure["description"] for figure in answer["figures"]):
-        answer["linked_context"] = "\n\n".join([*linked, figure_links.REQUEST])
+        answer["linked_context"] = "\n\n".join(linked)
     if problems and not hits:
         answer["error"] = "The Knowledge Bases could not be searched"
     return answer

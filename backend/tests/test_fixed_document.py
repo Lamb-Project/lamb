@@ -381,6 +381,8 @@ def test_the_assistant_can_cite_the_page(school, model):  # noqa: F811
     # An empty page keeps its number, and page 10 comes after page 9.
     for number, text in {10: "Wash the box.", 9: "Take the sample. ![pH](../images/img_001.png)", 11: ""}.items():
         (pages / f"page_{number:03d}.md").write_text(text)
+    document = fixed_document.look(guide, school["people"]["member"][0]["id"])
+    assert [picture["source"] for picture in document.figures] == ["Guide, p. 9"]
     system = model(tutor(school, guide), "And the box?")[1][0]["content"]
     assert "[Page 9]\nTake the sample. [Figure: pH]\n\n[Page 10]\nWash the box.\n\n[Page 11]" in system
     # A text without pages gets no invented number.

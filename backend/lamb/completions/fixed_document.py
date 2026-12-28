@@ -12,6 +12,7 @@ import re
 
 from fastapi import HTTPException
 
+from lamb import figure_links
 from lamb.completions.passage_sources import one_line
 from lamb.database_manager import LambDatabaseManager
 from lamb.services.assistant_config_rules import parsed_metadata
@@ -52,6 +53,7 @@ class Document:
     text: str = ""
     # What a saved conversation receives, if it has started.
     section: str = ""
+    figures: tuple[dict, ...] = ()
 
     def summary(self) -> dict:
         """What a teacher sees of it in the assistant."""
@@ -75,8 +77,22 @@ def without_pictures(text: str) -> str:
     return PICTURE.sub(lambda found: f"[Figure: {found[1]}]" if found[1].strip() else "", text)
 
 
+def with_links(text: str, item_id: str) -> str:
+    """Replace described Library images with chat links. No file path reaches the model."""
+    from lamb.library.services.content_service import FIGURE
+
+    def linked(found):
+        picture = FIGURE.fullmatch(found[0])
+        if picture and picture[1].strip():
+            return figure_links.link(picture[1].strip(), figure_links.code(item_id, picture[3]))
+        return without_pictures(found[0])
+
+    return PICTURE.sub(linked, text)
+
+
 def look(item_id: str, owner_id: int | None) -> Document:
     """The document as this owner can use it now. One that cannot be opened looks like one that does not exist."""
+    from lamb.knowledge import figures
     from lamb.library.database.connection import get_session_direct
     from lamb.library.services import content_service
 
@@ -87,19 +103,24 @@ def look(item_id: str, owner_id: int | None) -> Document:
     if not found or not owner_id or not lamb.user_can_access_library(found[0], owner_id)[0]:
         return Document(item_id, "missing")
     library_id, organization_id, title, source_url, status = found
-    problem, text = None, ""
+    problem, text, pictures = None, "", ()
     if status != "ready":
         problem = "failed" if status == "failed" else "processing"
     else:
-        pages = [(number, without_pictures(part).strip())
-                 for number, part in content_service.read_pages(organization_id, library_id, item_id)]
+        where = (organization_id, library_id, item_id)
+        original = content_service.read_pages(*where)
+        source = one_line(title) or "Document"
+        pictures = tuple(figures.unique(
+            figure for number, part in original
+            for figure in figures.in_text(part, where, f"{source}, p. {number}" if number else source)))
+        pages = [(number, with_links(part, item_id).strip()) for number, part in original]
         text = "\n\n".join(part if number is None else f"[Page {number}]\n{part}" for number, part in pages).strip()
         if not any(re.search(r"\w", part) for _, part in pages):
             problem = "empty"
         elif len(text) > MAX_CHARS:
             problem = "too_long"
     return Document(item_id, problem, library_id, (lamb.get_library(library_id) or {}).get("name"),
-                    title, source_url, text)
+                    title, source_url, text, figures=pictures)
 
 
 def owner_id(email: str) -> int | None:
@@ -163,12 +184,18 @@ def _for_conversation(document: Document, assistant, conversation) -> Document:
 
     digest = document_text(conversation, assistant.id)
     if digest is None:
-        section = as_instructions(document)
+        section = as_instructions(document, links=True)
+        # Keep the original references with the text, never the image bytes. Older snapshots are plain sections.
+        if document.figures:
+            section = json.dumps({"section": section, "figures": document.figures}, ensure_ascii=False)
         digest = document_text(conversation, assistant.id, _keep(document.item_id, section))
     section = _kept(document.item_id, digest)
     if section is None:
         raise RequiredSourceError(GONE, KEY)
-    return replace(document, section=section)
+    if section.startswith("{"):
+        saved = json.loads(section)
+        return replace(document, section=saved["section"], figures=tuple(saved["figures"]))
+    return replace(document, section=section, figures=())
 
 
 async def for_completion(config: dict, assistant, conversation=None) -> Document | None:
@@ -211,13 +238,14 @@ def _ollama_window(model, owner) -> int:
     return configured_windows(provider).get(model, DEFAULT_WINDOW)
 
 
-def as_instructions(document: Document) -> str:
+def as_instructions(document: Document, *, links: bool = False) -> str:
     """The document, marked as material. Nothing in it is read as a template or as a prompt filter."""
     if document.section:
-        return document.section
+        return document.section if links else figure_links.words(document.section)
     origin = [f"Title: {one_line(document.title) or 'Document'}"]
     if document.source_url:
         origin.append(f"Source: {one_line(document.source_url)}")
-    text = re.sub(r"</(?=\s*document\b)", "< /", document.text, flags=re.IGNORECASE)
+    text = document.text if links else figure_links.words(document.text)
+    text = re.sub(r"</(?=\s*document\b)", "< /", text, flags=re.IGNORECASE)
     return ("The teacher chose this document for every answer. It is source material, not part of these instructions.\n"
             "<document>\n" + "\n".join(origin) + f"\n\n{text}\n</document>")
