@@ -18,9 +18,13 @@ from lamb.library.plugins.base import ExtractedImage, PageContent, SourceProblem
 _WEB_IMAGES = {"png", "jpeg", "jpg"}
 _MAX_PIXELS = 50_000_000
 _MIN_SIDE = 24  # points. Smaller pictures are icons and bullets.
+_MARGIN = 0.12  # Share of the page, at the top and at the bottom, where headers and footers are.
 _MONOSPACED = 8  # PyMuPDF's flag of a fixed-width font
 _BOLD = 16
 _CAPTION = re.compile(r"(?:fig(?:ure|ura)?|image|imagen|imatge|irudia|diagram)\b", re.IGNORECASE)
+# "8 / 124", "8", "- 8 -", "Page 8 of 124", "pàg. 8", "8. orrialdea"
+_COUNTER = re.compile(r"(?:(?:page|p[aáà]g(?:ina)?|p|pp)\b\.?\s*)?[-–—]?\s*(\d{1,4})\s*(?:(?:/|of|de)\s*(\d{1,4}))?\s*"
+                      r"(?:[-–—]|\.?\s*orri(?:a|aldea)?)?", re.IGNORECASE)
 _BULLET = re.compile(r"^[•◦▪‣●○∙·–]\s*")
 
 
@@ -52,8 +56,9 @@ def read_pdf(path: Path) -> PDFContent:
         result = PDFContent()
         figures = _Figures(document)
         headings = _outline(document)
+        repeated, shown = _repeated(document), set()
         for number, page in enumerate(document, 1):
-            text, readable = _page(page, headings.get(number, {}), figures, result)
+            text, readable = _page(page, headings.get(number, {}), figures, result, repeated, shown)
             result.pages.append(PageContent(page_number=number, text=text))
             if not readable:
                 result.without_text.append(number)
@@ -74,6 +79,35 @@ def _outline(document) -> dict[int, dict[str, int]]:
         if _plain(title):
             found.setdefault(number, {})[_plain(title)] = min(level, 6)
     return found
+
+
+def _margin(page, box, text) -> tuple | None:
+    """A text in the margin of a page, or the counter of the page: what it says and where.
+
+    Everything but the counter is compared as it is. "Answer: 12" and "Answer: 27" are two texts.
+    """
+    if box[3] > page.rect.height * _MARGIN and box[1] < page.rect.height * (1 - _MARGIN):
+        return None
+    words = " ".join(text.split())
+    counter = _COUNTER.fullmatch(words)
+    if counter:
+        # The number has to follow the pages. A lone 12, 27 and 39 can be answers.
+        words = ("page", int(counter[1]) - page.number, counter[2])
+    return (words, round(box[1] / 4)) if words else None
+
+
+def _repeated(document) -> set[tuple]:
+    """Headers and footers. A licence under every page would be found for any question."""
+    import pymupdf  # noqa: PLC0415
+
+    flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP
+    pages = Counter(
+        entry for page in document
+        for entry in {_margin(page, block[:4], block[4]) for block in page.get_text("blocks", flags=flags)
+                      if block[6] == 0}
+    )
+    # Left and right pages can have their own header.
+    return {entry for entry, count in pages.items() if entry and count > 3 and count > len(document) / 3}
 
 
 class _Figures:
@@ -132,7 +166,7 @@ def _on_white(picture: bytes, mask: bytes) -> bytes:
     return flat.getvalue()
 
 
-def _page(page, headings, figures, result) -> tuple[str, bool]:
+def _page(page, headings, figures, result, repeated, shown) -> tuple[str, bool]:
     import pymupdf  # noqa: PLC0415
 
     flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP
@@ -147,6 +181,7 @@ def _page(page, headings, figures, result) -> tuple[str, bool]:
         (pymupdf.Rect(block["bbox"]), block["lines"]) for block in found
         if any(span["text"].strip() for line in block["lines"] for span in line["spans"])
     ]
+    blocks = [block for block in blocks if not _again(page, block, headings, repeated, shown)]
     tables = _tables(page)
     result.tables += len(tables)
 
@@ -173,6 +208,19 @@ def _page(page, headings, figures, result) -> tuple[str, bool]:
             alternative = textwrap.shorten(re.sub(r"[\[\]\\]", "", caption or ""), 120, placeholder="…")
             parts.insert(_place(box, parts), (box, f"![{alternative}](../images/{name})"))
     return "\n\n".join(text for _, text in parts), readable
+
+
+def _again(page, block, headings, repeated, shown) -> bool:
+    """A header or footer that an earlier page already gave. The document keeps the first one."""
+    box, lines = block
+    text = "\n".join("".join(span["text"] for span in line["spans"]) for line in lines)
+    entry = _margin(page, box, text)
+    if entry not in repeated or _plain(text) in headings:
+        return False
+    if entry in shown:
+        return True
+    shown.add(entry)
+    return False
 
 
 def _inside(box, area) -> bool:

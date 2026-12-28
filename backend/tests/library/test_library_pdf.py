@@ -285,3 +285,65 @@ def test_the_note_right_under_a_table_stays(tmp_path, lead):
     assert content.tables == 1
     assert content.full_text == ("| Station | Flow |\n| --- | --- |\n| North | 15 |\n| Mill | 42 |\n| Lake | 7 |\n\n"
                                  "Lake was dry in August")
+
+
+def test_a_footer_on_every_page_is_kept_once(tmp_path):
+    document = pymupdf.open()
+    for number in range(1, 7):
+        page = document.new_page()
+        page.insert_text((72, 40), "River fieldwork" if number % 2 else "Safety rules", fontsize=9)
+        page.insert_text((72, 60), f"Exercise {number}")
+        page.insert_text((72, 300), f"Station {number} is upstream.")
+        page.insert_text((72, 400), "Wear a helmet.")  # Repeated, but part of the lesson.
+        page.insert_text((72, 780), "Free to share with credit.", fontsize=8)
+        page.insert_text((500, 810), f"{number} / 6", fontsize=8)
+    pages = [page.text for page in pdf.read_pdf(_file(tmp_path, document)).pages]
+    whole = "\n".join(pages)
+    assert whole.count("Free to share with credit.") == whole.count(" / 6") == 1
+    # Three pages are too few to tell a header from a title.
+    assert whole.count("River fieldwork") == whole.count("Safety rules") == 3
+    assert whole.count("Wear a helmet.") == 6
+    assert pages[3] == "Safety rules\n\nExercise 4\n\nStation 4 is upstream.\n\nWear a helmet."
+
+
+def test_a_chapter_title_stays_when_it_repeats_in_the_margin(tmp_path):
+    document = pymupdf.open()
+    for number in range(1, 7):
+        document.new_page().insert_text((72, 60), "Exercises")
+        document[-1].insert_text((72, 300), f"Task {number}")
+    document.set_toc([[1, "Exercises", number] for number in range(1, 7)])
+    pages = pdf.read_pdf(_file(tmp_path, document)).pages
+    assert [page.text for page in pages] == [f"# Exercises\n\nTask {number}" for number in range(1, 7)]
+
+
+@pytest.mark.parametrize("answers", [
+    ("Answer: 12", "Answer: 27", "Answer: 39", "Answer: 51"), ("12", "27", "39", "51"),
+    ("Figure 1. A net", "Figure 2. A net", "Figure 3. A net", "Figure 4. A net"),
+    ("x = +2", "x = -2", "x = 2", "x = 3"), ("$ 1", "$ 2", "$ 3", "$ 4")])
+def test_different_texts_at_the_foot_all_stay(tmp_path, answers):
+    document = pymupdf.open()
+    for number, answer in enumerate(answers, 1):
+        page = document.new_page()
+        page.insert_text((72, 300), f"Question {number}.")
+        page.insert_text((72, 770), answer)
+        page.insert_text((72, 800), "Free to share with credit.", fontsize=8)
+        page.insert_text((500, 825), f"Page {number + 8} of 40", fontsize=8)
+    pages = [page.text for page in pdf.read_pdf(_file(tmp_path, document)).pages]
+    first = f"Question 1.\n\n{answers[0]}\n\nFree to share with credit.\n\nPage 9 of 40"
+    assert pages == [first, *(f"Question {n}.\n\n{answer}" for n, answer in enumerate(answers[1:], 2))]
+
+
+@pytest.mark.parametrize("counter", ["{}", "- {} -", "{} / 6", "pàg. {}", "Página {} de 6", "{}. orrialdea"])
+def test_page_counters_in_several_forms(tmp_path, counter):
+    document = pymupdf.open()
+    for number in range(1, 7):
+        document.new_page().insert_text((72, 300), "Water.")
+        document[-1].insert_text((300, 810), counter.format(number))
+    pages = [page.text for page in pdf.read_pdf(_file(tmp_path, document)).pages]
+    assert pages == [f"Water.\n\n{counter.format(1)}", *["Water."] * 5]
+
+
+def _file(tmp_path, document):
+    path = tmp_path / "repeated.pdf"
+    document.save(path)
+    return path
