@@ -80,3 +80,19 @@ def test_recheck_locations_on_approval(folder, mode):
         prepared = runtime.execute("import.course", params, confirmed=True, review=approved)
         assert len(prepared.children) == 3
         assert all("locations" not in item["review"] for item in prepared.children)
+
+
+@respx.mock
+def test_basic_plan_shows_the_review_without_internal_operation_names(folder):
+    from lamb.aac.approvals import render_details
+    rt, _, _ = folder
+    listed(rt)
+    command = 'moodle import course 10 --module 22 --new-library "Guías" --description "Material docente"'
+    _, _, params, _ = prepare_command(command)
+    review = rt.prepare_import('import.course', params)
+    step = {'title': 'Importar', 'command': command, 'review': review}
+    action = {'plan': {'title': 'Guías', 'steps': [step], 'tool_estimate': 1, 'assistant_calls': 0}}
+    basic = render_details(action, 'es', False)
+    assert 'Biblioteca Guías' in basic and 'Material docente' in basic and 'Readings' in basic
+    assert 'moodle.import.course' not in basic and '--module' not in basic
+    assert command in render_details(action, 'es', True)

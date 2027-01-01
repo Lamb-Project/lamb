@@ -128,3 +128,16 @@ def test_removed_options_point_to_the_library(suffix):
     for command in ('moodle import folder ref ', 'moodle import file ref ', 'moodle import course 10 --module 1 '):
         with pytest.raises(ValueError, match='--library ID'):
             prepare_command(command + suffix)
+
+
+def test_validation_failure_does_not_suggest_a_name_collision(folder):
+    rt, _, _ = folder
+    command, review = prepare(rt)
+
+    def reject(what, n):
+        raise APIResponseError(422, 'Invalid request')
+
+    http = FakeLibrary(rt.store.db, before=reject)
+    result = asyncio.run(shell_for(rt, http).execute(command, confirmed=True, review=review))
+    assert result.data['outcome'] == 'failed' and not http.uploads
+    assert 'name' not in result.data['library_creation']['note']

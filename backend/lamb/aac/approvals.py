@@ -483,6 +483,12 @@ def render_details(action, language, advanced):
                 rows.append(basic_values({'command': step['command'], 'subjects': action.get('subjects'),
                                           'names': action.get('names')}, language, numbers))
                 rows.extend(plain(SENTENCES[name].get(language, SENTENCES[name]['en'])) for name in [key['action']] if name in SENTENCES)
+            elif (not advanced and key.get('action') == 'moodle.import.course'
+                  and (step.get('review') or {}).get('kind') == 'course'):
+                # The exact documents and destination follow in the Moodle review.
+                description = key['values'].get('description')
+                if description:
+                    rows.extend(human_values({'description': description}))
             else:
                 rows.extend(human_values({'action': key.get('action'), 'arguments': key.get('arguments'), 'values': key.get('values')}))
             if step.get('after'):
