@@ -9,7 +9,7 @@
     import { readReply } from '$lib/utils/creatorReply';
     import { onMount, onDestroy } from 'svelte';
     import { marked } from 'marked';
-    import { renderMarkdownWithMath, withFigures } from '$lib/utils/renderMarkdown.js';
+    import { renderMarkdownWithMath, withFigures, documentLinks } from '$lib/utils/renderMarkdown.js';
     import { ChatFigures } from '$lib/utils/chatFigures.svelte.js';
     import ConfirmationModal from '$lib/components/modals/ConfirmationModal.svelte';
     import { apiFetch } from '$lib/services/apiClient';
@@ -97,6 +97,14 @@
     let modelsError = $state(/** @type {string|null} */ (null));
     let isStreaming = $state(false);
     let chatError = $state('');
+    const citations = {
+        /** @param {string} code */
+        read: async (code) => {
+            if (!currentChatId || !figures.documents.some(item => item.code === code)) throw new Error();
+            return apiFetch('/chats/' + currentChatId + '/documents/' + code);
+        },
+        unavailable: () => { chatError = 'documentUnavailable'; }
+    };
     let chatContainer = $state(/** @type {HTMLElement | null} */(null));
 
     // --- Chat History State ---
@@ -521,7 +529,7 @@
                 );
             }
 
-            if (currentChatId && currentAssistantContent.includes('](figure:')) void figures.read(currentChatId);
+            if (currentChatId && (currentAssistantContent.includes('](figure:') || currentAssistantContent.includes('document:'))) void figures.read(currentChatId);
 
             // Update chat title if this was the first message
             if (messages.length === 2 && currentChatTitle === 'New Chat') {
@@ -565,7 +573,8 @@
     /** An answer with the figures that are already here. @param {Message} message */
     function readable(message) {
         if (message.role !== 'assistant') return message.content;
-        return figures.known.length ? withFigures(message.content, figures.known, figures.address) : withFigures(message.content);
+        return figures.known.length || figures.documents.length
+            ? withFigures(message.content, figures.known, figures.address, figures.documents) : withFigures(message.content);
     }
 
     /** Download generated image */
@@ -740,7 +749,7 @@
             <p class="p-2 text-sm text-red-700" role="alert">{$_('assistants.detail.renameFailed')}</p>
         {/if}
         <!-- Message Display Area -->
-        <div bind:this={chatContainer} class="flex-grow p-4 overflow-y-auto space-y-4 bg-white">
+        <div bind:this={chatContainer} {@attach node => documentLinks(node, citations)} class="flex-grow p-4 overflow-y-auto space-y-4 bg-white">
             {#if messages.length === 0}
                 <div class="flex items-center justify-center h-full text-gray-400">
                     <div class="text-center">
@@ -820,7 +829,7 @@
         {/if}
         <div class="p-3 border-t border-gray-200 bg-gray-50">
             {#if chatError}
-                <p role="alert" class="mb-2 text-sm text-red-700">{$_('assistants.form.vision.' + chatError)}</p>
+                <p role="alert" class="mb-2 text-sm text-red-700">{$_(chatError === 'documentUnavailable' ? 'assistants.form.citedDocuments.unavailable' : 'assistants.form.vision.' + chatError)}</p>
             {/if}
             <CreatorAttachments {assistantId} disabled={isLoading} bind:files={attachments} bind:error={attachmentError} />
             <form data-aac-transient onsubmit={(e) => { e.preventDefault(); handleSubmit(); return false; }} class="flex items-center space-x-2 [&>input]:min-w-0">

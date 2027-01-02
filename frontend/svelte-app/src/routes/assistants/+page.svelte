@@ -1334,6 +1334,9 @@
                                         </div>
                                         <div class="bg-white border border-gray-200 p-2 rounded">
                                             {apiCallback.rag_processor?.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) || (currentLocale ? $_('common.notSpecified', { default: 'Not specified' }) : 'Not specified')}
+                                            {#if apiCallback.rag_processor === 'context_aware_rag'}
+                                                <p class="mt-1">{$_('assistants.form.citedDocuments.label')} · {$_('assistants.form.vision.' + (apiCallback.capabilities?.cited_documents === true ? 'enabled' : 'disabled'))}</p>
+                                            {/if}
                                         </div>
                                     </div>
                                     

@@ -176,6 +176,7 @@
     "stopped": "Respuesta detenida. Puedes reenviar el mensaje.",
     "answerStopped": "Esta respuesta se detuvo antes de terminar.",
     "exit": "Salir",
+    "documentUnavailable": "Este documento no está disponible.",
     "playVideo": "Reproduce el vídeo de YouTube",
     "hiddenPicture": "Imagen de {host}, no se muestra aquí",
     "attach": "Adjunta un archivo o una imagen",

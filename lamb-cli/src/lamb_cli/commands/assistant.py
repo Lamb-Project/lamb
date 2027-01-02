@@ -159,6 +159,8 @@ def _saved_metadata(assistant: dict) -> dict:
     return raw
 
 
+_CITED_DOCUMENTS = ("Let students open and download the documents cited in their chat. "
+                    "Off by default. The system prompt decides whether to cite sources.")
 _RETRIEVED_IMAGES = ("Send the figures of the retrieved passages to the model. Needs --vision, "
                      "context_aware_rag and the permission of the organization.")
 
@@ -171,6 +173,7 @@ def _build_metadata(
     vision: bool = False,
     model_role: Optional[str] = None,
     retrieved_images: bool = False,
+    cited_documents: bool = False,
 ) -> str:
     """Build the metadata JSON string for the assistant."""
     md = {
@@ -179,6 +182,7 @@ def _build_metadata(
         "capabilities": {
             "vision": vision,
             "retrieved_images": retrieved_images,
+            "cited_documents": cited_documents,
         },
     }
     if model_role or (not connector and not llm):
@@ -252,6 +256,9 @@ def _interactive_wizard(client, current: Optional[dict] = None) -> dict:
     retrieved_images = vision and rag == "context_aware_rag" and bool(capabilities.get("retrieved_images")) and typer.confirm(
         "Include images from retrieved passages?", default=flags.get("retrieved_images", False))
 
+    cited_documents = rag == "context_aware_rag" and typer.confirm(
+        "Let students open and download cited documents?", default=flags.get("cited_documents", False))
+
     stderr_console.print("\n[bold cyan]--- Configuration Summary ---[/bold cyan]")
     stderr_console.print(f"  Model:            {connector + '/' + llm if connector and llm else choice}")
     stderr_console.print(f"  Prompt Processor: {pp}")
@@ -265,6 +272,7 @@ def _interactive_wizard(client, current: Optional[dict] = None) -> dict:
         "rag_processor": rag,
         "vision": vision,
         "retrieved_images": retrieved_images,
+        "cited_documents": cited_documents,
     }
 
 
@@ -315,6 +323,7 @@ def create_assistant(
     fixed_document: Optional[str] = typer.Option(None, "--fixed-document", help="ID of a library document that every answer receives whole (see 'lamb library items')."),
     vision: bool = typer.Option(False, "--vision/--no-vision", help="Enable vision capability."),
     retrieved_images: bool = typer.Option(False, "--retrieved-images/--no-retrieved-images", help=_RETRIEVED_IMAGES),
+    cited_documents: bool = typer.Option(False, "--cited-documents/--no-cited-documents", help=_CITED_DOCUMENTS),
     rag_top_k: Optional[int] = typer.Option(None, "--rag-top-k", help="Number of RAG chunks."),
     rag_collections: Optional[str] = typer.Option(
         None, "--rag-collections", help="Comma-separated knowledge base IDs (see 'lamb kb list'); an exact, unambiguous name is resolved to its ID."
@@ -353,7 +362,7 @@ def create_assistant(
     with get_client() as client:
         if rubric_id:
             client.get(f"/creator/rubrics/{rubric_id}")
-        if has_config_flags or model_role or vision or retrieved_images:
+        if has_config_flags or model_role or vision or retrieved_images or cited_documents:
             if model_role is None and not (connector and llm):
                 defaults = _fetch_defaults(client)
                 if connector or llm:
@@ -371,6 +380,7 @@ def create_assistant(
                 rag_processor=rag_processor or "no_rag",
                 vision=vision,
                 retrieved_images=retrieved_images,
+                cited_documents=cited_documents,
             )
         elif interactive or is_tty:
             # Interactive wizard
@@ -411,6 +421,7 @@ def update_assistant(
     no_fixed_document: bool = typer.Option(False, "--no-fixed-document", help="Take out the fixed document."),
     vision: Optional[bool] = typer.Option(None, "--vision/--no-vision", help="Enable/disable vision."),
     retrieved_images: Optional[bool] = typer.Option(None, "--retrieved-images/--no-retrieved-images", help=_RETRIEVED_IMAGES),
+    cited_documents: Optional[bool] = typer.Option(None, "--cited-documents/--no-cited-documents", help=_CITED_DOCUMENTS),
     rag_top_k: Optional[int] = typer.Option(None, "--rag-top-k", help="Number of RAG chunks."),
     rag_collections: Optional[str] = typer.Option(
         None, "--rag-collections", help="Comma-separated knowledge base IDs (see 'lamb kb list'); an exact, unambiguous name is resolved to its ID."
@@ -445,7 +456,7 @@ def update_assistant(
     if rag_collections is not None:
         body["RAG_collections"] = rag_collections
 
-    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, vision, retrieved_images, rubric_id, rubric_format, fixed_document, temperature, random_filter, prompt_filters, notepad]) or no_fixed_document
+    has_config_flags = any(v is not None for v in [connector, llm, prompt_processor, rag_processor, vision, retrieved_images, cited_documents, rubric_id, rubric_format, fixed_document, temperature, random_filter, prompt_filters, notepad]) or no_fixed_document
 
     with get_client() as client:
         if rubric_id:
@@ -461,9 +472,9 @@ def update_assistant(
                     "model_role": model_role, "connector": connector, "llm": llm,
                     "prompt_processor": prompt_processor, "rag_processor": rag_processor,
                 }.items() if value is not None}
-                if vision is not None or retrieved_images is not None:
+                if vision is not None or retrieved_images is not None or cited_documents is not None:
                     changes["capabilities"] = {key:value for key, value in {
-                        "vision": vision, "retrieved_images": retrieved_images,
+                        "vision": vision, "retrieved_images": retrieved_images, "cited_documents": cited_documents,
                     }.items() if value is not None}
             body["metadata"] = json.dumps(_merge_configuration(current_md, changes))
 

@@ -101,6 +101,8 @@ export function activityClient(activity) {
 		attachment(chat, file) { return base + "/chats/" + chat + "/files/" + file; },
 		/** @param {string} chat @param {string} code */
 		figure(chat, code) { return base + "/chats/" + chat + "/figures/" + code; },
+		/** @param {string} chat @param {string} code */
+		document(chat, code) { return request('/chats/' + chat + '/documents/' + code); },
 		/** @param {string} chat @param {File} file @param {{requestId:string,revision:number}} [receipt] */
 		async upload(chat, file, receipt) {
 			return bounded(120000, async signal => {

@@ -31,6 +31,7 @@
 		selectedRagProcessor = $bindable(''),
 		visionEnabled = $bindable(false),
 		retrievedImages = $bindable(false),
+		citedDocuments = $bindable(false),
 		RAG_Top_k = $bindable(3),
 		ownedKnowledgeBases = [],
 		sharedKnowledgeBases = [],
@@ -297,6 +298,16 @@
 			loadingKnowledgeBases={loadingKnowledgeBases}
 			knowledgeBaseError={knowledgeBaseError}
 		/>
+		{#if selectedRagProcessor === 'context_aware_rag'}
+			<label class="flex items-start gap-2 text-sm">
+				<input type="checkbox" bind:checked={citedDocuments} {onchange}
+					class="mt-1 rounded border-gray-300 text-brand focus:ring-brand" />
+				<span>
+					<span class="block font-medium text-gray-800">{$_('assistants.form.citedDocuments.label')}</span>
+					<span class="block text-gray-600">{$_('assistants.form.citedDocuments.help')}</span>
+				</span>
+			</label>
+		{/if}
 		{#if selectedRagProcessor === 'context_aware_rag' && visionEnabled}
 			<!-- A saved choice stays in view without the permission, to take it out. -->
 			{#if imagesPermitted || retrievedImages}

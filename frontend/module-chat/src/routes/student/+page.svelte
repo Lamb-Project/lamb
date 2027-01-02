@@ -2,7 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { _, locale, initI18n, waitLocale } from '$lib/i18n.js';
 	import { activityClient, messageLimit, messageTooLong, turnId } from '$lib/studentChat.js';
-	import { withFigures } from '@lamb/chat-markdown';
+	import { documentLinks, withFigures } from '@lamb/chat-markdown';
 	import { savedAnswer } from '$lib/savedAnswer.js';
 	import ChatMarkdown from '$lib/ChatMarkdown.svelte';
 	import { EditOutline, PlusOutline, ArchiveOutline, UndoOutline, OpenSidebarOutline, CloseOutline,
@@ -12,7 +12,7 @@
 
 	let ready = $state(false), busy = $state(false), sidebar = $state(false), archived = $state(false);
 	/** @typedef {{id:string,message_id:string,filename:string,mime:string,truncated?:boolean}} ChatFile */
-	/** @typedef {{id:string,role:string,content:string,interrupted?:boolean,figures?:{code:string,source:string}[]}} Message */
+	/** @typedef {{id:string,role:string,content:string,interrupted?:boolean,figures?:{code:string,source:string}[],documents?:{code:string,source:string}[]}} Message */
 	/** @typedef {{id:string,assistant_id:number,title:string,archived:boolean,read_only?:boolean}} Summary */
 	/** @typedef {Summary & {revision:number,answer_pending?:boolean,attachments:ChatFile[],messages:Message[]}} Chat */
 	/** @type {{id:number,name:string}[]} */
@@ -68,11 +68,20 @@
 		'uploadsOff','tooLarge','fileType','noPictures','imageRejected','requestTooLong','imageUnavailable','noText','readerBusy','tooManyFiles','conversationFull'];
 	const selectedLimit = $derived(uploads.assistant_limits?.[String(chat?.assistant_id ?? assistant)] ?? uploads.limit_bytes);
 	const readsPictures = $derived(uploads.pictures.includes(chat?.assistant_id ?? assistant));
+	const documents = $derived((chat?.messages || []).flatMap(message => message.documents || []));
+	const citations = {
+		/** @param {string} code */
+		read: async (code) => {
+			if (!chat || !documents.some(item => item.code === code)) throw new Error('unavailable');
+			return client().document(chat.id, code);
+		},
+		unavailable: () => { error = 'documentUnavailable'; }
+	};
 	const figures = $derived((chat?.messages || []).flatMap(message => message.figures || []));
 	/** @param {Message} message */
 	function readable(message) {
 		if (typeof message.content !== 'string') return '';
-		return message.role === 'assistant' ? withFigures(message.content, figures, code => client().figure(chat?.id || '', code)) : message.content;
+		return message.role === 'assistant' ? withFigures(message.content, figures, code => client().figure(chat?.id || '', code), documents) : message.content;
 	}
 	/** @param {string} id */
 	const shownWith = (id) => (chat?.attachments || []).filter(f => f.message_id === id);
@@ -363,7 +372,7 @@
 				<button type="button" onclick={() => editing=false}>{t('cancel')}</button>
 			</form>
 		{/if}
-		<section class="thread" bind:this={thread} aria-label={t('messages')}>
+		<section class="thread" bind:this={thread} {@attach node => documentLinks(node, citations)} aria-label={t('messages')}>
 			{#if !chat && !question}
 				<div class="greeting"><div class="tutor-mark"><img src="/img/lamb_icon.png" alt=""/></div><h1>{t('welcome')}</h1></div>
 			{/if}

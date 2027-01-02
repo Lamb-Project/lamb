@@ -4,6 +4,8 @@ import { apiFetch } from '$lib/services/apiClient';
 export class ChatFigures {
     /** @type {{code: string, source: string, url: string}[]} */
     known = $state.raw([]);
+    /** @type {{code: string, source: string}[]} */
+    documents = $state.raw([]);
     #life = new AbortController();
 
     /** @param {string} code */
@@ -14,6 +16,7 @@ export class ChatFigures {
         this.#life = new AbortController();
         for (const figure of this.known) URL.revokeObjectURL(figure.url);
         this.known = [];
+        this.documents = [];
     }
 
     /**
@@ -30,9 +33,11 @@ export class ChatFigures {
 
     /**
      * @param {string} chatId
-     * @param {{figures?: {code: string, source: string}[] | null}[]} messages
+     * @param {{figures?: {code: string, source: string}[] | null, documents?: {code: string, source: string}[] | null}[]} messages
      */
     async show(chatId, messages, signal = this.#life.signal) {
+        if (signal.aborted) return;
+        this.documents = messages.flatMap(message => message.documents || []);
         const wanted = new Map(messages.flatMap((message) => message.figures || []).map((figure) => [figure.code, figure]));
         await Promise.all([...wanted.values()].map(async (figure) => {
             if (this.address(figure.code)) return;

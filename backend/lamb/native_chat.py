@@ -305,14 +305,18 @@ def shown_figures(message):
     """The text with its links and the figures behind them, for a reader that opens them through ``figure``."""
     if not message.get("figures") or not isinstance(message.get("content"), str):
         return {}
-    return {"content": message["content"], "figures": [
-        {"code": code, "source": figure["source"]} for code, figure in message["figures"].items()]}
+    result = {"content": message["content"]}
+    for code, entry in message["figures"].items():
+        group = "documents" if "page" in entry else "figures"
+        result.setdefault(group, []).append({"code": code, "source": entry["source"]})
+    return result
 
 
-def figure(chat, code):
-    """Where the figure is that an answer of this conversation shows, or ``None``."""
+def figure(chat, code, *, document=False):
+    """Resolve a saved link of the requested kind in this conversation only."""
     return next((message["figures"][code] for _, message in transcript_items(chat)
-                 if code in (message.get("figures") or {})), None)
+                 if code in (message.get("figures") or {}) and
+                 ("page" in message["figures"][code]) == document), None)
 
 
 def transcript(chat, *, iso=False, links=False, attachments=None, figures=False):

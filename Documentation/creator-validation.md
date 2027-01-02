@@ -1,6 +1,6 @@
 # Creator input validation
 
-This checkout registers **312 operations** at **243 paths**. FastAPI declares request bodies for 99 operations. The review accounts for 47 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
+This checkout registers **313 operations** at **244 paths**. FastAPI declares request bodies for 99 operations. The review accounts for 47 further POST, PUT or PATCH operations without a declared body, including actions that take no body.
 
 Use the operation row to find its handler. Plain field names are query parameters unless marked as path or header inputs. A question mark means the field may be omitted. An equals sign introduces the declared default. The body model table below expands JSON model names. The table excludes response models, authentication credentials and example data.
 
@@ -64,7 +64,7 @@ Test coverage includes `test_creator_input_documents.py`, `test_creator_assistan
 - [Private storage](#private-storage) (4)
 - [Prompt templates](#prompt-templates) (9)
 - [Rubrics](#rubrics) (15)
-- [Saved chats](#saved-chats) (6)
+- [Saved chats](#saved-chats) (7)
 - [School news](#school-news) (1)
 - [Summaries of the documents](#summaries-of-the-documents) (2)
 - [Teams](#teams) (16)
@@ -738,12 +738,13 @@ Check the account and assistant for every history operation. Retain the associat
 
 | Operation under `/creator/` | Request | Handler and direct checks |
 | --- | --- | --- |
-| `DELETE chats/{chat_id}` | `path chat_id string` | [`delete_chat`](../backend/creator_interface/chats_router.py#L326) |
-| `GET chats/{chat_id}/figures/{code}` | `path chat_id string`<br>`path code string` | [`get_figure`](../backend/creator_interface/chats_router.py#L259) |
-| `GET chats/{chat_id}` | `path chat_id string`<br>`figures? boolean = false` | [`get_chat`](../backend/creator_interface/chats_router.py#L223) |
-| `GET chats` | `assistant_id integer`<br>`include_archived? boolean = false`<br>`page? integer >= 1 = 1`<br>`per_page? integer >= 1 <= 100 = 20` | [`list_chats`](../backend/creator_interface/chats_router.py#L175) |
-| `POST chats` | JSON `CreateChatRequest` | [`create_chat`](../backend/creator_interface/chats_router.py#L136) |
-| `PUT chats/{chat_id}` | `path chat_id string`<br>Optional JSON `UpdateChatRequest` | [`update_chat`](../backend/creator_interface/chats_router.py#L280) |
+| `DELETE chats/{chat_id}` | `path chat_id string` | [`delete_chat`](../backend/creator_interface/chats_router.py#L337) |
+| `GET chats/{chat_id}/documents/{code}` | `path chat_id string`<br>`path code string` | [`get_document`](../backend/creator_interface/chats_router.py#L281) |
+| `GET chats/{chat_id}/figures/{code}` | `path chat_id string`<br>`path code string` | [`get_figure`](../backend/creator_interface/chats_router.py#L260) |
+| `GET chats/{chat_id}` | `path chat_id string`<br>`figures? boolean = false` | [`get_chat`](../backend/creator_interface/chats_router.py#L224) |
+| `GET chats` | `assistant_id integer`<br>`include_archived? boolean = false`<br>`page? integer >= 1 = 1`<br>`per_page? integer >= 1 <= 100 = 20` | [`list_chats`](../backend/creator_interface/chats_router.py#L176) |
+| `POST chats` | JSON `CreateChatRequest` | [`create_chat`](../backend/creator_interface/chats_router.py#L137) |
+| `PUT chats/{chat_id}` | `path chat_id string`<br>Optional JSON `UpdateChatRequest` | [`update_chat`](../backend/creator_interface/chats_router.py#L291) |
 
 ## School news
 

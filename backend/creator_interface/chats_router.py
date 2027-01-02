@@ -92,6 +92,7 @@ class ChatMessage(BaseModel):
     childrenIds: List[str] = []
     interrupted: bool = False
     figures: Optional[List[ShownFigure]] = None
+    documents: Optional[List[ShownFigure]] = None
 
 
 class ChatDetailResponse(BaseModel):
@@ -275,6 +276,16 @@ def get_figure(
         raise HTTPException(status_code=404, detail="Figure unavailable")
     return Response(picture[1], media_type=picture[0],
                     headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/{chat_id}/documents/{code}", summary="Open a document cited in this chat", response_class=Response)
+def get_document(chat_id: str, code: str, auth: AuthContext = Depends(get_auth_context)):
+    from lamb.knowledge.documents import open_cited
+    chat = chats_service.get_chat(chat_id)
+    if (not chat or chat["user_id"] != auth.user.get("id")
+            or auth.can_access_assistant(chat["assistant_id"]) == "none"):
+        raise HTTPException(404, "Document unavailable")
+    return open_cited(chat.get("chat") or {}, chat["assistant_id"], code)
 
 
 @router.put(

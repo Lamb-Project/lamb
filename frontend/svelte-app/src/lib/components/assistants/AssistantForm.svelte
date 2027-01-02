@@ -412,6 +412,7 @@
 							Object.assign(form, savedChoice(callbackData, storeState, true));
 							form.visionEnabled = callbackData.capabilities?.vision === true;
 							form.retrievedImages = callbackData.capabilities?.retrieved_images === true;
+							form.citedDocuments = callbackData.capabilities?.cited_documents === true;
 							form.fixedDocument = typeof callbackData.fixed_document === 'string' ? callbackData.fixed_document : '';
 							form.selectedRagProcessor = callbackData.rag_processor || (form.ragProcessors.length > 0 ? form.ragProcessors[0] : '');
 
@@ -588,6 +589,7 @@
 					bind:selectedRagProcessor={form.selectedRagProcessor}
 					bind:visionEnabled={form.visionEnabled}
 					bind:retrievedImages={form.retrievedImages}
+					bind:citedDocuments={form.citedDocuments}
 					bind:RAG_Top_k={form.RAG_Top_k}
 					ownedKnowledgeBases={form.ownedKnowledgeBases}
 					sharedKnowledgeBases={form.sharedKnowledgeBases}

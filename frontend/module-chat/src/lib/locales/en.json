@@ -176,6 +176,7 @@
     "stopped": "Answer stopped. You can resend your message.",
     "answerStopped": "This answer was stopped before it ended.",
     "exit": "Exit",
+    "documentUnavailable": "This document is unavailable.",
     "playVideo": "Play the video from YouTube",
     "hiddenPicture": "Picture from {host}, not shown here",
     "attach": "Attach a file or a picture",

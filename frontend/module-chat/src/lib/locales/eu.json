@@ -176,6 +176,7 @@
     "stopped": "Erantzuna gelditu da. Mezua berriro bidal dezakezu.",
     "answerStopped": "Erantzun hau amaitu aurretik gelditu zen.",
     "exit": "Irten",
+    "documentUnavailable": "Dokumentu hau ez dago erabilgarri.",
     "playVideo": "Erreproduzitu YouTubeko bideoa",
     "hiddenPicture": "{host} guneko irudia, ez da hemen erakusten",
     "attach": "Erantsi fitxategi bat edo irudi bat",

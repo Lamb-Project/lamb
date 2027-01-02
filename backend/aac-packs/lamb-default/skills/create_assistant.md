@@ -52,6 +52,8 @@ Find the ID with `lamb library items LIBRARY_ID`. The document must be ready and
 
 Each passage arrives with its document, pages and section, but the assistant names them only if the system prompt asks for it. Some teachers want citations and others do not want their material named, so do not add either by yourself. See `lamb docs read design-prompts`.
 
+For a Knowledge Base, ask whether students may open and download the whole files cited in their chat. Leave access off by default. Use `--cited-documents` only with the teacher's explicit agreement. The system prompt decides whether to cite sources. Ask it to copy the links from Available Sources exactly if the teacher wants clickable citations. The fixed document is outside this option. `--no-cited-documents` also closes earlier links.
+
 ## Workflow
 
 1. Use the stated purpose, audience and sources; ask only for a missing choice.

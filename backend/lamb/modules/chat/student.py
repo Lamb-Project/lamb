@@ -518,6 +518,17 @@ def answer_figure(activity: int, cid: UUID, code: str, request: Request):
                     headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
+@router.get("/{activity}/chats/{cid}/documents/{code}")
+def answer_document(activity: int, cid: UUID, code: str, request: Request):
+    from lamb.knowledge.documents import open_cited
+    uid = session(request, activity)
+    with database() as (db, p):
+        row = find_chat(db, p, cid, uid, activity, read_only_ok=True)
+        if row["read_only"]:
+            raise HTTPException(404, "Document unavailable")
+    return open_cited(json.loads(row["chat"]), row["assistant_id"], code)
+
+
 # Room for the form's own lines around the file.
 UPLOAD_OVERHEAD = 16 * 1024
 

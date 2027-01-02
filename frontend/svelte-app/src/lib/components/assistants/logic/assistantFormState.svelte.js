@@ -62,6 +62,7 @@ export function createAssistantFormState() {
 		// --- Capabilities ---
 		visionEnabled: false,
 		retrievedImages: false,
+		citedDocuments: false,
 
 		// --- Knowledge Base state ---
 		/** @type {any[]} */
@@ -143,6 +144,7 @@ export function resetFormFieldsToDefaults(form, getAvailableModels) {
 	form.fixedDocument = '';
 	form.visionEnabled = false;
 	form.retrievedImages = false;
+	form.citedDocuments = false;
 }
 
 /**
@@ -203,6 +205,7 @@ export function populateFormFields(form, data, getAvailableModels, preserveDescr
 		}
 
 		form.retrievedImages = metadata?.capabilities?.retrieved_images === true;
+		form.citedDocuments = metadata?.capabilities?.cited_documents === true;
 		// Vision capability
 		try {
 			form.visionEnabled = metadata?.capabilities?.vision || false;
