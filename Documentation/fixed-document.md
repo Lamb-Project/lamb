@@ -17,7 +17,9 @@ Use Knowledge Bases for long documents, or for many. LAMB searches them and send
 - The document must be ready and have at most 300,000 characters. The context of the model may allow less. For an Ollama model LAMB checks the context that the organization has set for it.
 - LAMB reads the document again for every answer, with the access of the owner of the assistant. If it was deleted, or its Library is no longer shared with the owner, the assistant answers with an error and no model is called. The form and Properties say why.
 - Everybody who can use the assistant can receive the content of the document in its answers, even if its Library is private.
-- Pictures inside the document are not sent.
+- The model reads figure descriptions. If the organization allows it, enable **Vision** and **Send document figures to the model** to send the pictures too. A compatible OpenAI model receives up to six pictures per question, up to 20 MiB in total, shared with retrieved passages. Each picture adds to the cost.
+- In Creator test chat and student chat, the assistant can show a described figure by copying its link. Tell it in the instructions when to do this. The link opens only in that conversation and grants no access to the original document. Removing the figure in the Library also stops earlier links from opening.
+- Corrected descriptions apply to new conversations. Conversations started before figure support keep their original text.
 - To use a corrected file, import it and choose it in the assistant.
 
 ## With the API and lamb-cli
@@ -27,6 +29,7 @@ The document is `metadata.fixed_document`, with the ID of the Library item. An u
 ```bash
 lamb library items LIBRARY_ID
 lamb assistant update ASSISTANT_ID --fixed-document ITEM_ID
+lamb assistant update ASSISTANT_ID --vision --retrieved-images
 lamb assistant update ASSISTANT_ID --no-fixed-document
 ```
 

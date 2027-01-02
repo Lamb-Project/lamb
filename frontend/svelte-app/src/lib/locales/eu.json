@@ -434,8 +434,8 @@
         "imageUnavailable": "Ezin da irudirik sortu"
       },
       "retrievedImages": {
-        "label": "Sartu berreskuratutako zatien irudiak",
-        "help": "Ereduak aurkitzen dituen zatien irudiak jasotzen ditu, haien deskribapenekin batera. Irudi bakoitzak erantzunaren kostua handitzen du.",
+        "label": "Bidali dokumentuetako irudiak ereduari",
+        "help": "Ereduak dokumentu finkoko eta aurkitutako pasarteetako sei irudi jasotzen ditu gehienez erantzun bakoitzean. Irudi bakoitzak kostua handitzen du.",
         "notAllowed": "Zure erakundeak ez du hau baimentzen jada. Laguntzaileak irudien deskribapenak erabiltzen ditu."
       },
       "ragProcessor": {
@@ -2253,8 +2253,8 @@
   },
   "retrievedImages": {
     "title": "Laguntzaileentzako irudiak",
-    "help": "Laguntzaile batek aurkitzen dituen zatietako irudien deskribapenak irakurtzen ditu. Baimentzen baduzu, irakasleek laguntzaileari irudiak ere bidal diezazkiokete. Zatien testuaren hornitzaile berera doaz, eta bakoitzak erantzunaren kostua handitzen du.",
-    "allow": "Utzi irakasleei berreskuratutako zatien irudiak laguntzaile bati bidaltzen",
+    "help": "Irakasleek dokumentu finkoko edo ezagutza-base batean aurkitutako pasarteetako irudiak bidal ditzakete. Hornitzaile berak jasotzen ditu irudiak eta testua. Irudi bakoitzak erantzunaren kostua handitzen du.",
+    "allow": "Baimendu irakasleei dokumentuetako irudiak ereduari bidaltzea",
     "failed": "Ezin izan da ezarpen hau irakurri edo gorde. Saiatu berriro."
   },
   "figureDescriptions": {

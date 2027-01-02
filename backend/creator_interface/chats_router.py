@@ -270,7 +270,7 @@ def get_figure(
             or auth.can_access_assistant(chat["assistant_id"]) == "none"):
         raise HTTPException(status_code=404, detail="Figure unavailable")
     shown = figure(chat.get("chat") or {}, code)
-    picture = shown and open_cited(shown)
+    picture = shown and open_cited(shown, chat["assistant_id"])
     if not picture:
         raise HTTPException(status_code=404, detail="Figure unavailable")
     return Response(picture[1], media_type=picture[0],

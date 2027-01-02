@@ -18,16 +18,20 @@ PICTURE = b"\x89PNG\r\n\x1a\n synthetic"
 
 
 @pytest.fixture
-def lesson(school, monkeypatch):  # noqa: F811
-    """An activity whose assistant searches a Knowledge Base with a figure. The model answers with ``answer``."""
-    lib, (item,) = library(school, "member", GUIDE)
+def lesson(school, monkeypatch, request):  # noqa: F811
+    """An activity with a fixed document, search or both. The model answers with ``answer``."""
+    mode = getattr(request, "param", "search")
+    fixed = mode != "search"
+    lib, (item,) = library(school, "colleague" if fixed else "member", GUIDE, shared=fixed)
     folder = settings.CONTENT_DIR / str(school["orgs"]["home"]) / lib / item / "content" / "images"
     folder.mkdir()
     for number in (1, 2):
         (folder / f"img_00{number}.png").write_bytes(PICTURE)
-    kb = base(school)
-    call(school, "member", "POST", f"/kb/{kb}/documents", library_id=lib, item_ids=[item])
-    prepare()
+    kb = None
+    if mode != "fixed":
+        kb = base(school)
+        call(school, "member", "POST", f"/kb/{kb}/documents", library_id=lib, item_ids=[item])
+        prepare()
     code = figure_links.code(item, "img_001.png")
     state = {"asked": [], "answer": f"Look: ![A wheel](figure:{code}) ![Invented](figure:{'0' * 12})", "code": code,
              "lib": lib, "item": item, "kb": kb}
@@ -47,7 +51,7 @@ def lesson(school, monkeypatch):  # noqa: F811
         return pps, {**connectors, config["connector"]: connector}, rag
 
     monkeypatch.setattr(runner, "load_and_validate_plugins", plugins)
-    state["assistant"] = tutor(school, None, kb)
+    state["assistant"] = tutor(school, item if fixed else None, kb)
     state["activity"] = LtiActivityManager().configure_activity(
         f"figures-{item}", school["orgs"]["home"], [state["assistant"]], school["people"]["member"][0]["email"],
         activity_name="Mills", chat_visibility_enabled=False)
@@ -126,6 +130,96 @@ def test_other_readers_are_not_offered_links(lesson):
     assert "[Figure: A wheel]" in prompt and "figure:" not in prompt
 
 
+@pytest.mark.parametrize("lesson", ["fixed"], indirect=True)
+def test_older_text_snapshot_never_borrows_a_new_picture(lesson, monkeypatch):
+    from lamb.completions import fixed_document
+
+    api = enter(lesson, "joan")
+    cid = new_chat(lesson, api, "assistant")
+    old = "The teacher chose this document for every answer.\n<document>Old text</document>"
+    monkeypatch.setattr(fixed_document, "_kept", lambda item, digest: old)
+    ask(lesson, api, cid)
+    system = lesson["asked"][-1][0]["content"]
+    assert old in system and "figure:" not in system
+    assert lesson["client"].get(f"{api}/chats/{cid}/figures/{lesson['code']}").status_code == 404
+
+
+@pytest.mark.parametrize("lesson", ["fixed", "both"], indirect=True)
+def test_fixed_figures_use_the_first_caption_and_current_permission(lesson):
+    db, client, code = lesson["db"], lesson["client"], lesson["code"]
+    api = enter(lesson, "joan")
+    cid = new_chat(lesson, api, "assistant")
+    url = f"{api}/chats/{cid}/figures/{code}"
+    root = f"/creator/libraries/{lesson['lib']}/items/{lesson['item']}"
+    owner = lesson["people"]["colleague"][1]
+
+    def correct(caption):
+        assert client.put(root, headers=owner, json={"figures": {"img_001.png": caption}}).is_success
+
+    assert ask(lesson, api, cid)[-1]["figures"] == [{"code": code, "source": "Mills"}]
+    system, question = lesson["asked"][-1]
+    assert system["role"] == "system" and f"![A wheel](figure:{code})" in system["content"]
+    assert figure_links.REQUEST in system["content"] and "images/" not in system["content"]
+    assert question["role"] == "user" and code not in question["content"] and "millstone" not in question["content"]
+    assert client.get(url).content == PICTURE
+    assert client.get(f"{api}/chats/{new_chat(lesson, api, 'assistant')}/figures/{code}").status_code == 404
+
+    correct("A waterwheel")
+    ask(lesson, api, cid, "Which page?")
+    assert lesson["asked"][-1][0] == system
+    ask(lesson, api, new_chat(lesson, api, "assistant"))
+    assert f"![A waterwheel](figure:{code})" in lesson["asked"][-1][0]["content"]
+    correct("")
+    assert client.get(url).status_code == 404
+    correct(None)
+    assert client.get(url).status_code == 200
+    db.toggle_library_sharing(lesson["lib"], False)
+    assert client.get(url).status_code == 404
+
+
+@pytest.mark.parametrize("lesson", ["both"], indirect=True)
+def test_a_second_document_can_show_its_own_figure_in_the_same_answer(lesson):
+    lib, (second,) = library(lesson, "member", "# Axles\n\nWaterwheel axle. ![An axle](images/img_001.png)")
+    folder = settings.CONTENT_DIR / str(lesson["orgs"]["home"]) / lib / second / "content" / "images"
+    folder.mkdir()
+    (folder / "img_001.png").write_bytes(PICTURE + b"second")
+    call(lesson, "member", "POST", f"/kb/{lesson['kb']}/documents", library_id=lib, item_ids=[second])
+    prepare()
+    code = figure_links.code(second, "img_001.png")
+    lesson["state"]["answer"] += f" ![An axle](figure:{code})"
+    api = enter(lesson, "carla")
+    cid = new_chat(lesson, api, "assistant")
+    ask(lesson, api, cid, "Which waterwheel axle?")
+    system, question = lesson["asked"][-1]
+    assert lesson["code"] in system["content"] and code in question["content"]
+    assert figure_links.REQUEST in system["content"] and figure_links.REQUEST not in question["content"]
+    url = f"{api}/chats/{cid}/figures/"
+    assert lesson["client"].get(url + lesson["code"]).content == PICTURE
+    assert lesson["client"].get(url + code).content == PICTURE + b"second"
+
+
+@pytest.mark.parametrize("lesson", ["fixed", "both"], indirect=True)
+def test_fixed_pictures_go_to_vision_once_per_turn_only_with_both_permissions(lesson):
+    db, org = lesson["db"], lesson["orgs"]["home"]
+    config = db.get_organization_by_id(org)["config"]
+    assistant = db.get_assistant_by_id(lesson["assistant"])
+    assistant.api_callback = json.dumps({**json.loads(assistant.api_callback), "connector": "openai",
+                                         "capabilities": {"vision": True, "retrieved_images": True}})
+    assert db.update_assistant(assistant.id, assistant)
+    api = enter(lesson, "anna")
+    cid = new_chat(lesson, api, "assistant")
+    for allowed in (True, True, False):
+        config["setups"]["default"]["library"] = {"retrieved_images": allowed}
+        db.update_organization_config(org, config)
+        ask(lesson, api, cid)
+        sent = lesson["asked"][-1]
+        assert "data:image/" not in str(sent[:-1])
+        # One described and one undescribed picture. Only the described one has a chat link.
+        assert str(sent[-1]).count("data:image/png;base64,") == (2 if allowed else 0)
+        assert sent[0]["content"].count("](figure:") == 2  # one link and the example
+
+
+@pytest.mark.parametrize("lesson", ["search", "fixed"], indirect=True)
 def test_a_teacher_sees_the_figure_in_their_own_test_chat(lesson):
     client, code, people = lesson["client"], lesson["code"], lesson["people"]
     member = people["member"][1]
@@ -135,7 +229,8 @@ def test_a_teacher_sees_the_figure_in_their_own_test_chat(lesson):
         body = {"messages": [{"role": "user", "content": "Which waterwheel?"}], "stream": True, **more}
         answer = client.post(ask_url, headers=member, json=body)
         assert answer.status_code == 200, answer.text
-        return answer.headers.get("x-chat-id"), lesson["state"]["asked"][-1][-1]["content"]
+        messages = lesson["state"]["asked"][-1]
+        return answer.headers.get("x-chat-id"), messages[-1 if lesson["kb"] else 0]["content"]
 
     cid, prompt = test_chat(show_figures=True)
     assert f"![A wheel](figure:{code})" in prompt

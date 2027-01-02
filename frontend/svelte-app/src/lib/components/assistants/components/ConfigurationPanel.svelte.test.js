@@ -33,7 +33,12 @@ it('offers the figures where a model that sees searches the Knowledge Bases', as
 	expect(screen.queryByText(text.label)).not.toBeInTheDocument();
 });
 
-it('is not offered without Knowledge Bases or without permission', () => {
+it('offers figures from a fixed document without search', () => {
+	show({ selectedRagProcessor: 'no_rag', hasFixedDocument: true });
+	expect(screen.getByLabelText(new RegExp(text.label))).not.toBeChecked();
+});
+
+it('is not offered without a source or without permission', () => {
 	show({ selectedRagProcessor: 'no_rag' });
 	expect(screen.queryByText(text.label)).not.toBeInTheDocument();
 	cleanup();

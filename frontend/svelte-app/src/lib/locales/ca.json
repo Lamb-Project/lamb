@@ -259,8 +259,8 @@
         "imageUnavailable": "La generació d’imatges no està disponible"
       },
       "retrievedImages": {
-        "label": "Inclou les imatges dels fragments recuperats",
-        "help": "El model rep les figures dels fragments que troba, juntament amb les seves descripcions. Cada figura augmenta el cost d’una resposta.",
+        "label": "Envia les figures dels documents al model",
+        "help": "El model rep fins a sis imatges per resposta del document fix i dels fragments que troba. Cada imatge augmenta el cost.",
         "notAllowed": "La teva organització ja no ho permet. L’assistent fa servir les descripcions de les figures."
       },
       "ragProcessor": {
@@ -2253,8 +2253,8 @@
   },
   "retrievedImages": {
     "title": "Figures per als assistents",
-    "help": "Un assistent llegeix les descripcions de les figures dels fragments que troba. Si ho permets, el professorat també pot fer que un assistent rebi les imatges. Van al mateix proveïdor que el text dels fragments, i cadascuna augmenta el cost d’una resposta.",
-    "allow": "Permet que el professorat enviï a un assistent les figures dels fragments recuperats",
+    "help": "El professorat pot enviar imatges del document fix o dels fragments que trobi en una base de coneixement. El mateix proveïdor rep les imatges i el text. Cada imatge augmenta el cost de la resposta.",
+    "allow": "Permet que el professorat enviï les figures dels documents al model",
     "failed": "No s’ha pogut llegir o desar aquesta configuració. Torna-ho a provar."
   },
   "figureDescriptions": {

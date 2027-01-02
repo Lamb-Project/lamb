@@ -434,8 +434,8 @@
         "imageUnavailable": "Image generation is not available"
       },
       "retrievedImages": {
-        "label": "Include images from retrieved passages",
-        "help": "The model receives the figures of the passages it finds, along with their descriptions. Each figure adds to the cost of an answer.",
+        "label": "Send document figures to the model",
+        "help": "The model receives up to six images per answer from the fixed document and the passages it finds. Each image adds to the cost.",
         "notAllowed": "Your organization no longer allows this. The assistant uses the descriptions of the figures."
       },
       "ragProcessor": {
@@ -2253,8 +2253,8 @@
   },
   "retrievedImages": {
     "title": "Figures for the assistants",
-    "help": "An assistant reads the descriptions of the figures in the passages it finds. If you allow it, a teacher can also let an assistant receive the pictures. They go to the same provider as the text of the passages, and each one adds to the cost of an answer.",
-    "allow": "Let teachers send the figures of the retrieved passages to an assistant",
+    "help": "Teachers can send images from a fixed document or from passages found in a Knowledge Base. The same provider receives the images and the text. Each image adds to the cost of the answer.",
+    "allow": "Let teachers send document figures to the model",
     "failed": "Could not read or save this setting. Try again."
   },
   "figureDescriptions": {

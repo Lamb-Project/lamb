@@ -259,8 +259,8 @@
         "imageUnavailable": "La generación de imágenes no está disponible"
       },
       "retrievedImages": {
-        "label": "Incluir las imágenes de los fragmentos recuperados",
-        "help": "El modelo recibe las figuras de los fragmentos que encuentra, junto con sus descripciones. Cada figura aumenta el coste de una respuesta.",
+        "label": "Enviar las figuras de los documentos al modelo",
+        "help": "El modelo recibe hasta seis imágenes por respuesta del documento fijo y de los fragmentos que encuentra. Cada imagen aumenta el coste.",
         "notAllowed": "Tu organización ya no lo permite. El asistente usa las descripciones de las figuras."
       },
       "ragProcessor": {
@@ -2253,8 +2253,8 @@
   },
   "retrievedImages": {
     "title": "Figuras para los asistentes",
-    "help": "Un asistente lee las descripciones de las figuras de los fragmentos que encuentra. Si lo permites, el profesorado también puede hacer que un asistente reciba las imágenes. Van al mismo proveedor que el texto de los fragmentos, y cada una aumenta el coste de una respuesta.",
-    "allow": "Permitir que el profesorado envíe a un asistente las figuras de los fragmentos recuperados",
+    "help": "El profesorado puede enviar imágenes del documento fijo o de los fragmentos que encuentre en una base de conocimiento. El mismo proveedor recibe las imágenes y el texto. Cada imagen aumenta el coste de la respuesta.",
+    "allow": "Permitir que el profesorado envíe las figuras de los documentos al modelo",
     "failed": "No se ha podido leer o guardar este ajuste. Inténtalo de nuevo."
   },
   "figureDescriptions": {
