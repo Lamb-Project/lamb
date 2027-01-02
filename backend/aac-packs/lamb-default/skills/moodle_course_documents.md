@@ -13,7 +13,16 @@ Read-only Moodle commands are automatically authorized. Execute the relevant rea
 
 Naming a course: when the user names a course by part of its name, its title, a nickname ("my Transformers course", "Transformers ...") or through the selected learning scenario, run moodle course search with those words first; with no words to search, run moodle course list. If exactly one course where the user is a teacher matches, that is the course: use it without asking and say which one you used. Ask only when no course or several courses match, and then list the candidates by name and ID. Never ask for a course ID that one search could answer.
 
-For individual files, select the instructor course and inspect course contents to obtain module context IDs. List a resource's content area using its context ID; do not use the activity instance ID as a context ID. Intro files use the matching module component and intro area. For Moodle Folders, use the deterministic folder workflow below instead of walking subfolders yourself.
+For an import, resolve course, resource, filename and Library names yourself. Describe the source and destination in the teacher's language. Do not ask for commands, IDs or file references. Ask about ambiguous matches by their names and sections.
+
+For a named PDF or other document, inspect moodle course inventory first. When a Resource contains just the requested file, import that single module with moodle import course. A request to create a Library and import is ONE operation with --new-library, even for one PDF. Never plan library create followed by an import referencing its future ID. For an existing Library, look up its owned ID with library list and use --library. If a plan was rejected for an unresolved destination, retry with the concrete course import in the same turn.
+
+```aac-command
+moodle import course COURSE_ID --module MODULE_ID --new-library "NAME"
+moodle import course COURSE_ID --module MODULE_ID --library LIBRARY_ID
+```
+
+For a subset of files within a module, never import the entire module. If a new Library is needed for just that subset, create it with its own approval first, then use its returned ID for the file approval. For individual file references, select the instructor course and inspect course contents to obtain module context IDs. List a resource's content area using its context ID; do not use the activity instance ID as a context ID. Intro files use the matching module component and intro area. For Moodle Folders, use the deterministic folder workflow below instead of walking subfolders yourself.
 
 ```aac-command
 moodle course get COURSE_ID
@@ -60,7 +69,7 @@ Moodle documents go to a Library. A Knowledge Base uses them once they are added
 
 A Resource contributes its files, a Folder its files, a Page or Book its text; other modules are reported as skipped with a reason. Formats are those the importers accept (PDF, Word, PowerPoint, Excel, HTML, text, Markdown, EPUB). The application's one approval card lists the exact documents; do not ask a separate approval question, and do not list file references first. Up to 30 documents and 30 MiB per batch; split larger selections. If the user excludes items, leave their module ids out. Status and finish work for course batches as for folder batches.
 
-For one single file, each inventory row carries contextid: run moodle file list with that contextid (resources: --component mod_resource --filearea content), then queue moodle import file with the returned file_id. Do these calls; never end a reply announcing that you will get the references.
+For one file out of several in a Resource, each inventory row carries contextid: run moodle file list with that contextid (resources: --component mod_resource --filearea content), then queue moodle import file with the returned file_id. Do these calls; never end a reply announcing that you will get the references.
 
 The list returns an opaque file_id such as mf_... . This is a connector reference, not a Moodle database ID or local filename. Choose the actual listed reference. Explain source, destination and purpose before queuing an import. Ask only for a missing destination; never request local paths or tokens.
 

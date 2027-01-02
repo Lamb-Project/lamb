@@ -4,11 +4,15 @@
 def command_artifacts(command, result):
     from lamb.aac.liteshell.shell import prepare_command
     try:
-        key, _, params, _ = prepare_command(command)
+        key, _, params, help_requested = prepare_command(command)
     except ValueError:
+        return []
+    if help_requested:
         return []
     data = getattr(result, 'data', None)
     data = data if isinstance(data, dict) else {}
+    if key == 'moodle.chart.submissions' and getattr(result, 'success', False):
+        return [{'type': 'chart', 'id': data['chart_id'], 'title': data['title']}]
     if key in {'moodle.import.folder', 'moodle.import.course', 'moodle.folder.finish', 'moodle.folder.retry'}:
         return [{'type': 'moodle_folder_batch', 'id': data.get('batch_id') or params.get('batch_id'),
                  'action': 'import', 'status': data.get('status'), 'counts': data.get('counts', {})}]

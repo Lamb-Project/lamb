@@ -358,6 +358,11 @@ class AutoWork:
             raise ValueError('Batch controls require concrete targets before plan approval. Use them separately.')
         if key.startswith('moodle.') and mutation(key, kwargs):
             if preview != shlex.join(shlex.split(command)) and any(REF.fullmatch(t) for t in shlex.split(command)):
+                if key in {'moodle.import.file', 'moodle.import.course'}:
+                    raise ValueError('External writes require concrete targets before plan approval. '
+                                     'For a whole resource (even one PDF), replace library creation and import '
+                                     'with one moodle import course step using the inventory module and new_library name. '
+                                     'For a subset, create the Library separately first. Use an existing owned Library ID directly.')
                 raise ValueError('External writes require concrete targets before plan approval')
             entry['review'] = await self.review(key, kwargs)
         done = self.repeated_creation(key, command)

@@ -8,6 +8,7 @@ import pytest
 import respx
 from httpx import Response
 
+from lamb.aac.agent.loop import _extract_artifacts
 from lamb.aac.authorization import allowed_commands
 from lamb.aac.liteshell.shell import LiteShell, prepare_command
 from lamb.moodle.runtime import attach_to_agent
@@ -41,6 +42,7 @@ def test_each_available_operation_has_read_only_help(stores):
             assert result.data['command'] == key
             assert 'Usage: ' + name in result.data['help']
             assert 'Policy: ' in result.data['help']
+            assert _extract_artifacts(name + ' --help', result) == []
 
     with patch.object(rt, 'execute', side_effect=AssertionError('help dispatched a read or a write')), \
          patch.object(rt, 'prepare_import', side_effect=AssertionError('help prepared a write')):
@@ -90,16 +92,18 @@ def test_help_is_distinct_from_argument_values_and_never_relaxes_operation_valid
     assert prepare_command('moodle course search -- --help')[3] is False
 
 
-def test_write_help_does_not_issue_an_approval_or_record_a_completed_write(stores):
+@pytest.mark.parametrize('operation', ['course', 'file', 'page', 'book', 'folder', 'refresh'])
+def test_write_help_does_not_issue_an_approval_or_record_a_completed_write(stores, operation):
     rt = runtime(stores)
     a, _, _ = agent()
     a.shell.moodle = rt
     a.shell.allowed_commands = rt.available()
     before = copy.deepcopy(a.auto_work.state)
     with patch.object(rt, 'prepare_import', side_effect=AssertionError('prepared an import')):
-        result = asyncio.run(a._execute_tool(tool('lamb moodle import course --help')))
+        result = asyncio.run(a._execute_tool(tool(f'lamb moodle import {operation} --help')))
     assert result['success'], result
-    assert '--module' in result['data']['help']
+    assert f'moodle import {operation}' in result['data']['help']
+    assert a.tool_audit[-1]['artifacts'] == []
     assert not a.pending_action and a.auto_work.state == before
     assert not asyncio.run(a._execute_tool(tool('moodle import course')))['success']
 

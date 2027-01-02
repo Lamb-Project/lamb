@@ -57,13 +57,14 @@ async def create_library(storage, identity, http, runtime):
         if not library_id:
             try:
                 created = await http.post('/creator/libraries', json={
-                    'name': wanted['new_library'], 'description': wanted.get('description', '')})
+                    'name': wanted['new_library'], 'description': wanted.get('description') or ''})
             except Exception as error:
                 if not refused(error):
                     raise
-                ticket['library_creation'].update(
-                    status='failed', note='LAMB refused the new Library, so nothing was imported. The name may be taken in '
-                                          'your organization. Start a new import with another name.')
+                note = 'LAMB refused the new Library, so nothing was imported.'
+                if getattr(error, 'status_code', None) == 409:
+                    note += ' The name is taken in your organization. Start a new import with another name.'
+                ticket['library_creation'].update(status='failed', note=note)
                 storage.put('reviews', identity, ticket)
                 return False
             library_id = created['id']

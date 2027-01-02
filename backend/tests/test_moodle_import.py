@@ -37,7 +37,9 @@ def source(stores, tmp_path):
         p = parse_qs(request.content.decode()); fn = p['wsfunction'][0]
         if fn == 'core_course_get_contents':
             return Response(200, json=[{'id': 1, 'name': 'Section', 'modules': [
-                {'id': 21, 'instance': 31, 'modname': 'resource', 'contextid': 201},
+                {'id': 21, 'instance': 31, 'modname': 'resource', 'contextid': 201, 'name': 'Lesson',
+                 'contents': [{'type': 'file', 'filename': 'lesson.txt', 'filesize': len(state['content']),
+                               'fileurl': 'https://moodle.test/pluginfile.php/201/mod_resource/content/0/lesson.txt'}]},
                 {'id': 22, 'instance': 32, 'modname': 'page', 'contextid': 202, 'name': 'Guide', 'contents': [{'filename':'index.html', 'filepath':'/', 'fileurl':'https://moodle.test/pluginfile.php/202/mod_page/content/index.html', 'filesize':0}]}]}])
         if fn == 'core_files_get_files':
             return Response(200, json={'files': [{'filename': 'lesson.txt',
@@ -67,6 +69,28 @@ def listed_file(shell):
         assert found.success, found.error
         return f"moodle import file {found.data[0]['file_id']} --library {LIBRARY}"
     return asyncio.run(run())
+
+
+@respx.mock
+def test_one_resource_creates_library_and_imports_only_after_approval(source):
+    rt, _, _ = source
+    http = FakeLibrary(rt.store.db)
+    shell = shell_for(rt, http)
+    assert asyncio.run(shell.execute("moodle course inventory 10")).success
+    command = 'moodle import course 10 --module 21 --new-library "Mis apuntes"'
+    approval = review(rt, command)
+    assert approval['destination']['new_library'] == 'Mis apuntes'
+    assert [row['path'] for row in approval['files']] == ['Lesson/lesson.txt']
+    assert not asyncio.run(shell.execute(command)).success
+    assert not http.created and not http.uploads
+    for _ in range(2):
+        result = asyncio.run(shell.execute(command, confirmed=True, review=approval))
+        assert result.success, result.error
+        assert result.data['status'] == 'completed'
+    assert http.created == [{'name': 'Mis apuntes', 'description': ''}]
+    assert {library for library, _ in http.items} == {result.data['library_id']}
+    assert result.data['library_id'] != LIBRARY
+    assert [row['source_url'] for row in http.uploads] == ['https://moodle.test/mod/resource/view.php?id=21']
 
 
 @respx.mock
